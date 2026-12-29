@@ -24,6 +24,20 @@ pub struct Ammo {
     pub drag_nose: f64,
     pub drag_side: f64,
     pub drag_base: f64,
+    /// (speed, drag) pairs with rising speed.
+    pub air_drag: Vec<(f64, f64)>,
+}
+
+impl Ammo {
+    pub fn drag_in_air(&self, speed: f64) -> f64 {
+        let c = &self.air_drag;
+        let n = c.iter().position(|p| p.0 > speed).unwrap_or(c.len());
+        if n == 0 || n == c.len() {
+            return c[n.min(c.len() - 1)].1;
+        }
+        let (a, b) = (c[n - 1], c[n]);
+        a.1 + (b.1 - a.1) * (speed - a.0) / (b.0 - a.0)
+    }
 }
 
 pub struct Weapon {
@@ -58,6 +72,22 @@ impl Entry {
             Ok(v) if v.is_finite() && v >= 0.0 => Ok(v),
             _ => Err(format!("[{}] '{key}' must be a number, zero or more", self.name)),
         }
+    }
+
+    /// "speed:value" pairs with rising speed.
+    fn curve(&self, key: &str) -> Result<Vec<(f64, f64)>, String> {
+        let bad = || format!("[{}] '{key}' must be speed:value pairs with rising speed", self.name);
+        let mut pairs: Vec<(f64, f64)> = vec![];
+        for word in self.text(key)?.split_whitespace() {
+            let (a, b) = word.split_once(':').ok_or_else(bad)?;
+            let (a, b): (f64, f64) = (a.parse().map_err(|_| bad())?, b.parse().map_err(|_| bad())?);
+            let rising = pairs.last().map_or(true, |p| a > p.0);
+            if !a.is_finite() || !b.is_finite() || b < 0.0 || !rising {
+                return Err(bad());
+            }
+            pairs.push((a, b));
+        }
+        if pairs.is_empty() { Err(bad()) } else { Ok(pairs) }
     }
 
     fn above_zero(&self, key: &str) -> Result<f64, String> {
@@ -116,6 +146,7 @@ impl Content {
                     drag_nose: e.number("drag_nose")?,
                     drag_side: e.number("drag_side")?,
                     drag_base: e.number("drag_base")?,
+                    air_drag: e.curve("air_drag")?,
                     name: e.name,
                 })
             })

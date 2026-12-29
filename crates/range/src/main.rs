@@ -1,8 +1,9 @@
 //! Shooting range in a text window, and the speed test.
 //!   range [thickness_cm] [wobble_degrees]
+//!   range six
 //!   range speed
 
-use sim::{content::Content, Command, EventKind, World};
+use sim::{content::Content, BlockId, Command, EventKind, World};
 use std::time::Instant;
 
 fn world() -> Result<World, String> {
@@ -16,8 +17,24 @@ fn world() -> Result<World, String> {
 fn shoot(w: &mut World, cm: f64, degrees: f64) -> Result<(), String> {
     let material = w.content.material_id("ballistic gel")?;
     let weapon = w.content.weapon_id("ak-103")?;
-    w.command(Command::NewBlock { material, thickness: cm / 100.0 });
-    w.command(Command::Fire { weapon, wobble: degrees.to_radians() });
+    let block = BlockId(0);
+    w.command(Command::Clear);
+    w.command(Command::AddBlock { material, thickness: cm / 100.0, distance: 0.5 });
+    w.command(Command::Fire { weapon, block, wobble: degrees.to_radians(), at: 0.0 });
+    w.run();
+    Ok(())
+}
+
+/// 1 km to 1 m, fired one second apart.
+fn six(w: &mut World) -> Result<(), String> {
+    let material = w.content.material_id("ballistic gel")?;
+    let weapon = w.content.weapon_id("ak-103")?;
+    w.command(Command::Clear);
+    for (i, distance) in [1000.0, 500.0, 250.0, 100.0, 10.0, 1.0].into_iter().enumerate() {
+        w.command(Command::AddBlock { material, thickness: 0.5, distance });
+        let wobble = 0.2_f64.to_radians();
+        w.command(Command::Fire { weapon, block: BlockId(i), wobble, at: i as f64 });
+    }
     w.run();
     Ok(())
 }
@@ -35,6 +52,33 @@ fn main() -> Result<(), String> {
         }
         let s = start.elapsed().as_secs_f64();
         println!("{shots} shots, {steps} steps: {:.2} ms per shot", s * 1000.0 / shots as f64);
+        let start = Instant::now();
+        for _ in 0..20 {
+            six(&mut w)?;
+        }
+        println!("six distances: {:.2} ms for all six", start.elapsed().as_secs_f64() * 50.0);
+        return Ok(());
+    }
+    if args.first().map(String::as_str) == Some("six") {
+        six(&mut w)?;
+        println!("distance  fired    hits   flight  arrives           after the gel");
+        for (i, b) in w.blocks.iter().enumerate() {
+            let find = |k| w.event(BlockId(i), k);
+            let (Some(f), Some(h)) = (find(EventKind::Fired), find(EventKind::EnteredBlock)) else {
+                println!("{:5.0} m  missed", b.distance);
+                continue;
+            };
+            let end = match find(EventKind::LeftBlock) {
+                Some(e) => format!("leaves at {:.0} m/s", e.speed),
+                None => match find(EventKind::StoppedInBlock) {
+                    Some(e) => format!("stops at {:.0} cm", e.depth * 100.0),
+                    None => String::new(),
+                },
+            };
+            println!("{:5.0} m {:5.2} s {:6.3} s {:6.3} s {:4.0} m/s {:5.0} J   {end}",
+                b.distance, f.time, h.time, h.time - f.time, h.speed, h.energy);
+        }
+        println!("fingerprint {:016x}", w.fingerprint());
         return Ok(());
     }
     let number = |i: usize, default: f64| match args.get(i) {
@@ -42,7 +86,7 @@ fn main() -> Result<(), String> {
         None => Ok(default),
     };
     shoot(&mut w, number(0, 50.0)?, number(1, 0.25)?)?;
-    println!("AK-103 into {:.0} cm of ballistic gel\n", w.block.thickness * 100.0);
+    println!("AK-103 into {:.0} cm of ballistic gel\n", w.blocks[0].thickness * 100.0);
     for e in &w.events {
         let what = match e.kind {
             EventKind::Fired => "fired",
@@ -61,7 +105,7 @@ fn main() -> Result<(), String> {
         println!();
     }
     println!("\n depth  energy  widest cavity");
-    for (i, group) in w.block.slices.chunks(5).enumerate() {
+    for (i, group) in w.blocks[0].slices.chunks(5).enumerate() {
         let energy: f64 = group.iter().map(|s| s.energy).sum();
         let wide = group.iter().fold(0.0, |a: f64, s| a.max(s.widest)) * 200.0;
         let bar = "#".repeat((wide * 3.0) as usize);

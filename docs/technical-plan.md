@@ -34,6 +34,8 @@ Rust server, no graphics
 
 | What | How often |
 |---|---|
+| Bullet close to or inside a target | 1,000,000 per second, only for those few thousandths of a second |
+| Bullet flying far from its target | 1,000 per second |
 | Vehicle and ship movement | 60 to 120 per second |
 | People, combat | 20 per second |
 | Air, bleeding, heat, fire | 1 per second, faster if needed for stability |
@@ -41,6 +43,14 @@ Rust server, no graphics
 | Breakage, wounds | Only when something happens |
 
 Clients slide objects between the last two known positions, so movement looks smooth.
+
+## Bullets
+
+- Air slows a bullet and gravity pulls it down, so distance changes flight time and impact energy.
+- In a soft material a bullet slowly turns over. Flying sideways, it loses energy fast and tears a wide cavity.
+- How far it travels before turning depends on its wobble on arrival and on the material.
+- The energy a bullet loses is always the energy the material receives.
+- Bullets, weapons and materials are described in the `content` text files.
 
 ## Levels of detail
 

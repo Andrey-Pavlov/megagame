@@ -2,16 +2,21 @@
 # A line on the wire is the name, then the values in this order, with spaces between.
 # Lengths in metres, speeds in m/s, energy in joules, angles in radians, time in seconds.
 
+# pace: how many times slower than real time to play while a bullet is at a block.
+# Bullets far away always fly in real time.
+
 # From the screen to the simulation
-up new_block thickness
-up fire wobble
+up clear
+up add_block distance thickness
+up fire block wobble at_time
 up pace times_slower
 up pause on
 
 # From the simulation to the screen
-down block thickness slice_thickness muzzle_gap
-down clock time awake
-down bullet x y angle tilt speed energy flight
-down slice index centre radius cut widest energy
-down event kind time depth speed energy
+down clear
+down block id distance thickness slice_thickness height
+down clock time awake slow_motion
+down bullet block x y angle tilt speed energy flight
+down slice block index centre radius cut widest energy
+down event kind block time depth speed energy
 down problem text

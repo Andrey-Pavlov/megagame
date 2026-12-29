@@ -1,7 +1,9 @@
 extends Control
 ## Buttons and sliders. Sends commands; the simulation decides what happens.
 
-const SPEEDS := [250, 1000, 4000]
+const SPEEDS := [1, 250, 1000, 4000]
+const DISTANCES := [1000, 500, 250, 100, 10, 1]
+const ONE_SHOT_DISTANCE := 0.5
 
 @onready var link: Node = $Link
 @onready var view: Control = $View
@@ -9,6 +11,11 @@ const SPEEDS := [250, 1000, 4000]
 var _wobble: HSlider
 var _thickness: HSlider
 var _pause: Button
+var _six := true
+var _speed_buttons := {}
+var _mode_buttons: Array[Button] = []
+## Remembered for each view: [one shot, six distances].
+var _pace := [1000, 1]
 var _test := "--selftest" in OS.get_cmdline_user_args()
 
 
@@ -23,9 +30,12 @@ func _ready() -> void:
 
 
 func _on_connected() -> void:
-	if _test:
-		link.send("pace 250")
-	_fire()
+	# Start options for recording clips: "-- --slow" and "-- --one".
+	var options := OS.get_cmdline_user_args()
+	if "--slow" in options:
+		_pace[1] = 250
+	_mode_buttons[int("--one" not in options)].button_pressed = true
+	_show_mode("--one" not in options)
 
 
 func _on_failed(reason: String) -> void:
@@ -37,8 +47,13 @@ func _on_failed(reason: String) -> void:
 func _on_line(words: PackedStringArray) -> void:
 	view.receive(words)
 	if _test and words[0] == "event" and words[1] == "block_settled":
-		var ok: bool = view.exit_speed() > 0.0
-		_finish_test("bullet left the gel at %.0f m/s" % view.exit_speed(), 0 if ok else 1)
+		if not view.all_went_through():
+			_finish_test("a bullet did not go through", 1)
+		elif _six:
+			_pace[0] = 250
+			_show_mode(false)
+		else:
+			_finish_test("six distances and one shot, all bullets went through", 0)
 
 
 func _finish_test(text: String, code: int) -> void:
@@ -48,8 +63,23 @@ func _finish_test(text: String, code: int) -> void:
 
 func _fire() -> void:
 	_pause.button_pressed = false
-	link.send("new_block %.3f" % (_thickness.value / 100.0))
-	link.send("fire %.5f" % deg_to_rad(_wobble.value))
+	link.send("clear")
+	var distances := DISTANCES if _six else [ONE_SHOT_DISTANCE]
+	for i in distances.size():
+		link.send("add_block %.3f %.3f" % [distances[i], _thickness.value / 100.0])
+		link.send("fire %d %.5f %d" % [i, deg_to_rad(_wobble.value), i])
+
+
+func _show_mode(six: bool) -> void:
+	_six = six
+	_set_pace(_pace[int(six)])
+	_fire()
+
+
+func _set_pace(slower: int) -> void:
+	_pace[int(_six)] = slower
+	_speed_buttons[slower].button_pressed = true
+	link.send("pace %d" % slower)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -72,33 +102,51 @@ func _build_controls() -> void:
 	panel.offset_top = -92
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 28)
+	row.add_theme_constant_override("separation", 22)
 	panel.add_child(row)
 
-	var shoot := _button("Fire", 120)
+	var shoot := _button("Fire", 100)
 	shoot.pressed.connect(_fire)
 	row.add_child(shoot)
 
-	_pause = _button("Pause", 100)
+	_pause = _button("Pause", 90)
 	_pause.toggle_mode = true
 	_pause.toggled.connect(func(on: bool): link.send("pause %d" % int(on)))
 	row.add_child(_pause)
 
+	var modes := _choice(_column(row, "Test"))
+	var six := _toggle(modes, "Six distances", 124)
+	var one := _toggle(modes, "One shot", 88)
+	six.pressed.connect(_show_mode.bind(true))
+	one.pressed.connect(_show_mode.bind(false))
+	_mode_buttons = [one, six]
+
 	_wobble = _slider(row, "Wobble on arrival", 0.0, 4.0, 0.1, 0.2, "%.1f°")
 	_thickness = _slider(row, "Gel thickness", 10, 100, 5, 50, "%d cm")
 
-	var box := _column(row, "Slow motion")
-	var speeds := HBoxContainer.new()
-	var group := ButtonGroup.new()
-	for s in SPEEDS:
-		var b := _button("%d×" % s, 66)
-		b.custom_minimum_size.y = 34
-		b.toggle_mode = true
-		b.button_group = group
-		b.button_pressed = s == 1000
-		b.pressed.connect(func(): link.send("pace %d" % s))
-		speeds.add_child(b)
-	box.add_child(speeds)
+	var speeds := _choice(_column(row, "Slow motion at the gel"))
+	for slower in SPEEDS:
+		var b := _toggle(speeds, "Off" if slower == 1 else "%d×" % slower, 56)
+		b.pressed.connect(_set_pace.bind(slower))
+		_speed_buttons[slower] = b
+
+
+## A row of buttons of which one is always on.
+func _choice(box: Control) -> HBoxContainer:
+	var choice := HBoxContainer.new()
+	choice.set_meta("group", ButtonGroup.new())
+	box.add_child(choice)
+	return choice
+
+
+func _toggle(choice: Control, text: String, width: int) -> Button:
+	var b := _button(text, width)
+	b.custom_minimum_size.y = 34
+	b.add_theme_font_size_override("font_size", 16)
+	b.toggle_mode = true
+	b.button_group = choice.get_meta("group")
+	choice.add_child(b)
+	return b
 
 
 func _button(text: String, width: int) -> Button:
