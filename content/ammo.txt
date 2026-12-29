@@ -1,0 +1,11 @@
+# Bullets. Units: metres, kilograms.
+# drag_* is how much the bullet is slowed point first, sideways, base first.
+
+[7.62x39 steel core]
+mass = 0.0079
+diameter = 0.00792
+length = 0.0268
+turn_inertia = 0.00000036
+drag_nose = 0.11
+drag_side = 0.45
+drag_base = 0.6

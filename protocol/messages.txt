@@ -1,0 +1,17 @@
+# Every message between the simulation and the screen, one per line.
+# A line on the wire is the name, then the values in this order, with spaces between.
+# Lengths in metres, speeds in m/s, energy in joules, angles in radians, time in seconds.
+
+# From the screen to the simulation
+up new_block thickness
+up fire wobble
+up pace times_slower
+up pause on
+
+# From the simulation to the screen
+down block thickness slice_thickness muzzle_gap
+down clock time awake
+down bullet x y angle tilt speed energy flight
+down slice index centre radius cut widest energy
+down event kind time depth speed energy
+down problem text
