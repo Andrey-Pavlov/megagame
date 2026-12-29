@@ -1,0 +1,73 @@
+# Technical plan
+
+## Overview
+
+```
+Rust server, no graphics
+  rules <-> world state <-> network
+                 |
+   state and events down, commands up
+                 |
+     Godot client        Unreal client
+     now                 later, optional
+```
+
+- **Alone:** the game starts the Rust server invisibly on the player's own PC.
+- **With friends:** everyone connects to one shared Rust server.
+
+| Part | Technology |
+|---|---|
+| Simulation and server | Rust |
+| First client | Godot, GDScript, Compatibility renderer |
+| High-end client | Unreal, C++, only if the game is already fun |
+
+## Messages
+
+- Messages describe meaning, not graphics: `pipe 88 burst, room 4, pressure 40%`.
+- On joining, a client gets the layout it can see. After that it gets only changes.
+- Fine detail, such as every bolt, is sent only when a player opens a panel.
+- A client never receives what its character cannot see.
+- All messages are defined in one file, and the code for each language is generated from it.
+- Objects have an ID and fixed dimensions in the simulation. Each client has its own model for that ID.
+
+## Update speeds (starting values)
+
+| What | How often |
+|---|---|
+| Vehicle and ship movement | 60 to 120 per second |
+| People, combat | 20 per second |
+| Air, bleeding, heat, fire | 1 per second, faster if needed for stability |
+| Rust, healing, wear | Every few minutes, or when looked at |
+| Breakage, wounds | Only when something happens |
+
+Clients slide objects between the last two known positions, so movement looks smooth.
+
+## Levels of detail
+
+1. **Full detail:** all parts loaded, for example during a rebuild.
+2. **Summary:** a few values, a fault list and a usage log, for example while driving.
+3. **Asleep:** saved to disk. Elapsed time is worked out on return.
+
+- Parts are the truth. Summaries are always calculated from them.
+- Recalculate only what changed.
+- When parts are loaded again, the usage log is applied to them.
+
+## When the PC is too slow
+
+Cut in this order:
+1. Graphics
+2. Background work, which can wait a few seconds
+3. The number of people and objects in full detail
+4. Game speed, gradually, with an on-screen indicator
+
+Limit how many steps may be caught up per frame, and drop the rest.
+
+Collision slow motion is set by design and is the same for every player. It does not depend on PC speed.
+
+## Speed test
+
+A fixed test with 1,000 rooms and 10,000 parts, run after every change to the simulation. Record the results, so a slowdown is noticed at once.
+
+## Security
+
+Before opening a public server, an experienced developer must review it.
