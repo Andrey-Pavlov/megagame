@@ -61,6 +61,10 @@ up jump
 up trigger on
 up automatic on
 up teleport metres_from_car
+# The numbers follow the order in content/holds.txt.
+up gun number
+up load number
+up throw
 up slow times_slower
 up reset
 # From now on time only passes by this much for each such line. For recording films.
@@ -73,6 +77,8 @@ down stuff id name red green blue solidness
 # and how many a hole has laid bare, then all points, then all directions.
 down form id stuff old fresh points directions
 down solid id form name x y z
+# How a kind of bullet looks at each stage of flattening: length:radius pairs.
+down shape kind stage outline...
 down ready
 # A damaged solid gets its own shape, already in its place in the world.
 down mesh solid old fresh points directions
@@ -81,7 +87,7 @@ down gone solid
 # solids keep the place where they were built; x y z is the middle there. "pose"
 # says where that middle is now and how it has turned; asleep: it lies still.
 down loose body x y z
-down join body solid
+down join body solids...
 down pose body x y z qx qy qz qw asleep
 down drop body
 
@@ -89,12 +95,16 @@ down drop body
 down me x y z low speed cx cy cz sx sy sz bx by bz mx my mz reach kick_up kick_side
 down now time slower flying running engine_heat steam smoke
 # A bullet: middle, direction of the tip, speed, energy, fate (flying stuck gone).
-down round id x y z ax ay az speed energy fate
+# Pieces of a grenade are only told where they end.
+down round id x y z ax ay az speed energy fate kind stage
+# Which weapon, what is loaded, and whether its cutting beam is on.
+down holds number weapon round beam
 down trail bullet x y z speed
 down hit bullet solid ex ey ez lx ly lz nx ny nz before after stuck
 # free: how far a leak sprays before it hits something and runs down.
 # what: shot chips broke ground, size in cubic centimetres; struck (a bullet came
-# back and hit the player), size in joules; landed, size in kilograms.
+# back and hit the player), size in joules; landed, size in kilograms; burned (a
+# beam cuts here); blast, size in grams of explosive.
 down spot what stuff solid x y z wx wy wz size
 down leak id stuff x y z wx wy wz speed flow free
 down puddle id stuff x z radius

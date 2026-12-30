@@ -11,6 +11,8 @@ var _thud: AudioStreamWAV
 var _clang: AudioStreamWAV
 var _glass: AudioStreamWAV
 var _landed_at := 0
+var _boom: AudioStreamWAV
+var _hum: AudioStreamPlayer
 
 
 func _ready() -> void:
@@ -21,6 +23,14 @@ func _ready() -> void:
 	_shot = _noise(0.45, 11.0, 0.28, 95.0, 0.9)
 	_thud = _noise(0.14, 35.0, 0.10, 130.0, 0.6)
 	_clang = _noise(0.22, 22.0, 0.55, 1450.0, 0.55)
+	_boom = _noise(1.6, 3.2, 0.10, 48.0, 1.0)
+	_hum = AudioStreamPlayer.new()
+	var wave := _noise(0.5, 0.0, 0.5, 220.0, 0.35)
+	wave.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wave.loop_end = int(0.5 * RATE)
+	_hum.stream = wave
+	_hum.volume_db = -16.0
+	add_child(_hum)
 	_glass = _noise(0.5, 8.0, 0.95, 3900.0, 0.35)
 
 
@@ -53,6 +63,15 @@ func _play(s: AudioStream, volume: float, slower: float) -> void:
 
 func shot(slower: float) -> void:
 	_play(_shot, -7.0, slower)
+
+
+func blast(distance: float, slower: float) -> void:
+	_play(_boom, 2.0 - 9.0 * log(maxf(distance, 3.0) / 3.0) / log(10.0), slower)
+
+
+func beam(on: bool) -> void:
+	if _hum.playing != on:
+		_hum.playing = on
 
 
 func hit(stuff: String, distance: float, slower: float) -> void:

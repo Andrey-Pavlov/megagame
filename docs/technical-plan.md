@@ -72,7 +72,12 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Equal bricks share one shape. A brick only gets its own shape once it is damaged.
 - Tanks leak through the real holes, down to the height of the hole. Coolant on hot parts makes steam. An engine without coolant slowly overheats, smokes and stops.
 - Slow motion only changes how fast you watch. It never changes the result.
-- Not included in the street scene yet: walls that collapse (the crash scene has that), tyres that go flat, fire.
+- In the street scene everything is held by mortar, glue or bolts. What loses its hold becomes one loose body with real mass, up to half a house.
+- The laser is a cut, not damage points: a thin wedge between where the beam was and where it is now is taken out of every solid in the way.
+- Bullets have stages of flattening. Each stage is a real shape with its own weight; flight and tumbling follow from it.
+- Splinters and grenade fragments are ordinary bullets. Weak ones (under 14 joules) stop at the first solid, to save work.
+- When too much breaks in one picture (over 12 ms of work), game time runs slower for a moment. Steps never get bigger.
+- Not included in the street scene yet: tyres that go flat, fire.
 
 ## Thin metal and rooms (space ships)
 

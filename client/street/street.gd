@@ -33,7 +33,7 @@ var _now := {time = 0.0, slower = 1.0, flying = false, running = true, heat = 90
 var _tanks := {}
 var _bullets := {}
 var _latest := -1
-var _bullet_shape: Mesh
+var _shapes := {}          # kind and stage of flattening -> mesh
 var _last_hits: Array = []
 var _shot_energy := 0.0
 var _slow := false
@@ -51,6 +51,7 @@ var _place := 12
 var _quality := 0
 var _by_itself := true
 var _slow_for := 0.0
+var _holds := {gun = 0, name = "AK-103", round = "", beam = false}
 
 
 func _ready() -> void:
@@ -196,6 +197,11 @@ func _on_line(w: PackedStringArray) -> void:
 				heat = float(w[5]), steam = float(w[6]), smoke = float(w[7])}
 			effects.slower = _now.slower
 			effects.engine(_now.steam, _now.smoke)
+		"shape": _shapes[w[1] + w[2]] = Models.lathe(w.slice(3))
+		"holds":
+			_holds = {gun = int(w[1]), name = w[2].replace("_", " "), round = w[3].replace("_", " "), beam = w[4] == "1"}
+			person.hold(_holds.gun)
+			sounds.beam(_holds.beam)
 		"round": _on_round(w, at.call(2), at.call(5))
 		"trail": lines.point(int(w[1]), at.call(2), float(w[5]))
 		"hit":
@@ -217,15 +223,14 @@ func _on_line(w: PackedStringArray) -> void:
 
 func _on_round(w: PackedStringArray, at: Vector3, axis: Vector3) -> void:
 	var id := int(w[1])
+	if w[11] == "grenade_fragment" or w[11].ends_with("_splinter"):
+		return
 	if not _bullets.has(id):
 		var n := MeshInstance3D.new()
-		if _bullet_shape == null:
-			_bullet_shape = Models.bullet()
-		n.mesh = _bullet_shape
 		n.position = at
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(n)
-		_bullets[id] = {node = n}
+		_bullets[id] = {node = n, shape = ""}
 		_latest = id
 		_last_hits = []
 		_shot_energy = float(w[9])
@@ -236,6 +241,9 @@ func _on_round(w: PackedStringArray, at: Vector3, axis: Vector3) -> void:
 	b.at = at
 	b.speed = float(w[8])
 	b.fate = w[10]
+	if b.shape != w[11] + w[12]:
+		b.shape = w[11] + w[12]
+		b.node.mesh = _shapes.get(b.shape)
 	var up := Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT
 	var z := axis.cross(up).normalized()
 	b.node.basis = Basis(axis, z.cross(axis), z)
@@ -260,10 +268,18 @@ func _on_spot(w: PackedStringArray, at: Vector3, way: Vector3) -> void:
 				Vector3(0.35, 0.2, 0.05) if glass else Vector3(0.1, 0.03, 0.05))
 			if glass:
 				sounds.glass(_camera.global_position.distance_to(at), _now.slower)
+		"burned": effects.burned(at, way)
+		"blast":
+			var far := _camera.global_position.distance_to(at)
+			effects.blast(at, far)
+			sounds.blast(far, _now.slower)
+			if _me.feet.distance_to(at) < 5.0:
+				hud.hurt = 1.0
+				hud.hurt_text = "Too close: %.1f m from the blast" % _me.feet.distance_to(at)
 		"ground": effects.burst(at, way, size, colour)
 		"struck":
 			hud.hurt = 1.0
-			hud.hurt_text = "A bullet came back and hit you: %d J" % size
+			hud.hurt_text = "Hit by a piece that flew your way: %d J" % size
 			sounds.landed(60.0, 0.5, _now.slower)
 		"landed":
 			if size > 1.0:
@@ -302,6 +318,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_1: teleport(0)
 			KEY_2: teleport(1)
 			KEY_3: teleport(2)
+			KEY_4: gun(0)
+			KEY_5: gun(1)
+			KEY_6: gun(2)
+			KEY_B: load_other()
+			KEY_G: link.send("throw")
 			KEY_R: link.send("reset")
 			KEY_L:
 				_by_itself = false
@@ -340,6 +361,15 @@ func turn(yaw: float, pitch: float) -> void:
 
 func trigger(on: bool) -> void:
 	link.send("trigger %d" % int(on))
+
+
+func gun(n: int) -> void:
+	link.send("gun %d" % n)
+
+
+## The other kind of bullet for this weapon.
+func load_other() -> void:
+	link.send("load %d" % (0 if _holds.round.ends_with("hollow point") else 1))
 
 
 func automatic(on: bool) -> void:
@@ -413,6 +443,7 @@ func _process(delta: float) -> void:
 	person.pose(_shown.feet, _me.low, _me.speed, _shown.shoulder, _shown.barrel.normalized(), _shown.muzzle, delta / _now.slower)
 	spent.person = (Time.get_ticks_usec() - begun) / 1000.0
 	begun = Time.get_ticks_usec()
+	effects.beam(_holds.beam, _shown.muzzle, _shown.barrel.normalized())
 	for id in _bullets:
 		var b: Dictionary = _bullets[id]
 		if b.fate == "flying":
@@ -423,6 +454,9 @@ func _process(delta: float) -> void:
 		_camera.fov = 45.0
 		_camera.look_at_from_position(_script.eye, _script.at)
 		hud.aim = Vector2.ZERO
+	if effects.shake > 0.0:
+		var jolt: float = effects.shake * effects.shake * 0.05
+		_camera.rotation += Vector3(randf_range(-jolt, jolt), randf_range(-jolt, jolt), randf_range(-jolt, jolt))
 	lines.eye = _camera.global_position
 	_write()
 	spent.rest = (Time.get_ticks_usec() - begun) / 1000.0
@@ -460,8 +494,8 @@ func _place_camera(delta: float) -> void:
 
 func _write() -> void:
 	var engine := "idling" if _now.running else "stopped"
-	hud.info = "%d m from the car\nAK-103  %s   ammo ∞\nEngine %s, %d °C" % [
-		roundi(_me.feet.z), "automatic" if _automatic else "single shots", engine, roundi(_now.heat)]
+	hud.info = "%d m from the car\n%s  %s\nEngine %s, %d °C" % [
+		roundi(_me.feet.z), _holds.name.to_upper(), "beam without end" if _holds.round == "beam" else "%s, %s   ammo ∞" % [_holds.round, "automatic" if _automatic else "single shots"], engine, roundi(_now.heat)]
 	for t in _tanks:
 		hud.info += "\n%s %d%%" % [{"fuel": "Petrol", "cooling": "Coolant", "oil": "Oil"}.get(t, t), roundi(_tanks[t] * 100)]
 	if not _film:

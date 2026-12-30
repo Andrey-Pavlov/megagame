@@ -29,6 +29,11 @@ pub struct Stuff {
     pub cracks: usize,
     /// It breaks when it lands faster than this, in m/s. Zero: never.
     pub lands: f64,
+    /// Long sharp bits that fly off it (metres, outline) and how many per hit.
+    pub splinter: Vec<(f64, f64)>,
+    pub splinters: usize,
+    /// It tears along its longest side, like wood.
+    pub grain: bool,
     pub look: [f64; 4],
 }
 
@@ -51,6 +56,9 @@ pub fn read_stuff(text: &str) -> Result<Vec<Stuff>, String> {
                 bond: or_zero("bond")?,
                 bolt: if e.text("bolt").is_ok() { e.number("bolt")? } else { 4000.0 },
                 cracks: or_zero("cracks")? as usize,
+                splinter: if e.text("splinter").is_ok() { e.curve("splinter")? } else { vec![] },
+                splinters: or_zero("splinters")? as usize,
+                grain: e.text("grain") == Ok("yes"),
                 lands: or_zero("lands")?,
                 look,
                 name: e.name,
@@ -257,6 +265,12 @@ impl Scene {
 
     /// Solids still standing in their place whose box touches this one.
     pub fn in_box(&self, low: V3, high: V3, out: &mut Vec<u32>) {
+        self.in_box_of(low, high, None, out);
+    }
+
+    /// The same for the parts of a loose body. They are found where they were
+    /// built, so the box must be given there too.
+    pub fn in_box_of(&self, low: V3, high: V3, body: Option<usize>, out: &mut Vec<u32>) {
         let g = &self.grid;
         if g.cells.is_empty() || low.x > g.high.x || low.y > g.high.y || low.z > g.high.z
             || high.x < g.low.x || high.y < g.low.y || high.z < g.low.z
@@ -264,6 +278,7 @@ impl Scene {
             return;
         }
         let (a, b) = (g.place(low), g.place(high));
+        let begun = out.len();
         for x in a[0]..=b[0] {
             for y in a[1]..=b[1] {
                 for z in a[2]..=b[2] {
@@ -271,13 +286,43 @@ impl Scene {
                         let s = &self.solids[i as usize];
                         let apart = s.low.x > high.x || s.low.y > high.y || s.low.z > high.z
                             || s.high.x < low.x || s.high.y < low.y || s.high.z < low.z;
-                        if !apart && !s.gone && s.body.is_none() && s.liquid_of.is_none() && !out.contains(&i) {
+                        if !apart && !s.gone && s.body == body && s.liquid_of.is_none() {
                             out.push(i);
                         }
                     }
                 }
             }
         }
+        if a != b && out.len() > begun {
+            out[begun..].sort_unstable();
+            let mut keep = begun + 1;
+            for n in begun + 1..out.len() {
+                if out[n] != out[n - 1] {
+                    out[keep] = out[n];
+                    keep += 1;
+                }
+            }
+            out.truncate(keep);
+        }
+    }
+
+    /// Between which distances a line runs through the scene.
+    pub fn within_reach(&self, from: V3, way: V3, most: f64) -> Option<(f64, f64)> {
+        let (mut start, mut end) = (0.0f64, most);
+        for ((o, d), (l, h)) in from.array().into_iter().zip(way.array())
+            .zip(self.grid.low.array().into_iter().zip(self.grid.high.array()))
+        {
+            if d.abs() < 1e-12 {
+                if o < l || o > h {
+                    return None;
+                }
+                continue;
+            }
+            let (a, b) = ((l - o) / d, (h - o) / d);
+            start = start.max(a.min(b));
+            end = end.min(a.max(b));
+        }
+        (start < end).then_some((start, end))
     }
 
     pub fn covers(&self, p: V3) -> bool {
@@ -317,20 +362,7 @@ impl Scene {
             return None;
         }
         // Skip the empty stretch before the scene.
-        let (mut start, mut end) = (0.0f64, most);
-        for ((o, d), (l, h)) in from.array().into_iter().zip(way.array())
-            .zip(self.grid.low.array().into_iter().zip(self.grid.high.array()))
-        {
-            if d.abs() < 1e-12 {
-                if o < l || o > h {
-                    return None;
-                }
-                continue;
-            }
-            let (a, b) = ((l - o) / d, (h - o) / d);
-            start = start.max(a.min(b));
-            end = end.min(a.max(b));
-        }
+        let (start, end) = self.within_reach(from, way, most)?;
         let (mut near, step) = (vec![], CELL * 0.5);
         let mut t = start;
         while t < end {
@@ -372,6 +404,10 @@ impl Place for Scene {
     fn shape(&self, part: u32) -> (&[Piece], V3) {
         let id = SolidId(part as usize);
         (if self.solids[id.0].liquid_of.is_some() { &[] } else { self.pieces(id) }, self.solids[id.0].at)
+    }
+    fn parts_near(&self, body: usize, low: V3, high: V3, out: &mut Vec<u32>) -> bool {
+        self.in_box_of(low, high, Some(body), out);
+        true
     }
     fn around(&self, part: u32) -> (V3, V3) {
         self.bounds(SolidId(part as usize))

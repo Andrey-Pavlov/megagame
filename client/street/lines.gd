@@ -2,7 +2,7 @@ extends Node3D
 ## Debug lines: the path of each bullet coloured by speed, what it went through,
 ## and how much energy each layer took.
 
-const PATHS := 12
+const PATHS := 110
 const LABELS := 16
 const FASTEST := 720.0
 
@@ -56,7 +56,14 @@ func point(bullet: int, at: Vector3, speed: float) -> void:
 			var old: int = _order.pop_front()
 			_paths.erase(old)
 			_hits.erase(old)
-	_paths[bullet].append([at, speed])
+	var path: Array = _paths[bullet]
+	# A straight stretch needs only its two ends.
+	if path.size() > 1:
+		var a: Vector3 = path[-2][0]
+		var b: Vector3 = path[-1][0]
+		if a.distance_to(b) < 6.0 and (b - a).angle_to(at - b) < 0.004:
+			path.pop_back()
+	path.append([at, speed])
 	_stale = true
 
 
