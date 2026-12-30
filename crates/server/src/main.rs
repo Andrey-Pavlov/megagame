@@ -1,8 +1,9 @@
 //! The invisible simulation server. It listens only on this PC.
-//!   ship-sim <port> <content folder>
+//!   ship-sim <port> <content folder> [scene]
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod session;
+mod street_session;
 
 use session::Session;
 use sim::content::Content;
@@ -14,12 +15,33 @@ const FRAME: Duration = Duration::from_millis(16);
 const WAIT_FOR_CLIENT: Duration = Duration::from_secs(30);
 const LONGEST_LINE: usize = 1000;
 
-fn load(folder: &str) -> Result<Session, String> {
+/// A scene that can be played: takes commands, and reports what changed.
+pub trait Scene {
+    fn receive(&mut self, line: &str, out: &mut String);
+    fn advance(&mut self, seconds: f64, out: &mut String);
+}
+
+impl Scene for Session {
+    fn receive(&mut self, line: &str, out: &mut String) {
+        Session::receive(self, line, out)
+    }
+    fn advance(&mut self, seconds: f64, out: &mut String) {
+        Session::advance(self, seconds, out)
+    }
+}
+
+fn load(folder: &str, scene: &str) -> Result<Box<dyn Scene>, String> {
     let file = |n: &str| {
         let path = format!("{folder}/{n}.txt");
         std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))
     };
-    Session::new(Content::load(&file("materials")?, &file("ammo")?, &file("weapons")?)?)
+    if scene == "street" {
+        let names = street_session::FILES;
+        let texts = names.iter().map(|n| file(n)).collect::<Result<Vec<_>, _>>()?;
+        return Ok(Box::new(street_session::StreetSession::new(texts)?));
+    }
+    let content = Content::load(&file("materials")?, &file("ammo")?, &file("weapons")?)?;
+    Ok(Box::new(Session::new(content)?))
 }
 
 fn main() -> std::io::Result<()> {
@@ -43,7 +65,8 @@ fn main() -> std::io::Result<()> {
     };
     client.set_nodelay(true)?;
     client.set_nonblocking(false)?;
-    match load(folder) {
+    let scene = args.get(3).map_or("", String::as_str);
+    match load(folder, scene) {
         Ok(session) => serve(client, session),
         Err(problem) => {
             let mut client = client;
@@ -54,7 +77,7 @@ fn main() -> std::io::Result<()> {
 }
 
 /// Runs until the client goes away, then the whole program ends.
-fn serve(mut client: TcpStream, mut session: Session) -> std::io::Result<()> {
+fn serve(mut client: TcpStream, mut session: Box<dyn Scene>) -> std::io::Result<()> {
     let mut reader = client.try_clone()?;
     let (send, lines) = std::sync::mpsc::channel::<String>();
     std::thread::spawn(move || {
