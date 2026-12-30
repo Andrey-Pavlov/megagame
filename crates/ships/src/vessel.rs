@@ -814,6 +814,7 @@ impl Vessel {
         for t in &mut self.things {
             t.settle(&self.built.shell);
         }
+        self.move_pods(0.0);
     }
 
     pub fn velocity(&self) -> V3 {
