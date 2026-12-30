@@ -17,3 +17,6 @@ Godot: run `./dev.sh`, then open `client/`. Windows zip: `./package.sh`.
 Street scene with the AK: open `client/street/street.tscn` in Godot and run that scene (after `./dev.sh`).
 Its speed test: `cargo run --release --bin street_speed`. Its Windows zip: `./package_ak_demo.sh`.
 Check without a player: add `-- --selftest`. Film: `-- --film`. Pictures: `-- --stills` with a folder in STILLS.
+
+Sword that slices a car, in a text window: `cargo run --release --bin slice`, or `slice 100 90 0.3 0 0` (km/h, car angle, car position, blade tilt, blade height with 0 = upright). It ends with the speed test.
+In Godot without the menu: `-- --slice`. Recording: `--step --view=Blade --pace=10 --speed=100 --angle=90 --lying`. Self-test: `--selftest --step`.

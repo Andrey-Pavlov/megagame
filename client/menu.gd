@@ -3,6 +3,7 @@ extends Control
 
 const SCENES := {
 	"Car crash": "res://crash.tscn",
+	"Sword slices a car": "res://sword/slice.tscn",
 	"AK shooting demo": "res://street/street.tscn",
 	"Gel test": "res://main.tscn",
 }
@@ -14,6 +15,9 @@ func _ready() -> void:
 	var options := OS.get_cmdline_user_args()
 	if "--crash" in options:
 		_open.call_deferred(SCENES["Car crash"])
+		return
+	if "--slice" in options:
+		_open.call_deferred(SCENES["Sword slices a car"])
 		return
 	if not options.is_empty():
 		_open.call_deferred(SCENES["Gel test"])
