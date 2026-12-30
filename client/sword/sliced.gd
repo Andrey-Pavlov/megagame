@@ -41,7 +41,7 @@ func clear() -> void:
 	_groups.clear()
 
 
-func shape(group: int, clear_glass: int, points: PackedByteArray, ways: PackedByteArray, codes: PackedByteArray) -> void:
+func shape(group: int, clear_glass: int, points: PackedByteArray, codes: PackedByteArray, corners: PackedByteArray) -> void:
 	var key := group * 2 + clear_glass
 	if not _groups.has(key):
 		var node := MeshInstance3D.new()
@@ -57,8 +57,9 @@ func shape(group: int, clear_glass: int, points: PackedByteArray, ways: PackedBy
 	var data := []
 	data.resize(Mesh.ARRAY_MAX)
 	data[Mesh.ARRAY_VERTEX] = points.to_vector3_array()
-	data[Mesh.ARRAY_NORMAL] = ways.to_vector3_array()
 	data[Mesh.ARRAY_TEX_UV] = codes.to_vector2_array()
+	data[Mesh.ARRAY_INDEX] = corners.to_int32_array()
+	triangles += corners.size() / 12
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
 	mesh.custom_aabb = EVERYWHERE

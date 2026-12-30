@@ -76,14 +76,15 @@ impl Frame {
             if bar.snapped {
                 continue;
             }
-            let (a, b) = (self.joints[bar.a as usize], self.joints[bar.b as usize]);
+            let (a, b) = (&self.joints[bar.a as usize], &self.joints[bar.b as usize]);
             let line = b.at - a.at;
             let length = line.length().max(1e-6);
             let way = line * (1.0 / length);
             let kind = &self.kinds[bar.kind as usize];
-            let limit = kind.springs_back * bar.made * (1.0 + kind.hardens * bar.bent());
             let mut stretch = length - bar.rest;
-            if stretch.abs() > limit {
+            // Bending it more only makes it stronger, so this is the least it holds.
+            if stretch.abs() > kind.springs_back * bar.made && stretch.abs() > kind.springs_back * bar.made * (1.0 + kind.hardens * bar.bent()) {
+                let limit = kind.springs_back * bar.made * (1.0 + kind.hardens * bar.bent());
                 bar.rest += stretch - limit.copysign(stretch);
                 stretch = limit.copysign(stretch);
                 if bar.bent() > kind.snaps {
@@ -92,9 +93,9 @@ impl Frame {
                     continue;
                 }
             }
-            let pull = bar.force_per_metre * stretch + bar.damp * (b.speed - a.speed).dot(way);
-            self.joints[bar.a as usize].push += way * pull;
-            self.joints[bar.b as usize].push -= way * pull;
+            let pull = way * (bar.force_per_metre * stretch + bar.damp * (b.speed - a.speed).dot(way));
+            self.joints[bar.a as usize].push += pull;
+            self.joints[bar.b as usize].push -= pull;
         }
     }
 

@@ -166,8 +166,10 @@ func _on_line(w: PackedStringArray) -> void:
 		"slice_stuff":
 			_car.name_stuff(int(w[1]), w[2], Color(float(w[3]), float(w[4]), float(w[5]), float(w[6])))
 			_liquid.name_stuff(int(w[1]), Color(float(w[3]), float(w[4]), float(w[5]), float(w[6])))
-		"slice_liquid":
-			_liquid.show_all(_raw(w[1]).to_float32_array(), _raw(w[2]).to_float32_array())
+		"slice_drops":
+			_liquid.show_drops(_raw(w[1]).to_float32_array())
+		"slice_puddles":
+			_liquid.show_puddles(_raw(w[1]).to_float32_array())
 		"slice_clear":
 			_car.clear()
 		"slice_blade":
@@ -192,7 +194,7 @@ func _on_line(w: PackedStringArray) -> void:
 		"slice_clock":
 			_asked = false
 			_clock = {time = float(w[1]), running = w[2] == "1", slow = w[3] == "1", energy = float(w[4]), power = float(w[5]),
-				at = Vector3(float(w[6]), float(w[7]), float(w[8])), bent = float(w[9])}
+				at = Vector3(float(w[6]), float(w[7]), float(w[8])), bent = float(w[9]), keeps_up = float(w[10])}
 			if _test and _clock.time > 8.0:
 				_finish_test("the car was cut and ran for 8 seconds, %d pieces" % (_pieces.size() / 5), 0)
 		"problem":
@@ -249,7 +251,8 @@ func _process(delta: float) -> void:
 			link._process(0.0)
 	if _stale and not _clock.is_empty():
 		_stale = false
-		var lines := "%.2f s%s\ncutting took %d kJ" % [_clock.time, "     slow motion" if _clock.slow else "", roundi(_clock.energy / 1000)]
+		var behind := "" if _clock.keeps_up > 0.9 or _step else "     time runs at %d%%" % roundi(_clock.keeps_up * 100)
+		var lines := "%d fps%s\n%.2f s%s\ncutting took %d kJ" % [Engine.get_frames_per_second(), behind, _clock.time, "     slow motion" if _clock.slow else "", roundi(_clock.energy / 1000)]
 		var count := _pieces.size() / 5
 		for i in range(0, mini(_pieces.size(), 20 if count > 5 else 25), 5):
 			lines += "\n%4d kg    %3d km/h" % [roundi(_pieces[i]), roundi(_pieces[i + 4] * 3.6)]

@@ -48,35 +48,56 @@ pub fn find(l: &Lattice) -> Vec<Touch> {
         a.0.x > b.1.x || a.0.y > b.1.y || a.0.z > b.1.z || b.0.x > a.1.x || b.0.y > a.1.y || b.0.z > a.1.z
     };
     let mut found = vec![];
-    for (i, &b) in alive.iter().enumerate() {
-        let mut ready = None;
-        for (k, &a) in alive.iter().enumerate() {
-            if l.body[a as usize] == l.body[b as usize] || apart(&boxes[i], &boxes[k]) {
-                continue;
+    // Neighbours in a line along x, so that most pairs are never looked at.
+    let mut line: Vec<usize> = (0..alive.len()).collect();
+    line.sort_by(|a, b| boxes[*a].0.x.total_cmp(&boxes[*b].0.x).then(a.cmp(b)));
+    let mut pairs: Vec<Vec<usize>> = vec![vec![]; alive.len()];
+    for (n, &i) in line.iter().enumerate() {
+        for &k in line[n + 1..].iter().take_while(|k| boxes[**k].0.x <= boxes[i].1.x) {
+            if l.body[alive[i] as usize] != l.body[alive[k] as usize] && !apart(&boxes[i], &boxes[k]) {
+                pairs[i].push(k);
+                pairs[k].push(i);
             }
-            let (middle, back) = *ready.get_or_insert_with(|| {
-                let (middle, table) = l.stretch(b);
-                (middle, table.undo())
-            });
+        }
+    }
+    let mut ways: Vec<(V3, f64)> = vec![];
+    for (i, &b) in alive.iter().enumerate() {
+        if pairs[i].is_empty() {
+            continue;
+        }
+        pairs[i].sort_unstable();
+        let (middle, table) = l.stretch(b);
+        let back = table.undo();
+        let out_of = back.flipped();
+        for &k in &pairs[i] {
+            let a = alive[k];
             let cell = &l.cells[b as usize];
             let local = |p: V3| back.of(p - middle) + v3(0.5, 0.5, 0.5);
             let other = &l.cells[a as usize];
+            // The furthest a point can count as touching, in box lengths.
+            let near = v3(1.0 / cell.size.x, 1.0 / cell.size.y, 1.0 / cell.size.z) * ((SKIN + 0.005) * 1.5);
             let from = local(l.world(a, (other.low + other.high) * 0.5));
             for p in &other.touch {
                 let point = Spot { cell: a, share: shares(*p) };
-                let q = local(l.place(&point));
+                let at = l.place(&point);
+                // Outside the box around the other one: no need to look closer.
+                let (low, high) = &boxes[i];
+                if at.x < low.x || at.y < low.y || at.z < low.z || at.x > high.x || at.y > high.y || at.z > high.z {
+                    continue;
+                }
+                let q = local(at);
                 let mut best = (THROUGH + SKIN, None);
                 for (s, (low, high)) in cell.scraps.iter().zip(&cell.boxes) {
-                    let near = 0.3;
-                    if q.x < low.x - near || q.y < low.y - near || q.z < low.z - near || q.x > high.x + near || q.y > high.y + near || q.z > high.z + near {
+                    if q.x < low.x - near.x || q.y < low.y - near.y || q.z < low.z - near.z || q.x > high.x + near.x || q.y > high.y + near.y || q.z > high.z + near.z {
                         continue;
                     }
                     let centre = (*low + *high) * 0.5;
-                    let ways: Vec<(V3, f64)> = s.shape.faces.iter().map(|f| {
-                        let way = back.flipped().of(f.normal);
+                    ways.clear();
+                    ways.extend(s.shape.faces.iter().map(|f| {
+                        let way = out_of.of(f.normal);
                         let steep = way.length();
                         (way * (1.0 / steep), (f.limit - f.normal.dot(q)) / steep)
-                    }).collect();
+                    }));
                     for (f, (out, deep)) in s.shape.faces.iter().zip(&ways) {
                         // Only sides that face the other piece push it back, so
                         // nothing is pulled through a thin sheet.

@@ -45,7 +45,7 @@ func name_stuff(id: int, colour: Color) -> void:
 	_colours[id] = colour
 
 
-func show_all(drops: PackedFloat32Array, puddles: PackedFloat32Array) -> void:
+func show_drops(drops: PackedFloat32Array) -> void:
 	var count := mini(drops.size() / 8, MOST_DROPS)
 	_drops.visible_instance_count = count
 	for i in count:
@@ -59,7 +59,10 @@ func show_all(drops: PackedFloat32Array, puddles: PackedFloat32Array) -> void:
 		var thin := size * 0.6
 		_drops.set_instance_transform(i, Transform3D(Basis(side * thin, up * long, side.cross(up) * thin), Vector3(drops[n], drops[n + 1], drops[n + 2])))
 		_drops.set_instance_color(i, _colours.get(int(drops[n + 7]), Color.WHITE))
-	count = mini(puddles.size() / 4, MOST_PUDDLES)
+
+
+func show_puddles(puddles: PackedFloat32Array) -> void:
+	var count := mini(puddles.size() / 4, MOST_PUDDLES)
 	_puddles.visible_instance_count = count
 	for i in count:
 		var n := i * 4
