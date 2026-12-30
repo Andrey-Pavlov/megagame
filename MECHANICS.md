@@ -1,6 +1,6 @@
 # Reusable mechanics
 
-Building blocks that any game can use. Rule: nothing is deleted when a game stops using it.
+Building blocks that any game can use. Rule: nothing is deleted when a game stops using it. An automatic test fails when a mechanic in `crates/mechanics` is missing from this list.
 
 ## Simulation (`crates/mechanics`)
 
@@ -22,7 +22,6 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `datafile` | Reads content from text files and explains mistakes | parts, rooms, trucks, weapons | yes |
 | `fingerprint` | One number that shows two runs are identical | multiplayer checks, replays | yes |
 | `math` | Sine, angle and logarithm that are equal on every PC | everything | yes |
-| `carve` | Cuts any solid with any flat-sided tool, exactly (made by the car crash work) | laser, drill, explosions | yes |
 | `pierce` | Holes, dents, slivers along the grain of wood, torn metal, cracks in glass and craters that a fast body leaves; which parts still hang together; how much of a path runs through a solid | bullets, meteorites, shrapnel, laser | yes |
 | `blast` | Pressure wave, dents in thin metal and fragment speed of an explosion, from the weight of explosive and shell | mines, engines that blow up, meteorites | yes |
 | `haze` | Smoke, dust, steam and heat that hang in the air, rise, drift with the wind and pass through real openings | fires, engine rooms, sand storms, gas | yes |
@@ -101,3 +100,10 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `sliced.gd`, `bend.gdshaderinc` | Draws anything built with `lattice`; the graphics card does the bending | yes |
 | `liquid.gd` | Draws drops and puddles | yes |
 | `sword.gd` | Draws the blade exactly where the simulation cuts | yes |
+| `glass.gdshader` | Glass with reflections and a pattern of cracks | yes |
+
+Rules that still live inside the sword scene. Move them to `crates/mechanics` as soon as a second scene needs them:
+
+- **Glass by type**: a tempered window falls into crumbs, a windscreen with foil cracks and holds. It breaks by real strength and stiffness.
+- **Coming to rest**: pieces that stay in place cost no computing time, and wake up when something hits them.
+- **Material handbook**: `content/handbook.txt`, real properties with their sources. Any scene can read the file.
