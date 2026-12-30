@@ -60,6 +60,65 @@ impl Tie {
     }
 }
 
+/// Keeps a wheel upright in its holder, like the arms of a suspension: it goes
+/// up and down and rolls, but does not fall over. The wheel fills one box, with
+/// its axle along z.
+pub fn level(l: &mut Lattice, t: &Tie, dt: f64) {
+    if t.torn {
+        return;
+    }
+    let up = l.stretch(t.holder.cell).1.flipped().0[1].unit();
+    let (middle, table) = l.stretch(t.wheel.cell);
+    let across = table.flipped().0;
+    let axle = (across[2] - up * across[2].dot(up)).unit();
+    let radius = (across[0].length() + across[1].length()) / 4.0;
+    // The top and the bottom of the wheel, whichever part of it is there now.
+    let in_plane = (up - across[2].unit() * across[2].unit().dot(up)).unit();
+    let (wheel, holder) = (l.local(t.wheel.cell), l.local(t.holder.cell));
+    let ends = [1.0, -1.0].map(|way| {
+        let p = middle + in_plane * (radius * way);
+        (Spot { cell: t.wheel.cell, share: shares(wheel(p)) }, Spot { cell: t.holder.cell, share: shares(holder(p)) })
+    });
+    // How far the top is outside the bottom, and how fast that grows.
+    let off = in_plane.dot(axle) * 2.0 * radius;
+    let speed = |i: usize| (l.speed(&ends[i].0) - l.speed(&ends[i].1)).dot(axle);
+    let light: f64 = ends.iter().map(|(w, h)| l.lightness(w) + l.lightness(h)).sum();
+    let force = axle * ((off * 40.0 + speed(0) - speed(1)) * 0.15 / (light * dt));
+    // Opposite pairs at the same places: no push and no turn for the whole.
+    for ((w, h), f) in ends.iter().zip([-force, force]) {
+        l.push(w, f);
+        l.push(h, -f);
+    }
+}
+
+/// A stiff beam between the two wheels of one axle: they cannot lean towards or
+/// away from each other, whatever happens to the body above them.
+pub fn beam(l: &mut Lattice, a: &Tie, b: &Tie, dt: f64) {
+    if a.torn || b.torn {
+        return;
+    }
+    let line = (l.stretch(b.wheel.cell).0 - l.stretch(a.wheel.cell).0).unit();
+    // Top and bottom of each wheel, and how far the top is outside the bottom.
+    let end = |t: &Tie| {
+        let (middle, table) = l.stretch(t.wheel.cell);
+        let across = table.flipped().0;
+        let turn = across[2].unit();
+        let up = (V3::axis(1) - turn * turn.y).unit();
+        let radius = (across[0].length() + across[1].length()) / 4.0;
+        let local = l.local(t.wheel.cell);
+        let at = |way: f64| Spot { cell: t.wheel.cell, share: shares(local(middle + up * (radius * way))) };
+        let (top, low) = (at(1.0), at(-1.0));
+        let off = up.dot(line) * 2.0 * radius;
+        (off, (l.speed(&top) - l.speed(&low)).dot(line), top, low)
+    };
+    let (p, q) = (end(a), end(b));
+    let light: f64 = [&p.2, &p.3, &q.2, &q.3].iter().map(|s| l.lightness(s)).sum();
+    let force = line * (((p.0 - q.0) * 40.0 + p.1 - q.1) * 0.15 / (light * dt));
+    for (s, f) in [(&p.2, -force), (&p.3, force), (&q.2, force), (&q.3, -force)] {
+        l.push(s, f);
+    }
+}
+
 /// The lowest points of a round wheel that fills one box, axle along z, on both rims.
 pub fn lowest(l: &Lattice, cell: u32) -> [Spot; 2] {
     let (_, table) = l.stretch(cell);

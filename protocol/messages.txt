@@ -154,8 +154,13 @@ down tempo time pace limited cost touching
 
 # Puts the car in place and the blade in position, and waits.
 # angle 0 is nose first. lying 0: the blade stands upright. 1: it lies across the road.
-up slice_ready speed angle offset lean lying height
+# sharp 1 is a razor, 0 about as sharp as a steel bar.
+up slice_ready speed angle offset lean lying height sharp
 up slice_go
+# blade mode: time nearly stands still. A slash runs from the eye between two
+# points, given as nine numbers: eye, first point, second point.
+up slice_aim on
+up slice_slash ex ey ez ax ay az bx by bz
 
 down slice_stuff id name red green blue solidness
 # forget all shapes
@@ -169,6 +174,8 @@ down slice_shape group clear points_packed directions_packed codes_packed
 down slice_place rows packed
 # kind: touched divided glass axle stuck still. Places are where glass fell out.
 down slice_event kind time speed pieces places_packed
+# Drops as x y z, speed x y z, size, material. Puddles as x z radius material.
+down slice_liquid drops_packed puddles_packed
 # weight, x y z, speed of every separate piece, heaviest first
 down slice_pieces packed
 # energy the cut took so far (joule), power now (watt), and where
