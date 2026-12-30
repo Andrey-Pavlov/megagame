@@ -43,6 +43,10 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `minds` | Character, nerves and fright of people in danger: they think, freeze, follow others or run anywhere | crews, passengers, crowds, city people | yes |
 | `hindsight` | Keeps a copy of a game at every decision and plays it again with other choices, to show what would really have happened | reports after a mission, training, hints, computer players | yes |
 | `sensors` | Sensors that break by heat, blasts and holes: they go silent, stick at an old value or drift off | instruments of ships, cars, power stations, alarms | yes |
+| `ducts` | Ventilation that joins many rooms: air, smoke and heat go through it, and one hole can empty them all | ships, mines, tower blocks, submarines | yes |
+| `plug` | Plates, hardening foam and balloons in a hole; size, pressure, heat and care decide whether they hold | ships, submarines, pipes, dykes, tyres | yes |
+| `trained` | Jobs, training, experience and courage: who dares what, how fast and how well | crews, rescue teams, soldiers, workers | yes |
+| `steady` | Measures the spin of a body and picks the steering jets that brake it | space ships, satellites, drones | yes |
 | `strike` | Shells, rail shots, splinters and rocks that hit thin metal: they go through or stay, leave holes, explode behind a wall, and rocks break up | battles, meteorites, accidents, blasting | yes |
 | `stowed` | Solid objects that do not bend: stand on a floor, break loose from a knock, are dragged along and out by escaping air, bump into walls, and burst if they are sealed and the air around them is gone | cargo, furniture, machines, supply crates | yes |
 | `touch` | Two thin-walled things that press into each other, with friction | docking, trucks, wrecks | yes |

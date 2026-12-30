@@ -132,7 +132,21 @@ void fragment() {
 		}
 		// Small lit windows where people live and the power is on.
 		vec2 pane = fract(patch * vec2(2.0, 1.0)) - vec2(0.5, 0.58);
-		bool glass = kind.x > 5.5;
+		bool glass = kind.x > 5.5 && kind.x < 6.5;
+		if (kind.x > 6.5 && kind.x < 7.5) {
+			// Solar cells: dark blue with thin silver lines.
+			vec2 cell = abs(fract(patch * 4.0) - 0.5);
+			ALBEDO = max(cell.x, cell.y) > 0.46 ? vec3(0.5, 0.55, 0.62) : vec3(0.03, 0.06, 0.2);
+			ROUGHNESS = 0.2;
+		} else if (kind.x > 7.5) {
+			// Gold-coloured cloth.
+			ALBEDO = vec3(0.8, 0.52, 0.14) * (0.8 + 0.3 * noise(patch * 14.0));
+			METALLIC = 0.1;
+			ROUGHNESS = 0.9;
+		} else if (kind.y > 2.5) {
+			// Radiators: pale, with pipes.
+			ALBEDO = vec3(0.75, 0.77, 0.78) * (abs(fract(patch.x * 5.0) - 0.5) > 0.38 ? 0.55 : 1.0);
+		}
 		bool window = kind.y < 0.5 && !(kind.x > 3.5 && kind.x < 4.5) && home.y > -3.0 && home.y < 8.5 && abs(upright.y) < 0.6 && abs(pane.x) < 0.13 && abs(pane.y) < 0.09 && abs(home.z) > 5.0;
 		if (glass) {
 			ALBEDO = vec3(0.05, 0.08, 0.1);

@@ -4,7 +4,7 @@ extends VBoxContainer
 
 signal answer(call: int, which: int)
 
-const SHOWN := 6
+const SHOWN := 3
 
 ## What the sensors say, right or wrong. Six numbers per room.
 var sensed := PackedFloat32Array()
@@ -71,6 +71,8 @@ static func words(orders: PackedFloat32Array, names: Dictionary) -> String:
 			4: text = "abandon ship"
 			5: text = "open the door" if on else "shut the door"
 			6: text = "tell the pods to wait" if on else "let the pods go"
+			8: text = "%s the sprinklers in the %s" % ["start" if on else "stop", room]
+			9: text = "stop the ventilation" if on else "start the ventilation"
 			7: text = "send oxygen to the %s" % room if on else "stop the oxygen to the %s" % room
 		if not text in out:
 			out.append(text)

@@ -178,6 +178,8 @@ func tear(list: PackedFloat32Array) -> void:
 		var splinter := list[i + 20] < 0.9
 		if splinter:
 			colour = Color(0.72, 0.86, 0.9) if _looks[plate * 4] == glass else Color(0.86, 0.83, 0.76)
+		if _looks[plate * 4 + 1] == 3:
+			colour = [Color(0.75, 0.77, 0.78), Color(0.05, 0.1, 0.32), Color(0.8, 0.52, 0.14)][clampi(_looks[plate * 4] - 6, 0, 2)]
 		var to := _torn_total % DEBRIS * 20
 		_torn_total += 1
 		# Splinters are flat, torn metal is crumpled.

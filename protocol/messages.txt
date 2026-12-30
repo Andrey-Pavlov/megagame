@@ -161,7 +161,7 @@ up save_ship speed other_speed angle aim height fine
 up attack which level other_speed angle aim height fine game
 # what: 0 bulkhead, 1 doors of a room, 2 hatch to space of a room, 3 fuel valve. The same order again undoes it.
 # 4 sounds the alarm: everybody to the escape pods. 5 one door, 6 the pods of this bay wait until they
-# are full, 7 gas from the oxygen store into this room.
+# are full, 7 gas from the oxygen store into this room, 8 sprinklers in a room, 9 stops the ventilation.
 up order what which
 # An answer to a radio call: number of the call and of the answer.
 up answer call which
@@ -177,7 +177,7 @@ up tick seconds
 down begin what ships seconds_per_step
 # x y z and size count squares and decks, not metres
 down room ship id name kind tank x y z size_x size_y size_z
-# plates: four corner numbers each. looks: metal, part (0 hull 1 floor 2 wall), front room, back room (65535 is space)
+# plates: four corner numbers each. looks: metal, part (0 hull 1 floor 2 wall 3 wing), front room, back room (65535 is space)
 down hull ship plates looks homes
 # solid objects: what kinds there are, and where each one stood in the ship's own space
 down item kind name size_x size_y size_z red green blue
@@ -213,11 +213,11 @@ down bursts values
 down tell ship what room time value
 down ship ship air fuel water reactor_kelvin reactor_on engine_on pieces speed overboard
 # The game. rooms: per room people with air, people without (as the sensors say), and 1 sealed + 2 hatch open + 4 doors obey + 8 hatch obeys
-# + 16 a computer reaches it + 32 its doors are moving + 64 oxygen flows in. waiting: orders the computer is still working on.
+# + 16 a computer reaches it + 32 its doors are moving + 64 oxygen flows in + 128 sprinklers run. waiting: orders the computer is still working on.
 # outside: people in spacesuits outside. lockers: per suit locker its room and the suits left.
 # escaped: left in pods. aboard: sit in pods, gone or not. computers: per computer its room, works, seconds of battery.
 # bulkheads: per bulkhead square from the stern, shut (0.5 while moving), obeys.
-down controls ship waiting seconds_left with_air lost people valve_shut escaped aboard alarm outside lockers computers rooms bulkheads
+down controls ship waiting seconds_left with_air lost people valve_shut escaped aboard alarm outside lockers computers rooms bulkheads fans_off
 # What the sensors of the player's ship say, right or wrong. Per room: pressure, kelvin, megawatt of fire,
 # people with air, people without, 1 if there is no signal.
 down sensed values
@@ -227,7 +227,7 @@ down sensed values
 down call number ask room other says open answered answers
 # After the game. How people died, and what the crew did: lost their head, stupid things, holes covered,
 # fires put out, people carried to safety.
-down crew_story no_air blast burnt crushed sucked_out hit drowned shocked shaken crazy patched doused carried
+down crew_story no_air blast burnt crushed sucked_out hit drowned shocked shaken crazy patched doused carried plugs_gone doors_by_hand failed brave_lost
 # few, many: how many people it was really about.
 # Every decision: seconds after the hit, the call it answers ("own" is none), what was ordered (nothing: "-").
 down moment number seconds ask room few many given

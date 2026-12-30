@@ -4,15 +4,20 @@
 use super::*;
 use mechanics::crew::safety;
 use mechanics::minds::{Nature, Urge};
+use mechanics::plug::{Plug, Stuff};
+use mechanics::trained::Work;
 
 /// Something that somebody does for others or for the ship.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Help {
-    /// Puts a plate over a hole. Which hole, and seconds still to go.
-    Patch(u32, f64),
+    /// Closes a hole. Which hole, with what, seconds of work, and seconds still to go.
+    Patch(u32, Stuff, f64, f64),
+    /// Turns a door by hand. Which door, open or shut, and seconds still to go.
+    Crank(u32, bool, f64),
     /// Takes somebody along who has fainted. Who, and seconds to pick them up.
     Carry(u32, f64),
-    Douse,
+    /// Fights a fire. How much of it reaches the foot of the flames.
+    Douse(f64),
 }
 
 /// What the crew did, for the report.
@@ -24,10 +29,22 @@ pub struct Deeds {
     /// People who lost their head at some time, and stupid things they did.
     pub shaken: usize,
     pub crazy: usize,
+    /// Plugs that were blown out or burned, doors turned by hand, holes and fires and doors
+    /// that beat somebody, and people who died while they were at it.
+    pub blown: usize,
+    pub cranked: usize,
+    pub failed: usize,
+    pub brave_lost: usize,
 }
 
-/// Widest hole that one person can cover, half its width in metres.
-const COVERS: f64 = 0.2;
+/// Widest hole that anybody tries to close, half its width in metres.
+const COVERS: f64 = 0.45;
+/// Kilograms of fuel in a can of foam, and of gas without oxygen per second from an extinguisher.
+const FOAM_BURNS: f64 = 1.5;
+const SMOTHERS: f64 = 0.4;
+/// Seconds to turn a door by hand, and what a wet blanket does compared to an extinguisher.
+const CRANKS: f64 = 3.0;
+const BLANKET: f64 = 0.15;
 /// Seconds to pick somebody up, and how many times longer the way then takes.
 const PICKS_UP: f64 = 1.5;
 const LADEN: f64 = 2.0;
@@ -213,24 +230,53 @@ impl Vessel {
     }
 
     /// Finds or goes on with something useful. True when that takes this moment.
+    /// People only know what they see from where they stand, so it can go wrong.
     fn help(&mut self, n: usize, body: &mut Body, seconds: f64) -> bool {
         let here = self.things[body.thing as usize].room;
         let room = &self.rooms.rooms[here as usize];
-        let kind = self.minds[n].nature;
-        let able = body.state == State::Well && (body.suit || (room.breathable() && safety(room) > 0.5) || (room.burning && room.fire < DARES && room.heat < 340.0));
+        let (kind, stress, skill) = (self.minds[n].nature, self.minds[n].stress, self.skills[n]);
+        let danger = if room.burning { 0.2 + 0.6 * room.fire / DARES } else { 0.0 } + ((room.heat - 310.0) / 60.0).clamp(0.0, 1.0)
+            + if room.breathable() { 0.0 } else if body.suit { 0.1 } else { 0.7 };
+        let able = body.state == State::Well || (body.state == State::Gasping && skill.courage > 0.6);
         match self.helping[n] {
-            Some(Help::Patch(h, left)) => {
+            Some(Help::Patch(h, stuff, all, left)) => {
                 let plate = self.strike.holes[h as usize].plate;
                 if !able || !self.built.shell.plates[plate as usize].alive || !self.built.sides[plate as usize].contains(&here) {
                     self.helping[n] = None;
                 } else if left > seconds {
-                    self.helping[n] = Some(Help::Patch(h, left - seconds));
+                    self.helping[n] = Some(Help::Patch(h, stuff, all, left - seconds));
                     return true;
                 } else {
-                    self.patched.insert(h);
+                    let draw = self.minds[n].any(1000) as f64 / 1000.0;
+                    let plug = Plug { stuff, radius: self.strike.holes[h as usize].radius, care: skill.care(Work::Holes, stress, draw), age: all };
+                    self.patched.insert(h, plug);
                     self.deeds.patched += 1;
                     self.helping[n] = None;
-                    self.say(Kind::Patched, Some(here), 1.0);
+                    self.say(Kind::Patched, Some(here), 1.0 + stuff as u8 as f64);
+                    return true;
+                }
+            }
+            Some(Help::Crank(d, open, left)) => {
+                let door = self.built.doors[d as usize];
+                if !able || ![door.a, door.b].contains(&here) || self.shut[d as usize] != open || !self.built.shell.plates[door.plate as usize].alive {
+                    self.helping[n] = None;
+                } else if left > seconds {
+                    self.helping[n] = Some(Help::Crank(d, open, left - seconds));
+                    return true;
+                } else {
+                    self.helping[n] = None;
+                    if open && (self.rooms.pressure(door.a) - self.rooms.pressure(door.b)).abs() > BY_HAND {
+                        // The air pushes harder than anybody can.
+                        self.futile.insert((n as u32, d));
+                        self.deeds.failed += 1;
+                        self.say(Kind::DoorStuck, Some(here), 0.0);
+                    } else {
+                        self.shut[d as usize] = !open;
+                        self.ajar[d as usize] = open as u8 as f64;
+                        self.futile.insert((n as u32, d));
+                        self.deeds.cranked += 1;
+                        self.say(Kind::DoorByHand, Some(here), open as u8 as f64);
+                    }
                     return true;
                 }
             }
@@ -245,20 +291,27 @@ impl Vessel {
                     return false;
                 }
             }
-            Some(Help::Douse) => {
-                if able && room.burning {
-                    self.rooms.douse(here, EXTINGUISHER * seconds, seconds);
+            Some(Help::Douse(aim)) => {
+                if able && room.burning && skill.dares(Work::Fire, 0.7 * danger, stress) {
+                    let left = &mut self.agent[here as usize];
+                    let strength = if *left > 0.0 { *left -= seconds; aim } else { BLANKET * aim };
+                    if strength > BLANKET {
+                        self.rooms.rooms[here as usize].gas += SMOTHERS * seconds;
+                    }
+                    self.rooms.douse(here, strength * EXTINGUISHER * seconds, seconds);
                     if !self.rooms.rooms[here as usize].burning {
                         self.deeds.doused += 1;
                         self.helping[n] = None;
+                        self.say(Kind::Doused, Some(here), 0.0);
                     }
                     return true;
                 }
+                self.deeds.failed += room.burning as usize;
                 self.helping[n] = None;
             }
             None => {}
         }
-        if !matches!(kind, Nature::Calm | Nature::Helper) || body.state != State::Well {
+        if !able {
             return false;
         }
         let room = &self.rooms.rooms[here as usize];
@@ -269,12 +322,12 @@ impl Vessel {
                     && !self.helping.iter().any(|h| matches!(h, Some(Help::Carry(w, _)) if w == k))
             })
         };
-        if kind == Nature::Helper {
-            if let Some(who) = lies(here).filter(|_| safety(room) < 0.85) {
-                self.helping[n] = Some(Help::Carry(who, PICKS_UP));
+        if kind == Nature::Helper || skill.skill(Work::Aid) > 0.6 {
+            if let Some(who) = lies(here).filter(|_| safety(room) < 0.85 && skill.dares(Work::Aid, 0.5 * danger, stress)) {
+                self.helping[n] = Some(Help::Carry(who, skill.takes(Work::Aid, PICKS_UP, stress)));
                 return true;
             }
-            // Into the next room for somebody who lies there.
+            // Into the next room for somebody who lies there, even without air.
             let next = self.doors_of(here).filter(|(d, r)| self.ajar[*d] > 0.3 && !self.rooms.rooms[*r as usize].burning).map(|d| d.1).find(|r| lies(*r).is_some());
             if let (Some(next), true) = (next, room.breathable()) {
                 if body.goes(DASH, seconds) {
@@ -283,25 +336,96 @@ impl Vessel {
                 return true;
             }
         }
-        if !able || body.called {
+        // Behind a shut door without air, or in a fire: out, whatever is behind it.
+        let bad = |r: u32| { let q = &self.rooms.rooms[r as usize]; q.burning || !q.breathable() };
+        let crank = |open: bool| Help::Crank(0, open, skill.takes(Work::Doors, CRANKS, stress));
+        let doors: Vec<(usize, u32)> = self.doors_of(here).filter(|(d, r)| {
+            !self.kinds[*r as usize].is_tank() && !self.futile.contains(&(n as u32, *d as u32))
+                && !self.helping.iter().any(|h| matches!(h, Some(Help::Crank(x, ..)) if *x == *d as u32))
+        }).collect();
+        let mut wish = None;
+        if bad(here) && !body.suit {
+            let free = self.doors_of(here).any(|(d, r)| self.ajar[d] > 0.3 && !bad(r));
+            wish = doors.iter().find(|(d, _)| !free && self.shut[*d]).map(|(d, _)| (*d, crank(true)));
+        } else if !bad(here) && !body.called {
+            for (d, r) in &doors {
+                let inside = self.crew.iter().filter(|b| matches!(b.state, State::Well | State::Gasping | State::Fainted) && self.things[b.thing as usize].room == *r).count();
+                if !bad(*r) {
+                    continue;
+                }
+                if self.shut[*d] && inside > 0 && kind == Nature::Helper && skill.dares(Work::Doors, 0.6, stress) {
+                    // They knock on the door: let them out.
+                    wish = Some((*d, crank(true)));
+                } else if !self.shut[*d] && self.ajar[*d] > 0.3 && !self.obeys[here as usize] && !self.obeys[*r as usize]
+                    && (inside == 0 || kind != Nature::Helper) && skill.dares(Work::Doors, 0.2, stress) {
+                    // No computer shuts it, so somebody has to, whoever is behind it.
+                    wish = Some((*d, crank(false)));
+                }
+            }
+        }
+        if let Some((d, Help::Crank(_, open, left))) = wish {
+            self.helping[n] = Some(Help::Crank(d as u32, open, left));
+            return true;
+        }
+        if body.called && skill.courage < 0.85 {
             return false;
         }
         if room.burning {
-            self.helping[n] = Some(Help::Douse);
+            if !skill.dares(Work::Fire, danger, stress) {
+                return false;
+            }
+            let aims = skill.aims(self.minds[n].any(1000) as f64 / 1000.0);
+            self.helping[n] = Some(Help::Douse(if aims { 0.6 + 0.4 * skill.skill(Work::Fire) } else { 0.25 }));
             return true;
         }
-        let busy = |h: u32| self.helping.iter().any(|o| matches!(o, Some(Help::Patch(x, _)) if *x == h));
+        let busy = |h: u32| self.helping.iter().any(|o| matches!(o, Some(Help::Patch(x, ..)) if *x == h));
         let hole = (0..self.strike.holes.len() as u32).filter(|h| {
             let hole = &self.strike.holes[*h as usize];
             let sides = self.built.sides[hole.plate as usize];
             hole.radius > 0.008 && hole.radius < COVERS && sides.contains(&here) && sides.contains(&OUTSIDE)
-                && self.built.shell.plates[hole.plate as usize].alive && !self.patched.contains(h) && !busy(*h)
+                && self.built.shell.plates[hole.plate as usize].alive && !self.patched.contains_key(h) && !busy(*h)
         }).max_by(|a, b| self.strike.holes[*a as usize].radius.total_cmp(&self.strike.holes[*b as usize].radius).then(b.cmp(a)));
-        if let Some(h) = hole {
-            self.helping[n] = Some(Help::Patch(h, self.timing.patch));
-            return true;
+        let Some(h) = hole else { return false };
+        let radius = self.strike.holes[h as usize].radius;
+        // The stream of air by a big hole is dangerous by itself.
+        if !skill.dares(Work::Holes, danger + radius, stress) {
+            return false;
         }
-        false
+        // Who has learned it knows what fits. Others take what they find first.
+        let knows = self.minds[n].any(1000) as f64 / 1000.0 < 0.2 + skill.skill(Work::Holes);
+        let first = self.minds[n].any(3);
+        let kit = &mut self.kits[here as usize];
+        let stuff = match if knows { if radius < 0.08 { 1 } else { 2 } } else { first } {
+            1 if kit[0] > 0 => { kit[0] -= 1; Stuff::Foam }
+            2 if kit[1] > 0 => { kit[1] -= 1; Stuff::Balloon }
+            _ => Stuff::Plate,
+        };
+        let work = skill.takes(Work::Holes, Plug::takes(stuff, self.timing.patch), stress);
+        self.helping[n] = Some(Help::Patch(h, stuff, work, work));
+        true
+    }
+
+    /// Plugs give way when the pressure or the heat is too much for them. Foam burns.
+    pub(super) fn hold_plugs(&mut self, seconds: f64) {
+        let mut gone = vec![];
+        for (h, plug) in &mut self.patched {
+            plug.age += seconds;
+            let sides = self.built.sides[self.strike.holes[*h as usize].plate as usize];
+            let Some(room) = sides.into_iter().find(|r| *r != OUTSIDE) else { continue };
+            let push = (self.rooms.pressure(sides[0]) - self.rooms.pressure(sides[1])).abs();
+            if !plug.holds(push, self.rooms.rooms[room as usize].heat) {
+                gone.push((*h, plug.stuff, room));
+            }
+        }
+        for (h, stuff, room) in gone {
+            self.patched.remove(&h);
+            self.deeds.blown += 1;
+            let r = &mut self.rooms.rooms[room as usize];
+            if stuff == Stuff::Foam && r.heat > 480.0 {
+                r.fuel += FOAM_BURNS;
+            }
+            self.say(Kind::PlugGone, Some(room), 1.0 + stuff as u8 as f64);
+        }
     }
 
     /// How many people are on their way to the pods in this bay.
@@ -337,6 +461,7 @@ impl Vessel {
             self.hear();
         }
         self.frighten(seconds);
+        self.hold_plugs(seconds);
         self.shocks(seconds);
         let ways = self.quickest();
         for n in 0..self.crew.len() {
@@ -356,6 +481,7 @@ impl Vessel {
                 }
             }
             if body.lost() {
+                self.deeds.brave_lost += self.helping[n].is_some() as usize;
                 self.helping[n] = None;
                 self.say(Kind::PersonLost, if t.room == OUTSIDE { None } else { Some(t.room) }, 1.0);
             }

@@ -21,6 +21,11 @@ const OXYGEN_PER_FUEL: f64 = 3.4;
 const SMOTHERS: f64 = 0.10;
 /// Fuel in gas hotter than this catches fire by itself, in kelvin.
 const SELF_LIGHTS: f64 = 520.0;
+/// Share of a pool that a spark lights, and seconds in which the flames grow by 1/e
+/// and in which somebody strong enough beats them back as much. Estimates.
+const SMALL: f64 = 0.02;
+const SPREADS: f64 = 1.0;
+const BEATS: f64 = 0.7;
 /// Thinner than this and nothing burns, kg per cubic metre of oxygen.
 const TOO_THIN: f64 = 0.04;
 
@@ -39,6 +44,8 @@ pub struct Room {
     pub mist: f64,
     pub water: f64,
     pub burning: bool,
+    /// Share of the spilled fuel that is in flames. It starts small and spreads.
+    pub flames: f64,
     /// Heat from the fire now, in watt.
     pub fire: f64,
 }
@@ -53,7 +60,7 @@ impl Room {
         let gas = pressure * volume / (R * 293.0);
         Room {
             volume, built: volume, gas, oxygen: gas * share, smoke: 0.0, heat: 293.0,
-            fuel: 0.0, mist: 0.0, water: 0.0, burning: false, fire: 0.0,
+            fuel: 0.0, mist: 0.0, water: 0.0, burning: false, flames: 0.0, fire: 0.0,
         }
     }
 
@@ -242,6 +249,7 @@ impl Rooms {
     pub fn douse(&mut self, room: u32, heat: f64, dt: f64) {
         let r = &mut self.rooms[room as usize];
         r.heat = (r.heat - heat / (WARMS * r.gas.max(1.0))).max(293.0f64.min(r.heat));
+        r.flames *= 1.0 - (heat / (r.fire * dt).max(1e-9)).min(1.0) * (dt / BEATS).min(1.0);
         if r.fire * dt < heat && r.heat < SELF_LIGHTS {
             r.burning = false;
         }
@@ -278,10 +286,13 @@ fn burn(r: &mut Room, dt: f64) {
     r.fire = 0.0;
     r.burning = (r.burning || r.heat > SELF_LIGHTS) && can_burn(r);
     if !r.burning {
+        r.flames = 0.0;
         return;
     }
+    // Flames run over the pool; where everything is hot it burns all over.
+    r.flames = if r.heat > SELF_LIGHTS { 1.0 } else { (r.flames.max(SMALL) * (1.0 + dt / SPREADS)).min(1.0) };
     // Half a square metre of pool per cubic metre of fuel-wet room is on fire.
-    let pool = (0.05 * dt * r.built.min(400.0) / 6.0).min(r.fuel);
+    let pool = (0.05 * r.flames * dt * r.built.min(400.0) / 6.0).min(r.fuel);
     let cloud = r.mist * dt / 0.15;
     let most = 0.3 * r.oxygen / OXYGEN_PER_FUEL;
     let shrink = (most / (pool + cloud).max(1e-12)).min(1.0);
@@ -336,7 +347,8 @@ mod tests {
     }
 
     /// Oxygen from a store fills an empty room up to normal pressure and no
-    /// further, and none gets lost. People can put out a small fire, not a big one.
+    /// further, and none gets lost. People can put out a small fire, and any fire in
+    /// its first moments, but not a big one that has burned for a few seconds.
     #[test]
     fn stores_and_extinguishers_work() {
         let mut r = rooms(vec![Room::with_gas(200.0, 6.0 * NORMAL, 1.0), Room::with_gas(100.0, 0.1 * NORMAL, 0.23)]);
@@ -344,15 +356,16 @@ mod tests {
         (0..5000).for_each(|_| { r.pipe(0, 1, 0.015, NORMAL, DT); });
         assert!((r.pressure(1) / NORMAL - 1.0).abs() < 0.05 && r.rooms[1].oxygen_share() > 0.8, "{} {}", r.pressure(1), r.rooms[1].heat);
         assert!((r.total()[0] - before).abs() < 1e-6 * before);
-        for (fuel, out) in [(0.3, true), (300.0, false)] {
+        for (fuel, late, out) in [(0.3, 0, true), (300.0, 0, true), (300.0, 750, false)] {
             let mut r = rooms(vec![Room::with_gas(300.0, NORMAL, 0.23)]);
             r.rooms[0].fuel = fuel;
             r.spark(0);
+            (0..late).for_each(|_| r.step(DT));
             for _ in 0..200 {
                 r.step(DT);
                 r.douse(0, 4e6 * DT, DT);
             }
-            assert_eq!(!r.rooms[0].burning, out, "{fuel}");
+            assert_eq!(!r.rooms[0].burning, out, "{fuel} {late}");
         }
     }
 

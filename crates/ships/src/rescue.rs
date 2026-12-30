@@ -31,10 +31,14 @@ pub enum Order {
     Hold(u32),
     /// Lets gas from the oxygen stores into a room, or stops it.
     Air(u32),
+    /// Sprinklers in a room.
+    Water(u32),
+    /// Stops the ventilation of the whole ship, or starts it again.
+    Fans,
 }
 
 /// An order together with what it should become: true is shut for doors and
-/// bulkheads and the fuel valve, open for hatches and for a single door, on for the rest.
+/// bulkheads and the fuel valve, open for hatches and for a single door, stopped for the ventilation, on for the rest.
 pub type Wish = (Order, bool);
 
 #[derive(Clone, Debug)]
@@ -100,6 +104,8 @@ impl Rescue {
             Order::FuelValve => s.rooms_of("fuel").any(ok),
             Order::Abandon => !s.alarm && s.obeys.contains(&true),
             Order::Door(d) => s.built.doors.get(d as usize).is_some_and(|b| s.built.shell.plates[b.plate as usize].alive && (ok(b.a) || ok(b.b))),
+            Order::Water(r) => ok(r) && !s.kinds[r as usize].is_tank(),
+            Order::Fans => s.obeys.contains(&true),
             Order::Hold(r) => ok(r) && s.kinds[r as usize].kind == "pods",
             Order::Air(r) => ok(r) && !s.kinds[r as usize].is_tank() && (s.airing[r as usize] || s.store().is_some()),
         }
@@ -117,6 +123,8 @@ impl Rescue {
             Order::Door(d) => (d as usize) < s.built.doors.len() && !s.shut_now(d as usize),
             Order::Hold(r) => s.holding.get(r as usize) == Some(&true),
             Order::Air(r) => s.airing.get(r as usize) == Some(&true),
+            Order::Water(r) => s.sprinklers.get(r as usize) == Some(&true),
+            Order::Fans => !s.fans,
         };
         let coming = self.waiting.iter().filter(|w| w.0 == order).last().map(|w| w.1);
         (order, !coming.unwrap_or(now))
@@ -153,6 +161,8 @@ impl Rescue {
             Order::Door(d) => s.set_door(d as usize, !on),
             Order::Hold(r) => s.holding[r as usize] = on,
             Order::Air(r) => s.airing[r as usize] = on,
+            Order::Water(r) => s.sprinklers[r as usize] = on,
+            Order::Fans => s.fans = !on,
         }
     }
 
@@ -182,6 +192,10 @@ impl Rescue {
         }
         if s.fuel_leaks() && !s.valves_shut && self.can(world, Order::FuelValve) {
             return Some(Order::FuelValve);
+        }
+        // Through the ducts one hole empties every room.
+        if s.fans && self.can(world, Order::Fans) && (0..s.kinds.len()).any(|r| !s.kinds[r].is_tank() && s.rooms.openings.iter().any(|o| o.b == OUTSIDE && o.a as usize == r && o.area > 0.05)) {
+            return Some(Order::Fans);
         }
         // It reads the same sensors as the player, and believes them.
         let seen = |r: usize| s.sensors[r].shown;
@@ -214,6 +228,7 @@ impl Rescue {
             let options = [
                 (bad * next * (1.0 - 0.08 * crew).max(0.1), Order::Doors(r), !s.sealed(r)),
                 (if burning && seen(r as usize)[0] > 1.3 && crew < 2.0 { 900.0 } else { 0.0 }, Order::Hatch(r), !s.hatches[r as usize]),
+                (if burning { 700.0 } else { 0.0 }, Order::Water(r), !s.sprinklers[r as usize]),
             ];
             for (worth, order, new) in options {
                 if new && worth > best.map_or(1.0, |b| b.0) && self.can(world, order) {

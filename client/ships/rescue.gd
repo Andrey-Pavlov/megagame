@@ -8,6 +8,7 @@ const BULKHEAD := 0
 const DOORS := 1
 const HATCH := 2
 const AIR := 7
+const WATER := 8
 const REFUSED := Color("6b7680")
 
 ## Per room: people with air, people without, flags. Per bulkhead: square, shut, obeys.
@@ -136,6 +137,10 @@ func _draw() -> void:
 			draw_rect(box.grow(-1), Color("ff4fd8"), false, 2)
 		if flags & 64:
 			draw_rect(box.grow(-3), Color("49b8ff"), false, 2)
+		if flags & 128:
+			for x in range(int(box.position.x) + 5, int(box.end.x) - 2, 9):
+				for y in range(int(box.position.y) + 5, int(box.end.y) - 4, 8):
+					draw_line(Vector2(x, y), Vector2(x - 2, y + 4), Color("8fe0ff"), 1.5)
 		if dark(r):
 			for x in range(int(box.position.x) + 4, int(box.end.x), 8):
 				draw_line(Vector2(x, box.position.y), Vector2(x - 3, box.end.y), Color(0, 0, 0, 0.55), 1)
@@ -150,7 +155,7 @@ func _draw() -> void:
 		if ship.kinds[r] == "pods":
 			_mark(r, "P", Color("ff9a50"))
 	for n in lockers.size() / 2:
-		if lockers[n * 2 + 1] > 0.0:
+		if lockers[n * 2 + 1] > 0.0 and ship.boxes.has(int(lockers[n * 2])):
 			_mark(int(lockers[n * 2]), "S", Color.WHITE)
 	for n in computers.size() / 3:
 		_mark(int(computers[n * 3]), "C", Color("4dffb0") if computers[n * 3 + 1] > 0.5 else Color("ff3030"))
@@ -191,4 +196,6 @@ func _hint() -> String:
 		return text + ("   click to %s its hatch to space" % ("shut" if flags & 2 else "open") if flags & 10 else "   no hatch can open now")
 	if t[0] == AIR:
 		return text + ("   oxygen flows in, click to stop" if flags & 64 else "   click to let in oxygen: air for people, and food for a fire")
+	if t[0] == WATER:
+		return text + ("   sprinklers run, click to stop" if flags & 128 else "   click for sprinklers: they put out fire, but water carries current")
 	return text + ("   click to %s its doors" % ("open" if flags & 1 else "shut") if flags & 5 else "   no doors can shut now")
