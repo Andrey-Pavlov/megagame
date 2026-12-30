@@ -2,10 +2,18 @@
 //! ship or truck. MECHANICS.md lists them in plain words. Nothing is deleted
 //! when a game stops using it.
 
+pub mod bend;
+pub mod breakable;
+pub mod build;
+pub mod carve;
 pub mod cavity;
+pub mod cells;
 pub mod datafile;
 pub mod fingerprint;
 pub mod flight;
+pub mod hull;
 pub mod math;
 pub mod solid;
+pub mod space;
+pub mod stress;
 pub mod tumble_simple;

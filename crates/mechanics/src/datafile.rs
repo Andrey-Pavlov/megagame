@@ -15,6 +15,11 @@ impl Entry {
             .ok_or(format!("[{}] has no '{key}'", self.name))
     }
 
+    /// Every value of a key that may appear more than once, in file order.
+    pub fn all<'a>(&'a self, key: &'a str) -> impl Iterator<Item = &'a str> {
+        self.values.iter().filter(move |(k, _)| k == key).map(|(_, v)| v.as_str())
+    }
+
     /// Every number in the content files is zero or more.
     pub fn number(&self, key: &str) -> Result<f64, String> {
         match self.text(key)?.parse::<f64>() {
