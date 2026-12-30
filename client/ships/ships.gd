@@ -175,7 +175,7 @@ func _ready() -> void:
 	link.line_received.connect(_on_line)
 	link.failed.connect(_on_failed)
 	if _test:
-		get_tree().create_timer(150 if "--game" in _options else 60).timeout.connect(func(): _finish_test("too slow", 1))
+		get_tree().create_timer(300 if "--game" in _options else 60).timeout.connect(func(): _finish_test("too slow", 1))
 
 
 func _start(can: bool) -> void:

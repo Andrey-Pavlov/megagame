@@ -557,7 +557,7 @@ mod tests {
             s.advance(0.03, &mut out);
         }
         // The game, with the built-in adviser as the player.
-        for line in ["adviser 1", "save_ship 60 15 1.57 0.6 1.5 1", "attack 4 0 0 1.57 0.1 0 1 1", "order 1 9", "order 3 0"] {
+        for line in ["adviser 1", "save_ship 60 15 1.57 0.6 1.5 1", "attack 3 0 0 1.57 -0.45 0 1 1", "order 1 9", "order 3 0"] {
             s.receive(line, &mut out);
         }
         for _ in 0..30000 {
