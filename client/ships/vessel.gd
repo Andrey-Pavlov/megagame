@@ -3,6 +3,8 @@ extends Node3D
 ## pictures; nothing here goes through them one by one.
 
 const WIDTH := 256
+## Older pieces of debris make room for new ones.
+const DEBRIS := 2048
 
 var names := {}
 var kinds := {}
@@ -13,6 +15,8 @@ var state := {}
 var streams := PackedFloat32Array()
 var middle := Vector3.ZERO
 var bow := Vector3.ZERO
+## Number of the metal that is glass.
+var glass := 6
 
 var _material := ShaderMaterial.new()
 var _corner_list := PackedFloat32Array()
@@ -22,7 +26,13 @@ var _old: ImageTexture
 var _count := 0
 var _rooms: ImageTexture
 var _corners: ImageTexture
-var _torn: Array[Dictionary] = []
+## Five times four numbers for each torn piece; see debris.gdshader.
+var _torn := PackedFloat32Array()
+var _torn_total := 0
+var _torn_changed := false
+var _torn_picture: ImageTexture
+var _debris_material := ShaderMaterial.new()
+var things: MultiMeshInstance3D = preload("res://ships/things.gd").new()
 var _debris := MultiMeshInstance3D.new()
 var _homes := PackedVector3Array()
 var _looks := PackedInt32Array()
@@ -36,19 +46,20 @@ func setup(paint: Color, stripe: Color, can: bool) -> void:
 	_material.set_shader_parameter("can", can)
 	var many := MultiMesh.new()
 	many.transform_format = MultiMesh.TRANSFORM_3D
-	many.use_colors = true
 	many.mesh = _shard()
-	many.instance_count = 1024
+	many.instance_count = DEBRIS
 	many.visible_instance_count = 0
+	var plain := PackedFloat32Array()
+	for i in DEBRIS:
+		plain.append_array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0])
+	many.buffer = plain
 	_debris.multimesh = many
 	_debris.custom_aabb = AABB(Vector3.ONE * -2000, Vector3.ONE * 4000)
-	var metal := StandardMaterial3D.new()
-	metal.vertex_color_use_as_albedo = true
-	metal.cull_mode = BaseMaterial3D.CULL_DISABLED
-	metal.metallic = 0.4
-	metal.roughness = 0.5
-	_debris.material_override = metal
+	_debris_material.shader = preload("res://ships/debris.gdshader")
+	_debris.material_override = _debris_material
+	_torn.resize(DEBRIS * 20)
 	add_child(_debris)
+	add_child(things)
 
 
 ## A crumpled square of one by one.
@@ -145,7 +156,8 @@ func split(list: PackedInt32Array) -> void:
 
 
 func tear(list: PackedFloat32Array) -> void:
-	for i in range(0, list.size(), 20):
+	var paint: Color = _material.get_shader_parameter("paint")
+	for i in range(0, list.size(), 21):
 		var plate := int(list[i])
 		_corner_list[plate * 4] = -1.0
 		var p: Array[Vector3] = []
@@ -153,15 +165,19 @@ func tear(list: PackedFloat32Array) -> void:
 			p.append(Vector3(list[i + 2 + k * 3], list[i + 3 + k * 3], list[i + 4 + k * 3]))
 		var u := (p[1] + p[2] - p[0] - p[3]) * 0.5
 		var v := (p[2] + p[3] - p[0] - p[1]) * 0.5
-		var n := u.cross(v).normalized() * sqrt(u.length() * v.length())
-		var outer := _looks[plate * 4 + 1] == 0
-		_torn.append({basis = Basis(u, n, v), at = (p[0] + p[1] + p[2] + p[3]) * 0.25, speed = p[4], spin = p[5], time = list[i + 1]})
-		var many := _debris.multimesh
-		var id := (_torn.size() - 1) % many.instance_count
-		var colour: Color = _material.get_shader_parameter("paint") if outer else Color(0.42, 0.44, 0.45)
-		if _looks[plate * 4] >= 4:
-			colour = Color(0.72, 0.86, 0.9)
-		many.set_instance_color(id, colour)
+		var at := (p[0] + p[1] + p[2] + p[3]) * 0.25
+		var colour := paint if _looks[plate * 4 + 1] == 0 else Color(0.42, 0.44, 0.45)
+		var splinter := list[i + 20] < 0.9
+		if splinter:
+			colour = Color(0.72, 0.86, 0.9) if _looks[plate * 4] == glass else Color(0.86, 0.83, 0.76)
+		var to := _torn_total % DEBRIS * 20
+		_torn_total += 1
+		# Splinters are flat, torn metal is crumpled.
+		for value in [at.x, at.y, at.z, list[i + 1], p[4].x, p[4].y, p[4].z, 0.15 if splinter else 1.0, p[5].x, p[5].y, p[5].z, colour.r,
+				u.x, u.y, u.z, colour.g, v.x, v.y, v.z, colour.b]:
+			_torn[to] = value
+			to += 1
+	_torn_changed = true
 	_corner_changed = true
 
 
@@ -177,6 +193,8 @@ func set_rooms(raw: PackedByteArray) -> void:
 
 func look(name_of: String, value: Variant) -> void:
 	_material.set_shader_parameter(name_of, value)
+	if name_of.begins_with("cut"):
+		things.look(name_of, value)
 
 
 ## Slides everything on. `time` is simulation time, `slide` goes from 0 to 1
@@ -192,16 +210,18 @@ func draw_at(time: float, slide: float) -> void:
 			_corners.update(image)
 	_material.set_shader_parameter("slide", slide)
 	_material.set_shader_parameter("clock", Time.get_ticks_msec() / 1000.0)
-	var many := _debris.multimesh
-	var first := maxi(0, _torn.size() - many.instance_count)
-	for i in range(first, _torn.size()):
-		var t: Dictionary = _torn[i]
-		var gone := maxf(0.0, time - t.time)
-		var spin: Vector3 = t.spin
-		var turn := Basis.IDENTITY if spin.length() < 1e-6 else Basis(spin.normalized(), spin.length() * gone)
-		many.set_instance_transform(i % many.instance_count, Transform3D(turn * t.basis, t.at + t.speed * gone))
-	many.visible_instance_count = mini(_torn.size(), many.instance_count)
+	things.look("slide", slide)
+	_debris_material.set_shader_parameter("now", time)
+	if _torn_changed:
+		_torn_changed = false
+		var image := Image.create_from_data(5, DEBRIS, false, Image.FORMAT_RGBAF, _torn.to_byte_array())
+		if _torn_picture == null:
+			_torn_picture = ImageTexture.create_from_image(image)
+			_debris_material.set_shader_parameter("list", _torn_picture)
+		else:
+			_torn_picture.update(image)
+		_debris.multimesh.visible_instance_count = mini(_torn_total, DEBRIS)
 
 
 func torn_count() -> int:
-	return _torn.size()
+	return _torn_total

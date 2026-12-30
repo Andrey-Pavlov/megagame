@@ -46,6 +46,7 @@ fn main() {
             let s = &w.ships[0];
             println!("{} rooms, {} plates, {} joints, {} bars, {} doors, {:.0} t, {:.0} t added", s.kinds.len(), s.built.shell.plates.len(),
                 s.built.shell.joints.len(), s.built.shell.bars.len(), s.built.doors.len(), s.mass / 1e3, s.built.shell.added_mass / 1e3);
+            println!("{} things", s.things.len());
             let (mut seen, mut next) = (0, 0.0);
             let begin = Instant::now();
             while w.time() < n(2, 6.0) {
@@ -59,8 +60,8 @@ fn main() {
                     next += 0.5;
                     for s in &w.ships {
                         let sh = &s.built.shell;
-                        println!("   -- {:.1} s [{:.1}s real] contacts {} cracks {} torn {} pieces {:.2?} air {:.2} fuel {:.2} worst {:.1} bar given {:.1?} v {:.1?} fastest {:.0} bent {:.0} MJ kin {:.0} MJ", w.time(), begin.elapsed().as_secs_f64(), w.touch.contacts,
-                            sh.cracks.len(), sh.torn.len(), s.pieces, s.air(), s.tank("fuel"), s.worst_pressure, (s.given * (1.0 / s.mass)).array(), s.velocity().array(),
+                        println!("   -- {:.1} s [{:.1}s real] contacts {} cracks {} torn {} pieces {:.2?} air {:.2} fuel {:.2} loose {} out {} worst {:.1} bar given {:.1?} v {:.1?} fastest {:.0} bent {:.0} MJ kin {:.0} MJ", w.time(), begin.elapsed().as_secs_f64(), w.touch.contacts,
+                            sh.cracks.len(), sh.torn.len(), s.pieces, s.air(), s.tank("fuel"), s.things.iter().filter(|t| t.floor.is_none()).count(), s.overboard, s.worst_pressure, (s.given * (1.0 / s.mass)).array(), s.velocity().array(),
                             sh.joints.iter().filter(|j| j.plates > 0).map(|j| j.speed.length()).fold(0.0, f64::max), sh.bent_energy / 1e6, sh.energy() / 1e6);
                     }
                 }

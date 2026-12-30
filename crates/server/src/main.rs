@@ -63,7 +63,7 @@ fn load(folder: &str, scene: &str) -> Result<Box<dyn Scene>, String> {
             Ok(Box::new(CrashSession::new(&content)))
         }
         "slice" => {
-            let content = sword::Content::load(&file("materials")?, &file("slicing_car")?, &file("slicing")?)?;
+            let content = sword::Content::load(&file("materials")?, &file("slicing_car")?, &file("slicing")?, &file("handbook")?)?;
             Ok(Box::new(slice_session::SliceSession::new(content)))
         }
         _ => Err(format!("there is no scene called {scene}")),

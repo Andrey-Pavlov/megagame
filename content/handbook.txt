@@ -1,0 +1,162 @@
+# Real properties of real materials, used by the sword scene.
+#
+# density   kg per cubic metre
+# strength  pull at which it breaks, pascal (tensile strength)
+# stretch   how much longer it gets before it breaks: 0.38 = 38 percent
+# stiff     pascal for a stretch of 100 percent (Young's modulus)
+# tears     energy to tear or crack one square metre, joule. Where no measured
+#           value was found: fracture toughness squared, divided by stiff.
+# friction  sliding against steel (tyre: against the road)
+# rough     0 = mirror, 1 = dull. bare: what a fresh cut looks like, red green blue.
+# metal     yes: a cut face shines like metal. shiny: the outside does too.
+# foil      yes: two sheets of glass with a tough foil between them. It cracks
+#           but stays in one piece.
+#
+# Sources:
+# (1) Ansys/Granta, Material property data for engineering materials, 2021
+# (2) makeitfrom.com, annealed and tempered soda-lime glass
+# (3) SSAB Form 04, data sheet of deep drawing car body steel
+# (4) engineeringtoolbox.com, friction coefficients
+# (5) AIMS Materials Science 10(2) 2023, tearing of 1.8 mm aluminium 5754 sheet
+# (e) no source checked: an estimate
+
+# density e, strength 3, stretch 3, stiff 1, tears e, friction 4
+[body steel]
+density = 7850
+strength = 310000000
+stretch = 0.38
+stiff = 210000000000
+tears = 150000
+friction = 0.42
+rough = 0.22
+bare = 0.78 0.79 0.80
+metal = yes
+
+# Beams and floor: density 1, strength 1, stretch e, stiff 1, tears e, friction 4
+[dark steel]
+density = 7850
+strength = 450000000
+stretch = 0.25
+stiff = 210000000000
+tears = 150000
+friction = 0.42
+rough = 0.6
+bare = 0.74 0.75 0.76
+metal = yes
+
+# Grey cast iron: all 1, stretch e, friction 4. Breaks almost without bending.
+[cast iron]
+density = 7200
+strength = 250000000
+stretch = 0.006
+stiff = 110000000000
+tears = 2600
+friction = 0.23
+rough = 0.75
+bare = 0.55 0.55 0.56
+metal = yes
+
+# density 1, strength 1, stretch e, stiff 1, tears 5, friction 4
+[aluminium]
+density = 2700
+strength = 220000000
+stretch = 0.10
+stiff = 70000000000
+tears = 63000
+friction = 0.47
+rough = 0.35
+bare = 0.88 0.89 0.90
+metal = yes
+shiny = yes
+
+# Copper strands in a plastic coat. density e (mix), strength 1, stretch e,
+# stiff 1, tears 1, friction 4
+[copper wire]
+density = 4500
+strength = 220000000
+stretch = 0.35
+stiff = 120000000000
+tears = 30000
+friction = 0.36
+rough = 0.5
+bare = 0.93 0.55 0.38
+metal = yes
+
+# Polypropylene, bumpers and dashboard: density, strength, stiff, tears 1,
+# stretch e, friction 4 (polyethylene)
+[plastic]
+density = 900
+strength = 35000000
+stretch = 0.30
+stiff = 1200000000
+tears = 11000
+friction = 0.2
+rough = 0.65
+bare = 0.17 0.17 0.18
+
+# ABS, trim: density, strength, stiff, tears 1, stretch e, friction 4 (polystyrene)
+[light plastic]
+density = 1100
+strength = 40000000
+stretch = 0.15
+stiff = 2000000000
+tears = 3600
+friction = 0.32
+rough = 0.6
+bare = 0.95 0.93 0.88
+
+# Acrylic, tail lights: friction 4, the rest e. Brittle.
+[red plastic]
+density = 1190
+strength = 60000000
+stretch = 0.04
+stiff = 3000000000
+tears = 500
+friction = 0.45
+rough = 0.08
+bare = 0.90 0.30 0.28
+
+# Soft polyurethane foam: density, stiff, tears 1, the rest e
+[seat foam]
+density = 50
+strength = 240000
+stretch = 1.0
+stiff = 2000000
+tears = 450
+friction = 0.6
+rough = 0.95
+bare = 0.85 0.76 0.52
+
+# Filled natural rubber: strength, stiff 1, friction 4 (dry road), the rest e
+[tyre rubber]
+density = 1150
+strength = 22000000
+stretch = 4.0
+stiff = 2000000
+tears = 10000
+friction = 0.8
+rough = 0.9
+bare = 0.12 0.12 0.13
+
+# Windscreen: ordinary glass, stiff and strength 1, tears 1, friction 4, foil e
+[window glass]
+density = 2500
+strength = 35000000
+stretch = 0
+stiff = 70000000000
+tears = 6
+friction = 0.5
+rough = 0.03
+foil = yes
+
+# Side and rear windows, tempered: strength 2, stiff 2, tears 1, friction 4.
+# Its skin is under pressure: five times stronger, but one crack and the whole
+# pane falls into crumbs.
+[hardened glass]
+density = 2500
+strength = 180000000
+stretch = 0
+stiff = 70000000000
+tears = 6
+friction = 0.5
+rough = 0.03

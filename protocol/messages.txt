@@ -141,21 +141,26 @@ down begin what ships seconds_per_step
 down room ship id name kind tank x y z size_x size_y size_z
 # plates: four corner numbers each. looks: metal, part (0 hull 1 floor 2 wall), front room, back room (65535 is space)
 down hull ship plates looks homes
+# solid objects: what kinds there are, and where each one stood in the ship's own space
+down item kind name size_x size_y size_z red green blue
+down stowed ship homes
 down built
 # x y z per corner, filled up with zeros to a multiple of 256; count is how many are real
 down joints ship count points
 # plates that split get other corners: plate and its four corners
 down corners ship plates
-# plates that tore off: plate, seconds, 4 corners x y z, speed x y z, spin x y z
+# plates that tore off: plate, seconds, 4 corners x y z, speed x y z, spin x y z, share of the plate
 down torn ship plates
 # per room: pressure (1 is normal), oxygen share, kelvin, fire in megawatt, smoke, lit, share filled, share not crushed
 down rooms ship values
+# per object: x y z, kind (+0.5 for a strip of a burst one), turn x y z w
+down things ship values
 # per stream: x y z, direction x y z, kg per second, what (0 air 1 fuel 2 water 3 burning)
 down streams ship values
 # per spot where metal rubs: x y z, speed x y z, watt
 down sparks values
 down tell ship what room time value
-down ship ship air fuel water reactor_kelvin reactor_on engine_on pieces speed
+down ship ship air fuel water reactor_kelvin reactor_on engine_on pieces speed overboard
 # pace: game seconds per real second. limited: 1 when the PC decides the pace. cost: milliseconds per step.
 down tempo time pace limited cost touching
 
@@ -173,21 +178,27 @@ up slice_go
 up slice_aim on
 up slice_slash ex ey ez ax ay az bx by bz
 
-down slice_stuff id name red green blue solidness
+# rough 0 is a mirror. shiny and metal: the outside, and a fresh cut, look like
+# bare metal. The last three are the colour of a fresh cut.
+down slice_stuff id name red green blue solidness rough shiny metal cut_red cut_green cut_blue
 # forget all shapes
 down slice_clear
 # both ends of its middle line, then width and thickness
 down slice_blade ends_packed sizes_packed
-# One group of boxes, clear 1 is glass. Triangles: points and directions in box
-# lengths, and for each point its row in slice_place and 2 * material + (1 if a cut face).
-down slice_shape group clear points_packed directions_packed codes_packed
+# One group of boxes, clear 1 is glass. Points in box lengths, for each point its
+# row in slice_place and 2 * material + (1 if a cut face or cracked glass), then triangles as point numbers.
+down slice_shape group clear points_packed codes_packed corners_packed
 # The eight corners of every box in the world, as x y z 1.
 down slice_place rows packed
-# kind: touched divided glass axle stuck still. Places are where glass fell out.
+# kind: touched divided glass cracked axle stuck still. Places are where glass fell out.
 down slice_event kind time speed pieces places_packed
 # Drops as x y z, speed x y z, size, material. Puddles as x z radius material.
-down slice_liquid drops_packed puddles_packed
+down slice_drops packed
+down slice_puddles packed
+# Crumbs of glass, twelve numbers each: three rows of turn, size and place.
+down slice_crumbs count packed
 # weight, x y z, speed of every separate piece, heaviest first
 down slice_pieces packed
-# energy the cut took so far (joule), power now (watt), and where
-down slice_clock time running slow_motion energy power x y z bent
+# energy the cut took so far (joule), power now (watt), and where. keeps_up: 1, or
+# less when time runs slower because the PC can't follow.
+down slice_clock time running slow_motion energy power x y z bent keeps_up

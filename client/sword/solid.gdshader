@@ -5,12 +5,14 @@ render_mode cull_disabled, world_vertex_coords;
 varying flat vec4 look;
 
 void vertex() {
-	look = bend(VERTEX, NORMAL, UV);
+	look = bend(VERTEX, UV);
 }
 
 void fragment() {
 	ALBEDO = look.rgb;
-	ROUGHNESS = look.a;
-	SPECULAR = 0.6;
-	NORMAL = FRONT_FACING ? NORMAL : -NORMAL;
+	// Above one: bare metal.
+	METALLIC = 0.55 * step(1.0, look.a);
+	ROUGHNESS = fract(look.a) ;
+	SPECULAR = 0.5;
+	NORMAL = facing(VERTEX, VIEW);
 }

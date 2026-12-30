@@ -2,7 +2,7 @@ use sword::{Content, EventKind, Start, World};
 
 fn world(start: Start, seconds: f64) -> World {
     let f = |n: &str| std::fs::read_to_string(format!("../../content/{n}.txt")).unwrap();
-    let mut w = World::new(Content::load(&f("materials"), &f("slicing_car"), &f("slicing")).unwrap());
+    let mut w = World::new(Content::load(&f("materials"), &f("slicing_car"), &f("slicing"), &f("handbook")).unwrap());
     w.begin(start);
     while w.awake() && w.time() < seconds {
         w.step();
@@ -208,4 +208,36 @@ fn wheels_stand_straight() {
         let axle = w.car.stretch(i as u32).1.flipped().0[2].unit();
         assert!(axle.y.abs() < 0.05, "{axle:?}");
     }
+}
+
+/// Glass behaves like glass: tempered side windows fall into crumbs that end up
+/// on the ground, while the windscreen cracks but stays on its foil.
+#[test]
+fn glass_breaks_like_glass() {
+    let w = world(Start::default(), 6.0);
+    assert!(w.event(EventKind::Glass).is_some() && w.event(EventKind::Cracked).is_some());
+    assert!(w.crumbs.list.len() > 200, "{}", w.crumbs.list.len());
+    let down = w.crumbs.list.iter().filter(|g| g.still && g.at.y < 0.02).count();
+    assert!(down * 10 > w.crumbs.list.len() * 9, "{down} of {}", w.crumbs.list.len());
+    let left = |name: &str| {
+        let n = w.stuffs().iter().position(|s| s.name == name).unwrap() as u32;
+        w.car.cells.iter().filter(|c| c.alive).flat_map(|c| &c.scraps).filter(|s| s.stuff == n).count()
+    };
+    assert!(left("window glass") > 0);
+    assert!(w.event(EventKind::Cracked).unwrap().speed > 0.0);
+}
+
+/// Pieces that lie still are held still, and start moving again when they are cut.
+#[test]
+fn resting_pieces_wake_up() {
+    use mechanics::space::v3;
+    let mut w = world(Start { speed: 0.0, ..Start::default() }, 3.0);
+    assert!(w.asleep);
+    let eye = v3(-7.0, 1.2, 8.0);
+    w.slash(eye, v3(-12.0, 0.9, 0.0), v3(-2.0, 0.9, 0.0));
+    let before = w.pieces();
+    for _ in 0..200 {
+        w.step();
+    }
+    assert!(w.pieces().iter().zip(&before).any(|(a, b)| (a.1 - b.1).length() > 0.02));
 }

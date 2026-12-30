@@ -9,6 +9,8 @@ pub struct Joint {
     pub speed: V3,
     pub push: V3,
     pub mass: f64,
+    /// Lies still with everything around it: it neither moves nor costs time.
+    pub held: bool,
 }
 
 /// How a bar behaves. Forces in newton, the rest are shares of its length.
@@ -55,7 +57,7 @@ pub struct Frame {
 
 impl Frame {
     pub fn add_joint(&mut self, at: V3, mass: f64) -> u32 {
-        self.joints.push(Joint { at, speed: ZERO, push: ZERO, mass });
+        self.joints.push(Joint { at, speed: ZERO, push: ZERO, mass, held: false });
         self.joints.len() as u32 - 1
     }
 
@@ -76,14 +78,18 @@ impl Frame {
             if bar.snapped {
                 continue;
             }
-            let (a, b) = (self.joints[bar.a as usize], self.joints[bar.b as usize]);
+            let (a, b) = (&self.joints[bar.a as usize], &self.joints[bar.b as usize]);
+            if a.held && b.held {
+                continue;
+            }
             let line = b.at - a.at;
             let length = line.length().max(1e-6);
             let way = line * (1.0 / length);
             let kind = &self.kinds[bar.kind as usize];
-            let limit = kind.springs_back * bar.made * (1.0 + kind.hardens * bar.bent());
             let mut stretch = length - bar.rest;
-            if stretch.abs() > limit {
+            // Bending it more only makes it stronger, so this is the least it holds.
+            if stretch.abs() > kind.springs_back * bar.made && stretch.abs() > kind.springs_back * bar.made * (1.0 + kind.hardens * bar.bent()) {
+                let limit = kind.springs_back * bar.made * (1.0 + kind.hardens * bar.bent());
                 bar.rest += stretch - limit.copysign(stretch);
                 stretch = limit.copysign(stretch);
                 if bar.bent() > kind.snaps {
@@ -92,14 +98,18 @@ impl Frame {
                     continue;
                 }
             }
-            let pull = bar.force_per_metre * stretch + bar.damp * (b.speed - a.speed).dot(way);
-            self.joints[bar.a as usize].push += way * pull;
-            self.joints[bar.b as usize].push -= way * pull;
+            let pull = way * (bar.force_per_metre * stretch + bar.damp * (b.speed - a.speed).dot(way));
+            self.joints[bar.a as usize].push += pull;
+            self.joints[bar.b as usize].push -= pull;
         }
     }
 
     pub fn go(&mut self, gravity: f64, dt: f64) {
         for j in &mut self.joints {
+            if j.held {
+                j.push = ZERO;
+                continue;
+            }
             j.speed += j.push * (dt / j.mass);
             j.speed.y -= gravity * dt;
             j.at += j.speed * dt;

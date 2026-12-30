@@ -16,21 +16,26 @@ pub struct Blade {
     pub front: V3,
     pub width: f64,
     pub thick: f64,
-    /// Share of a material's toughness that the edge still has to overcome.
-    pub blunt: f64,
+    /// How wide the edge is, in metres: a razor has far less than a tenth of a
+    /// millimetre. All material in its way is squashed aside.
+    pub edge: f64,
     /// Push of crumpling material against the flat, pascal.
     pub crush: f64,
-    pub grip: f64,
     /// How many times harder it is to break through a surface than to cut on.
     pub bite: f64,
-    /// Share of a material's toughness with which it clamps the flat.
+    /// Share of a material's strength with which it clamps the flat.
     pub clamp: f64,
 }
 
 /// What matters about a material when it is cut.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Matter {
-    pub toughness: f64,
+    /// Joule for each square metre that is torn or cracked.
+    pub tears: f64,
+    /// Pascal at which it breaks.
+    pub strength: f64,
+    /// Against the blade.
+    pub friction: f64,
     /// How far it lets itself be dragged along before the edge breaks through,
     /// in metres. 0 = brittle, breaks at once.
     pub gives: f64,
@@ -56,8 +61,13 @@ pub struct Work {
 }
 
 const DEPTHS: usize = 48;
-/// `blunt` at which materials give exactly as far as `Matter::gives` says.
-const NORMAL_EDGE: f64 = 0.1;
+/// Friction of the faces of a cut that is already through; mostly steel.
+const RUBS: f64 = 0.3;
+/// Width of the edge at which materials give exactly as far as `Matter::gives` says.
+const NORMAL_EDGE: f64 = 0.0006;
+/// Squashing something that is held on all sides takes about three times its
+/// strength. The same factor links hardness and strength.
+const SQUASH: f64 = 3.0;
 
 /// A soft but firm contact: works towards parting at a calm speed, never
 /// throws things away. Newton to push with along the direction of the contact.
@@ -70,7 +80,7 @@ pub fn contact(deep: f64, parting: f64, lightness: f64, dt: f64) -> f64 {
 impl Blade {
     /// How far a dull edge drags material along, compared with a normal one.
     pub fn dull(&self) -> f64 {
-        (self.blunt / NORMAL_EDGE).sqrt()
+        (self.edge / NORMAL_EDGE).sqrt()
     }
 
     fn side(&self) -> V3 {
@@ -206,7 +216,7 @@ impl Blade {
         let ahead = metres(way);
         let ahead = (ahead - up * ahead.dot(up)).unit();
         let part = c.size.length() * 1.2 / DEPTHS as f64;
-        let dull = (self.blunt / NORMAL_EDGE).sqrt();
+        let dull = (self.edge / NORMAL_EDGE).sqrt();
         let mut force = vec![0.0; DEPTHS];
         let mut bites = f64::MAX;
         for s in &c.scraps {
@@ -232,7 +242,10 @@ impl Blade {
             let gives = if done.time <= until { gives } else { 0.0 };
             done.parts.push(s.part);
             let long = (far - near).max(1e-6);
-            let strong = m.toughness * self.blunt * (all - behind) / long * long.min(self.thick);
+            // Joule for each square metre of cut: tearing it, and squashing what
+            // the edge is too wide to pass.
+            let costs = m.tears + SQUASH * m.strength * self.edge;
+            let strong = costs * (all - behind) / long * (long / self.thick).min(1.0);
             bites = bites.min(near + gives);
             for (i, f) in force.iter_mut().enumerate() {
                 let (d0, d1) = (i as f64 * part, (i + 1) as f64 * part);
@@ -244,7 +257,7 @@ impl Blade {
                 let cut = (area(d1) - area(d0)) / part;
                 // What was cut lies tight against both sides of the flat.
                 let beside = (area(d1) - area((d1 - self.width).max(0.0))).max(0.0);
-                *f += cut * self.thick * m.toughness * self.blunt + 2.0 * beside * self.grip * self.clamp * m.toughness;
+                *f += cut * costs + 2.0 * beside * m.friction * self.clamp * m.strength;
             }
         }
         let bites = if bites == f64::MAX { 0.0 } else { bites };
@@ -301,7 +314,7 @@ impl Blade {
             let speed = l.speed(&spot);
             let push = contact(deep, -speed.dot(out), l.lightness(&spot), dt);
             let slide = speed - out * speed.dot(out);
-            let rub = (self.grip * push).min(0.2 * slide.length() / (l.lightness(&spot) * dt));
+            let rub = (RUBS * push).min(0.2 * slide.length() / (l.lightness(&spot) * dt));
             l.push(&spot, out * -push - slide.unit() * rub);
         }
     }
@@ -425,13 +438,13 @@ mod tests {
         l.fill(0, v3(-2.0, 1.0, -0.3), v3(0.35, 0.3, 0.2), [4, 2, 3], &[Scrap { shape: Shape::cuboid(v3(-2.0, 1.0, -0.3), v3(-0.6, 1.6, 0.3)), stuff: 0, part: 0 }], (1.0, 0.0), kind);
         l.join();
         l.frame.joints.iter_mut().for_each(|j| j.speed = v3(speed, 0.0, 0.0));
-        let blade = Blade { low: ZERO, high: v3(0.0, 3.0, 0.0), front: v3(-1.0, 0.0, 0.0), width: 0.12, thick: 0.01, blunt: 0.1, crush: 4e5, grip: 0.15, bite: 1.0, clamp: 0.0 };
+        let blade = Blade { low: ZERO, high: v3(0.0, 3.0, 0.0), front: v3(-1.0, 0.0, 0.0), width: 0.12, thick: 0.01, edge: 0.0006, crush: 4e5, bite: 1.0, clamp: 0.0 };
         let mut w = Work::default();
         let dt = 1.0 / 4000.0;
         for _ in 0..1600 {
             l.frame.pull();
             let near = blade.near(&l, dt);
-            if !blade.work(&mut l, &near, &[Matter { toughness, gives }], dt, &mut w).is_empty() {
+            if !blade.work(&mut l, &near, &[Matter { tears: toughness * 0.001, strength: 0.0, friction: 0.0, gives }], dt, &mut w).is_empty() {
                 l.join();
             }
             l.frame.go(0.0, dt);

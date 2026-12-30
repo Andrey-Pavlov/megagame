@@ -1,7 +1,7 @@
 //! The sliced car for the screen. The messages are listed in protocol/messages.txt.
 
-use crate::{wire::floats, Scene};
-use mechanics::{lattice::Cell, space::{v3, V3, ZERO}};
+use crate::{wire::{floats, ids}, Scene};
+use mechanics::{governor::Governor, lattice::Cell, space::{v3, Turn, V3, ZERO}};
 use sword::{Content, EventKind, Start, World, STEP};
 
 /// Never catch up more than this. The rest is dropped: slower, not bigger steps.
@@ -20,6 +20,7 @@ pub struct SliceSession {
     /// Blade mode: time nearly stands still while the player aims.
     aiming: bool,
     owed: f64,
+    governor: Governor,
     ticks: Option<f64>,
     said_hello: bool,
     sent_events: usize,
@@ -27,10 +28,32 @@ pub struct SliceSession {
     drawn: Vec<(u32, bool, V3)>,
     groups: usize,
     wet: bool,
+    reports: u32,
+    /// Were glass crumbs moving, and how many were there?
+    crumbs: bool,
+    crumbled: usize,
+    puddled: f64,
 }
 
 fn group(c: &Cell) -> usize {
-    if c.block == 0 { c.spot[0] as usize } else { 100 + c.block as usize }
+    // A cut lengthwise or across then touches few groups.
+    if c.block == 0 { c.spot[0] as usize / 2 * 5 + c.spot[2] as usize } else { 100 + c.block as usize }
+}
+
+/// Sheets thinner than this are drawn as one surface, metres.
+const SHEET: f64 = 0.004;
+
+/// Is this flat shape less than a sheet wide?
+fn narrow(p: impl Iterator<Item = V3> + Clone) -> bool {
+    let first = p.clone().next().unwrap_or(ZERO);
+    let far = |from: V3| p.clone().map(|q| q - from).max_by(|a, b| a.dot(*a).total_cmp(&b.dot(*b))).unwrap_or(ZERO);
+    let long = far(first + far(first));
+    let way = long.unit();
+    let off = |q: V3| (q - first) - way * way.dot(q - first);
+    let widest = p.clone().map(off).max_by(|a, b| a.dot(*a).total_cmp(&b.dot(*b))).unwrap_or(ZERO);
+    let side = widest.unit();
+    let (low, high) = p.map(|q| side.dot(q - first)).fold((0.0f64, 0.0f64), |a, d| (a.0.min(d), a.1.max(d)));
+    high - low < SHEET
 }
 
 /// Big triangles would stay flat while the box around them bends, and things
@@ -38,7 +61,7 @@ fn group(c: &Cell) -> usize {
 fn finer(t: [V3; 3], add: &mut dyn FnMut(V3)) {
     let long = |i: usize| (t[(i + 1) % 3] - t[i]).dot(t[(i + 1) % 3] - t[i]);
     let i = (0..3).max_by(|a, b| long(*a).total_cmp(&long(*b))).unwrap();
-    if long(i) < 0.36 * 0.36 {
+    if long(i) < 0.55 * 0.55 {
         return t.into_iter().for_each(add);
     }
     let (a, b, c) = (t[i], t[(i + 1) % 3], t[(i + 2) % 3]);
@@ -51,7 +74,8 @@ impl SliceSession {
     pub fn new(content: Content) -> SliceSession {
         SliceSession {
             world: World::new(content), times_slower: 8.0, paused: false, waiting: true, aiming: false, owed: 0.0, ticks: None,
-            said_hello: false, sent_events: 0, drawn: vec![], groups: 0, wet: true,
+            governor: Governor::new(STEP, 0.7),
+            said_hello: false, sent_events: 0, drawn: vec![], groups: 0, wet: true, reports: 0, crumbs: false, crumbled: 0, puddled: -1.0,
         }
     }
 
@@ -61,7 +85,7 @@ impl SliceSession {
         self.drawn.resize(car.cells.len(), (u32::MAX, false, ZERO));
         for (c, was) in car.cells.iter().zip(&mut self.drawn) {
             let now = (c.version, c.alive, c.slit.as_ref().map_or(ZERO, |s| s.now));
-            if (now.0, now.1) != (was.0, was.1) || (now.2 - was.2).length() > 0.01 {
+            if (now.0, now.1) != (was.0, was.1) || (now.2 - was.2).length() > 0.08 {
                 *was = now;
                 stale.insert(group(c));
             }
@@ -69,37 +93,60 @@ impl SliceSession {
         self.groups += stale.len();
         for g in stale {
             for clear in [false, true] {
-                let (mut points, mut ways, mut codes) = (vec![], vec![], vec![]);
+                let (mut points, mut codes, mut corners) = (vec![], vec![], vec![]);
                 for (row, c) in car.cells.iter().enumerate().filter(|(_, c)| c.alive && group(c) == g) {
-                    let mut add = |shape: &mechanics::carve::Shape, stuff: u32, bent: bool| {
+                    let metres = |p: V3| v3(p.x * c.size.x, p.y * c.size.y, p.z * c.size.z);
+                    let mut add = |shape: &mechanics::carve::Shape, stuff: u32, part: u32, bent: bool| {
+                        let mut thin: Option<V3> = None;
                         for f in &shape.faces {
                             // Seams between boxes are inside the part, not on it.
                             let seam = (0..3).any(|axis| [0.0, 1.0].iter().any(|at| f.corners.iter().all(|p| (p.array()[axis] - at).abs() < 1e-6)));
-                            if seam {
+                            // The narrow sides of sheet metal are finer than the screen shows,
+                            // and of its two wide sides one is enough: it is drawn from both ways.
+                            if seam || !bent && narrow(f.corners.iter().map(|p| metres(*p))) {
                                 continue;
                             }
+                            if !bent && thin.is_some_and(|n| n.dot(f.normal) < -0.999) {
+                                continue;
+                            }
+                            if !bent && thin.is_none() {
+                                let deep = shape.points().map(|p| f.limit - f.normal.dot(p)).fold(0.0, f64::max) * c.metres(f.normal);
+                                if deep < SHEET {
+                                    thin = Some(f.normal);
+                                }
+                            }
+                            let code = [row as f64, (stuff * 2 + if clear { self.world.cracked.contains(&part) } else { f.raw } as u32) as f64];
+                            let first = points.len() / 3;
+                            let mut known: Vec<V3> = vec![];
                             for i in 1..f.corners.len() - 1 {
-                                let three = [f.corners[0], f.corners[i + 1], f.corners[i]];
-                                // Bent bits face another way than their part did.
-                                let way = if bent { (three[2] - three[0]).cross(three[1] - three[0]).unit() } else { f.normal };
-                                finer(three, &mut |p| {
-                                    points.extend(p.array());
-                                    ways.extend(way.array());
-                                    codes.extend([row as f64, (stuff * 2 + f.raw as u32) as f64]);
+                                finer([f.corners[0], f.corners[i + 1], f.corners[i]], &mut |p| {
+                                    let at = known.iter().position(|q| *q == p).unwrap_or_else(|| {
+                                        known.push(p);
+                                        points.extend(p.array());
+                                        codes.extend(code);
+                                        known.len() - 1
+                                    });
+                                    corners.push((first + at) as u32);
                                 });
                             }
                         }
                     };
                     let see_through = |stuff: u32| self.world.stuffs()[stuff as usize].look[3] < 1.0;
                     if c.slit.is_some() || !c.creases.is_empty() {
-                        c.shown(self.world.blade.thick, self.world.gives()).iter().filter(|s| see_through(s.0.stuff) == clear).for_each(|s| add(&s.0.shape, s.0.stuff, s.1));
+                        c.shown(self.world.blade.thick, self.world.gives()).iter().filter(|s| see_through(s.0.stuff) == clear).for_each(|s| add(&s.0.shape, s.0.stuff, s.0.part, s.1));
                     } else {
-                        c.scraps.iter().filter(|s| see_through(s.stuff) == clear).for_each(|s| add(&s.shape, s.stuff, false));
+                        c.scraps.iter().filter(|s| see_through(s.stuff) == clear).for_each(|s| add(&s.shape, s.stuff, s.part, false));
                     }
                 }
-                *out += &format!("slice_shape {g} {} {} {} {}\n", clear as u8, floats(points), floats(ways), floats(codes));
+                *out += &format!("slice_shape {g} {} {} {} {}\n", clear as u8, floats(points), floats(codes), ids(corners));
             }
         }
+    }
+
+    /// 1 when this PC calculates as fast as it should, less when time is slowed for it.
+    fn keeps_up(&self) -> f64 {
+        let wanted = if self.aiming { 1.0 / AIMING } else if self.world.cutting() { 1.0 / self.times_slower } else { 1.0 };
+        (self.governor.pace() / wanted).min(1.0)
     }
 
     fn report(&mut self, ahead: f64, out: &mut String) {
@@ -124,6 +171,7 @@ impl SliceSession {
                 EventKind::Touched => "touched",
                 EventKind::Divided => "divided",
                 EventKind::Glass => "glass",
+                EventKind::Cracked => "cracked",
                 EventKind::WheelOff => "axle",
                 EventKind::Stuck => "stuck",
                 EventKind::AllStill => "still",
@@ -137,16 +185,35 @@ impl SliceSession {
                 let at = d.at + d.speed * ahead;
                 [at.x, at.y, at.z, d.speed.x, d.speed.y, d.speed.z, d.volume.cbrt(), d.stuff as f64]
             });
-            let puddles = w.spill.puddles.iter().flat_map(|p| [p.x, p.z, p.radius(), p.stuff as f64]);
-            *out += &format!("slice_liquid {} {}\n", floats(drops), floats(puddles));
+            *out += &format!("slice_drops {}\n", floats(drops));
+            let lies: f64 = w.spill.puddles.iter().map(|p| p.volume).sum();
+            // Puddles grow slowly, so they are sent only now and then.
+            if lies != self.puddled && (self.reports % 8 == 0 || lies == 0.0 || !w.awake()) {
+                self.puddled = lies;
+                *out += &format!("slice_puddles {}\n", floats(w.spill.puddles.iter().flat_map(|p| [p.x, p.z, p.radius(), p.stuff as f64])));
+            }
         }
+        // Every crumb as the first three rows of its place in the world. They are
+        // sent as long as they move, and once more when the last lies still.
+        let flying = w.crumbs.moving();
+        if flying || self.crumbs || w.crumbs.list.len() != self.crumbled {
+            let places = w.crumbs.list.iter().enumerate().flat_map(|(i, g)| {
+                let turn = Turn::about(v3(0.3, 1.0, 0.2).unit(), i as f64 * 2.4).table();
+                let (x, y, z) = (turn.of(V3::axis(0)) * g.size, turn.of(V3::axis(1)) * (g.size * 0.6), turn.of(V3::axis(2)) * g.size);
+                let at = if g.still { g.at } else { g.at + g.speed * ahead };
+                [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z]
+            });
+            *out += &format!("slice_crumbs {} {}\n", w.crumbs.list.len(), floats(places));
+        }
+        (self.crumbs, self.crumbled) = (flying, w.crumbs.list.len());
+        self.reports += 1;
         self.wet = wet;
         let pieces = w.pieces();
         *out += &format!("slice_pieces {}\n", floats(pieces.iter().flat_map(|(m, p, s)| [*m, p.x, p.y, p.z, s.length()])));
         let at = w.work.at;
-        *out += &format!("slice_clock {:.4} {} {} {:.0} {:.0} {:.3} {:.3} {:.3} {:.3}\n",
+        *out += &format!("slice_clock {:.4} {} {} {:.0} {:.0} {:.3} {:.3} {:.3} {:.3} {:.3}\n",
             w.time(), (w.awake() && !self.waiting) as u8, (self.aiming || w.cutting() && self.times_slower > 1.0) as u8,
-            w.work.energy, w.power, at.x, at.y, at.z, w.car.bent());
+            w.work.energy, w.power, at.x, at.y, at.z, w.car.bent(), self.keeps_up());
     }
 }
 
@@ -161,7 +228,9 @@ impl Scene for SliceSession {
                     self.said_hello = true;
                     for (i, s) in self.world.stuffs().iter().enumerate() {
                         let [r, g, b, a] = s.look;
-                        *out += &format!("slice_stuff {i} {} {r} {g} {b} {a}\n", s.name.replace(' ', "_"));
+                        let m = self.world.real()[i];
+                        let [br, bg, bb] = m.bare;
+                        *out += &format!("slice_stuff {i} {} {r} {g} {b} {a} {} {} {} {br} {bg} {bb}\n", s.name.replace(' ', "_"), m.rough, m.shiny as u8, m.metal as u8);
                     }
                 }
                 self.world.begin(Start { speed, angle, offset, lean, upright: lying == 0.0, height, sharp });
@@ -201,17 +270,31 @@ impl Scene for SliceSession {
             Some(t) => std::mem::take(t),
             None => seconds,
         };
-        self.owed = (self.owed + seconds).min(MOST_SECONDS.max(STEP * self.times_slower.max(AIMING)));
         let cost = |s: &Self| STEP * if s.aiming { AIMING } else if s.world.cutting() { s.times_slower } else { 1.0 };
+        if self.ticks.is_some() {
+            // Recording: exactly as much as was asked for, however long it takes.
+            self.owed = (self.owed + seconds).min(MOST_SECONDS.max(cost(self)));
+            while self.world.awake() && self.owed >= cost(self) {
+                self.owed -= cost(self);
+                self.world.step();
+            }
+            return self.report(0.0, out);
+        }
+        let slower = cost(self);
+        let steps = self.governor.steps(seconds, STEP / slower);
         let began = std::time::Instant::now();
-        while self.world.awake() && self.owed >= cost(self) {
-            self.owed -= cost(self);
+        let mut done = 0;
+        while done < steps && self.world.awake() {
             self.world.step();
-            if self.ticks.is_none() && began.elapsed().as_secs_f64() > 0.03 {
-                self.owed = 0.0;
+            done += 1;
+            // Slow motion starts at once, not a frame later.
+            if cost(self) != slower {
+                self.governor.drop_rest();
+                break;
             }
         }
-        let part = (self.owed / cost(self)).min(1.0) * STEP;
+        self.governor.took(done, began.elapsed().as_secs_f64());
+        let part = self.governor.ahead().min(STEP);
         self.report(if self.world.awake() { part } else { 0.0 }, out);
     }
 }
@@ -231,6 +314,7 @@ mod tests {
             include_str!("../../../content/materials.txt"),
             include_str!("../../../content/slicing_car.txt"),
             include_str!("../../../content/slicing.txt"),
+            include_str!("../../../content/handbook.txt"),
         );
         let (mut s, mut out) = (SliceSession::new(content.unwrap()), String::new());
         for line in ["nonsense", "slice_ready NaN 0 0 0 0 0 1", "pace 1", "slice_ready 28 0 0 0 0 0.7 0.8", "slice_go"] {

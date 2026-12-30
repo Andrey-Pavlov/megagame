@@ -130,6 +130,8 @@ pub struct Lattice {
     pub cells: Vec<Cell>,
     /// kg per cubic metre for each material.
     pub density: Vec<f64>,
+    /// Friction of each material against other things.
+    pub friction: Vec<f64>,
     /// Weight turned into chips by cuts.
     pub chips: f64,
     /// Which separate piece each box belongs to, and how many there are.
@@ -393,6 +395,9 @@ impl Cell {
 /// the slightest push would stretch it into a thread.
 const LIGHTEST: f64 = 0.03;
 
+/// What a cut leaves in one box has to weigh at least this much (kg).
+const SPLINTER: f64 = 0.01;
+
 /// Width of the bent strip on each side of a cut, metres.
 const LIP: f64 = 0.08;
 
@@ -511,6 +516,17 @@ impl Lattice {
         let (middle, table) = self.stretch(cell);
         let back = table.undo();
         move |p| back.of(p - middle) + v3(0.5, 0.5, 0.5)
+    }
+
+    /// Average friction of what is in this box.
+    pub fn grip(&self, cell: u32) -> f64 {
+        let (mut sum, mut all) = (0.0, 1e-12);
+        for s in &self.cells[cell as usize].scraps {
+            let m = s.shape.volume();
+            sum += m * self.friction.get(s.stuff as usize).copied().unwrap_or(0.4);
+            all += m;
+        }
+        sum / all
     }
 
     pub fn mass(&self) -> f64 {
@@ -734,8 +750,13 @@ impl Lattice {
                 Some(Scrap { shape, ..s })
             }).collect();
             c.sides.push((n, l));
-            c.alive = !c.scraps.is_empty();
             c.weigh(&self.density);
+            if c.mass < SPLINTER {
+                // Too light to be a thing of its own: it joins the chips.
+                c.scraps.clear();
+                c.weigh(&self.density);
+            }
+            c.alive = !c.scraps.is_empty();
         }
         self.chips += before - c.mass - other.mass;
         self.cells.push(other);
@@ -810,6 +831,7 @@ impl Lattice {
             }
         }
         for j in &mut self.frame.joints {
+            j.held = false;
             j.mass = 0.0;
         }
         for c in self.cells.iter().filter(|c| c.alive) {
@@ -850,7 +872,7 @@ impl Lattice {
         // Joints that nobody uses any more stay in the list but weigh nothing to speak of.
         for (j, used) in self.frame.joints.iter_mut().zip(&taken) {
             if !used {
-                *j = Joint { at: ZERO, speed: ZERO, push: ZERO, mass: 1e-9 };
+                *j = Joint { at: ZERO, speed: ZERO, push: ZERO, mass: 1e-9, held: true };
             }
         }
         self.name_bodies(&[]);
@@ -925,6 +947,8 @@ impl Lattice {
                 let b = &self.frame.bars[*b as usize];
                 let long = (self.frame.joints[b.a as usize].at - self.frame.joints[b.b as usize].at).length();
                 bad += (b.snapped as usize) * 2 + (long > b.made * STRETCHED || long < b.made / STRETCHED) as usize * 5;
+                // One side drawn out this far is a thread, not a box.
+                bad += (long > b.made * 2.1) as usize * 100;
             }
             if bad > c.bars.len() {
                 c.loose = true;

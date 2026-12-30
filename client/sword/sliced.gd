@@ -20,17 +20,14 @@ func _init() -> void:
 		l.resize(128)
 
 
-func name_stuff(id: int, title: String, colour: Color) -> void:
-	var metal := title in ["body_steel", "dark_steel", "cast_iron", "aluminium", "copper_wire"]
-	var fresh := Color(0.85, 0.45, 0.25) if title == "copper_wire" else Color(0.80, 0.82, 0.84) if metal else colour.lerp(Color(1, 0.95, 0.88), 0.25)
-	var rough := 0.32 if title == "body_steel" else (0.5 if metal or "plastic" in title else 0.9)
+func name_stuff(id: int, colour: Color, rough: float, shiny: bool, metal: bool, fresh: Color) -> void:
 	# Seen by the shader as plain numbers, so turn them into light first.
 	var worn := colour.srgb_to_linear()
 	fresh = fresh.srgb_to_linear()
-	_looks[0][id * 2] = Color(worn.r, worn.g, worn.b, rough)
-	_looks[0][id * 2 + 1] = Color(fresh.r, fresh.g, fresh.b, 0.28 if metal else 0.85)
+	_looks[0][id * 2] = Color(worn.r, worn.g, worn.b, clampf(rough, 0.02, 0.98) + (1.0 if shiny else 0.0))
+	_looks[0][id * 2 + 1] = Color(fresh.r, fresh.g, fresh.b, 1.3 if metal else clampf(rough, 0.02, 0.98))
 	_looks[1][id * 2] = Color(worn.r, worn.g, worn.b, colour.a)
-	_looks[1][id * 2 + 1] = Color(0.8, 0.95, 0.95, 0.7)
+	_looks[1][id * 2 + 1] = _looks[1][id * 2]
 	for i in 2:
 		_paints[i].set_shader_parameter("looks", _looks[i])
 
@@ -41,7 +38,7 @@ func clear() -> void:
 	_groups.clear()
 
 
-func shape(group: int, clear_glass: int, points: PackedByteArray, ways: PackedByteArray, codes: PackedByteArray) -> void:
+func shape(group: int, clear_glass: int, points: PackedByteArray, codes: PackedByteArray, corners: PackedByteArray) -> void:
 	var key := group * 2 + clear_glass
 	if not _groups.has(key):
 		var node := MeshInstance3D.new()
@@ -57,8 +54,9 @@ func shape(group: int, clear_glass: int, points: PackedByteArray, ways: PackedBy
 	var data := []
 	data.resize(Mesh.ARRAY_MAX)
 	data[Mesh.ARRAY_VERTEX] = points.to_vector3_array()
-	data[Mesh.ARRAY_NORMAL] = ways.to_vector3_array()
 	data[Mesh.ARRAY_TEX_UV] = codes.to_vector2_array()
+	data[Mesh.ARRAY_INDEX] = corners.to_int32_array()
+	triangles += corners.size() / 12
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
 	mesh.custom_aabb = EVERYWHERE

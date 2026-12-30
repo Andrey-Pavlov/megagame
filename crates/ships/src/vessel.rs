@@ -6,6 +6,8 @@ use mechanics::deckplan::{self, box_volume, Built, Part, Rules, Space};
 use mechanics::math::{sin_cos, PI};
 use mechanics::network::Network;
 use mechanics::shell::{Metal, Shell};
+use mechanics::chance::Chance;
+use mechanics::stowed::{faces, Draught, Face, Thing};
 use mechanics::space::{v3, V3, ZERO};
 use std::collections::BTreeMap;
 
@@ -28,6 +30,9 @@ pub enum Kind {
     TankTorn,
     DoorsClosed,
     DoorsOpened,
+    BreaksLoose,
+    Overboard,
+    Bursts,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -51,10 +56,28 @@ pub struct RoomType {
     fuel: f64,
     water: f64,
     flags: String,
+    wall: Option<String>,
+}
+
+/// An object that stands in rooms.
+#[derive(Clone, Debug)]
+pub struct ItemType {
+    pub name: String,
+    pub size: V3,
+    pub colour: [f64; 3],
+    mass: f64,
+    /// Acceleration that its fastening holds, in m/s2.
+    holds: f64,
+    rooms: String,
+    /// Share of the squares of a room that have one. Zero: one per room, in the middle.
+    share: f64,
+    /// Sealed: the pressure difference it holds, in pascal.
+    sealed: Option<f64>,
 }
 
 pub struct Content {
     metals: Vec<Metal>,
+    pub items: Vec<ItemType>,
     pub types: Vec<RoomType>,
     ship: Entry,
     can: Entry,
@@ -68,7 +91,7 @@ impl RoomType {
 
 impl Content {
     pub fn read(entries: Vec<Entry>) -> Result<Content, String> {
-        let (mut metals, mut types, mut ship, mut can) = (vec![], vec![], None, None);
+        let (mut metals, mut types, mut items, mut ship, mut can) = (vec![], vec![], vec![], None, None);
         for e in entries {
             let or = |key: &str, other: f64| if e.text(key).is_ok() { e.number(key) } else { Ok(other) };
             match e.name.split_once(' ') {
@@ -76,6 +99,7 @@ impl Content {
                     name: name.into(),
                     density: e.above_zero("density")?,
                     yields: e.above_zero("yields")?,
+                    stiffness: e.above_zero("stiffness")?,
                     tears: e.above_zero("tears")?,
                     shatters: e.text("shatters").is_ok(),
                 }),
@@ -89,14 +113,31 @@ impl Content {
                     fuel: or("fuel", 0.0)?.min(0.95),
                     water: or("water", 0.0)?.min(0.95),
                     flags: e.text("flags").unwrap_or("").into(),
+                    wall: e.text("wall").ok().map(str::to_string),
                 }),
+                Some(("item", name)) => {
+                    let three = |key: &str| {
+                        let v: Vec<f64> = e.text(key)?.split_whitespace().filter_map(|w| w.parse().ok()).filter(|v| *v > 0.0).collect();
+                        <[f64; 3]>::try_from(v).map_err(|_| format!("[{}] '{key}' must be three numbers", e.name))
+                    };
+                    items.push(ItemType {
+                        name: name.into(),
+                        size: V3::from_array(three("size")?),
+                        colour: three("colour")?,
+                        mass: e.above_zero("mass")?,
+                        holds: e.above_zero("holds")? * 9.81,
+                        rooms: e.text("rooms")?.into(),
+                        share: e.number("share")?,
+                        sealed: if e.text("sealed").is_ok() { Some(e.above_zero("sealed")? * NORMAL) } else { None },
+                    })
+                }
                 Some(("ship", _)) => ship = Some(e),
                 Some(("can", _)) => can = Some(e),
-                _ => return Err(format!("[{}] is not a metal, room, ship or can", e.name)),
+                _ => return Err(format!("[{}] is not a metal, room, item, ship or can", e.name)),
             }
         }
         let (Some(ship), Some(can)) = (ship, can) else { return Err("ships.txt needs a ship and a can".into()) };
-        Ok(Content { metals, types, ship, can })
+        Ok(Content { metals, items, types, ship, can })
     }
 
     fn flagged(&self, flag: &str) -> String {
@@ -147,6 +188,11 @@ pub struct Vessel {
     power: Option<Line>,
     fuel: Option<Line>,
     coolant: Option<Line>,
+    /// Solid objects, and the plates around each room that they can bump into.
+    pub things: Vec<Thing>,
+    pub thing_homes: Vec<V3>,
+    plates_of_room: Vec<Vec<u32>>,
+    pub overboard: usize,
     pub powered: Vec<bool>,
     pub doors_shut: bool,
     pub valves_shut: bool,
@@ -171,7 +217,7 @@ pub struct Vessel {
 }
 
 /// Rooms are worked out this often, and slower things less often still.
-const ROOM_STEP: f64 = 0.004;
+pub const ROOM_STEP: f64 = 0.004;
 /// Metal carries this much more pressure than it was built for without notice.
 const UNNOTICED: f64 = 0.3 * NORMAL;
 
@@ -182,6 +228,7 @@ impl Vessel {
             closed: content.flagged("closed"),
             windows: content.flagged("windows"),
             halls: content.flagged("hall"),
+            walls: content.types.iter().filter_map(|t| Some((t.letter, t.wall.clone()?))).collect(),
         };
         let built = deckplan::build(&content.ship, &rules, content.metals.clone(), fine, dt)?;
         let mut kinds = vec![];
@@ -193,6 +240,7 @@ impl Vessel {
         v.engine_push = content.ship.number("engine")?;
         v.lay_lines();
         v.fix_doors();
+        v.furnish(content);
         v.widths();
         Ok(v)
     }
@@ -264,7 +312,7 @@ impl Vessel {
         };
         let kind = RoomType {
             letter: 'c', name: "can".into(), kind: "can".into(), load: 0.0, air: 1.0, oxygen: 0.23,
-            fuel: 0.0, water: 0.0, flags: String::new(),
+            fuel: 0.0, water: 0.0, flags: String::new(), wall: None,
         };
         let mut v = Vessel::with(built, vec![kind]);
         // The powder turns into hot gas at once.
@@ -299,10 +347,129 @@ impl Vessel {
             mass: built.shell.joints.iter().map(|j| j.mass).sum(),
             homes: built.shell.joints.iter().map(|j| j.at).collect(),
             built, kinds, rooms, carries, ways: BTreeMap::new(), gaps: vec![], loads: vec![], kicks: vec![], jets: vec![],
-            power: None, fuel: None, coolant: None, powered: vec![true; n], doors_shut: false, valves_shut: false,
+            things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, power: None, fuel: None, coolant: None, powered: vec![true; n], doors_shut: false, valves_shut: false,
             engines: true, engine_runs: true, reactor_heat: 600.0, reactor_on: true, engine_push: 0.0,
             breached: vec![false; n], airless: vec![false; n], was_burning: vec![0.0; n], crushed: vec![false; n],
             pieces: vec![1.0], seen_torn: 0, torn_from: BTreeMap::new(), events: vec![], worst_pressure: 1.0, given: ZERO,
+        }
+    }
+
+    /// Puts objects in the rooms, always the same way.
+    fn furnish(&mut self, content: &Content) {
+        let mut chance = Chance::new(7);
+        let shell = &mut self.built.shell;
+        for (r, s) in self.built.spaces.iter().enumerate() {
+            let suits: Vec<(usize, &ItemType)> = content.items.iter().enumerate().filter(|(_, i)| i.rooms.contains(s.letter)).collect();
+            // The lower four corners of a box, going around.
+            let floor = |b: &[u32; 8]| [b[0], b[1], b[5], b[4]];
+            let mut put = |kind: usize, i: &ItemType, b: &[u32; 8]| {
+                let mut t = Thing::fixed(kind as u16, r as u32, i.size, i.mass, i.holds, floor(b), shell);
+                t.sealed = i.sealed.map(|holds| (NORMAL, holds));
+                self.things.push(t);
+            };
+            let mut busy = vec![];
+            for (kind, i) in suits.iter().filter(|(_, i)| i.share == 0.0) {
+                let middle = s.boxes.iter().fold(ZERO, |m, b| m + self.homes[b[0] as usize]) * (1.0 / s.boxes.len() as f64);
+                let low = s.boxes.iter().map(|b| self.homes[b[0] as usize].y).fold(f64::MAX, f64::min);
+                let far = |b: &&[u32; 8]| {
+                    let d = self.homes[b[0] as usize] - v3(middle.x, low, middle.z);
+                    v3(d.x, 10.0 * d.y, d.z).length()
+                };
+                if let Some(b) = s.boxes.iter().min_by(|a, b| far(a).total_cmp(&far(b))) {
+                    put(*kind, i, b);
+                    let at = self.homes[b[0] as usize];
+                    busy.push((at, i.size));
+                }
+            }
+            for b in &s.boxes {
+                let at = self.homes[b[0] as usize];
+                let near = |(m, size): &(V3, V3)| (at.x - m.x).abs() < size.x / 2.0 + 2.0 && (at.z - m.z).abs() < size.z / 2.0 + 2.0;
+                let mut draw = chance.next();
+                if busy.iter().any(near) {
+                    continue;
+                }
+                for (kind, i) in suits.iter().filter(|(_, i)| i.share > 0.0) {
+                    if draw < i.share {
+                        put(*kind, i, b);
+                        break;
+                    }
+                    draw -= i.share;
+                }
+            }
+        }
+        self.thing_homes = self.things.iter().map(|t| t.at).collect();
+        self.plates_of_room = vec![vec![]; self.kinds.len()];
+        for (p, [front, back]) in self.built.sides.iter().enumerate().filter(|(_, s)| s[0] != s[1]) {
+            for r in [front, back] {
+                if *r != OUTSIDE {
+                    self.plates_of_room[*r as usize].push(p as u32);
+                }
+            }
+        }
+        self.mass = self.built.shell.joints.iter().map(|j| j.mass).sum();
+    }
+
+    /// Streams of gas in and out of every room, for the objects there.
+    fn draughts(&self) -> Vec<Vec<Draught>> {
+        let mut list = vec![vec![]; self.kinds.len()];
+        for (i, o) in self.rooms.openings.iter().enumerate() {
+            let Some(gaps) = self.gaps.get(i).filter(|g| !g.is_empty() && o.gas != 0.0) else { continue };
+            let all: f64 = gaps.iter().map(|g| g.area).sum();
+            for g in gaps.iter().filter(|g| g.area > 0.05 * all) {
+                let flow = o.gas * g.area / all;
+                for (room, flow) in [(o.a, flow), (o.b, -flow)] {
+                    if room != OUTSIDE {
+                        list[room as usize].push(Draught { at: g.at, flow, area: g.area });
+                    }
+                }
+            }
+        }
+        list
+    }
+
+    /// Everything that solid objects do in one moment.
+    fn move_things(&mut self, dt: f64) {
+        let mut things = std::mem::take(&mut self.things);
+        let draughts = if things.iter().any(|t| t.floor.is_none()) { self.draughts() } else { vec![] };
+        let mut news = vec![];
+        let mut pieces = vec![];
+        let mut walls: Vec<Vec<Face>> = vec![vec![]; self.kinds.len()];
+        for t in &mut things {
+            if t.hold_on(&mut self.built.shell, dt) && t.mass > 5000.0 {
+                news.push((Kind::BreaksLoose, t.room, t.mass));
+            }
+            if t.floor.is_some() {
+                continue;
+            }
+            if t.room == OUTSIDE {
+                t.fly(&[], 0.0, 0.0, ZERO, dt);
+            } else {
+                let r = t.room as usize;
+                let room = &self.rooms.rooms[r];
+                let base = self.built.shell.joints[self.built.spaces[r].hub as usize].speed;
+                let sound = (1.4 * 287.0 * room.heat).sqrt();
+                let list = draughts.get(r).map_or(&[][..], |d| &d[..]);
+                self.given += t.fly(list, room.gas / room.free(), sound, base, dt);
+                if walls[r].is_empty() {
+                    faces(&self.built.shell, &self.plates_of_room[r], &self.built.sides, &mut walls[r]);
+                }
+                t.bump(&mut self.built.shell, &walls[r]);
+                if t.room == OUTSIDE {
+                    self.overboard += 1;
+                    news.push((Kind::Overboard, r as u32, self.overboard as f64));
+                }
+            }
+            let around = self.rooms.pressure(t.room);
+            if let Some([a, b, c]) = t.burst(around) {
+                news.push((Kind::Bursts, t.room, around / NORMAL));
+                *t = a;
+                pieces.extend([b, c]);
+            }
+        }
+        things.extend(pieces);
+        self.things = things;
+        for (kind, room, value) in news {
+            self.say(kind, if room == OUTSIDE { None } else { Some(room) }, value);
         }
     }
 
@@ -311,6 +478,14 @@ impl Vessel {
         for j in &mut self.built.shell.joints {
             j.at = v3(j.at.x * c - j.at.z * s, j.at.y, j.at.x * s + j.at.z * c) + at;
             j.speed = speed;
+        }
+        self.ride();
+    }
+
+    /// Solid objects go along with the floor they stand on.
+    pub fn ride(&mut self) {
+        for t in &mut self.things {
+            t.settle(&self.built.shell);
         }
     }
 
@@ -414,6 +589,7 @@ impl Vessel {
             self.lines(8.0 * ROOM_STEP);
             self.built.shell.tidy();
         }
+        self.move_things(ROOM_STEP);
         self.leaking_pipes(ROOM_STEP);
         self.rooms.step(ROOM_STEP);
         self.spread_fire();
@@ -469,6 +645,9 @@ impl Vessel {
                 if self.built.shell.plates[d.plate as usize].alive {
                     let i = self.way(d.a, d.b);
                     self.rooms.openings[i].area += 2.0;
+                    let plate = self.built.shell.plates[d.plate as usize];
+                    let (at, way) = (self.built.shell.middle(&plate), -self.built.shell.normal(&plate).unit());
+                    self.gaps[i].push(Gap { plate: d.plate, area: 2.0, at, way });
                 }
             }
         }
@@ -481,18 +660,16 @@ impl Vessel {
             }
             let i = self.way(front, back);
             let plate = self.built.shell.plates[t.plate as usize];
-            self.rooms.openings[i].area += plate.size;
-            if front == OUTSIDE || back == OUTSIDE {
-                // The rim of the hole moves with the ship.
-                let rim: Vec<V3> = plate.corners.iter().map(|c| self.built.shell.joints[*c as usize])
-                    .filter(|j| j.plates > 0).map(|j| j.at).collect();
-                if rim.is_empty() && !small {
-                    continue;
-                }
-                let at = if rim.is_empty() { t.corners[0] } else { rim.iter().fold(ZERO, |s, p| s + *p) * (1.0 / rim.len() as f64) };
-                let way = (t.corners[2] - t.corners[0]).cross(t.corners[3] - t.corners[1]).unit();
-                self.gaps[i].push(Gap { plate: t.plate, area: plate.size, at, way: -way });
+            self.rooms.openings[i].area += plate.size * t.part;
+            // The rim of the hole moves with the ship.
+            let rim: Vec<V3> = plate.corners.iter().map(|c| self.built.shell.joints[*c as usize])
+                .filter(|j| j.plates > 0).map(|j| j.at).collect();
+            if rim.is_empty() && !small {
+                continue;
             }
+            let at = if rim.is_empty() { t.corners[0] } else { rim.iter().fold(ZERO, |s, p| s + *p) * (1.0 / rim.len() as f64) };
+            let way = (t.corners[2] - t.corners[0]).cross(t.corners[3] - t.corners[1]).unit();
+            self.gaps[i].push(Gap { plate: t.plate, area: plate.size * t.part, at, way: -way });
         }
         for n in 0..self.built.shell.cracks.len() {
             let c = self.built.shell.cracks[n];
@@ -515,9 +692,7 @@ impl Vessel {
             }
             let i = self.way(front, back);
             self.rooms.openings[i].area += area;
-            if front == OUTSIDE || back == OUTSIDE {
-                self.gaps[i].push(Gap { plate: c.plates[0], area, at: (a + b) * 0.5, way });
-            }
+            self.gaps[i].push(Gap { plate: c.plates[0], area, at: (a + b) * 0.5, way });
         }
     }
 
@@ -547,7 +722,7 @@ impl Vessel {
                 let bent = (b.rest / b.made - 1.0).abs();
                 let hot = rooms.rooms.get(*room as usize).is_some_and(|r| r.burning && r.heat > 900.0);
                 // Cables burn through; pipes only break when the metal around them does.
-                if b.area <= 0.0 || bent > 0.12 || (hot && which == 0) {
+                if b.stiff <= 0.0 || bent > 0.12 || (hot && which == 0) {
                     s.cut = true;
                     changed = true;
                     cut_in.push((which, *room));

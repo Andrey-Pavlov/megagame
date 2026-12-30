@@ -14,7 +14,7 @@ const VIEWS := {
 	"Top": {turn = 0.0, tilt = 88.0, away = 12.0, look = Vector3(-2.0, 0, 0)},
 	"Behind": {turn = 90.0, tilt = 14.0, away = 9.0, look = Vector3(1.0, 0.6, 0)},
 }
-const EVENTS := {touched = "the edge touches the car", divided = "cut apart: %d pieces", glass = "a window shatters",
+const EVENTS := {touched = "the edge touches the car", divided = "cut apart: %d pieces", glass = "a window falls into crumbs", cracked = "the windscreen cracks",
 	axle = "a wheel comes off its axle", stuck = "the car is stuck on the blade", still = "everything lies still"}
 
 @onready var link: Node = $Link
@@ -25,7 +25,6 @@ var _liquid: Node3D = Liquid.new()
 var _camera := Camera3D.new()
 var _sun := DirectionalLight3D.new()
 var _sparks := CPUParticles3D.new()
-var _shards := CPUParticles3D.new()
 var _guide: MeshInstance3D
 var _view := "Follow"
 var _turn := 0.0
@@ -95,7 +94,6 @@ func _place() -> void:
 	_go.text = "Go"
 	_pause.button_pressed = false
 	_story.clear()
-	_shards.emitting = false
 	_aim.button_pressed = false
 	link.send("pace %d" % _pace)
 	link.send("slice_ready %.3f %.4f %.3f %.4f %d %.3f %.2f" % [_sliders.speed.value / 3.6, deg_to_rad(_sliders.angle.value),
@@ -164,10 +162,14 @@ static func _raw(word: String) -> PackedByteArray:
 func _on_line(w: PackedStringArray) -> void:
 	match w[0]:
 		"slice_stuff":
-			_car.name_stuff(int(w[1]), w[2], Color(float(w[3]), float(w[4]), float(w[5]), float(w[6])))
+			_car.name_stuff(int(w[1]), Color(float(w[3]), float(w[4]), float(w[5]), float(w[6])), float(w[7]), w[8] == "1", w[9] == "1", Color(float(w[10]), float(w[11]), float(w[12])))
 			_liquid.name_stuff(int(w[1]), Color(float(w[3]), float(w[4]), float(w[5]), float(w[6])))
-		"slice_liquid":
-			_liquid.show_all(_raw(w[1]).to_float32_array(), _raw(w[2]).to_float32_array())
+		"slice_drops":
+			_liquid.show_drops(_raw(w[1]).to_float32_array())
+		"slice_crumbs":
+			_liquid.show_crumbs(int(w[1]), _raw(w[2]).to_float32_array())
+		"slice_puddles":
+			_liquid.show_puddles(_raw(w[1]).to_float32_array())
 		"slice_clear":
 			_car.clear()
 		"slice_blade":
@@ -185,27 +187,17 @@ func _on_line(w: PackedStringArray) -> void:
 			if "%d" in text:
 				text = text % int(w[4])
 			_story.append("%5.2f s   %s, %d km/h" % [float(w[2]), text, roundi(float(w[3]) * 3.6)])
-			if w[1] == "glass":
-				_shatter(_raw(w[5]).to_vector3_array())
 			if _test and w[1] == "still":
 				_finish_test("the car was cut to the end, %d pieces" % int(w[4]), 0)
 		"slice_clock":
 			_asked = false
 			_clock = {time = float(w[1]), running = w[2] == "1", slow = w[3] == "1", energy = float(w[4]), power = float(w[5]),
-				at = Vector3(float(w[6]), float(w[7]), float(w[8])), bent = float(w[9])}
+				at = Vector3(float(w[6]), float(w[7]), float(w[8])), bent = float(w[9]), keeps_up = float(w[10])}
 			if _test and _clock.time > 8.0:
 				_finish_test("the car was cut and ran for 8 seconds, %d pieces" % (_pieces.size() / 5), 0)
 		"problem":
 			_on_failed(w[1].replace("_", " "))
 	_stale = true
-
-
-func _shatter(places: PackedVector3Array) -> void:
-	if places.is_empty():
-		return
-	_shards.emission_points = places
-	_shards.speed_scale = 1.0 / _pace if _pace > 1 else 1.0
-	_shards.restart()
 
 
 func _finish_test(text: String, code: int) -> void:
@@ -249,7 +241,8 @@ func _process(delta: float) -> void:
 			link._process(0.0)
 	if _stale and not _clock.is_empty():
 		_stale = false
-		var lines := "%.2f s%s\ncutting took %d kJ" % [_clock.time, "     slow motion" if _clock.slow else "", roundi(_clock.energy / 1000)]
+		var behind := "" if _clock.keeps_up > 0.9 or _step else "     time runs at %d%%" % roundi(_clock.keeps_up * 100)
+		var lines := "%d fps%s\n%.2f s%s\ncutting took %d kJ" % [Engine.get_frames_per_second(), behind, _clock.time, "     slow motion" if _clock.slow else "", roundi(_clock.energy / 1000)]
 		var count := _pieces.size() / 5
 		for i in range(0, mini(_pieces.size(), 20 if count > 5 else 25), 5):
 			lines += "\n%4d kg    %3d km/h" % [roundi(_pieces[i]), roundi(_pieces[i + 4] * 3.6)]
@@ -263,7 +256,6 @@ func _process(delta: float) -> void:
 		_sparks.position = _clock.at
 		var pace := 1.0 / _pace if _clock.slow else 1.0
 		_sparks.speed_scale = pace
-		_shards.speed_scale = pace
 	if _view == "Follow" and not _pieces.is_empty():
 		_look = _look.lerp(_middle() + Vector3(0.6, 0.1, 0), minf(1.0, delta * 8.0))
 	_place_camera()
@@ -338,8 +330,19 @@ func _build_world() -> void:
 	_camera.far = 300
 	add_child(_camera)
 	var sky := Environment.new()
-	sky.background_mode = Environment.BG_COLOR
-	sky.background_color = Color("b9cbd6")
+	# A plain sky with a horizon, so that glass and metal have something to mirror.
+	var above := ProceduralSkyMaterial.new()
+	above.sky_top_color = Color("6d93b8")
+	above.sky_horizon_color = Color("c9d6dd")
+	above.ground_bottom_color = Color("6f7a72")
+	above.ground_horizon_color = Color("a9b4b0")
+	above.sun_angle_max = 6.0
+	sky.sky = Sky.new()
+	sky.sky.sky_material = above
+	sky.sky.radiance_size = Sky.RADIANCE_SIZE_64
+	sky.sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	sky.background_mode = Environment.BG_SKY
+	sky.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	sky.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	sky.ambient_light_color = Color("cfdde8")
 	sky.ambient_light_energy = 0.5
@@ -352,6 +355,10 @@ func _build_world() -> void:
 	_sun.rotation_degrees = Vector3(-50, 35, 0)
 	_sun.light_energy = 0.95
 	_sun.shadow_enabled = true
+	_sun.shadow_bias = 0.4
+	# Half the usual size: plenty for one car, and much lighter.
+	RenderingServer.directional_shadow_atlas_set_size(2048, true)
+	_sun.shadow_normal_bias = 0.0
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	_sun.directional_shadow_max_distance = 25
 	add_child(_sun)
@@ -376,14 +383,6 @@ func _build_world() -> void:
 	_sparks.initial_velocity_max = 10.0
 	_sparks.particle_flag_align_y = false
 	(_sparks.mesh.material as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_particles(_shards, 140, 1.4, Color("cfe9e6"), Vector3(0.014, 0.01, 0.006))
-	_shards.one_shot = true
-	_shards.explosiveness = 1.0
-	_shards.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINTS
-	_shards.direction = Vector3(1, 0.15, 0)
-	_shards.spread = 35
-	_shards.initial_velocity_min = 3.0
-	_shards.initial_velocity_max = 12.0
 
 
 func _particles(p: CPUParticles3D, amount: int, life: float, colour: Color, size: Vector3) -> void:

@@ -60,6 +60,8 @@ pub struct Rules {
     pub windows: String,
     /// Rooms that connect to everything next to them, and to each other up and down.
     pub halls: String,
+    /// Rooms with their own kind of wall: metal and thickness, like "armour 0.04".
+    pub walls: Vec<(char, String)>,
 }
 
 fn along(curve: &[(f64, f64)], x: f64) -> f64 {
@@ -74,8 +76,11 @@ fn along(curve: &[(f64, f64)], x: f64) -> f64 {
 
 /// Finds a sheet such as "armour 0.04": metal and thickness in metres.
 fn sheet(e: &Entry, key: &str, metals: &[Metal]) -> Result<(u8, f64), String> {
-    let text = e.text(key)?;
-    let bad = || format!("[{}] '{key}' must be a metal and a thickness", e.name);
+    read_sheet(e.text(key)?, metals).map_err(|m| format!("[{}] '{key}' {m}", e.name))
+}
+
+fn read_sheet(text: &str, metals: &[Metal]) -> Result<(u8, f64), String> {
+    let bad = || "must be a metal and a thickness".to_string();
     let (name, thick) = text.rsplit_once(' ').ok_or_else(bad)?;
     let metal = metals.iter().position(|m| m.name == name).ok_or_else(bad)?;
     Ok((metal as u8, thick.parse::<f64>().ok().filter(|t| *t > 0.0).ok_or_else(bad)?))
@@ -102,6 +107,13 @@ pub fn build(e: &Entry, rules: &Rules, metals: Vec<Metal>, fine: usize, dt: f64)
     let hull = sheet(e, "hull", &metals)?;
     let floor = sheet(e, "floor", &metals)?;
     let wall = sheet(e, "wall", &metals)?;
+    let mut special = vec![];
+    for (letter, text) in &rules.walls {
+        special.push((*letter, read_sheet(text, &metals).map_err(|m| format!("wall of room {letter} {m}"))?));
+    }
+    // An outer belt of another material: "ceramic 0.05", from square to square.
+    let belt = if e.text("belt").is_ok() { Some(sheet(e, "belt", &metals)?) } else { None };
+    let belt_at: Vec<usize> = e.text("belt_at").unwrap_or("").split_whitespace().filter_map(|w| w.parse().ok()).collect();
     let window = sheet(e, "window", &metals)?;
     let letter = |x: usize, y: usize, z: usize| decks[y][z][x];
 
@@ -191,8 +203,25 @@ pub fn build(e: &Entry, rules: &Rules, metals: Vec<Metal>, fine: usize, dt: f64)
                         Part::Floor => floor,
                         Part::Wall => wall,
                     };
+                    if kind != Part::Hull {
+                        // The strongest wall that either room asks for.
+                        for r in [front, back] {
+                            let l = spaces[r as usize].letter;
+                            for (_, own) in special.iter().filter(|s| s.0 == l) {
+                                let hold = |(m, t): (u8, f64)| shell.metals[m as usize].yields * t;
+                                if hold(*own) > hold((metal, thick)) || (metal, thick) == if axis == 1 { floor } else { wall } {
+                                    (metal, thick) = *own;
+                                }
+                            }
+                        }
+                    }
                     if kind == Part::Hull {
                         thick *= along(&thicker, x as f64);
+                        if let (Some(belt), [from, to, deck], true) = (belt, &belt_at[..], axis == 2) {
+                            if (*from..*to).contains(&x) && y + 1 == *deck {
+                                (metal, thick) = belt;
+                            }
+                        }
                         metal = bow.filter(|_| x as f64 >= bow_from).unwrap_or(metal);
                     }
                     let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
@@ -269,7 +298,7 @@ mod tests {
             width_along = 0:1\nwidth_by_height = 0:1\nhull_thicker_along = 0:1\nbulkheads = 4\nrib_height = 0.2\n\
             deck1 = aaaaaa\ndeck1 = hhhhhh\ndeck2 = bbb...\ndeck2 = hhh...";
         let e = crate::datafile::read(text).unwrap();
-        let metal = Metal { name: "steel".into(), density: 7850.0, yields: 355e6, tears: 0.15, shatters: false };
+        let metal = Metal { name: "steel".into(), density: 7850.0, yields: 355e6, stiffness: 18e9, tears: 0.15, shatters: false };
         let rules = Rules { halls: "h".into(), ..Rules::default() };
         for fine in [1, 2] {
             let b = build(&e[0], &rules, vec![metal.clone()], fine, 0.001).unwrap();
