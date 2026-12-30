@@ -1,7 +1,8 @@
 //! The street scene as lines of text. The list is in protocol/messages.txt.
 
 use crate::Scene;
-use mechanics::{pierce::exposed, space::V3};
+use crate::pack::triangles;
+use mechanics::{skin::skin, space::{V3, ZERO}};
 use std::fmt::Write;
 use street::{world::{Fate, Happening}, Command, World};
 
@@ -9,6 +10,7 @@ pub const FILES: [&str; 6] = ["materials", "ammo", "weapons", "holds", "street_c
 
 /// Never catch up more than this. The rest is dropped: slower, not bigger steps.
 const MOST_SECONDS: f64 = 0.05;
+const SHAPES_PER_PICTURE: usize = 3;
 const MOST_STEPS: u32 = 5_000;
 const BETWEEN: f64 = 15.0;
 /// Leaks and tanks are reported this often, in microseconds of the scene.
@@ -73,16 +75,9 @@ impl StreetSession {
             let _ = writeln!(out, "stuff {i} {} {r} {g} {b} {a}", m.name.replace(' ', "_"));
         }
         for (i, f) in s.forms.iter().enumerate() {
-            let _ = writeln!(out, "form {i} {}", f.stuff.0);
-            for face in f.pieces.iter().flat_map(|p| &p.shape.faces) {
-                if exposed(&f.pieces, face) {
-                    let _ = write!(out, "form_face {i} {}", P(face.normal));
-                    for c in &face.corners {
-                        let _ = write!(out, " {}", P(*c));
-                    }
-                    out.push('\n');
-                }
-            }
+            let _ = write!(out, "form {i} {}", f.stuff.0);
+            triangles(&skin(&f.pieces), ZERO, out);
+            out.push('\n');
         }
         for (i, o) in s.solids.iter().enumerate() {
             if o.liquid_of.is_none() {
@@ -93,23 +88,17 @@ impl StreetSession {
     }
 
     fn remesh(&mut self, out: &mut String) {
-        for id in std::mem::take(&mut self.world.changed) {
+        // A few per picture: nobody sees the difference, and no picture has to wait.
+        let now = self.world.changed.len().min(SHAPES_PER_PICTURE);
+        for id in self.world.changed.drain(..now).collect::<Vec<_>>() {
             let s = &self.world.scene;
             if s.solids[id.0].gone {
                 let _ = writeln!(out, "gone {}", id.0);
                 continue;
             }
-            let _ = writeln!(out, "remesh {}", id.0);
-            let pieces = s.pieces(id);
-            for f in pieces.iter().flat_map(|p| &p.shape.faces) {
-                if !f.raw || exposed(pieces, f) {
-                    let _ = write!(out, "face {} {} {}", id.0, f.raw as u8, P(f.normal));
-                    for c in &f.corners {
-                        let _ = write!(out, " {}", P(*c));
-                    }
-                    out.push('\n');
-                }
-            }
+            let _ = write!(out, "mesh {}", id.0);
+            triangles(&skin(s.pieces(id)), s.solids[id.0].at, out);
+            out.push('\n');
         }
     }
 
@@ -291,7 +280,7 @@ mod tests {
             let ok = if k.last() == Some(&"...") { words >= k.len() - 1 && (words + 1 - k.len()) % 3 == 0 } else { words == k.len() };
             assert!(ok, "{line}");
         }
-        for name in ["solid", "ready", "remesh", "me", "now", "round", "trail", "hit", "spot", "tank"] {
+        for name in ["solid", "ready", "mesh", "me", "now", "round", "trail", "hit", "spot", "tank"] {
             assert!(out.lines().any(|l| l.split(' ').next() == Some(name)), "never sent {name}");
         }
     }
@@ -305,6 +294,27 @@ mod tests {
         assert!(n > 2);
         // Later shots can differ, because the trigger was let go at another time.
         assert_eq!(hits(&a)[..n], hits(&b)[..n]);
+    }
+
+    /// Prints how long each picture's share of work takes while the trigger is held.
+    #[test]
+    fn work_per_picture_stays_small() {
+        let (mut s, mut out) = (session(), String::new());
+        s.advance(0.0, &mut out);
+        s.receive("trigger 1", &mut out);
+        let (mut times, mut sizes) = (vec![], vec![]);
+        for i in 0..420 {
+            out.clear();
+            s.receive(&format!("look {} -0.06", 0.16 - 0.32 * i as f64 / 420.0), &mut out);
+            let t = std::time::Instant::now();
+            s.advance(1.0 / 60.0, &mut out);
+            times.push(t.elapsed().as_secs_f64() * 1e3);
+            sizes.push(out.len() / 1024);
+        }
+        times.sort_by(f64::total_cmp);
+        sizes.sort();
+        println!("ms: middle {:.2}, 1 in 20 {:.2}, worst {:.2}; KB sent: 1 in 20 {}, most {}", times[210], times[400], times[419], sizes[400], sizes[419]);
+        assert!(times[400] < 16.0);
     }
 
     /// At 200 m a bullet needs about a third of a second, in real time as well.

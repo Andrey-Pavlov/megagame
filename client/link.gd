@@ -14,6 +14,8 @@ var _socket := StreamPeerTCP.new()
 var _port := 0
 var _held := PackedByteArray()
 var _online := false
+## Milliseconds spent on the last batch of lines.
+var spent := 0.0
 var _waited := 0.0
 var _next_try := 0.0
 
@@ -57,7 +59,9 @@ func _process(delta: float) -> void:
 			_socket.disconnect_from_host()
 			_socket.connect_to_host("127.0.0.1", _port)
 		return
+	var begun := Time.get_ticks_usec()
 	_read()
+	spent = (Time.get_ticks_usec() - begun) / 1000.0
 	if status != StreamPeerTCP.STATUS_CONNECTED:
 		_stop("The simulation program stopped.")
 

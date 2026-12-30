@@ -7,6 +7,7 @@ const LABELS := 16
 const FASTEST := 720.0
 
 var on := false
+var spent := 0.0
 var eye := Vector3.ZERO
 var _paths := {}          # bullet -> [[point, speed], ...]
 var _hits := {}           # bullet -> [hit, ...]
@@ -83,8 +84,10 @@ func _process(_delta: float) -> void:
 		# From further away the list on the right of the screen is easier to read.
 		for l in _labels:
 			l.visible = l.text != "" and l.position.distance_to(eye) < READABLE
+	spent = 0.0
 	if not on or not _stale:
 		return
+	var begun := Time.get_ticks_usec()
 	_stale = false
 	var points := PackedVector3Array()
 	var colours := PackedColorArray()
@@ -116,3 +119,4 @@ func _process(_delta: float) -> void:
 			_labels[i].text = "%s  %s J" % [h.stuff, "stopped," if h.stuck else "-%d" % (h.before - h.after)]
 			if h.stuck:
 				_labels[i].text = "%s  stopped, -%d J" % [h.stuff, h.before]
+	spent = (Time.get_ticks_usec() - begun) / 1000.0

@@ -18,7 +18,6 @@ var _streams := {}
 var _puddles := {}
 var _rings: Array[MeshInstance3D] = []
 var _ring: ArrayMesh
-var _flash: OmniLight3D
 var _flash_quad: MeshInstance3D
 var _flash_left := 0.0
 
@@ -44,11 +43,6 @@ func _ready() -> void:
 		p.emission_box_extents = Vector3(0.25, 0.04, 0.3)
 		p.direction = Vector3(0.25, 1, 0.1)
 		p.gravity = Vector3(0.3, 0.7, 0)
-	_flash = OmniLight3D.new()
-	_flash.light_color = Color("ffc070")
-	_flash.omni_range = 6.0
-	_flash.visible = false
-	add_child(_flash)
 	_flash_quad = MeshInstance3D.new()
 	var q := QuadMesh.new()
 	q.size = Vector2(0.30, 0.30)
@@ -57,6 +51,16 @@ func _ready() -> void:
 	_flash_quad.mesh = q
 	_flash_quad.visible = false
 	add_child(_flash_quad)
+
+
+## Show everything once, out of sight under the ground, so that the graphics card
+## is ready before the first shot.
+func warm_up() -> void:
+	burst(Vector3(0, -3, 8), Vector3.UP, 5.0, Color.GRAY)
+	shot(Vector3(0, -3, 8), Vector3.UP)
+	chipped(Vector3(0, -3, 8), Vector3.UP)
+	stream(-1, Color.GRAY, Vector3(0, -3, 8), Vector3.UP, 1.0, 1e-5, 1.0)
+	engine(1e-3, 1e-3)
 
 
 func _sprite(colour: Color) -> StandardMaterial3D:
@@ -122,7 +126,6 @@ func _splinters() -> CPUParticles3D:
 
 
 func shot(at: Vector3, way: Vector3) -> void:
-	_flash.position = at + way * 0.1
 	_flash_quad.position = at + way * 0.07
 	_flash_quad.rotation.z = randf() * TAU
 	_flash_left = 0.045
@@ -300,5 +303,4 @@ func _process(delta: float) -> void:
 	for p in _dust + _bits + [_steam, _smoke]:
 		p.speed_scale = 1.0 / slower
 	_flash_left -= delta / minf(slower, 6.0)
-	_flash.visible = _flash_left > 0.0
 	_flash_quad.visible = _flash_left > 0.0

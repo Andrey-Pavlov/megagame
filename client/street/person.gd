@@ -49,7 +49,10 @@ func _limb(title: String, radius: float, m: Material, wide := 1.0) -> void:
 func _span(title: String, a: Vector3, b: Vector3, side: Vector3) -> void:
 	var n: MeshInstance3D = _parts[title]
 	var r: float = n.get_meta("radius")
-	n.mesh.height = maxf(a.distance_to(b) + 2.0 * r, 2.05 * r)
+	var tall := maxf(a.distance_to(b) + 2.0 * r, 2.05 * r)
+	# Making a new shape is slow, so small changes are left alone.
+	if absf(n.mesh.height - tall) > 0.02:
+		n.mesh.height = tall
 	var up := (b - a).normalized() if a.distance_to(b) > 0.001 else Vector3.UP
 	var z := side.cross(up).normalized()
 	var x := up.cross(z)

@@ -20,6 +20,7 @@ pub mod plan;
 pub mod rubble;
 pub mod pierce;
 pub mod recoil;
+pub mod skin;
 pub mod solid;
 pub mod space;
 pub mod stress;

@@ -24,6 +24,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `math` | Sine, angle and logarithm that are equal on every PC | everything | yes |
 | `carve` | Cuts any solid with any flat-sided tool, exactly (made by the car crash work) | laser, drill, explosions | yes |
 | `pierce` | Holes and craters that a fast body leaves, and how much of a path runs through a solid | bullets, meteorites, shrapnel, laser | yes |
+| `skin` | The outside of a solid that has been cut, without gaps or hidden seams | everything that is drawn | yes |
 | `tumble` | A round body that flies, slows, turns over and gets stuck in 3D | shells, debris, thrown tools | yes |
 | `leak` | A tank that leaks through real holes, by weight and pressure | fuel lines, air out of a hull breach, water | yes |
 | `recoil` | A kick that moves a tool, the arms and the body | any weapon, drills, fire hoses | yes |

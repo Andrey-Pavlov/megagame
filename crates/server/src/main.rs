@@ -6,6 +6,7 @@
 mod crash_session;
 mod session;
 mod wire;
+mod pack;
 mod street_session;
 
 use crash_session::CrashSession;

@@ -33,6 +33,7 @@ var _now := {time = 0.0, slower = 1.0, flying = false, running = true, heat = 90
 var _tanks := {}
 var _bullets := {}
 var _latest := -1
+var _bullet_shape: Mesh
 var _last_hits: Array = []
 var _shot_energy := 0.0
 var _slow := false
@@ -41,10 +42,15 @@ var _automatic := true
 var _ride := false
 var _ride_hold := 0.0
 var _online := false
+## Milliseconds spent on the last picture, for the speed check.
+var spent := {}
 var _film := false
 var _loaded := false
 var _script := {}          # filled by the self test and the film
 var _place := 12
+var _quality := 0
+var _by_itself := true
+var _slow_for := 0.0
 
 
 func _ready() -> void:
@@ -67,7 +73,7 @@ func _ready() -> void:
 
 
 func _automated() -> bool:
-	return _film or "--selftest" in OS.get_cmdline_user_args() or "--stills" in OS.get_cmdline_user_args()
+	return _film or "--selftest" in OS.get_cmdline_user_args() or "--stills" in OS.get_cmdline_user_args() or "--bench" in OS.get_cmdline_user_args()
 
 
 # ---- the surroundings ----
@@ -165,7 +171,9 @@ func _slab(at: Vector3, size: Vector3, colour: Color) -> void:
 
 func _on_line(w: PackedStringArray) -> void:
 	if solids.receive(w):
-		_loaded = _loaded or w[0] == "ready"
+		if w[0] == "ready" and not _loaded:
+			_loaded = true
+			effects.warm_up()
 		return
 	var at := func(i: int) -> Vector3: return solids.vec(w, i)
 	match w[0]:
@@ -216,7 +224,9 @@ func _on_round(w: PackedStringArray, at: Vector3, axis: Vector3) -> void:
 	var id := int(w[1])
 	if not _bullets.has(id):
 		var n := MeshInstance3D.new()
-		n.mesh = Models.bullet()
+		if _bullet_shape == null:
+			_bullet_shape = Models.bullet()
+		n.mesh = _bullet_shape
 		n.position = at
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(n)
@@ -290,9 +300,29 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_2: teleport(1)
 			KEY_3: teleport(2)
 			KEY_R: link.send("reset")
-			KEY_L: _sun.shadow_enabled = not _sun.shadow_enabled
+			KEY_L:
+				_by_itself = false
+				quality((_quality + 1) % 3)
 			KEY_H: hud.show_help = not hud.show_help
 			KEY_SPACE: link.send("jump")
+
+
+## 0 best, 1 no shadows, 2 also a coarser picture.
+func quality(level: int) -> void:
+	_quality = level
+	_sun.shadow_enabled = level == 0
+	get_viewport().msaa_3d = Viewport.MSAA_2X if level == 0 else Viewport.MSAA_DISABLED
+	get_viewport().scaling_3d_scale = 0.7 if level == 2 else 1.0
+
+
+## A slow PC gets a simpler picture by itself. The simulation never gets simpler.
+func _keep_up(delta: float) -> void:
+	if not _by_itself or _quality == 2 or _automated() or not _loaded:
+		return
+	_slow_for = _slow_for + delta if delta > 1.0 / 38.0 else maxf(_slow_for - delta * 0.5, 0.0)
+	if _slow_for > 1.5:
+		_slow_for = 0.0
+		quality(_quality + 1)
 
 
 func _notification(what: int) -> void:
@@ -363,8 +393,12 @@ func _process(delta: float) -> void:
 	if _film:
 		delta = 1.0 / 30.0
 		link.send("film %.6f" % delta)
+	_keep_up(delta)
 	_send_controls()
+	var begun := Time.get_ticks_usec()
 	solids.refresh()
+	spent.shapes = (Time.get_ticks_usec() - begun) / 1000.0
+	begun = Time.get_ticks_usec()
 	if _me.is_empty():
 		return
 	if _shown.is_empty() or _shown.feet.distance_to(_me.feet) > 3.0:
@@ -373,6 +407,8 @@ func _process(delta: float) -> void:
 	for k in ["feet", "camera", "shoulder", "barrel", "muzzle"]:
 		_shown[k] = _shown[k].lerp(_me[k], near)
 	person.pose(_shown.feet, _me.low, _me.speed, _shown.shoulder, _shown.barrel.normalized(), _shown.muzzle, delta / _now.slower)
+	spent.person = (Time.get_ticks_usec() - begun) / 1000.0
+	begun = Time.get_ticks_usec()
 	for id in _bullets:
 		var b: Dictionary = _bullets[id]
 		if b.fate == "flying":
@@ -385,6 +421,7 @@ func _process(delta: float) -> void:
 		hud.aim = Vector2.ZERO
 	lines.eye = _camera.global_position
 	_write()
+	spent.rest = (Time.get_ticks_usec() - begun) / 1000.0
 
 
 func _place_camera(delta: float) -> void:
@@ -424,7 +461,7 @@ func _write() -> void:
 	for t in _tanks:
 		hud.info += "\n%s %d%%" % [{"fuel": "Petrol", "cooling": "Coolant", "oil": "Oil"}.get(t, t), roundi(_tanks[t] * 100)]
 	if not _film:
-		hud.info += "\n%d fps" % Engine.get_frames_per_second()
+		hud.info += "\n%d fps, picture %s" % [Engine.get_frames_per_second(), ["best", "without shadows", "coarse"][_quality]]
 	hud.banner = ""
 	if _slow:
 		hud.banner = "Slow motion %d×" % SLOWNESS[_pace]

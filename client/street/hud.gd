@@ -6,7 +6,7 @@ Left mouse  fire      Right mouse  aim      X  automatic / single shots
 Q  slow motion on / off      Mouse wheel  how slow
 F  debug lines      V  bullet camera
 1  nearby (12 m)      2  100 m      3  200 m
-R  repair everything      L  shadows      H  hide this help      Esc  free the mouse"""
+R  repair everything      L  picture quality      H  hide this help      Esc  free the mouse"""
 
 var aim := Vector2.ZERO
 var info := ""

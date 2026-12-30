@@ -69,14 +69,13 @@ up film seconds
 # clear: forget everything. Then: what all is made of and where it stands.
 down clear
 down stuff id name red green blue solidness
-down form id stuff
-down form_face form nx ny nz x y z ...
+# Triangles travel as packed numbers: how many corners belong to the old surface
+# and how many a hole has laid bare, then all points, then all directions.
+down form id stuff old fresh points directions
 down solid id form name x y z
 down ready
-# A damaged solid gets its own shape: "remesh", then all its faces.
-# fresh is 1 for surfaces that a hole has laid bare.
-down remesh solid
-down face solid fresh nx ny nz x y z ...
+# A damaged solid gets its own shape, already in its place in the world.
+down mesh solid old fresh points directions
 down gone solid
 
 # The player, the rifle, and the world.

@@ -10,7 +10,9 @@ func _ready() -> void:
 	while not s._loaded or s._me.is_empty():
 		await get_tree().process_frame
 	await _frames(20)
-	if "--stills" in OS.get_cmdline_user_args():
+	if "--bench" in OS.get_cmdline_user_args():
+		await _bench()
+	elif "--stills" in OS.get_cmdline_user_args():
 		await _stills()
 	elif s._film:
 		await _play_film()
@@ -153,3 +155,37 @@ func _stills() -> void:
 	await _still("6 lines", Vector3(5.5, 1.8, 2.4), Vector3(0.6, 0.7, -1.5))
 	await _still("7 hole", Vector3(-0.1, 0.95, 1.9), Vector3(-0.3, 0.75, 0.8))
 	_end("stills done", 0)
+
+
+## How long the screen's own work takes per picture, before and while shooting.
+func _bench() -> void:
+	Engine.max_fps = 60
+	await _aim(Vector3(-0.9, 0.7, 0.83), 60)
+	await _measure("still    ", 120, false)
+	s.trigger(true)
+	await _measure("shooting ", 420, true)
+	s.trigger(false)
+	await _measure("afterwards", 120, false)
+	_end("bench done, %d solids damaged" % s.solids.damaged, 0)
+
+
+func _measure(title: String, frames: int, sweep: bool) -> void:
+	var all := {}
+	for i in frames:
+		if sweep:
+			s.turn((-0.0022 if i % 210 < 105 else 0.0022), 0.00012)
+		await get_tree().process_frame
+		var spent: Dictionary = s.spent.duplicate()
+		spent.reading = s.link.spent
+		spent.lines = s.lines.spent
+		spent.total = 0.0
+		for k in spent:
+			if k != "total":
+				spent.total += spent[k]
+		for k in spent:
+			all.get_or_add(k, []).append(spent[k])
+	var text := title
+	for k in all:
+		var list: Array = all[k]
+		text += "   %s %.2f / %.1f" % [k, list.reduce(func(a, b): return a + b, 0.0) / frames, list.max()]
+	print(text, "   (ms, average / worst)")
