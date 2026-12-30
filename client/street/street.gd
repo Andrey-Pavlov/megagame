@@ -698,6 +698,13 @@ func _new_state() -> void:
 func _place_camera(delta: float) -> void:
 	var b: Dictionary = _bullets.get(_latest, {})
 	var riding: bool = _ride and _slow and not b.is_empty() and (b.fate == "flying" or _ride_hold > 0.0)
+	# With the camera right behind the head there would be nothing to see but hair.
+	var head: Vector3 = _shown.feet + Vector3.UP * lerpf(1.62, 1.1, minf(_me.low, 1.0))
+	var close: bool = not riding and not _prone and _shown.camera.distance_to(head) < 0.62 and not (battle and senses.health.state)
+	if battle and not crowd.all.is_empty():
+		crowd.all[0].node.visible = not close
+	elif person:
+		person.see_through(close)
 	if riding:
 		_ride_hold = 1.2 if b.fate == "flying" else _ride_hold - delta
 		var way: Vector3 = b.get("way", _me.barrel)

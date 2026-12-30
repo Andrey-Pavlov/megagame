@@ -278,7 +278,38 @@ func _battle() -> void:
 	await _still("99 crater", Vector3(-20.4, 1.4, 9.4), Vector3(-22, 0, 8))
 
 
+func _walk_to(x: float, z: float) -> void:
+	for i in 1500:
+		var d := Vector2(x - s._me.feet.x, z - s._me.feet.z)
+		if d.length() < 0.25:
+			break
+		s._yaw = lerp_angle(s._yaw, atan2(-d.x, -d.y), 0.2)
+		s._script = {ahead = 1}
+		await get_tree().process_frame
+	s._script = {}
+
+
+func _inside() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	var i := 1
+	for p in [[2.9, 5.0], [2.9, -2.6], [2.9, -4.6], [2.0, -5.2], [0.0, -5.4], [-2.6, -5.4]]:
+		await _walk_to(p[0], p[1])
+		await _frames(25)
+		await _still("%d" % i)
+		i += 1
+		if i > 3:
+			s._yaw += PI * 0.8
+			await _frames(50)
+			await _still("%d" % i)
+			i += 1
+
+
 func _stills() -> void:
+	if OS.get_environment("SET") == "inside":
+		await _inside()
+		return _end("stills done", 0)
 	if OS.get_environment("SET") == "battle":
 		await _battle()
 		return _end("stills done", 0)

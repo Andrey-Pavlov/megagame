@@ -184,6 +184,7 @@ pub struct Player {
     pub dodge_at: u64,
     pub dodging: u64,
     pub cover: Option<crate::brain::Spot>,
+    pub eye: crate::eye::Eye,
     pub aiding: bool,
 }
 
@@ -561,6 +562,7 @@ impl World {
             moved_to: vec![],
             scene,
             player: Player {
+                eye: Default::default(),
                 body: Walker { grounded: true, ..Default::default() },
                 yaw: 0.0, pitch: 0.0, ahead: 0.0, side: 0.0,
                 sprint: false, crouch: false, aim: false, low: 0.0, low_rate: 0.0, down: 0.0, down_rate: 0.0, prone: false, jump: false,
@@ -761,6 +763,25 @@ impl World {
 
     // ---- the person and the rifle ----
 
+    /// Where the camera looks from: just above the shoulders.
+    pub(crate) fn neck(&self) -> V3 {
+        let p = &self.player;
+        let height = 1.0 - 0.32 * p.low - p.down * (0.80 - 0.32 * p.low);
+        // Somebody who fell sees the world from where the head is.
+        match self.folk.all.first().filter(|f| f.limp) {
+            Some(_) => self.on_body(0, 2, v3(0.0, 1.6, 0.0)) + v3(0.0, 0.25, 0.0),
+            None => p.body.feet + v3(0.0, 1.62 * height, 0.0),
+        }
+    }
+
+    /// Which way the camera looks, with what the kick does to it.
+    pub(crate) fn looks(&self) -> V3 {
+        let p = &self.player;
+        let (up, side) = p.recoil.body();
+        let ((sy, cy), (sp, cp)) = (sin_cos(p.yaw - side * 0.5), sin_cos(p.pitch + up * 0.5));
+        v3(-sy * cp, sp, -cy * cp)
+    }
+
     pub fn view(&self) -> View {
         let p = &self.player;
         let (up, side) = p.recoil.body();
@@ -771,24 +792,8 @@ impl World {
         let look = way(p.yaw - side * 0.5, p.pitch + up * 0.5);
         let (sy, cy) = sin_cos(p.yaw);
         let right = v3(cy, 0.0, -sy);
-        let me = self.folk.all.first();
         let height = 1.0 - 0.32 * p.low - p.down * (0.80 - 0.32 * p.low);
-        // Somebody who fell sees the world from where the head is.
-        let neck = match me.filter(|f| f.limp) {
-            Some(_) => self.on_body(0, 2, v3(0.0, 1.6, 0.0)) + v3(0.0, 0.25, 0.0),
-            None => p.body.feet + v3(0.0, 1.62 * height, 0.0),
-        };
-        let (aside, back, lift) = if p.aim { (0.48, 0.62, 0.08) } else { (0.55, 2.5, 0.2) };
-        // Walls push the camera closer instead of letting it look through them.
-        let room = |from: V3, way: V3| {
-            let far = way.length();
-            let free = self.look_past(from, way.unit(), far + 0.15, 1).map_or(far, |l| (l.0 - 0.15).clamp(0.0, far));
-            way.unit() * free
-        };
-        let beside = neck + room(neck, right * aside + v3(0.0, lift, 0.0));
-        let step = room(beside, -look * back);
-        let camera = beside + step;
-        let back = step.length();
+        let (camera, back) = self.eye_at(self.neck(), look, right);
         // The player aims with steady eyes; the kick itself comes on top below.
         let steady = way(p.yaw, p.pitch);
         // What the player looks at, but nothing behind or beside the rifle.
@@ -860,6 +865,9 @@ impl World {
                 body.keep_out(f.body.feet - e, f.body.feet + e, 0.2);
             }
             self.player.body = body;
+        }
+        if self.time % crate::eye::EYE_TICK == 0 {
+            self.move_eye(crate::eye::EYE_TICK as f64 * 1e-6);
         }
         let able = self.player_able();
         let p = &mut self.player;

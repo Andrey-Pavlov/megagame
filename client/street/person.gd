@@ -119,3 +119,9 @@ func pose(feet: Vector3, low: float, speed: float, shoulder: Vector3, barrel: Ve
 		_span(name + " upper arm", joint, elbow, right)
 		_span(name + " lower arm", elbow, hand - (hand - elbow).normalized() * 0.05, right)
 		_span(name + " hand", hand, hand - up * 0.02, right)
+
+
+## Only the weapon and the hands are left when the camera is this close.
+func see_through(on: bool) -> void:
+	for title in _parts:
+		_parts[title].visible = not on or title.ends_with("hand") or title.ends_with("lower arm")
