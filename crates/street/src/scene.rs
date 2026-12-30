@@ -34,6 +34,8 @@ pub struct Stuff {
     pub splinters: usize,
     /// It tears along its longest side, like wood.
     pub grain: bool,
+    /// How much of a hole stays open: rubber and foam spring back.
+    pub closes: f64,
     pub look: [f64; 4],
 }
 
@@ -60,6 +62,7 @@ pub fn read_stuff(text: &str) -> Result<Vec<Stuff>, String> {
                 splinters: or_zero("splinters")? as usize,
                 grain: e.text("grain") == Ok("yes"),
                 lands: or_zero("lands")?,
+                closes: if e.text("closes").is_ok() { e.above_zero("closes")? } else { 1.0 },
                 look,
                 name: e.name,
             })

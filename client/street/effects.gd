@@ -15,7 +15,6 @@ var _next := 0
 var _steam: CPUParticles3D
 var _smoke: CPUParticles3D
 var _streams := {}
-var _puddles := {}
 var _rings: Array[MeshInstance3D] = []
 var _ring: ArrayMesh
 var _flash_quad: MeshInstance3D
@@ -274,6 +273,9 @@ func stream(id: int, colour: Color, at: Vector3, way: Vector3, speed: float, flo
 		n.material_override = m
 		add_child(n)
 		_streams[id] = n
+		n.add_child(_drops(m.albedo_color))
+	var drops: CPUParticles3D = _streams[id].get_node("drops")
+	drops.emitting = flow >= 2e-7
 	var mesh: ArrayMesh = _streams[id].mesh
 	mesh.clear_surfaces()
 	if flow < 2e-7:
@@ -294,6 +296,7 @@ func stream(id: int, colour: Color, at: Vector3, way: Vector3, speed: float, flo
 		var t := fall * i / (STREAM_POINTS - 1)
 		var s := lerpf(1.0, short, float(i) / (STREAM_POINTS - 1))
 		line.append(Vector3(at.x + v.x * t * s, maxf(at.y + v.y * t - 0.5 * GRAVITY * t * t, 0.0), at.z + v.z * t * s))
+	drops.position = Vector3(line[-1].x, 0.02, line[-1].z)
 	var points := PackedVector3Array()
 	var side := way.cross(Vector3.UP).normalized()
 	if side.length() < 0.5:
@@ -302,7 +305,8 @@ func stream(id: int, colour: Color, at: Vector3, way: Vector3, speed: float, flo
 		for turn in 2:
 			var ring := func(k: int) -> Vector3:
 				var quick := sqrt(speed * speed + 2.0 * GRAVITY * (at.y - line[k].y) + 0.01)
-				var r := maxf(sqrt(flow / quick / PI), 0.0012)
+				# A stream breaks up into drops the further it falls.
+				var r := maxf(sqrt(flow / quick / PI), 0.0010) * (1.0 + 0.7 * float(k) / STREAM_POINTS * sin(k * 2.7 + Time.get_ticks_msec() * 0.03))
 				return (side if turn == 0 else (line[mini(k + 1, STREAM_POINTS - 1)] - line[maxi(k - 1, 0)]).cross(side).normalized()) * r
 			var a: Vector3 = ring.call(i)
 			var b: Vector3 = ring.call(i + 1)
@@ -313,27 +317,28 @@ func stream(id: int, colour: Color, at: Vector3, way: Vector3, speed: float, flo
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
 
 
-func puddle(id: int, colour: Color, x: float, z: float, radius: float) -> void:
-	if not _puddles.has(id):
-		var n := MeshInstance3D.new()
-		var c := CylinderMesh.new()
-		c.top_radius = 1.0
-		c.bottom_radius = 1.0
-		c.height = 0.002
-		c.radial_segments = 24
-		c.rings = 0
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color(colour.darkened(0.35), 0.75)
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.roughness = 0.05
-		m.metallic = 0.3
-		c.material = m
-		n.mesh = c
-		n.position = Vector3(x, 0.012 + 0.0007 * (id % 12), z)
-		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(n)
-		_puddles[id] = n
-	_puddles[id].scale = Vector3(maxf(radius, 0.01), 1, maxf(radius, 0.01))
+func _drops(colour: Color) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.name = "drops"
+	var b := SphereMesh.new()
+	b.radius = 0.0035
+	b.height = 0.007
+	b.radial_segments = 5
+	b.rings = 3
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(colour, 1.0)
+	m.roughness = 0.1
+	b.material = m
+	p.mesh = b
+	p.amount = 12
+	p.lifetime = 0.28
+	p.direction = Vector3.UP
+	p.spread = 50.0
+	p.initial_velocity_min = 0.3
+	p.initial_velocity_max = 1.1
+	p.gravity = Vector3(0, -GRAVITY, 0)
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return p
 
 
 ## A ring of bare metal around a hole.
@@ -382,7 +387,7 @@ func clear() -> void:
 	for r in _rings:
 		r.queue_free()
 	_rings.clear()
-	for d in [_streams, _puddles]:
+	for d in [_streams]:
 		for id in d:
 			d[id].queue_free()
 		d.clear()

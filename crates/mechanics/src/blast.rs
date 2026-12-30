@@ -23,6 +23,13 @@ pub fn breach(charge: f64) -> f64 {
     0.22 * charge.powf(1.0 / 3.0)
 }
 
+/// How deep a blast pushes in a thin sheet, as a share of the size of the dent.
+/// `push` as from `shove`; the sheet stops when bending has used up its speed.
+pub fn buckle(push: f64, thick: f64, density: f64, strength: f64) -> f64 {
+    let speed = push / (thick * density);
+    0.8 * speed * (density / strength).sqrt()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

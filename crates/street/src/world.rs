@@ -6,7 +6,7 @@ use crate::arms::{Beam, Fuse, Grenade, BEAM_TICK};
 use crate::fall::Blow;
 use crate::scene::{BulletId, FormId, RoundId, Scene, SolidId, StuffId, TankId};
 use mechanics::{
-    chance::Chance, datafile::{read, Entry}, fingerprint::Fingerprint, flight::{self, Flyer}, loose::{Loose, BIG},
+    chance::Chance, datafile::{read, Entry}, fingerprint::Fingerprint, flight::{self, Flyer}, flood::Flood, loose::{Loose, BIG},
     math::{sin_cos, PI}, pierce, recoil::{Hold, Recoil}, solid::Body,
     space::{v3, V3, ZERO}, tumble::Tumbler, walker::{Legs, Walker},
 };
@@ -18,6 +18,9 @@ use std::time::Instant;
 pub const FLY: u64 = 10;
 pub const TICK: u64 = 1000;
 const LIQUID_TICK: u64 = 20_000;
+const FLOOD_TICK: u64 = 60_000;
+/// What can lie on the ground, and how thick it is (square metres per second).
+pub const SPILLS: [(&str, f64); 3] = [("petrol", 0.6e-6), ("coolant", 2.5e-6), ("oil", 1.0e-4)];
 const FEET_TICK: u64 = 5_000;
 /// Loose things move this often.
 const FALL_TICK: u64 = 4_000;
@@ -56,7 +59,6 @@ const CRUMBS: f64 = 8e-9;
 const OLD_BULLETS: usize = 400;
 /// No spray stays together further than this.
 const SPRAY: f64 = 9.0;
-const PUDDLE_DEPTH: f64 = 0.003;
 
 /// Boiling away one kilogram of liquid takes this many joules (water).
 const BOIL: f64 = 2.26e6;
@@ -114,6 +116,8 @@ pub struct Rifle {
     pub reach: f64,
     cycle: u64,
     gas_push: f64,
+    /// Kilograms of gas per shot.
+    powder: f64,
     bolt_push: f64,
     bolt_back: u64,
     scatter: f64,
@@ -263,18 +267,6 @@ pub struct Leak {
     pub solid: SolidId,
 }
 
-pub struct Puddle {
-    pub liquid: StuffId,
-    pub at: V3,
-    pub volume: f64,
-}
-
-impl Puddle {
-    pub fn radius(&self) -> f64 {
-        (self.volume / (PI * PUDDLE_DEPTH)).sqrt()
-    }
-}
-
 pub struct Engine {
     pub running: bool,
     pub heat: f64,
@@ -286,6 +278,7 @@ pub struct Engine {
 
 pub struct World {
     pub scene: Scene,
+    pub air: crate::air::Air,
     pub guns: Vec<Rifle>,
     pub gun: usize,
     pub rounds: Vec<Round>,
@@ -311,16 +304,34 @@ pub struct World {
     pub hits: Vec<Hit>,
     pub events: Vec<Event>,
     pub leaks: Vec<Leak>,
-    pub puddles: Vec<Puddle>,
+    /// Liquid on the ground.
+    pub flood: Flood,
     pub engine: Engine,
     /// Solids whose shape changed since the screen last looked.
     pub changed: Vec<SolidId>,
     /// Microseconds.
     pub time: u64,
-    air: f64,
+    air_density: f64,
     pub(crate) soil: StuffId,
-    /// Seconds of work: bullets, damage, falling, rest. Only for looking.
-    pub spent: [f64; 4],
+    /// Seconds of work: bullets, damage, falling, rest, air. Only for looking.
+    pub spent: [f64; 5],
+}
+
+/// The road is a little higher in the middle, and never quite even.
+fn spill_ground() -> Flood {
+    let bumps = |x: f64, z: f64, size: f64| {
+        let spot = |i: f64, k: f64| Chance::new((i + 1000.0) as u64 * 4099 + (k + 1000.0) as u64).next();
+        let (u, v) = (x / size, z / size);
+        let (i, k) = (u.floor(), v.floor());
+        let (s, t) = (u - i, v - k);
+        let (s, t) = (s * s * (3.0 - 2.0 * s), t * t * (3.0 - 2.0 * t));
+        let row = |k: f64| spot(i, k) * (1.0 - s) + spot(i + 1.0, k) * s;
+        row(k) * (1.0 - t) + row(k + 1.0) * t
+    };
+    let thick = SPILLS.iter().map(|s| s.1).collect();
+    Flood::new([-7.0, -5.0], 0.07, [200, 160], thick, move |x, z| {
+        -0.006 * (z - 0.9).abs().min(3.2) + 0.0045 * bumps(x, z, 0.9) + 0.0015 * bumps(x, z, 0.23)
+    })
 }
 
 fn read_round(e: &Entry, name: &str, muzzle_speed: f64) -> Result<Round, String> {
@@ -395,6 +406,7 @@ fn read_guns(holds: &str, ammo: &str, air: f64) -> Result<(Vec<Rifle>, Vec<Round
             },
             cycle: (60e6 / e.above_zero("rounds_per_minute")? / TICK as f64).round() as u64 * TICK,
             gas_push: gas,
+            powder: e.number("gas_mass")?,
             bolt_push: bolt,
             bolt_back: (e.number("bolt_back")? * 1e6 / TICK as f64).round() as u64 * TICK,
             scatter: e.number("scatter")?,
@@ -422,15 +434,17 @@ impl World {
             RoundId(rounds.len() - 1)
         })).collect();
         let lead = scene.stuff_id("lead")?;
+        let air_around = crate::air::Air::new(&scene);
         let grenade_form = scene.add_form(scene.stuff_id("grenade steel")?, crate::arms::grenade_shape(0.032));
         let mut w = World {
-            air,
+            air_density: air,
             soil: scene.stuff_id("soil")?,
             guns,
             gun: 0,
             rounds,
             loose: Loose::default(),
             blows: vec![],
+            air: air_around,
             beam: None,
             splinters,
             shed: vec![],
@@ -438,7 +452,7 @@ impl World {
             grenade,
             grenade_form,
             fuses: vec![],
-            spent: [0.0; 4],
+            spent: [0.0; 5],
             liquids: (0..scene.solids.len()).map(SolidId).filter(|s| scene.solids[s.0].liquid_of.is_some()).collect(),
             moved_to: vec![],
             scene,
@@ -454,7 +468,7 @@ impl World {
             hits: vec![],
             events: vec![],
             leaks: vec![],
-            puddles: vec![],
+            flood: spill_ground(),
             engine: Engine { running: true, heat: 90.0, pipes: 380.0, steam: 0.0, smoke: 0.0 },
             changed: vec![],
             time: 0,
@@ -557,6 +571,11 @@ impl World {
             }
             self.spent[1] += (settled - begun).as_secs_f64();
             self.spent[2] += walked.elapsed().as_secs_f64();
+            if self.time % crate::air::AIR_TICK == 0 {
+                let begun = Instant::now();
+                self.move_air();
+                self.spent[4] += begun.elapsed().as_secs_f64();
+            }
             self.spent[3] += (walked - settled).as_secs_f64();
             if self.time % LIQUID_TICK == 0 {
                 self.move_liquids(LIQUID_TICK as f64 * 1e-6);
@@ -693,6 +712,7 @@ impl World {
         let kicks = [(now, push - r.bolt_push), (now + r.bolt_back, r.bolt_push * 1.5), (now + shut, -r.bolt_push * 0.5)];
         self.player.kicks.extend(kicks);
         self.events.push(Event { what: Happening::Shot, at: v.muzzle, way, size: 0.0, stuff: self.soil, solid: None });
+        self.gun_smoke(v.muzzle, self.rifle().powder);
         self.launch(id, Tumbler { at: v.muzzle, speed: way * speed, axis, turn: ZERO }, false);
     }
 
@@ -832,10 +852,10 @@ impl World {
         }
         if near.is_empty() && b.contacts.is_empty() && !ground {
             if b.upset {
-                b.t.push(&round.bodies[b.stage], self.air, 0.0, 1.0, dt);
+                b.t.push(&round.bodies[b.stage], self.air_density, 0.0, 1.0, dt);
                 b.t.drift(dt);
             } else {
-                b.t.fly_straight(&round.flyer(), self.air, dt);
+                b.t.fly_straight(&round.flyer(), self.air_density, dt);
             }
         } else {
             // Never further than about 0.7 mm at once, so slow ones need fewer steps.
@@ -975,10 +995,10 @@ impl World {
         }
         if !touched {
             if b.upset {
-                b.t.push(body, self.air, 0.0, 1.0, fine);
+                b.t.push(body, self.air_density, 0.0, 1.0, fine);
                 b.t.drift(fine);
             } else {
-                b.t.fly_straight(&round.flyer(), self.air, fine);
+                b.t.fly_straight(&round.flyer(), self.air_density, fine);
             }
         } else if !stopped {
             b.t.drift(fine);
@@ -1084,12 +1104,12 @@ impl World {
             let slow = 1.0 - (pace / 700.0).min(1.0);
             let shape = pierce::Punch {
                 at: c, way, facing: flat, along, wide, narrow, thick,
-                dent: 0.007 + 0.022 * slow * slow, open: left,
+                dent: 0.007 + 0.022 * slow * slow, deep: if left { 0.4 } else { 0.62 }, open: left, bare: true,
             };
             shaped = pierce::punch(&mut pieces, &shape);
         }
         if !shaped {
-            pierce::cut(&mut pieces, &pierce::tunnel(start, end, wide, narrow, along, 8), dust);
+            pierce::cut(&mut pieces, &pierce::tunnel(start, end, wide * m.closes, narrow * m.closes, along, 8), dust);
         }
         if brittle {
             let depth = |share: f64| pierce::breakout_depth(force * share, m.tension).min(deep * 0.8);
@@ -1111,10 +1131,12 @@ impl World {
             }
         }
         let gone = (old - pieces.iter().map(|p| p.shape.volume()).sum::<f64>()).max(0.0);
+        let mut puff = None;
         let mut say = |what, at, way, size| {
             self.events.push(Event { what, at, way, size, stuff, solid: Some(solid) });
         };
         if gone > 0.0 {
+            puff = Some(gone);
             if first {
                 say(Happening::Chips, entry, (facing - (to - entry).unit() * 0.4).unit(), gone * 0.4e6);
             }
@@ -1167,6 +1189,13 @@ impl World {
         }
         self.scene.reshape(solid, pieces);
         self.touch_up(solid);
+        if let Some(gone) = puff {
+            let (front, back) = (facing, (to - entry).unit());
+            self.dust(stuff, entry, front, gone * if left { 0.4 } else { 1.0 });
+            if left {
+                self.dust(stuff, to, back, gone * 0.6);
+            }
+        }
         // Bits of what was hit fly on, and some come back.
         let lost = (before - after).max(0.0);
         if done && !self.is_splinter(id) {
@@ -1255,11 +1284,13 @@ impl World {
             wet.push((v.liquid, v3(at.x + reach.x, 0.0, at.z + reach.z), h.flow * dt * (1.0 - v.splash)));
         }
         for (liquid, at, volume) in wet {
-            let same = |p: &&mut Puddle| p.liquid == liquid && (p.at - at).length() < 0.35 + 0.5 * p.radius();
-            match self.puddles.iter_mut().find(same) {
-                Some(p) => p.volume += volume,
-                None => self.puddles.push(Puddle { liquid, at, volume }),
+            let name = &self.scene.stuff[liquid.0].name;
+            if let Some(kind) = SPILLS.iter().position(|s| s.0 == name) {
+                self.flood.add(at.x, at.z, kind, volume);
             }
+        }
+        if self.time % FLOOD_TICK == 0 {
+            self.flood.step(FLOOD_TICK as f64 * 1e-6);
         }
         // The engine idles. Without coolant or oil nothing takes its heat away.
         let filled = |name: &str| {

@@ -33,6 +33,8 @@ fn main() -> Result<(), String> {
         w.bullets.len(), w.hits.len(), s, 10.0 / s);
     let count = |i| w.scene.pieces(street::scene::SolidId(i)).len();
     let most = (0..w.scene.solids.len()).map(|i| (count(i), &w.scene.solids[i].name)).max();
+    let part: Vec<String> = ["bullets", "damage", "falling", "rest", "air"].iter().zip(w.spent).map(|(n, s)| format!("{n} {s:.2}")).collect();
+    println!("seconds: {}", part.join(", "));
     println!("slowest frame {worst:.1} ms of 16.7 ms; most pieces in one solid: {most:?}");
     Ok(())
 }

@@ -40,6 +40,23 @@ fn part(e: &Entry, flip: f64) -> Result<(Vec<Piece>, Option<Piece>), String> {
         let (Some(c), [_, r, w, hole]) = (point(&l[0]).map(side), &l[..]) else { return Err(bad("drum")) };
         pieces = vec![Piece::new(Shape::from_sides(&drum(c, r[0], w[0] / 2.0)).ok_or(bad("drum"))?)];
         cut(&mut pieces, &drum(c, hole[0], w[0]), DUST);
+    } else if e.text("pole").is_ok() {
+        // Upright and round: bottles, plates, lamps. `pipe` is the radius of a
+        // hole through it, `cup` a wall that leaves the top open.
+        let l = list(e, "pole")?;
+        let (Some(c), [_, r, h]) = (point(&l[0]).map(side), &l[..]) else { return Err(bad("pole")) };
+        let round = |low: f64, high: f64, r: f64| beam(c + v3(0.0, low, 0.0), c + v3(0.0, high, 0.0), r, if r < 0.02 { 6 } else { 12 });
+        let (r, h) = (r[0], h[0]);
+        pieces = vec![Piece::new(Shape::from_sides(&round(0.0, h, r)).ok_or(bad("pole"))?)];
+        for (key, high) in [("hollow", 1.0), ("cup", -1.0)] {
+            if e.text(key).is_ok() {
+                let t = e.above_zero(key)?;
+                cut(&mut pieces, &round(t, h - high * t, r - t), DUST);
+            }
+        }
+        if e.text("pipe").is_ok() {
+            cut(&mut pieces, &round(-0.01, h + 0.01, e.above_zero("pipe")?), DUST);
+        }
     } else {
         let l = list(e, "box")?;
         let (Some(a), Some(b)) = (l.first().and_then(|p| point(p)), l.get(1).and_then(|p| point(p))) else {

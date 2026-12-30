@@ -97,7 +97,7 @@ func _add_stuff(w: PackedStringArray) -> void:
 		fresh = Color(0.72, 0.73, 0.74)
 	elif c.a < 1.0:
 		fresh = Color(0.93, 0.98, 1.0, 0.85)
-	elif title in ["wood", "white wood"]:
+	elif title in ["wood", "white wood", "oak"]:
 		fresh = Color(0.86, 0.68, 0.44)
 	elif title == "red brick":
 		fresh = c.lerp(Color(0.95, 0.80, 0.68), 0.28)

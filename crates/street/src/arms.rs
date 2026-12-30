@@ -229,6 +229,7 @@ impl World {
         let at = v3(at.x, at.y.max(0.03), at.z);
         self.events.push(Event { what: Happening::Blast, at, way: v3(0.0, 1.0, 0.0), size: charge * 1e3, stuff: self.soil, solid: None });
         self.pressure(at, charge);
+        self.blast_smoke(at, charge);
         // It shoves the thrower as well.
         let from = self.player.body.feet + v3(0.0, 1.0, 0.0) - at;
         let push = blast::shove(charge, from.length()) * 0.6 / 85.0;
@@ -276,6 +277,7 @@ impl World {
             let way = (close - at).unit();
             let way = if far < 1e-6 { ((low + high) * 0.5 - at).unit() } else { way };
             let face = size.y * size.z * way.x.abs() + size.x * size.z * way.y.abs() + size.x * size.y * way.z.abs();
+            self.buckle(id, at, charge, way, far);
             let mass = self.scene.weigh(id).mass;
             let mut push = blast::shove(charge, far.max(0.05)) * face.min(3.0);
             let brittle = self.scene.stuff_of(id).tension > 0.0;
@@ -346,6 +348,56 @@ impl World {
             } else {
                 self.loose.bodies[i].push(spot, way * push + lift);
             }
+        }
+    }
+}
+
+impl World {
+    /// Thin metal gives way to the pressure in a row of dents.
+    fn buckle(&mut self, id: SolidId, from: V3, charge: f64, way: V3, far: f64) {
+        let m = self.scene.stuff_of(id);
+        let (metal, density, strength) = (m.tension <= 0.0 && m.toughness > 1e9, m.density, m.toughness / 12.0);
+        let s = &self.scene.solids[id.0];
+        let (low, high, o) = (s.low, s.high, s.at);
+        let size = high - low;
+        if !metal || far > 4.0 || size.length() < 0.35 || s.wall_of.is_some() || self.scene.pieces(id).len() > 60 {
+            return;
+        }
+        // The biggest side, and how thick the sheet is there.
+        let pieces = self.scene.pieces(id);
+        let Some((flat, on)) = pieces.iter().flat_map(|p| &p.shape.faces).filter(|f| f.normal.dot(way) < -0.25)
+            .map(|f| (f.normal, f.corners[0])).min_by(|a, b| a.0.dot(way).total_cmp(&b.0.dot(way))) else { return };
+        let thick = pieces.iter().map(|p| {
+            let (l, h) = p.shape.faces.iter().flat_map(|f| &f.corners).fold((f64::MAX, f64::MIN), |(l, h), c| (l.min(c.dot(flat)), h.max(c.dot(flat))));
+            h - l
+        }).fold(f64::MAX, f64::min);
+        if thick > 0.0016 {
+            return;
+        }
+        let mut pieces = pieces.to_vec();
+        let mut luck = Chance::new(id.0 as u64 ^ self.time);
+        let (u, v) = (side(flat), flat.cross(side(flat)));
+        let mut dented = false;
+        for k in 0..14 {
+            let r = [0.17, 0.13, 0.09][k % 3];
+            let spot = v3(low.x + size.x * luck.next(), low.y + size.y * luck.next(), low.z + size.z * luck.next()) - o;
+            let spot = spot + flat * (on - spot).dot(flat);
+            let away = spot + o - from;
+            let push = blast::shove(charge, away.length()) * -away.unit().dot(flat);
+            let deep = blast::buckle(push, thick, density, strength).min(0.45);
+            if deep < 0.02 {
+                continue;
+            }
+            let turn = luck.next() * 3.0;
+            let punch = pierce::Punch {
+                at: spot, way: -flat, facing: flat, along: u + v * (turn - 1.5), wide: r * 0.5, narrow: r * 0.35, thick,
+                dent: r * 0.5, deep: deep * 2.0, open: false, bare: false,
+            };
+            dented |= pierce::punch(&mut pieces, &punch);
+        }
+        if dented {
+            self.scene.reshape(id, pieces);
+            self.touch_up(id);
         }
     }
 }

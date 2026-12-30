@@ -332,6 +332,10 @@ pub struct Punch {
     pub thick: f64,
     /// How far the metal around it is pulled in.
     pub dent: f64,
+    /// How deep that is, as a share of `dent`.
+    pub deep: f64,
+    /// The paint comes off around it.
+    pub bare: bool,
     /// It went through. Otherwise it only leaves a dent.
     pub open: bool,
 }
@@ -368,7 +372,7 @@ pub fn punch(pieces: &mut Vec<Piece>, p: &Punch) -> bool {
     if cut(pieces, &tool, DUST).is_none() {
         return false;
     }
-    let deep = p.dent * if p.open { 0.4 } else { 0.62 };
+    let deep = p.dent * p.deep;
     let inner = ring(p.wide, p.narrow, deep);
     let mut add = |corners: &[V3], bare: bool| {
         if let Some(mut s) = plate(p.thick, corners) {
@@ -382,7 +386,7 @@ pub fn punch(pieces: &mut Vec<Piece>, p: &Punch) -> bool {
         // Two flat halves, because a slanted ring segment is not flat.
         add(&[outer[i], outer[k], inner[k]], false);
         // Paint flakes off in points around the hole.
-        add(&[outer[i], inner[k], inner[i]], true);
+        add(&[outer[i], inner[k], inner[i]], p.bare);
         if p.open {
             // A petal, bent along with whatever went through.
             let (a, b) = (inner[i], inner[k]);
@@ -395,7 +399,7 @@ pub fn punch(pieces: &mut Vec<Piece>, p: &Punch) -> bool {
     if !p.open {
         let mut floor = inner.clone();
         floor.dedup();
-        add(&floor, true);
+        add(&floor, p.bare);
     }
     true
 }
@@ -518,7 +522,7 @@ mod tests {
     fn thin_metal_dents_and_tears() {
         for open in [true, false] {
             let mut b = vec![Piece::new(Shape::cuboid(v3(-0.5, -0.5, 0.0), v3(0.5, 0.5, 0.0008)))];
-            let p = Punch { at: ZERO, way: v3(0.0, 0.1, 1.0).unit(), facing: v3(0.0, 0.0, -1.0), along: v3(1.0, 0.0, 0.0),
+            let p = Punch { at: ZERO, way: v3(0.0, 0.1, 1.0).unit(), facing: v3(0.0, 0.0, -1.0), along: v3(1.0, 0.0, 0.0), deep: if open { 0.4 } else { 0.62 }, bare: true,
                 wide: 0.005, narrow: 0.004, thick: 0.0008, dent: 0.01, open };
             assert!(punch(&mut b, &p));
             assert_eq!(islands(&b, true).len(), 1);

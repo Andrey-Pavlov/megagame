@@ -79,6 +79,10 @@ down form id stuff old fresh points directions
 down solid id form name x y z
 # How a kind of bullet looks at each stage of flattening: length:radius pairs.
 down shape kind stage outline...
+# The air is divided into boxes: lowest corner, size of a box, number of boxes.
+down airbox x y z cell nx ny nz
+# The same for the ground.
+down floodbox x z cell nx nz
 down ready
 # A damaged solid gets its own shape, already in its place in the world.
 down mesh solid old fresh points directions
@@ -90,6 +94,11 @@ down loose body x y z
 down join body solids...
 down pose body x y z qx qy qz qw asleep
 down drop body
+
+# What hangs in the air: a block of boxes from x0 y0 z0 on, x by x, then z, then
+# y. Three bytes each: soot, dust, steam. (byte/255)^2 x 8 is how much light it
+# stops per metre. All zero and "-": the air is clear.
+down air x0 y0 z0 nx ny nz packed
 
 # The player, the rifle, and the world.
 down me x y z low speed cx cy cz sx sy sz bx by bz mx my mz reach kick_up kick_side
@@ -107,7 +116,9 @@ down hit bullet solid ex ey ez lx ly lz nx ny nz before after stuck
 # beam cuts here); blast, size in grams of explosive.
 down spot what stuff solid x y z wx wy wz size
 down leak id stuff x y z wx wy wz speed flow free
-down puddle id stuff x z radius
+# Liquid on the ground: a block of squares from x0 z0 on, three bytes each:
+# petrol, coolant, oil. (byte/255)^2 x 4 is the depth in millimetres.
+down flood x0 z0 nx nz packed
 down tank id name full pressure
 
 # ---- Space ships ("ship-sim <port> <content> ships") ----

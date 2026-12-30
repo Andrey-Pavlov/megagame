@@ -40,11 +40,13 @@ pub struct StreetSession {
     solids: usize,
     bodies: Vec<Told>,
     leaks: Vec<String>,
-    puddles: Vec<String>,
     tanks: Vec<String>,
     reported: u64,
     me: String,
     holds: String,
+    /// Which moment of the air the screen has, and whether it held anything.
+    hazed: u64,
+    hazy: bool,
 }
 
 /// What the screen knows about a loose body.
@@ -72,7 +74,7 @@ impl StreetSession {
         let world = build(&texts)?;
         Ok(StreetSession {
             texts, world, slower: 1.0, owed: 0.0, started: false, film: false, film_time: 0.0, hits: 0, events: 0, trails: vec![], ended: vec![],
-            first: 0, solids: 0, bodies: vec![], leaks: vec![], puddles: vec![], tanks: vec![], reported: 0, me: String::new(), holds: String::new(),
+            first: 0, solids: 0, bodies: vec![], leaks: vec![], tanks: vec![], reported: 0, me: String::new(), holds: String::new(), hazed: 0, hazy: false,
         })
     }
 
@@ -111,6 +113,10 @@ impl StreetSession {
                 out.push('\n');
             }
         }
+        let a = &self.world.air.haze;
+        let _ = writeln!(out, "airbox {} {} {} {} {} {} {}", a.low[0], a.low[1], a.low[2], a.cell, a.size[0], a.size[1], a.size[2]);
+        let f = &self.world.flood;
+        let _ = writeln!(out, "floodbox {} {} {} {} {}", f.low[0], f.low[1], f.cell, f.size[0], f.size[1]);
         out.push_str("ready\n");
         self.solids = s.solids.len();
     }
@@ -175,8 +181,42 @@ impl StreetSession {
         }
     }
 
+    /// What hangs in the air, only where there is something.
+    fn haze(&mut self, out: &mut String) {
+        // How much light a kilogram of soot, dust or steam stops, in square metres.
+        const STOPS: [f32; 3] = [8000.0, 900.0, 500.0];
+        // One byte each: 255 stands for eight times "dark after a metre".
+        const MOST: f32 = 8.0;
+        let now = self.world.time / street::air::AIR_TICK;
+        if now == self.hazed {
+            return;
+        }
+        self.hazed = now;
+        let h = &self.world.air.haze;
+        let Some((a, b)) = h.busy else {
+            if std::mem::take(&mut self.hazy) {
+                out.push_str("air 0 0 0 0 0 0 -\n");
+            }
+            return;
+        };
+        self.hazy = true;
+        let mut bytes = Vec::with_capacity((b[0] - a[0] + 1) * (b[1] - a[1] + 1) * (b[2] - a[2] + 1) * 3);
+        for y in a[1]..=b[1] {
+            for z in a[2]..=b[2] {
+                for x in a[0]..=b[0] {
+                    let i = h.index([x, y, z]);
+                    bytes.extend((0..3).map(|k| ((h.carried[k][i] * STOPS[k] / MOST).min(1.0).sqrt() * 255.0) as u8));
+                }
+            }
+        }
+        let _ = write!(out, "air {} {} {} {} {} {} ", a[0], a[1], a[2], b[0] - a[0] + 1, b[1] - a[1] + 1, b[2] - a[2] + 1);
+        crate::pack::base64(&bytes, out);
+        out.push('\n');
+    }
+
     fn report(&mut self, out: &mut String) {
         self.remesh(out);
+        self.haze(out);
         let w = &self.world;
         let (v, r) = (w.view(), w.player.recoil.body());
         let me = format!("me {} {:.3} {:.3} {} {} {} {} {:.3} {:.5} {:.5}\n", P(w.player.body.feet), w.player.low,
@@ -238,6 +278,19 @@ impl StreetSession {
         self.events = w.events.len();
         if w.time >= self.reported + REPORT || w.leaks.len() != self.leaks.len() {
             self.reported = w.time;
+            let wet = self.world.flood.changed.take();
+            let w = &self.world;
+            if let Some((a, b)) = wet {
+                let mut bytes = Vec::with_capacity((b[0] - a[0] + 1) * (b[1] - a[1] + 1) * 3);
+                for z in a[1]..=b[1] {
+                    for x in a[0]..=b[0] {
+                        bytes.extend((0..3).map(|k| ((w.flood.depth[k][z * w.flood.size[0] + x] / 0.004).min(1.0).sqrt() * 255.0).ceil() as u8));
+                    }
+                }
+                let _ = write!(out, "flood {} {} {} {} ", a[0], a[1], b[0] - a[0] + 1, b[1] - a[1] + 1);
+                crate::pack::base64(&bytes, out);
+                out.push('\n');
+            }
             let mut news = |old: &mut Vec<String>, n: usize, line: String| {
                 if n == old.len() {
                     old.push(String::new());
@@ -252,10 +305,6 @@ impl StreetSession {
                 let stuff = w.scene.vessels[l.tank.0].liquid.0;
                 let (at, way) = w.now_at(l.solid, l.at, l.way);
                 news(&mut self.leaks, i, format!("leak {i} {stuff} {} {} {speed:.2} {flow:.7} {:.2}\n", P(at), P(way), l.free));
-            }
-            for (i, p) in w.puddles.iter().enumerate() {
-                let line = format!("puddle {i} {} {:.3} {:.3} {:.2}\n", p.liquid.0, p.at.x, p.at.z, p.radius());
-                news(&mut self.puddles, i, line);
             }
             for (i, v) in w.scene.vessels.iter().enumerate() {
                 let t = &v.tank;

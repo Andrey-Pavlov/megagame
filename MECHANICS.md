@@ -24,7 +24,9 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `math` | Sine, angle and logarithm that are equal on every PC | everything | yes |
 | `carve` | Cuts any solid with any flat-sided tool, exactly (made by the car crash work) | laser, drill, explosions | yes |
 | `pierce` | Holes, dents, slivers along the grain of wood, torn metal, cracks in glass and craters that a fast body leaves; which parts still hang together; how much of a path runs through a solid | bullets, meteorites, shrapnel, laser | yes |
-| `blast` | Pressure wave and fragment speed of an explosion, from the weight of explosive and shell | mines, engines that blow up, meteorites | yes |
+| `blast` | Pressure wave, dents in thin metal and fragment speed of an explosion, from the weight of explosive and shell | mines, engines that blow up, meteorites | yes |
+| `haze` | Smoke, dust, steam and heat that hang in the air, rise, drift with the wind and pass through real openings | fires, engine rooms, sand storms, gas | yes |
+| `flood` | Thin liquid that runs downhill, fills hollows, joins and leaves a film | rain, leaking trucks, flooded decks, lava | yes |
 | `skin` | The outside of a solid that has been cut, without gaps or hidden seams | everything that is drawn | yes |
 | `loose` | Loose solid objects that fall, turn, hit things, slide, pile up and come to rest | cargo, furniture, wreckage, thrown items | yes |
 | `tumble` | A round body that flies, slows, turns over and gets stuck in 3D | shells, debris, thrown tools | yes |
@@ -56,6 +58,8 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `crash_car.gd` | Draws any bendable vehicle | yes |
 | `solid.gdshader` | Brick, wood, concrete and tile looks without image files, and a see-through opening | yes |
 | `state.gd` | Remembers what was last reported | yes |
+| `street/smoke.gd` | Draws the air of `haze` as real clouds in the scene | yes |
+| `street/flood.gd` | Draws the liquid of `flood` from one small picture | yes |
 | `range_view.gd` | Flat 2D view | yes, "2D" button |
 | `range_3d.gd` | 3D view with a camera you can turn | yes, "3D" button |
 | `models.gd` | Low-poly shapes from simple pieces | yes |

@@ -30,6 +30,10 @@ const HEAVY: f64 = 8.0;
 impl World {
     /// Something changed at this solid: what lies on it must look again.
     pub(crate) fn touch_up(&mut self, id: SolidId) {
+        let s = &self.scene.solids[id.0];
+        if s.body.is_none() && s.liquid_of.is_none() {
+            self.air.changed(s.low, s.high);
+        }
         if !self.changed.contains(&id) {
             self.changed.push(id);
         }
@@ -108,7 +112,11 @@ impl World {
         }
         let n = self.loose.add(body);
         for &p in &parts {
-            self.scene.solids[p as usize].body = Some(n);
+            let s = &mut self.scene.solids[p as usize];
+            s.body = Some(n);
+            if parent.is_none() {
+                self.air.changed(s.low, s.high);
+            }
         }
         if parent.is_none() {
             self.loose.scenery_changed();
@@ -324,6 +332,9 @@ impl World {
                 self.events.push(Event { what: Happening::Landed, at, way: v3(0.0, 1.0, 0.0), size: mass, stuff: kind, solid: Some(id) });
             } else if t.speed > 1.2 && b.mass > 0.15 {
                 let (at, size) = (t.at, b.mass);
+                let crushed = 0.5 * size * t.speed * t.speed * 5e-8;
+                self.dust(kind, at, v3(0.0, 1.0, 0.0), crushed);
+                let b = &self.loose.bodies[t.body];
                 self.events.push(Event { what: Happening::Landed, at, way: v3(0.0, 1.0, 0.0), size, stuff: kind, solid: Some(id) });
                 if b.mass > HEAVY && b.parts.len() > 1 && shaken.iter().filter(|s| **s == t.body).count() < 3 {
                     shaken.push(t.body);

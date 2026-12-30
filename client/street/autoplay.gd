@@ -162,6 +162,15 @@ func _still(title: String, eye := Vector3.ZERO, at := Vector3.ZERO) -> void:
 
 
 func _stills() -> void:
+	if OS.get_environment("SET") == "rooms":
+		await _rooms()
+		return _end("stills done", 0)
+	if OS.get_environment("SET") == "liquid":
+		await _liquid()
+		return _end("stills done", 0)
+	if OS.get_environment("SET") == "smoke":
+		await _smoke()
+		return _end("stills done", 0)
 	if OS.get_environment("SET") == "arms":
 		await _arms()
 		return _end("stills done", 0)
@@ -186,6 +195,64 @@ func _stills() -> void:
 	await _still("6 window", Vector3(-2.4, 1.6, -2.2), Vector3(-2.7, 1.5, -3.4))
 	await _still("7 between", Vector3(-0.5, 1.6, -2.6), Vector3(0.6, 0.0, -1.4))
 	_end("stills done", 0)
+
+
+func _rooms() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	s.automatic(false)
+	s._script = {stance = [0, 0, 1]}
+	await _frames(60)
+	await _still("1 living", Vector3(-3.6, 1.9, -4.0), Vector3(-0.6, 0.6, -7.2))
+	await _still("2 tv", Vector3(-3.4, 1.6, -8.4), Vector3(0.5, 0.7, -5.0))
+	await _still("3 kitchen", Vector3(1.2, 1.7, -4.4), Vector3(2.6, 0.8, -8.9))
+	await _still("4 car", Vector3(-0.75, 1.25, 0.35), Vector3(0.7, 0.7, -0.2))
+	await _still("5 boot", Vector3(-2.9, 1.7, 1.6), Vector3(-1.5, 0.4, 0.0))
+	for t in [Vector3(-0.4, 0.86, -6.1), Vector3(-0.3, 0.86, -6.2), Vector3(0.6, 0.9, -5.2), Vector3(-0.55, 0.86, -5.95), Vector3(-0.5, 1.3, -8.9)]:
+		await _pop(t)
+	await _frames(60)
+	await _still("6 shot", Vector3(-2.2, 1.7, -4.2), Vector3(-0.2, 0.7, -6.6))
+
+
+func _liquid() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	s.automatic(false)
+	s._script = {stance = [0, 0, 1]}
+	for t in [Vector3(-1.85, 0.4, 0.82), Vector3(-1.8, 0.37, 0.82), Vector3(2.0, 0.45, 0.8), Vector3(1.3, 0.30, 0.82), Vector3(1.4, 0.28, 0.82)]:
+		await _pop(t)
+	await _frames(200)
+	await _still("1 soon", Vector3(-2.6, 1.3, 3.2), Vector3(-1.6, 0.2, 0.8))
+	await _frames(1500)
+	await _still("2 later", Vector3(-2.6, 1.6, 4.2), Vector3(-1.2, 0.0, 0.8))
+	await _still("3 front", Vector3(3.2, 1.5, 3.4), Vector3(1.8, 0.0, 0.8))
+
+
+func _smoke() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	await _aim(Vector3(3.6, 1.4, -3.4), 30)
+	s.trigger(true)
+	await _frames(100)
+	s.trigger(false)
+	await _still("1 wall")
+	await _frames(240)
+	await _still("2 inside", Vector3(-1.0, 1.6, -8.0), Vector3(3.6, 1.2, -3.6))
+	await _aim(Vector3(0.6, 3.2, 0.8), 30)
+	s.link.send("throw")
+	for i in 400:
+		await get_tree().process_frame
+		if s.effects.shake > 0.0:
+			break
+	await _frames(20)
+	await _still("3 blast", Vector3(4.0, 2.0, 7.0), Vector3(0.0, 1.0, -1.0))
+	await _frames(300)
+	await _still("4 later", Vector3(4.0, 2.0, 7.0), Vector3(0.0, 1.0, -1.0))
+	await _frames(600)
+	await _still("5 much later", Vector3(4.0, 2.0, 7.0), Vector3(0.0, 1.0, -1.0))
 
 
 func _arms() -> void:

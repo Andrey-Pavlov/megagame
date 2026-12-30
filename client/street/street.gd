@@ -5,6 +5,8 @@ const Models := preload("res://models.gd")
 const Person := preload("res://street/person.gd")
 const Effects := preload("res://street/effects.gd")
 const Lines := preload("res://street/lines.gd")
+const Flood := preload("res://street/flood.gd")
+const Smoke := preload("res://street/smoke.gd")
 const Sounds := preload("res://street/sounds.gd")
 
 const PLACES := [12, 100, 200]
@@ -19,6 +21,8 @@ var person: Node3D
 var effects: Node3D
 var lines: Node3D
 var sounds: Node
+var smoke: Node3D
+var flood: Node3D
 
 var _camera := Camera3D.new()
 var _sun := DirectionalLight3D.new()
@@ -61,7 +65,9 @@ func _ready() -> void:
 	effects = Effects.new()
 	lines = Lines.new()
 	sounds = Sounds.new()
-	for n in [person, effects, lines, sounds]:
+	smoke = Smoke.new()
+	flood = Flood.new()
+	for n in [person, effects, lines, sounds, smoke, flood]:
 		add_child(n)
 	lines.show_lines(false)
 	link.line_received.connect(_on_line)
@@ -196,8 +202,13 @@ func _on_line(w: PackedStringArray) -> void:
 			_now = {time = float(w[1]), slower = float(w[2]), flying = w[3] == "1", running = w[4] == "1",
 				heat = float(w[5]), steam = float(w[6]), smoke = float(w[7])}
 			effects.slower = _now.slower
+			smoke.slower = _now.slower
 			effects.engine(_now.steam, _now.smoke)
 		"shape": _shapes[w[1] + w[2]] = Models.lathe(w.slice(3))
+		"airbox": smoke.space(w)
+		"air": smoke.fill(w)
+		"floodbox": flood.space(w)
+		"flood": flood.fill(w)
 		"holds":
 			_holds = {gun = int(w[1]), name = w[2].replace("_", " "), round = w[3].replace("_", " "), beam = w[4] == "1"}
 			person.hold(_holds.gun)
@@ -215,8 +226,6 @@ func _on_line(w: PackedStringArray) -> void:
 		"spot": _on_spot(w, at.call(4), at.call(7))
 		"leak":
 			effects.stream(int(w[1]), solids.stuffs[int(w[2])].colour, at.call(3), at.call(6), float(w[9]), float(w[10]), float(w[11]))
-		"puddle":
-			effects.puddle(int(w[1]), solids.stuffs[int(w[2])].colour, float(w[3]), float(w[4]), float(w[5]))
 		"tank": _tanks[w[2]] = float(w[3])
 		"problem": hud.problem = " ".join(w.slice(1)).replace("_", " ")
 
@@ -334,6 +343,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## 0 best, 1 no shadows, 2 also a coarser picture.
 func quality(level: int) -> void:
 	_quality = level
+	smoke.quality(level)
 	_sun.shadow_enabled = level == 0
 	get_viewport().msaa_3d = Viewport.MSAA_2X if level == 0 else Viewport.MSAA_DISABLED
 	get_viewport().scaling_3d_scale = 0.7 if level == 2 else 1.0

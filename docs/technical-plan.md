@@ -77,6 +77,8 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Bullets have stages of flattening. Each stage is a real shape with its own weight; flight and tumbling follow from it.
 - Splinters and grenade fragments are ordinary bullets. Weak ones (under 14 joules) stop at the first solid, to save work.
 - When too much breaks in one picture (over 12 ms of work), game time runs slower for a moment. Steps never get bigger.
+- Air is worked out in boxes of 35 cm, 20 times per second, only where there is something in it. Which sides are open comes from the real solids, so a new hole lets smoke through. Liquid on the ground is worked out in squares of 7 cm, only while it moves.
+- Furniture and loose items are ordinary solids from the content file. Known limit: a stack of light things can slide a few centimetres when it is touched.
 - Not included in the street scene yet: tyres that go flat, fire.
 
 ## Thin metal and rooms (space ships)

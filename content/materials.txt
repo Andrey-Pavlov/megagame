@@ -239,6 +239,7 @@ bolt = 400
 look = 0.62 0.13 0.10 1
 
 [seat foam]
+closes = 0.45
 density = 60
 toughness = 300000
 spring = 0
@@ -247,6 +248,7 @@ bolt = 400
 look = 0.27 0.23 0.21 1
 
 [tyre rubber]
+closes = 0.35
 density = 1150
 toughness = 40000000
 spring = 0
@@ -296,3 +298,146 @@ toughness = 60000000
 spring = 0
 bounce = 0
 look = 0.42 0.42 0.45 1
+
+# ---- Things in the house ----
+# closes: how much of a hole is left once soft stuff has sprung back.
+[porcelain]
+density = 2400
+toughness = 1200000000
+spring = 0
+bounce = 0
+splinter = 0:0.0004 0.002:0.0015 0.006:0.0015 0.009:0.0004
+splinters = 3
+tension = 35000000
+front = 0.3
+shatters = yes
+lands = 2.2
+look = 0.93 0.93 0.90 1
+[green glass]
+density = 2500
+toughness = 1500000000
+spring = 0
+bounce = 0
+splinter = 0:0.0004 0.002:0.0015 0.006:0.0015 0.009:0.0004
+splinters = 3
+tension = 40000000
+front = 0.3
+bond = 20000000
+shatters = yes
+lands = 3
+look = 0.12 0.36 0.16 0.62
+[clear glass]
+density = 2500
+toughness = 1500000000
+spring = 0
+bounce = 0
+splinter = 0:0.0004 0.002:0.0015 0.006:0.0015 0.009:0.0004
+splinters = 3
+tension = 40000000
+front = 0.3
+bond = 20000000
+shatters = yes
+lands = 3
+look = 0.75 0.85 0.86 0.35
+[screen glass]
+density = 2500
+toughness = 1500000000
+spring = 0
+bounce = 0
+tension = 40000000
+front = 0.3
+bolt = 700
+cracks = 11
+lands = 3
+look = 0.03 0.03 0.04 1
+[plasterboard]
+density = 750
+toughness = 25000000
+spring = 0
+bounce = 0
+tension = 900000
+front = 0.3
+bolt = 900
+cracks = 1
+lands = 4
+look = 0.90 0.89 0.84 1
+[paper]
+density = 700
+toughness = 110000000
+spring = 0
+bounce = 0
+bolt = 60
+closes = 0.6
+look = 0.86 0.83 0.74 1
+[red paper]
+density = 700
+toughness = 110000000
+spring = 0
+bounce = 0
+bolt = 60
+closes = 0.6
+look = 0.50 0.12 0.10 1
+[blue paper]
+density = 700
+toughness = 110000000
+spring = 0
+bounce = 0
+bolt = 60
+closes = 0.6
+look = 0.13 0.24 0.42 1
+[carton]
+density = 150
+toughness = 25000000
+spring = 0
+bounce = 0
+bolt = 100
+look = 0.66 0.50 0.33 1
+[sofa cloth]
+density = 60
+toughness = 900000
+spring = 0
+bounce = 0
+bolt = 600
+closes = 0.45
+look = 0.30 0.36 0.38 1
+[red cloth]
+density = 90
+toughness = 1200000
+spring = 0
+bounce = 0
+bolt = 300
+closes = 0.45
+look = 0.50 0.15 0.13 1
+[plastic lampshade]
+density = 1050
+toughness = 60000000
+spring = 0
+bounce = 0
+bolt = 100
+look = 0.92 0.84 0.66 1
+[white steel]
+density = 7850
+toughness = 3000000000
+spring = 0
+bounce = 0
+splinter = 0:0.0004 0.001:0.0012 0.003:0.0012 0.0045:0.0004
+splinters = 2
+look = 0.88 0.89 0.90 1
+[red steel]
+density = 7850
+toughness = 3000000000
+spring = 0
+bounce = 0
+splinter = 0:0.0004 0.001:0.0012 0.003:0.0012 0.0045:0.0004
+splinters = 2
+look = 0.52 0.09 0.07 1
+[oak]
+splinter = 0:0.0003 0.006:0.0012 0.030:0.0012 0.045:0.0003
+splinters = 3
+grain = yes
+density = 700
+toughness = 110000000
+spring = 0
+bounce = 0
+bolt = 2000
+look = 0.74 0.55 0.34 1
