@@ -145,7 +145,9 @@ func _ready() -> void:
 				_adviser.set_pressed_no_signal(true)
 			_save_ship()
 		else:
-			_start("--can" in _options))
+			_start("--can" in _options)
+			if "--abandon" in _options:
+				link.send("abandon"))
 	link.line_received.connect(_on_line)
 	link.failed.connect(_on_failed)
 	if _test:
@@ -350,7 +352,8 @@ func _begin(can: bool, count: int, game := false) -> void:
 func _show_help(on: bool) -> void:
 	_helped = true
 	_help.visible = on
-	link.send("pause %d" % int(on or _game_pause.button_pressed))
+	if not _step:
+		link.send("pause %d" % int(on or _game_pause.button_pressed))
 
 
 func _show_ending(w: PackedStringArray) -> void:
@@ -386,7 +389,7 @@ func _tell(ship: int, what: String, room: int, time: float, value: float) -> voi
 	var place: String = _ships[ship].names.get(room, "") if room >= 0 else ""
 	# The same news from many rooms of one kind is one line.
 	var key := "%d %s %s" % [ship, what, place]
-	if _last_news.has(key):
+	if _last_news.has(key) and what != "pod_leaves":
 		return
 	_last_news[key] = true
 	var line: String = NEWS[what]
@@ -532,7 +535,7 @@ func _write() -> void:
 		var you := ""
 		for n in c.size() / 3:
 			var text := "gone" if c[n * 3 + 1] < 0.5 else ("works" if c[n * 3 + 2] > 19.9 else "battery %d s" % ceili(c[n * 3 + 2]))
-			you += "%s computer: %s\n" % ["Main" if n == 0 else "Backup", text]
+			you += "%s: %s\n" % ["Main computer" if n == 0 else "Backup", text]
 		_facts.text = "%s\n%d of %d people have air\n%d in pods, %d away\n%d outside in suits\n%d lost\n\n%.1f s to go%s" % [you,
 			_control.with_air, _control.people, _control.aboard, _control.escaped, _control.outside, _control.lost, _control.left,
 			"\nThe hit comes soon" if _clock.time < 1.5 else ("\n%d orders under way" % _control.waiting if _control.waiting > 0 else "")]
@@ -716,14 +719,14 @@ func _build_controls() -> void:
 		link.send("pace %d" % _pace))
 	_list(row, "Camera", VIEWS.keys(), VIEWS.keys().find(_view), func(i: int): _choose_view(VIEWS.keys()[i]))
 	for item in [["top", "Cut open top"], ["side", "Cut open side"], ["air", "Show air"]]:
-		_buttons[item[0]] = _switch(row, item[1], 96, func(_on: bool): _cut())
+		_buttons[item[0]] = _switch(row, item[1], 84, func(_on: bool): _cut())
 		_ship_only.append(_buttons[item[0]])
 	for item in [["doors", "Close doors"], ["valves", "Shut fuel valves"], ["engines", "Stop engines"]]:
-		_buttons[item[0]] = _switch(row, item[1], 104, func(on: bool):
+		_buttons[item[0]] = _switch(row, item[1], 92, func(on: bool):
 			_orders[item[0]] = on
 			link.send("orders %d %d %d" % [int(_orders.doors), int(_orders.valves), int(not _orders.engines)]))
 		_ship_only.append(_buttons[item[0]])
-	var out := _button(row, "Abandon ship", 104)
+	var out := _button(row, "Abandon ship", 92)
 	out.pressed.connect(func(): link.send("abandon"))
 	_ship_only.append(out)
 	_build_game(layer, style)
@@ -737,7 +740,7 @@ func _build_game(layer: CanvasLayer, style: StyleBoxFlat) -> void:
 	_game_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_game_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 8)
 	_game_panel.add_child(row)
 	row.add_child(_map)
 	_map.order.connect(func(what: int, which: int): link.send("order %d %d" % [what, which]))
@@ -749,20 +752,20 @@ func _build_game(layer: CanvasLayer, style: StyleBoxFlat) -> void:
 	for column in [act, other]:
 		column.add_theme_constant_override("separation", 4)
 		row.add_child(column)
-	_switch(act, "Click opens hatches", 138, func(on: bool): _map.open_to_space = on)
-	_valve = _switch(act, "Shut fuel valve", 138, func(_on: bool): link.send("order 3 0"))
-	_abandon = _button(act, "Abandon ship", 138)
+	_switch(act, "Click opens hatches", 132, func(on: bool): _map.open_to_space = on)
+	_valve = _switch(act, "Shut fuel valve", 132, func(_on: bool): link.send("order 3 0"))
+	_abandon = _button(act, "Abandon ship", 132)
 	_abandon.add_theme_color_override("font_color", Color("ff9a6a"))
 	_abandon.pressed.connect(func(): link.send("order 4 0"))
-	_game_pause = _switch(act, "Pause to think", 138, func(on: bool): link.send("pause %d" % int(on)))
-	_faster = _switch(act, "Faster", 138, func(on: bool): link.send("hurry %d" % int(on)))
-	_button(other, "How to play", 138).pressed.connect(func(): _show_help(not _help.visible))
-	_adviser = _switch(other, "Computer plays", 138, func(on: bool): link.send("adviser %d" % int(on)))
+	_game_pause = _switch(act, "Pause to think", 132, func(on: bool): link.send("pause %d" % int(on)))
+	_faster = _switch(act, "Faster", 132, func(on: bool): link.send("hurry %d" % int(on)))
+	_button(other, "How to play", 132).pressed.connect(func(): _show_help(not _help.visible))
+	_adviser = _switch(other, "Computer plays", 132, func(on: bool): link.send("adviser %d" % int(on)))
 	_hit_choice(other, true)
-	_button(other, "Free play", 138).pressed.connect(func(): _start(false))
+	_button(other, "Free play", 132).pressed.connect(func(): _start(false))
 	_help.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_help.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_help.offset_top = 60
+	_help.offset_top = 8
 	var page := VBoxContainer.new()
 	page.add_theme_constant_override("separation", 12)
 	_help.add_child(page)
@@ -799,7 +802,7 @@ func _hit_choice(into: Control, game: bool) -> void:
 	for text in HITS:
 		list.add_item(text)
 	list.fit_to_longest_item = false
-	list.custom_minimum_size.x = 138
+	list.custom_minimum_size.x = 132
 	into.add_child(list)
 	_hit_lists.append(list)
 	list.item_selected.connect(func(i: int):
@@ -811,7 +814,7 @@ func _hit_choice(into: Control, game: bool) -> void:
 	into.add_child(row)
 	var together := ButtonGroup.new()
 	for i in 3:
-		var b := _button(row, "", 44)
+		var b := _button(row, "", 42)
 		b.custom_minimum_size.y = 28
 		b.add_theme_font_size_override("font_size", 13)
 		b.toggle_mode = true

@@ -96,6 +96,11 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Each room is one mixture of gas and liquid. Air, fuel and water stream through doors, cracks and holes. Fire needs fuel and oxygen, and dies in a vacuum. Explosions follow from the heat.
 - Cables and pipes run through the metal and break with it.
 - Ships are drawn with letters in `content/ships.txt`.
+- Shots are lines, not solid bodies: a shot goes through a plate when its movement can pay for the hole (Recht and Ipson), and the punched-out metal flies on as splinters. Rocks are balls that push metal aside and break up. Real meteors are 30 to 100 times faster than ours; then rock and metal turn to gas, which we do not work out.
+- Pressure pushes a closed room equally to all sides, so only gas that streams out can move a ship.
+- A room obeys only if a cable ties it to a working computer and it has electricity, from the reactor or a battery. Each computer has its own cables along other walls.
+- An order takes the computer 0.02 s (backup 0.06 s). Doors take 0.8 s and stop where they are without electricity.
+- People choose the quickest way out, worked out from the pods backwards through all rooms: on foot, or first to a spacesuit and then through any hole.
 
 ## Reusable mechanics
 
