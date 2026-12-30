@@ -226,25 +226,49 @@ impl Scene {
     /// Looks for the way down to the ground, lowest things first. None: it is
     /// held. Otherwise everything that comes down together with it.
     pub fn held(&self, start: SolidId) -> Option<Vec<SolidId>> {
-        let mut seen = BTreeSet::from([start]);
+        self.held_with(start, &mut vec![])
+    }
+
+    /// The same, and notes what else turned out to be held along the way.
+    pub fn held_with(&self, start: SolidId, fine: &mut Vec<SolidId>) -> Option<Vec<SolidId>> {
+        let (mut marks, round) = {
+            let mut m = self.marks.borrow_mut();
+            m.0 += 1;
+            m.1.resize(self.solids.len(), 0);
+            (std::mem::take(&mut m.1), m.0)
+        };
+        let mut seen = vec![start];
+        marks[start.0] = round;
         let mut next = BinaryHeap::new();
         let height = |id: SolidId| std::cmp::Reverse((self.solids[id.0].low.y * 1e4) as i64);
         next.push((height(start), start));
-        let mut grounded = false;
+        let (mut grounded, mut big) = (false, false);
         while let Some((_, id)) = next.pop() {
             let s = &self.solids[id.0];
             grounded |= s.grounded;
             if grounded && seen.len() > MOST_IN_BALANCE {
-                return None;
+                big = true;
+                break;
             }
             for l in &s.links {
-                if seen.insert(l.to) {
+                if marks[l.to.0] != round {
+                    marks[l.to.0] = round;
+                    seen.push(l.to);
                     next.push((height(l.to), l.to));
                 }
             }
         }
-        let all: Vec<SolidId> = seen.into_iter().collect();
-        (!grounded || !self.balanced(&all)).then_some(all)
+        self.marks.borrow_mut().1 = marks;
+        if big {
+            fine.append(&mut seen);
+            return None;
+        }
+        seen.sort();
+        if grounded && self.balanced(&seen) {
+            fine.append(&mut seen);
+            return None;
+        }
+        Some(seen)
     }
 
     /// Is the middle of its weight above the feet it stands on?

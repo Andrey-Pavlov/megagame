@@ -12,12 +12,11 @@ use mechanics::{
 use sim::content::Content;
 use std::time::Instant;
 
-/// Time runs in whole microseconds. A flying bullet moves every 10, a bullet in
-/// or near something solid every 1, people and rifles every 1000.
+/// Time runs in whole microseconds. A flying bullet moves every 10, a fast bullet
+/// in or near something solid every 1, people and rifles every 1000.
 pub const FLY: u64 = 10;
 pub const TICK: u64 = 1000;
 const LIQUID_TICK: u64 = 20_000;
-const FINE: f64 = 1e-6;
 const FEET_TICK: u64 = 5_000;
 /// Loose things move this often.
 const FALL_TICK: u64 = 4_000;
@@ -678,8 +677,10 @@ impl World {
                 b.t.fly_straight(&round.flyer(), self.air, dt);
             }
         } else {
-            for _ in 0..FLY {
-                self.bullet_in_solids(id, near);
+            // Never further than about 0.7 mm at once, so slow ones need fewer steps.
+            let steps = (b.t.speed.length() * dt / 0.00072).ceil().clamp(1.0, FLY as f64);
+            for _ in 0..steps as u64 {
+                self.bullet_in_solids(id, near, dt / steps);
                 if self.bullets[id.0].fate != Fate::Flying {
                     break;
                 }
@@ -720,8 +721,8 @@ impl World {
         }
     }
 
-    /// One microsecond near or in something solid.
-    fn bullet_in_solids(&mut self, id: BulletId, near: &[SolidId]) {
+    /// A moment near or in something solid: a microsecond for a fast bullet.
+    fn bullet_in_solids(&mut self, id: BulletId, near: &[SolidId], fine: f64) {
         let b = &mut self.bullets[id.0];
         let round = &self.rounds[b.round.0];
         let body = &round.bodies[b.stage];
@@ -730,7 +731,7 @@ impl World {
         // The foremost point of the bullet, along the way it goes.
         let front = body.length * 0.5 * c + body.radius * (1.0 - c * c).max(0.0).sqrt();
         let lead = b.t.at + way * front;
-        let next = lead + b.t.speed * FINE;
+        let next = lead + b.t.speed * fine;
         let (mut stopped, mut touched) = (false, false);
         let mut squeeze = 0.0f64;
         for &solid in near {
@@ -768,11 +769,11 @@ impl World {
             touched = true;
             b.upset = true;
             let before = b.t.speed;
-            stopped |= b.t.push(body, m.density, m.toughness, share, FINE);
+            stopped |= b.t.push(body, m.density, m.toughness, share, fine);
             if let Some(k) = known {
                 let k = &mut b.contacts[k];
                 if !stopped && m.toughness > 0.0 {
-                    b.t.throw_back(body, m.toughness, k.facing, (k.entry - lead).dot(k.facing), k.thick, SPRING_BACK * k.closing, share, FINE);
+                    b.t.throw_back(body, m.toughness, k.facing, (k.entry - lead).dot(k.facing), k.thick, SPRING_BACK * k.closing, share, fine);
                 }
                 k.push += (before - b.t.speed) * body.mass;
             }
@@ -794,9 +795,9 @@ impl World {
             }
             touched = true;
             b.upset = true;
-            stopped |= b.t.push(body, m.density, m.toughness, 1.0, FINE);
+            stopped |= b.t.push(body, m.density, m.toughness, 1.0, fine);
             if !stopped {
-                b.t.throw_back(body, m.toughness, v3(0.0, 1.0, 0.0), -lead.y, 1.0, SPRING_BACK * b.dug, 1.0, FINE);
+                b.t.throw_back(body, m.toughness, v3(0.0, 1.0, 0.0), -lead.y, 1.0, SPRING_BACK * b.dug, 1.0, fine);
             }
             stopped |= b.t.speed.length() < STUCK;
         } else if b.under.is_some() && next.y > 0.002 {
@@ -805,17 +806,17 @@ impl World {
         }
         if !touched {
             if b.upset {
-                b.t.push(body, self.air, 0.0, 1.0, FINE);
-                b.t.drift(FINE);
+                b.t.push(body, self.air, 0.0, 1.0, fine);
+                b.t.drift(fine);
             } else {
-                b.t.fly_straight(&round.flyer(), self.air, FINE);
+                b.t.fly_straight(&round.flyer(), self.air, fine);
             }
         } else if !stopped {
-            b.t.drift(FINE);
+            b.t.drift(fine);
         }
         // Soft bullets flatten while the pressure at the tip is high enough.
         if squeeze > round.opens && b.stage + 1 < round.bodies.len() {
-            b.dented += (squeeze - round.opens) * PI * body.radius * body.radius * b.t.speed.length() * FINE;
+            b.dented += (squeeze - round.opens) * PI * body.radius * body.radius * b.t.speed.length() * fine;
             if b.dented > round.opening * (b.stage + 1) as f64 {
                 b.stage += 1;
             }
@@ -825,19 +826,19 @@ impl World {
             b.trail.push((b.t.at, 0.0));
         }
         if !b.contacts.is_empty() {
-            self.close_contacts(id);
+            self.close_contacts(id, fine);
         }
     }
 
     /// Cut the holes behind the bullet, and finish solids that it has left.
-    fn close_contacts(&mut self, id: BulletId) {
+    fn close_contacts(&mut self, id: BulletId, fine: f64) {
         let mut i = 0;
         while i < self.bullets[id.0].contacts.len() {
             let b = &mut self.bullets[id.0];
             let stuck = b.fate == Fate::Stuck;
             let k = &mut b.contacts[i];
             let seen = std::mem::take(&mut k.seen);
-            k.away = if seen { 0.0 } else { k.away + b.t.speed.length() * FINE };
+            k.away = if seen { 0.0 } else { k.away + b.t.speed.length() * fine };
             let left = k.away > LEFT_BEHIND || (stuck && !seen);
             let done = left || stuck;
             if done || (k.last - k.cut_to).length() > CUT_EVERY {

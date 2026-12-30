@@ -17,6 +17,8 @@ fn main() {
         let ms = start.elapsed().as_secs_f64() * 1e3;
         if ms > 8.0 {
             let d: Vec<String> = (0..4).map(|i| format!("{:.1}", (w.spent[i] - before[i]) * 1e3)).collect();
+            let new: Vec<(usize, &str)> = w.loose.bodies.iter().rev().take(6).map(|b| (b.parts.len(), &w.scene.solids[*b.parts.first().unwrap_or(&0) as usize].name[..])).collect();
+            println!("{new:?}");
             println!("slow {frame}: {ms:.1} ms: bullets, damage, falling, rest {d:?}");
         }
         if frame % 40 == 0 {

@@ -9,7 +9,7 @@ fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let file = |n: &str| std::fs::read_to_string(format!("content/{n}.txt")).map_err(|e| format!("{n}: {e}"));
     let began = Instant::now();
-    let mut w = World::new(Content::load(&file("materials")?, &file("street_car")?, &file("slicing")?)?);
+    let mut w = World::new(Content::load(&file("materials")?, &file("slicing_car")?, &file("slicing")?)?);
     let number = |i: usize, d: f64| args.get(i).and_then(|a| a.parse().ok()).unwrap_or(d);
     let start = Start {
         speed: number(0, 100.0) / 3.6, angle: number(1, 0.0).to_radians(), offset: number(2, 0.0), lean: number(3, 0.0).to_radians(),

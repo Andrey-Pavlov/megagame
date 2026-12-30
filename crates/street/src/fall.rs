@@ -246,12 +246,13 @@ impl World {
     pub(crate) fn let_go(&mut self, look: &[SolidId], body: Option<usize>) {
         match body {
             None => {
+                let mut fine = vec![];
                 for &id in look {
                     let s = &self.scene.solids[id.0];
-                    if s.gone || s.body.is_some() || s.liquid_of.is_some() {
+                    if fine.contains(&id) || s.gone || s.body.is_some() || s.liquid_of.is_some() {
                         continue;
                     }
-                    if let Some(all) = self.scene.held(id) {
+                    if let Some(all) = self.scene.held_with(id, &mut fine) {
                         let (mut low, mut high) = (v3(1e9, 1e9, 1e9), v3(-1e9, -1e9, -1e9));
                         for a in &all {
                             let s = &self.scene.solids[a.0];

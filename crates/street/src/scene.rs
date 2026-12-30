@@ -152,6 +152,8 @@ pub struct Scene {
     pub items: Vec<String>,
     grid: Grid,
     /// How two whole forms touch at a certain distance: surface and middle.
+    /// Which solids a search has seen, by the number of that search.
+    pub(crate) marks: RefCell<(u32, Vec<u32>)>,
     pub(crate) met: RefCell<HashMap<(usize, usize, [i64; 3]), (f64, V3)>>,
 }
 
