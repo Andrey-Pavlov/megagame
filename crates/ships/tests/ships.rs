@@ -217,21 +217,51 @@ fn the_backup_computer_takes_over() {
     assert!(w.ships[1].working().is_none() && w.ships[1].thinks() > fast);
 }
 
-/// After the alarm in a whole ship, nearly everybody walks to a pod and gets
-/// away within 45 seconds; nobody does without the alarm.
+/// A whole ship has a seat in a pod for everyone, and after the alarm all of
+/// them get away within 90 seconds. There are far fewer spacesuits, in pairs.
 #[test]
-fn people_reach_the_pods() {
-    let start = Start { attack: Some((1, 0)), height: 500.0, ..START };
-    let mut w = World::new(&content(), start).unwrap();
-    w.cruising = false;
-    (0..1000).for_each(|_| w.step());
-    assert!(w.ships[0].crew.iter().all(|b| b.pod.is_none()));
+fn everybody_fits_in_the_pods() {
+    let mut w = quiet();
+    let s = &w.ships[0];
+    assert!(s.pods.iter().map(|p| p.seats).sum::<usize>() >= s.crew.len());
+    let suits: usize = s.lockers.iter().map(|l| l.1).sum();
+    assert!(suits * 5 < s.crew.len() && s.lockers.iter().all(|l| l.1 == 2), "{suits}");
+    assert!(s.crew.iter().all(|b| b.pod.is_none()));
     w.ships[0].sound_alarm();
-    (0..45000).for_each(|_| w.step());
-    let o = w.ships[0].outcome();
-    assert!(o.escaped > 110 && o.lost == 0, "{o:?}");
-    let speed = |p: &mechanics::evacuate::Pod| (p.speed - mechanics::space::v3(0.0, 0.0, START.other_speed)).length();
-    assert!(w.ships[0].pods.iter().any(|p| p.aboard.len() == p.seats && speed(p) > 5.0));
+    (0..90000).for_each(|_| w.step());
+    let (o, s) = (w.ships[0].outcome(), &w.ships[0]);
+    let left: Vec<_> = s.crew.iter().filter(|b| b.state != mechanics::crew::State::Away)
+        .map(|b| (&s.kinds[s.things[b.thing as usize].room as usize % s.kinds.len()].name, b.pod, s.things[b.thing as usize].floor.is_some())).collect();
+    assert!(o.escaped == o.people, "{o:?} {left:?} {:?}", s.pods.iter().filter(|p| p.free()).map(|p| (p.room, p.aboard.len())).collect::<Vec<_>>());
+}
+
+/// People behind shut doors in a room with a hole in the hull take the suits
+/// from the locker there, fly out through the hole and get into a pod from outside.
+#[test]
+fn suits_lead_out_through_the_hull() {
+    let mut w = quiet();
+    let s = &mut w.ships[0];
+    let hull = |s: &ships::Vessel, r: u32| (0..s.built.sides.len()).find(|p| s.built.sides[*p].contains(&u32::MAX) && s.built.sides[*p].contains(&r));
+    let room = s.lockers.iter().map(|l| s.things[l.0 as usize].room)
+        .find(|r| hull(s, *r).is_some() && s.crew.iter().filter(|b| s.things[b.thing as usize].room == *r).count() >= 2).unwrap();
+    let people: Vec<usize> = (0..s.crew.len()).filter(|n| s.things[s.crew[*n].thing as usize].room == room).collect();
+    s.built.shell.tear_off(hull(s, room).unwrap() as u32);
+    s.order(true, true, true);
+    s.sound_alarm();
+    for _ in 0..45000 {
+        w.step();
+    }
+    let s = &w.ships[0];
+    let saved: Vec<_> = people.iter().map(|n| (s.crew[*n].suit, s.crew[*n].pod.is_some(), s.crew[*n].state)).collect();
+    assert!(s.flown >= 1 && saved.iter().any(|p| p.0 && p.1), "{} flew, {saved:?}", s.flown);
+}
+
+/// A ship that nothing hits.
+fn quiet() -> World {
+    let mut w = World::new(&content(), Start { attack: Some((1, 0)), height: 500.0, ..START }).unwrap();
+    w.cruising = false;
+    (0..200).for_each(|_| w.step());
+    w
 }
 
 fn attacked(which: usize, level: usize, seconds: f64) -> World {

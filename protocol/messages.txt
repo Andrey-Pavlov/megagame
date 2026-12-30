@@ -202,9 +202,10 @@ down tell ship what room time value
 down ship ship air fuel water reactor_kelvin reactor_on engine_on pieces speed overboard
 # The game. rooms: per room people with air, people without, and 1 sealed + 2 hatch open + 4 doors obey + 8 hatch obeys
 # + 16 a computer reaches it + 32 its doors are moving. waiting: orders the computer is still working on.
+# outside: people in spacesuits outside. lockers: per suit locker its room and the suits left.
 # escaped: left in pods. aboard: sit in pods, gone or not. computers: per computer its room, works, seconds of battery.
 # bulkheads: per bulkhead square from the stern, shut (0.5 while moving), obeys.
-down controls ship waiting seconds_left with_air lost people valve_shut escaped aboard alarm computers rooms bulkheads
+down controls ship waiting seconds_left with_air lost people valve_shut escaped aboard alarm outside lockers computers rooms bulkheads
 # who: 0 the player, 1 the same crash without help. score is out of 100.
 down ending who people with_air lost air engine score escaped
 # pace: game seconds per real second. limited: 1 when the PC decides the pace. cost: milliseconds per step.

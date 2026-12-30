@@ -222,6 +222,18 @@ struct Line {
     source_room: u32,
 }
 
+/// For every room the quickest way: on foot to a pod, first to a suit and then
+/// to a pod, only to a suit, and to a pod in a suit.
+#[derive(Default)]
+struct Ways {
+    on: bool,
+    walk: Vec<(f64, u32)>,
+    dress: Vec<(f64, u32)>,
+    suits: Vec<(f64, u32)>,
+    suited: Vec<(f64, u32)>,
+    passages: Vec<Passage>,
+}
+
 /// Seconds that things take, from the file.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Timing {
@@ -230,6 +242,7 @@ pub struct Timing {
     doors: f64,
     valve: f64,
     pod_speed: f64,
+    suit_on: f64,
 }
 
 pub struct Vessel {
@@ -285,6 +298,13 @@ pub struct Vessel {
     /// The alarm is on: who hears it goes to the escape pods.
     pub alarm: bool,
     pub pods: Vec<Pod>,
+    /// Suit lockers: the solid object, and how many suits are left.
+    pub lockers: Vec<(u32, usize)>,
+    suit_kind: u16,
+    /// People who left the ship through a hole in a suit.
+    pub flown: usize,
+    /// Kicks of pods that leave: the pod bay, the force and the seconds it still lasts.
+    recoils: Vec<(u32, V3, f64)>,
     passages: Vec<Passage>,
     pub doors_shut: bool,
     pub valves_shut: bool,
@@ -322,8 +342,17 @@ const GETS_UP: f64 = 1.5;
 /// Pressure difference at which a shut door can still be pushed open, and the seconds that takes.
 const BY_HAND: f64 = 0.1 * NORMAL;
 const OPENS: f64 = 1.5;
+/// Square metres of a hole that somebody in a suit fits through, the speed that
+/// they fly at (m/s) and how fast they speed up (m/s2).
+const FITS: f64 = 0.6;
+const FLIES: f64 = 5.0;
+const JETS: f64 = 2.5;
+/// Nobody starts on a way to a suit that takes longer than they can think without air.
+const BREATH: f64 = 14.0;
 /// Weight of a pod with people, in kilograms.
 const POD: f64 = 3000.0;
+/// Seconds in which a pod speeds up.
+const LAUNCH: f64 = 0.4;
 /// Metal carries this much more pressure than it was built for without notice.
 const UNNOTICED: f64 = 0.3 * NORMAL;
 
@@ -349,7 +378,7 @@ impl Vessel {
         let e = &content.ship;
         v.timing = Timing {
             thinks: e.above_zero("thinks")?, backup_thinks: e.above_zero("backup_thinks")?, doors: e.above_zero("door_moves")?,
-            valve: e.above_zero("valve_moves")?, pod_speed: e.above_zero("pod_speed")?,
+            valve: e.above_zero("valve_moves")?, pod_speed: e.above_zero("pod_speed")?, suit_on: e.above_zero("suit_on")?,
         };
         let walls: Vec<usize> = content.ship.text("bulkheads").unwrap_or("").split_whitespace().filter_map(|w| w.parse().ok()).collect();
         v.walls = walls.clone();
@@ -468,7 +497,7 @@ impl Vessel {
             built, kinds, rooms, carries, ways: BTreeMap::new(), gaps: vec![], loads: vec![], kicks: vec![], holds: vec![], jets: vec![],
             things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, powered: vec![true; n],
             obeys: vec![true; n], computers: vec![], data: None, battery_power: vec![true; n], batteries: usize::MAX, ajar: vec![], hatch_ajar: vec![0.0; n], valve_open: 1.0,
-            timing: Timing::default(), alarm: false, pods: vec![], passages: vec![], doors_shut: false, valves_shut: false,
+            timing: Timing::default(), alarm: false, pods: vec![], lockers: vec![], suit_kind: 0, flown: 0, recoils: vec![], passages: vec![], doors_shut: false, valves_shut: false,
             engines: true, engine_runs: true, reactor_heat: 600.0, reactor_on: true, engine_push: 0.0,
             breached: vec![false; n], airless: vec![false; n], was_burning: vec![0.0; n], crushed: vec![false; n],
             pieces: vec![1.0], seen_torn: 0, torn_from: BTreeMap::new(), events: vec![], worst_pressure: 1.0, given: ZERO,
@@ -553,6 +582,23 @@ impl Vessel {
             }).collect();
             self.computers.push(Computer { room, racks, battery: content.ship.above_zero("battery")?, works: true });
         }
+        let kind = |name: &str| content.items.iter().position(|i| i.name == name).map(|k| k as u16);
+        let suits = content.ship.above_zero("suits")? as usize;
+        let locker = content.items.iter().find(|i| i.name == "suit locker").ok_or("no [item suit locker]")?;
+        for w in content.ship.text("suit_lockers")?.split_whitespace() {
+            let (letter, count) = (w.chars().next().unwrap_or(' '), w[1..].parse::<usize>().map_err(|_| format!("suit_lockers: '{w}'"))?);
+            // Spread over the rooms of this kind.
+            let rooms: Vec<usize> = (0..self.kinds.len()).filter(|r| self.kinds[*r].letter == letter).collect();
+            for n in 0..count.min(100) {
+                let Some(&r) = rooms.get((2 * n + 1) * rooms.len() / (2 * count)) else { return Err(format!("suit_lockers: no room {letter}")) };
+                let boxes = &self.built.spaces[r].boxes;
+                let b = boxes[(3 * n + 1) % boxes.len()];
+                self.things.push(Thing::fixed(kind("suit locker").unwrap_or(0), r as u32, locker.size, locker.mass, locker.holds, [b[0], b[1], b[5], b[4]], &mut self.built.shell));
+                self.thing_homes.push(self.things[self.things.len() - 1].at);
+            }
+        }
+        self.lockers = self.things.iter().enumerate().filter(|(_, t)| Some(t.kind) == kind("suit locker")).map(|(n, _)| (n as u32, suits)).collect();
+        self.suit_kind = kind("spacesuit").ok_or("no [item spacesuit]")?;
         let seats = content.ship.above_zero("pod_seats")? as usize;
         let shell = &self.built.shell;
         for room in self.rooms_of("pods").collect::<Vec<_>>() {
@@ -632,6 +678,9 @@ impl Vessel {
 
     /// Escape pods hang on the hull, leave, or are lost with the wall they hang on.
     fn move_pods(&mut self, seconds: f64) {
+        // Seats that are free, and people who may still come.
+        let mut free: usize = self.pods.iter().filter(|p| p.berth == Berth::Docked).map(|p| p.seats - p.aboard.len()).sum();
+        let coming = self.crew.iter().filter(|b| b.pod.is_none() && matches!(b.state, State::Well | State::Gasping)).count();
         for n in 0..self.pods.len() {
             let p = &mut self.pods[n];
             if p.berth == Berth::Away {
@@ -641,6 +690,7 @@ impl Vessel {
                 let plate = shell.plates[p.plate as usize];
                 if !plate.alive {
                     p.berth = Berth::Lost;
+                    free -= p.seats - p.aboard.len();
                     let aboard = p.aboard.clone();
                     for b in &aboard {
                         self.crew[*b as usize].lose(Cause::Crushed);
@@ -653,17 +703,14 @@ impl Vessel {
                 p.way = shell.normal(&plate).unit() * out;
                 p.at = shell.middle(&plate) + p.way * 1.3;
                 p.speed = (c[0] + c[1] + c[2] + c[3]) * 0.25;
-                if p.leaves(&self.rooms.rooms[p.room as usize], seconds) {
+                let empty = p.seats - p.aboard.len();
+                if p.leaves(&self.rooms.rooms[p.room as usize], free - empty >= coming, seconds) {
+                    free -= empty;
                     p.berth = Berth::Away;
                     let push = p.way * self.timing.pod_speed;
                     p.speed += push;
-                    // The pod bay takes the kick.
-                    let list = &self.plates_of_room[p.room as usize];
-                    let joints: Vec<u32> = list.iter().filter(|p| shell.plates[**p as usize].alive).flat_map(|p| shell.plates[*p as usize].corners).collect();
-                    let all: f64 = joints.iter().map(|j| shell.joints[*j as usize].mass).sum();
-                    let kick = push * (-POD / all);
-                    joints.iter().for_each(|j| shell.joints[*j as usize].speed += kick);
-                    self.given += push * -POD;
+                    // The pod bay takes the kick, while the pod speeds up.
+                    self.recoils.push((p.room, push * (-POD / LAUNCH), LAUNCH));
                     let (room, aboard) = (p.room, p.aboard.clone());
                     for b in &aboard {
                         if !self.crew[*b as usize].lost() {
@@ -1241,6 +1288,15 @@ impl Vessel {
     }
 
     fn thrust(&mut self) {
+        for (room, force, left) in &mut self.recoils {
+            let shell = &self.built.shell;
+            let joints: Vec<u32> = self.plates_of_room[*room as usize].iter().filter(|p| shell.plates[**p as usize].alive)
+                .flat_map(|p| shell.plates[*p as usize].corners).collect();
+            let each = *force * (1.0 / joints.len().max(1) as f64);
+            self.kicks.extend(joints.into_iter().map(|j| (j, each)));
+            *left -= ROOM_STEP;
+        }
+        self.recoils.retain(|r| r.2 > 0.0);
         if !self.engine_runs {
             return;
         }
@@ -1394,11 +1450,78 @@ impl Vessel {
     }
 
     /// What happens to the people, and where they run.
+    /// The quickest ways to pods and suits as they are now.
+    fn quickest(&self) -> Ways {
+        let gasping = self.crew.iter().any(|b| !b.suit && matches!(b.state, State::Gasping));
+        if !self.alarm && !gasping {
+            return Ways::default();
+        }
+        let shell = &self.built.shell;
+        let mut passages: Vec<Passage> = self.passages.iter().enumerate().filter(|(d, _)| self.passable(*d))
+            .map(|(d, p)| Passage { seconds: p.seconds + if self.ajar[d] > 0.3 { 0.0 } else { OPENS }, ..*p }).collect();
+        // Torn walls are ways too. Outside, a suit flies on to the nearest pod on that side.
+        for (i, o) in self.rooms.openings.iter().enumerate() {
+            let Some(g) = self.gaps.get(i).and_then(|g| g.iter().max_by(|a, b| a.area.total_cmp(&b.area))).filter(|g| g.area > FITS) else { continue };
+            let from = |r: u32| (shell.joints[self.built.spaces[r as usize].hub as usize].at - g.at).length();
+            if o.b == OUTSIDE {
+                if let Some((_, far)) = self.pod_near(g.at, g.at - shell.joints[self.built.spaces[o.a as usize].hub as usize].at) {
+                    passages.push(Passage { a: o.a, b: OUTSIDE, seconds: 2.0 + from(o.a) / RUNS + far / FLIES });
+                }
+            } else if !self.kinds[o.a as usize].is_tank() && !self.kinds[o.b as usize].is_tank() {
+                passages.push(Passage { a: o.a, b: o.b, seconds: (from(o.a) + from(o.b)).max(3.0) / RUNS });
+            }
+        }
+        let rooms = &self.rooms.rooms;
+        let pods: Vec<(u32, f64)> = if self.alarm { self.pods.iter().filter(|p| p.free()).map(|p| (p.room, 0.0)).collect() } else { vec![] };
+        let suited = ways_out(rooms, &pods, &passages, self.alarm);
+        let lockers: Vec<u32> = self.lockers.iter().filter(|l| l.1 > 0).map(|l| &self.things[l.0 as usize]).filter(|t| t.floor.is_some()).map(|t| t.room).collect();
+        let on = self.timing.suit_on;
+        let suits: Vec<(u32, f64)> = lockers.iter().map(|r| (*r, on)).collect();
+        let dress: Vec<(u32, f64)> = lockers.iter().map(|r| (*r, on + suited[*r as usize].0)).collect();
+        Ways {
+            on: true, walk: ways_out(rooms, &pods, &passages, false), dress: ways_out(rooms, &dress, &passages, false),
+            suits: ways_out(rooms, &suits, &passages, false), suited, passages,
+        }
+    }
+
+    /// The nearest pod with a free seat on this side of the ship, and how far it is.
+    fn pod_near(&self, at: V3, side: V3) -> Option<(usize, f64)> {
+        self.pods.iter().enumerate().filter(|(_, p)| p.free() && p.way.dot(side) >= -0.2 * side.length())
+            .map(|(n, p)| (n, (p.at - at).length())).min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    /// Someone in a spacesuit outside flies to a pod with little gas jets.
+    fn fly_to_pod(&mut self, n: usize, body: &mut Body, seconds: f64) {
+        let t = self.things[body.thing as usize];
+        if !body.called {
+            return;
+        }
+        let Some((p, _)) = self.pod_near(t.at, ZERO) else { return };
+        let pod = &mut self.pods[p];
+        let off = t.at - pod.at;
+        if off.length() < 2.0 {
+            pod.board(n as u32);
+            body.pod = Some(p as u32);
+            return;
+        }
+        // First to a point in front of it, so that nobody flies through the hull.
+        let along = off.dot(pod.way);
+        let beside = (off - pod.way * along).length();
+        let line = if beside > 3.0 { pod.way * 5.0 - off } else { -off };
+        let far = line.length().max(1e-6);
+        // Slows down in time.
+        let wanted = pod.speed + line * ((2.0 * 0.5 * JETS * far).sqrt().min(FLIES) / far);
+        let more = wanted - t.speed;
+        let most = JETS * seconds;
+        let push = more * (most / more.length().max(most));
+        let thing = &mut self.things[body.thing as usize];
+        thing.speed += push;
+        // The jets blow the other way, so this does not come from the ship.
+        self.given += push * thing.mass;
+    }
+
     fn move_crew(&mut self, seconds: f64) {
-        let ways = if self.alarm {
-            let exits: Vec<u32> = self.pods.iter().filter(|p| p.free()).map(|p| p.room).collect();
-            let passages: Vec<Passage> = self.passages.iter().enumerate().filter(|(d, _)| self.passable(*d))
-                .map(|(d, p)| Passage { seconds: p.seconds + if self.ajar[d] > 0.3 { 0.0 } else { OPENS }, ..*p }).collect();
+        if self.alarm {
             // Who hears the alarm takes along everybody in the room.
             let mut called = self.obeys.clone();
             for b in self.crew.iter().filter(|b| b.called && !b.lost()) {
@@ -1409,17 +1532,17 @@ impl Vessel {
             for b in &mut self.crew {
                 b.called |= called.get(self.things[b.thing as usize].room as usize) == Some(&true);
             }
-            ways_out(&self.rooms.rooms, &exits, &passages)
-        } else {
-            vec![]
-        };
+        }
+        let ways = self.quickest();
         for n in 0..self.crew.len() {
             let mut body = self.crew[n];
             if body.lost() || body.state == State::Away || body.pod.is_some() {
                 continue;
             }
             let t = self.things[body.thing as usize];
-            if t.room == OUTSIDE {
+            if t.room == OUTSIDE && body.suit {
+                self.fly_to_pod(n, &mut body, seconds);
+            } else if t.room == OUTSIDE {
                 body.lose(Cause::SuckedOut);
             } else {
                 body.feel(&self.rooms.rooms[t.room as usize], seconds);
@@ -1438,7 +1561,46 @@ impl Vessel {
                         continue;
                     }
                 }
-                let way = ways.get(t.room as usize).filter(|w| body.called && t.floor.is_some() && w.0.is_finite()).copied();
+                // On foot to a pod, or first to a spacesuit: what is quicker counts.
+                let here = t.room as usize;
+                let none = (f64::INFINITY, OUTSIDE);
+                let (walk, dress) = if !ways.on || t.floor.is_none() { (none, none) } else if body.suit {
+                    (if body.called { ways.suited[here] } else { none }, none)
+                } else if body.called {
+                    (ways.walk[here], ways.dress[here])
+                } else {
+                    // Without the alarm people only want a suit when they cannot breathe.
+                    (none, if self.rooms.rooms[here].breathable() || ways.suits[here].0 > BREATH { none } else { ways.suits[here] })
+                };
+                let dresses = dress.0 < walk.0;
+                let way = Some(if dresses { dress } else { walk }).filter(|w| w.0.is_finite());
+                if dresses && dress.1 == t.room {
+                    if body.goes(self.timing.suit_on, seconds) {
+                        let things = &self.things;
+                        if let Some(l) = self.lockers.iter_mut().find(|l| l.1 > 0 && things[l.0 as usize].room == t.room) {
+                            l.1 -= 1;
+                            body.suit = true;
+                            self.things[body.thing as usize].kind = self.suit_kind;
+                        }
+                    }
+                    self.crew[n] = body;
+                    continue;
+                }
+                if way.is_some_and(|w| w.1 == OUTSIDE) {
+                    // Out through the biggest hole.
+                    if body.goes(2.0, seconds) {
+                        let gap = self.ways.get(&(t.room, OUTSIDE)).and_then(|i| self.gaps[*i].iter().max_by(|a, b| a.area.total_cmp(&b.area)));
+                        if let Some(g) = gap {
+                            let at = g.at + (g.at - t.at).unit() * 1.5;
+                            let thing = &mut self.things[body.thing as usize];
+                            thing.leave(&mut self.built.shell, OUTSIDE);
+                            thing.at = at;
+                            self.flown += 1;
+                        }
+                    }
+                    self.crew[n] = body;
+                    continue;
+                }
                 if way.is_some_and(|w| w.1 == t.room) {
                     if body.goes(BOARDING, seconds) {
                         if let Some(p) = self.pods.iter().position(|p| p.room == t.room && p.free()) {
@@ -1451,7 +1613,7 @@ impl Vessel {
                     continue;
                 }
                 let to = if let Some((_, next)) = way {
-                    let takes = self.passages.iter().filter(|p| (p.a, p.b) == (t.room, next) || (p.b, p.a) == (t.room, next)).map(|p| p.seconds).fold(f64::MAX, f64::min);
+                    let takes = ways.passages.iter().filter(|p| (p.a, p.b) == (t.room, next) || (p.b, p.a) == (t.room, next)).map(|p| p.seconds).fold(f64::MAX, f64::min);
                     body.goes(takes, seconds).then_some(next)
                 } else if t.floor.is_some() { body.flee(&self.rooms.rooms, t.room, doors.into_iter(), seconds) } else { None };
                 if let Some(to) = to {

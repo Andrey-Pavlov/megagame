@@ -236,8 +236,10 @@ impl ShipsSession {
         }));
         let walls = floats(s.walls.iter().enumerate().flat_map(|(n, x)| [*x as f64, s.parted(n) as u8 as f64 * if s.moving(s.through(n)) { 0.5 } else { 1.0 }, game.can(world, Order::Bulkhead(n as u32)) as u8 as f64]));
         let o = game.outcome(world);
-        let _ = writeln!(out, "controls {} {} {:.2} {} {} {} {} {} {} {} {} {rooms} {walls}", game.ship, game.waiting.len(), game.left(world), o.with_air, o.lost, o.people, s.valves_shut as u8,
+        let _ = writeln!(out, "controls {} {} {:.2} {} {} {} {} {} {} {} {} {} {} {rooms} {walls}", game.ship, game.waiting.len(), game.left(world), o.with_air, o.lost, o.people, s.valves_shut as u8,
             o.escaped, s.crew.iter().filter(|b| b.pod.is_some() && b.state == State::Well).count(), s.alarm as u8,
+            s.crew.iter().filter(|b| b.pod.is_none() && !b.lost() && s.things[b.thing as usize].room == mechanics::compartments::OUTSIDE).count(),
+            floats(s.lockers.iter().flat_map(|l| [s.things[l.0 as usize].room as f64, l.1 as f64])),
             floats(s.computers.iter().flat_map(|c| [c.room as f64, c.works as u8 as f64, c.battery])));
     }
 

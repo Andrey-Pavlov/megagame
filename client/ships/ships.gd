@@ -15,22 +15,20 @@ const PACES := [1, 3, 10]
 ## What can hit the ship, and three sizes of each. After the ship they stand in
 ## the order of the list of attacks in content/ships.txt.
 const HITS := ["Another ship", "Meteor", "Barrage of shells", "Rail shots", "Explosive shells"]
-const LEVELS := [["30 m/s", "45 m/s", "80 m/s"], ["4 m", "9 m", "20 m"], ["4 shells", "12 shells", "30 shells"], ["3 shots", "8 shots", "20 shots"], ["3 shells", "8 shells", "20 shells"]]
+const LEVELS := [["30 m/s", "45 m/s", "80 m/s"], ["4 m", "9 m", "20 m"], ["4x", "12x", "30x"], ["3x", "8x", "20x"], ["3x", "8x", "20x"]]
 const RAMS := [30, 45, 80]
-const HOW_TO_PLAY := """You are the computer of this ship. It is about to be hit.
-Save as many people as you can: rooms with air, or an escape pod.
+const HOW_TO_PLAY := """You are the computer of this ship, and it is about to be hit.
+Save people: keep them in rooms with air, or get them into escape pods.
 
-1.  Click an orange line on the map: shuts all doors through that bulkhead.
-2.  Click a room: shuts only the doors of that room.
-3.  Right click a burning room: opens its hatch, so the fire runs out of air.
-     This also takes the air of the people in it.
-4.  "Abandon ship": people run to the pod bays (P) and leave. That takes them
-     20 to 40 seconds. Doors with air on both sides they open by hand.
+1.  Click an orange line: shuts all doors through that bulkhead.
+2.  Click a room: shuts its doors.
+3.  Right click a burning room: opens its hatch. No air, no fire. People there lose their air too.
+4.  Abandon ship: people walk to the pods (P), which takes 20 to 60 seconds.
+     Who is near a locker (S) may take a spacesuit and fly out through a hole.
 
-You need 0.02 s for an order, so time runs up to 40x slower. A door needs 0.8 s.
-You live in the two computer rooms (C). Blue lines are your cables. A room
-without a cable to you, or without electricity, does not listen (striped).
-If both computer rooms are lost, you are gone.
+You think in hundredths of a second, so time slows down. Doors need 0.8 s to shut.
+You live in the computer rooms (C). Blue lines are your cables. A striped room has
+no cable to you or no electricity, and does not listen. Lose both rooms and you are gone.
 
 Yellow dot: person with air.     Red dot: person without.
 Space: pause to think.     F: faster.     Drag: turn.     Wheel: closer."""
@@ -64,7 +62,7 @@ var _shift := Vector3.ZERO
 var _can := false
 ## The game "save the ship": you are the computer of ship 2.
 var _game := false
-var _control := {waiting = 0, left = 0.0, with_air = 0, lost = 0, people = 0, valve = false, escaped = 0, aboard = 0, alarm = false, computers = PackedFloat32Array()}
+var _control := {waiting = 0, left = 0.0, with_air = 0, lost = 0, people = 0, valve = false, escaped = 0, aboard = 0, alarm = false, outside = 0, computers = PackedFloat32Array()}
 var _map: Control = Rescue.new()
 var _panel := PanelContainer.new()
 var _game_panel := PanelContainer.new()
@@ -265,11 +263,12 @@ func _on_line(w: PackedStringArray) -> void:
 				reactor_on = w[6] == "1", engine_on = w[7] == "1", pieces = int(w[8]), speed = float(w[9]), out = int(w[10])}
 		"controls":
 			_control = {waiting = int(w[2]), left = float(w[3]), with_air = int(w[4]), lost = int(w[5]), people = int(w[6]), valve = w[7] == "1",
-				escaped = int(w[8]), aboard = int(w[9]), alarm = w[10] == "1", computers = _floats(w[11])}
+				escaped = int(w[8]), aboard = int(w[9]), alarm = w[10] == "1", outside = int(w[11]), computers = _floats(w[13])}
+			_map.lockers = _floats(w[12])
 			_map.computers = _control.computers
 			_abandon.disabled = _control.alarm
-			_map.rooms = _floats(w[12])
-			_map.bulkheads = _floats(w[13])
+			_map.rooms = _floats(w[14])
+			_map.bulkheads = _floats(w[15])
 			_valve.set_pressed_no_signal(_control.valve)
 		"ending":
 			_show_ending(w)
@@ -341,10 +340,10 @@ func _begin(can: bool, count: int, game := false) -> void:
 		if _hit > 0:
 			_turn = -58.0
 	# The panel hides the lower part, so the picture moves up.
-	_camera.v_offset = -22.0 if game else 0.0
+	_camera.v_offset = -20.0 if game else 0.0
 	_cut()
 	_help.visible = false
-	if game and not _helped and not _step and not _test:
+	if game and not _helped and (not _step or "--help-page" in _options) and not _test:
 		_show_help(true)
 
 
@@ -534,8 +533,8 @@ func _write() -> void:
 		for n in c.size() / 3:
 			var text := "gone" if c[n * 3 + 1] < 0.5 else ("works" if c[n * 3 + 2] > 19.9 else "battery %d s" % ceili(c[n * 3 + 2]))
 			you += "%s computer: %s\n" % ["Main" if n == 0 else "Backup", text]
-		_facts.text = "%s\n%d of %d people have air\n%d in pods, %d away\n%d lost\n\n%.1f s to go%s" % [you,
-			_control.with_air, _control.people, _control.aboard, _control.escaped, _control.lost, _control.left,
+		_facts.text = "%s\n%d of %d people have air\n%d in pods, %d away\n%d outside in suits\n%d lost\n\n%.1f s to go%s" % [you,
+			_control.with_air, _control.people, _control.aboard, _control.escaped, _control.outside, _control.lost, _control.left,
 			"\nThe hit comes soon" if _clock.time < 1.5 else ("\n%d orders under way" % _control.waiting if _control.waiting > 0 else "")]
 	for i in mini(_ships.size(), _maps.size()):
 		var s: Dictionary = _ships[i].state
@@ -738,27 +737,29 @@ func _build_game(layer: CanvasLayer, style: StyleBoxFlat) -> void:
 	_game_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_game_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 18)
+	row.add_theme_constant_override("separation", 10)
 	_game_panel.add_child(row)
 	row.add_child(_map)
 	_map.order.connect(func(what: int, which: int): link.send("order %d %d" % [what, which]))
-	_facts.custom_minimum_size.x = 190
-	_facts.add_theme_font_size_override("font_size", 16)
+	_facts.custom_minimum_size.x = 176
+	_facts.add_theme_font_size_override("font_size", 14)
 	row.add_child(_facts)
-	var tools := VBoxContainer.new()
-	tools.add_theme_constant_override("separation", 2)
-	row.add_child(tools)
-	_switch(tools, "Click opens hatches", 200, func(on: bool): _map.open_to_space = on)
-	_valve = _switch(tools, "Shut fuel valve", 200, func(_on: bool): link.send("order 3 0"))
-	_abandon = _button(tools, "Abandon ship", 200)
+	var act := VBoxContainer.new()
+	var other := VBoxContainer.new()
+	for column in [act, other]:
+		column.add_theme_constant_override("separation", 4)
+		row.add_child(column)
+	_switch(act, "Click opens hatches", 138, func(on: bool): _map.open_to_space = on)
+	_valve = _switch(act, "Shut fuel valve", 138, func(_on: bool): link.send("order 3 0"))
+	_abandon = _button(act, "Abandon ship", 138)
 	_abandon.add_theme_color_override("font_color", Color("ff9a6a"))
 	_abandon.pressed.connect(func(): link.send("order 4 0"))
-	_faster = _switch(tools, "Faster", 200, func(on: bool): link.send("hurry %d" % int(on)))
-	_game_pause = _switch(tools, "Pause to think", 200, func(on: bool): link.send("pause %d" % int(on)))
-	_adviser = _switch(tools, "Let the computer play", 200, func(on: bool): link.send("adviser %d" % int(on)))
-	_button(tools, "How to play", 200).pressed.connect(func(): _show_help(not _help.visible))
-	_hit_choice(tools, true)
-	_button(tools, "Free play", 200).pressed.connect(func(): _start(false))
+	_game_pause = _switch(act, "Pause to think", 138, func(on: bool): link.send("pause %d" % int(on)))
+	_faster = _switch(act, "Faster", 138, func(on: bool): link.send("hurry %d" % int(on)))
+	_button(other, "How to play", 138).pressed.connect(func(): _show_help(not _help.visible))
+	_adviser = _switch(other, "Computer plays", 138, func(on: bool): link.send("adviser %d" % int(on)))
+	_hit_choice(other, true)
+	_button(other, "Free play", 138).pressed.connect(func(): _start(false))
 	_help.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_help.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_help.offset_top = 60
@@ -797,6 +798,8 @@ func _hit_choice(into: Control, game: bool) -> void:
 	list.custom_minimum_size.y = 28
 	for text in HITS:
 		list.add_item(text)
+	list.fit_to_longest_item = false
+	list.custom_minimum_size.x = 138
 	into.add_child(list)
 	_hit_lists.append(list)
 	list.item_selected.connect(func(i: int):
@@ -808,7 +811,7 @@ func _hit_choice(into: Control, game: bool) -> void:
 	into.add_child(row)
 	var together := ButtonGroup.new()
 	for i in 3:
-		var b := _button(row, "", 62)
+		var b := _button(row, "", 44)
 		b.custom_minimum_size.y = 28
 		b.add_theme_font_size_override("font_size", 13)
 		b.toggle_mode = true

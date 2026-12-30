@@ -293,6 +293,24 @@ rooms = V
 share = 0.5
 colour = 0.15 0.85 0.75
 
+# Spacesuits hang in these, "suits" in each.
+[item suit locker]
+size = 1.2 2.0 0.6
+mass = 150
+holds = 40
+rooms = -
+share = 0
+colour = 0.95 0.95 0.9
+
+# What a person in a spacesuit looks like.
+[item spacesuit]
+size = 0.8 2.0 0.7
+mass = 80
+holds = 1.5
+rooms = -
+share = 0
+colour = 1.0 1.0 1.0
+
 # The crew. Where they are at the start stands with the rooms ("crew").
 [item person]
 size = 0.5 1.8 0.35
@@ -337,6 +355,21 @@ battery = 20
 # Escape pods: people per pod, and metres per second with which they shoot away.
 pod_seats = 6
 pod_speed = 12
+# Spacesuits: 20 for 138 people, one in seven, because only teams that repair or
+# fight damage go out. Where the number comes from:
+#  - A sea ship of this length must carry about 18 firefighter outfits: 2, plus 2
+#    per 80 m, plus 2 per section, never all in one place (SOLAS II-2).
+#  - Navy ships keep damage teams at the front, the back and near the engines
+#    (US Navy repair parties 2, 3 and 5).
+#  - The space station has 4 suits for work outside, always used in pairs
+#    (NASA IG-17-018). So a locker holds two.
+# Per kind of room the number of lockers: engine room 2, reactor 1, cargo hold 2
+# (work outside), stores amidships 2, gun decks 2, bridge 1.
+suit_lockers = E2 R1 K2 S2 G2 B1
+suits = 2
+# Seconds to put one on. An estimate for a quick emergency suit; the suits for
+# work outside that exist now take far longer.
+suit_on = 8
 
 # Deck 1
 deck1 = ............................................................
@@ -398,13 +431,13 @@ deck5 = ..............QQQQQQQQQQQQQQCCCCCC..........................
 deck5 = ............................................................
 deck5 = ............................................................
 
-# Deck 6
+# Deck 6. The stairs (h) lead down from the bridge.
 deck6 = ............................................................
 deck6 = ............................................................
 deck6 = ....................BBBBBBBB................................
 deck6 = ....................BBBBBBBB................................
-deck6 = ....................BBBBBBBB................................
-deck6 = ....................BBBBBBBB................................
+deck6 = ....................BBBBBBhh................................
+deck6 = ....................BBBBBBhh................................
 deck6 = ....................BBBBBBBB................................
 deck6 = ....................BBBBBBBB................................
 deck6 = ............................................................

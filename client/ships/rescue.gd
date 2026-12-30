@@ -17,6 +17,8 @@ var open_to_space := false
 var cables := PackedFloat32Array()
 ## Per computer: room, works, seconds of battery.
 var computers := PackedFloat32Array()
+## Per suit locker: room, suits left.
+var lockers := PackedFloat32Array()
 var _over := Vector2(-1, -1)
 
 
@@ -45,12 +47,12 @@ func _draw_cables() -> void:
 		var b := _spot(i + 3)
 		if cables[i + 6] < 0.5:
 			var m := (a + b) * 0.5
-			draw_line(m - Vector2(3, 3), m + Vector2(3, 3), Color("ff3030"), 2)
-			draw_line(m - Vector2(3, -3), m + Vector2(3, -3), Color("ff3030"), 2)
+			draw_line(m - Vector2(2, 2), m + Vector2(2, 2), Color("ff3030"), 1.5)
+			draw_line(m - Vector2(2, -2), m + Vector2(2, -2), Color("ff3030"), 1.5)
 		elif a.distance_squared_to(b) > 0.5:
 			(good if cables[i + 6] < 1.5 else idle).append_array([a, b])
 	if not good.is_empty():
-		draw_multiline(good, Color(0.35, 0.65, 1.0, 0.75), 1)
+		draw_multiline(good, Color(0.1, 0.2, 0.75, 0.9), 1)
 	if not idle.is_empty():
 		draw_multiline(idle, Color(0.1, 0.12, 0.15, 0.8), 1)
 
@@ -121,6 +123,9 @@ func _draw() -> void:
 	for r in ship.boxes:
 		if ship.kinds[r] == "pods":
 			_mark(r, "P", Color("ff9a50"))
+	for n in lockers.size() / 2:
+		if lockers[n * 2 + 1] > 0.0:
+			_mark(int(lockers[n * 2]), "S", Color.WHITE)
 	for n in computers.size() / 3:
 		_mark(int(computers[n * 3]), "C", Color("4dffb0") if computers[n * 3 + 1] > 0.5 else Color("ff3030"))
 	for n in bulkheads.size() / 3:

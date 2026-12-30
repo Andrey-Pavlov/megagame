@@ -74,7 +74,7 @@ func _pod() -> Mesh:
 	paint.vertex_color_use_as_albedo = true
 	paint.emission_enabled = true
 	paint.emission = Color("ff7a30")
-	paint.emission_energy_multiplier = 0.35
+	paint.emission_energy_multiplier = 0.08
 	paint.roughness = 0.5
 	tool.set_material(paint)
 	return tool.commit()
@@ -148,6 +148,6 @@ func draw_at(time: float, late: float, long: float) -> void:
 			continue
 		_pods.multimesh.set_instance_transform(count, Transform3D(Basis.looking_at(way, Vector3.UP if absf(way.y) < 0.95 else Vector3.RIGHT), at))
 		# Orange with people, white and empty while it waits.
-		_pods.multimesh.set_instance_color(count, Color("ff8a30") if _pod_list[i + 10] > 0.0 else Color("d8d2c4"))
+		_pods.multimesh.set_instance_color(count, Color("ff7a1a") if _pod_list[i + 10] > 0.0 else Color("b8a888"))
 		count += 1
 	_pods.multimesh.visible_instance_count = count

@@ -15,7 +15,7 @@ fn main() {
         if k == 3 { w.ships[0].sound_alarm(); }
         let s = &w.ships[0];
         let c = |f: &dyn Fn(&mechanics::crew::Body) -> bool| s.crew.iter().filter(|b| f(b)).count();
-        println!("{k} called {} aboard {} away {} well {} lost {} obey {} computers {:?}", c(&|b| b.called), c(&|b| b.pod.is_some()), c(&|b| b.state == State::Away), c(&|b| b.state == State::Well), c(&|b| b.lost()),
+        println!("{k} called {} aboard {} suits {} flown {} away {} well {} lost {} obey {} computers {:?}", c(&|b| b.called), c(&|b| b.pod.is_some()), c(&|b| b.suit), s.flown, c(&|b| b.state == State::Away), c(&|b| b.state == State::Well), c(&|b| b.lost()),
             s.obeys.iter().filter(|o| **o).count(), s.computers.iter().map(|c| (c.works, c.racks.len(), c.battery)).collect::<Vec<_>>());
     }
 }
