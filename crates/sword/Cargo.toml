@@ -1,0 +1,12 @@
+[package]
+name = "sword"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+mechanics = { path = "../mechanics" }
+street = { path = "../street" }
+
+[[bin]]
+name = "slice"
+path = "src/main.rs"

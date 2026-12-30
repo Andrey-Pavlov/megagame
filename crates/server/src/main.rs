@@ -1,10 +1,11 @@
 //! The invisible simulation server. It listens only on this PC.
 //!   ship-sim <port> <content folder> [scene]
-//! Scenes: gel (the default), crash and street.
+//! Scenes: gel (the default), crash, street and slice.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod crash_session;
 mod session;
+mod slice_session;
 mod wire;
 mod pack;
 mod street_session;
@@ -58,6 +59,10 @@ fn load(folder: &str, scene: &str) -> Result<Box<dyn Scene>, String> {
         "crash" => {
             let content = crash::Content::load(&file("solids")?, &file("structures")?, &file("vehicles")?)?;
             Ok(Box::new(CrashSession::new(&content)))
+        }
+        "slice" => {
+            let content = sword::Content::load(&file("materials")?, &file("street_car")?, &file("slicing")?)?;
+            Ok(Box::new(slice_session::SliceSession::new(content)))
         }
         _ => Err(format!("there is no scene called {scene}")),
     }

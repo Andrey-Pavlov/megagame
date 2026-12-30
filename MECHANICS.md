@@ -30,6 +30,10 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `recoil` | A kick that moves a tool, the arms and the body | any weapon, drills, fire hoses | yes |
 | `walker` | A person on foot who cannot walk through things | every game with people | yes |
 | `chance` | Chance that repeats: same seed, same numbers | everything | yes |
+| `lattice` | A thing made of real parts that bends as a whole and can be cut into pieces that live on by themselves | trucks, ship hulls, trees, furniture | yes |
+| `blade` | An unbreakable sharp edge: how far it cuts follows from the material in its way | swords, axes, propellers, cables, laser cutters | yes |
+| `bump` | Pieces of a `lattice` lie on the ground and bump into each other | wrecks, cargo, debris | yes |
+| `axle` | Wheels on springs that roll by grip, and tear or are cut off | trucks, landing gear, doors on hinges, propellers | yes |
 
 `crates/server/src/session.rs` holds automatic slow motion and "fewer steps when the PC is slow".
 
@@ -59,3 +63,12 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `effects.gd` | Dust, splinters, steam, smoke, streams, puddles | yes |
 | `lines.gd` | Debug lines of bullet paths | yes |
 | `sounds.gd` | Sounds made from noise, without sound files | yes |
+
+## Sword scene (`crates/sword`, `client/sword`)
+
+`crates/sword` puts `lattice`, `blade`, `bump` and `axle` together with the car from `content/street_car.txt`. The blade and how the car bends are in `content/slicing.txt`.
+
+| Part | What it does | Used now |
+|---|---|---|
+| `sliced.gd`, `bend.gdshaderinc` | Draws anything built with `lattice`; the graphics card does the bending | yes |
+| `sword.gd` | Draws the blade exactly where the simulation cuts | yes |

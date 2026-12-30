@@ -91,3 +91,29 @@ down spot what stuff solid x y z wx wy wz size
 down leak id stuff x y z wx wy wz speed flow free
 down puddle id stuff x z radius
 down tank id name full pressure
+
+# ---- Sword scene ("ship-sim <port> <content> slice") ----
+# "pace", "pause" and "tick" of the crash scene work here too. "packed" is a
+# list of 4-byte numbers written as base64.
+
+# Puts the car in place and the blade in position, and waits.
+# angle 0 is nose first. lying 0: the blade stands upright. 1: it lies across the road.
+up slice_ready speed angle offset lean lying height
+up slice_go
+
+down slice_stuff id name red green blue solidness
+# forget all shapes
+down slice_clear
+# both ends of its middle line, then width and thickness
+down slice_blade ends_packed sizes_packed
+# One group of boxes, clear 1 is glass. Triangles: points and directions in box
+# lengths, and for each point its row in slice_place and 2 * material + (1 if a cut face).
+down slice_shape group clear points_packed directions_packed codes_packed
+# The eight corners of every box in the world, as x y z 1.
+down slice_place rows packed
+# kind: touched divided glass axle stuck still. Places are where glass fell out.
+down slice_event kind time speed pieces places_packed
+# weight, x y z, speed of every separate piece, heaviest first
+down slice_pieces packed
+# energy the cut took so far (joule), power now (watt), and where
+down slice_clock time running slow_motion energy power x y z bent

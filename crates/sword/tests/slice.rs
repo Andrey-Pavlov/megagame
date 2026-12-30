@@ -1,0 +1,99 @@
+use sword::{Content, EventKind, Start, World};
+
+fn world(start: Start, seconds: f64) -> World {
+    let f = |n: &str| std::fs::read_to_string(format!("../../content/{n}.txt")).unwrap();
+    let mut w = World::new(Content::load(&f("materials"), &f("street_car"), &f("slicing")).unwrap());
+    w.begin(start);
+    while w.awake() && w.time() < seconds {
+        w.step();
+    }
+    w
+}
+
+fn whole() -> f64 {
+    world(Start::default(), 0.0).car.mass()
+}
+
+/// At 100 km/h nose first, the car ends up as two halves of about the same
+/// weight. Nothing appears or vanishes: halves, chips and glass add up to the car.
+#[test]
+fn a_fast_car_is_cut_in_two() {
+    let w = world(Start::default(), 1.0);
+    let p = w.pieces();
+    assert_eq!(p.len(), 2, "{p:?}");
+    assert!((p[0].0 / p[1].0 - 1.0).abs() < 0.1, "{p:?}");
+    let all: f64 = w.car.mass() + w.car.chips + w.glass_lost;
+    assert!((all - whole()).abs() < 0.1, "{all} {}", whole());
+}
+
+/// The energy the cut takes really is missing from the speed of the car.
+#[test]
+fn cutting_costs_speed() {
+    let w = world(Start::default(), 0.42);
+    let speed = Start::default().speed;
+    let moving: f64 = w.pieces().iter().map(|p| 0.5 * p.0 * p.2.dot(p.2)).sum();
+    let lost = 0.5 * whole() * speed * speed - moving;
+    assert!(w.work.energy > 5e4 && lost > 0.8 * w.work.energy && lost < 1.7 * w.work.energy, "{lost} {}", w.work.energy);
+}
+
+/// At 30 km/h the car has too little energy: it gets stuck on the blade in one piece.
+#[test]
+fn a_slow_car_gets_stuck() {
+    let w = world(Start { speed: 30.0 / 3.6, ..Start::default() }, 8.0);
+    assert_eq!(w.pieces().len(), 1);
+    assert!(w.event(EventKind::Stuck).is_some() && w.asleep);
+}
+
+/// Sideways, the blade parts the front of the car from the back.
+#[test]
+fn sideways_parts_front_from_back() {
+    let w = world(Start { angle: std::f64::consts::FRAC_PI_2, ..Start::default() }, 0.8);
+    let p = w.pieces();
+    assert_eq!(p.len(), 2, "{p:?}");
+    // The engine is in the front, which came in on one side of the blade.
+    let engine = w.stuffs().iter().position(|s| s.name == "cast iron").unwrap() as u32;
+    let with: std::collections::BTreeSet<u32> = w.car.cells.iter().zip(&w.car.body)
+        .filter(|(c, _)| c.alive && c.block == 0 && c.scraps.iter().any(|s| s.stuff == engine)).map(|c| *c.1).collect();
+    assert_eq!(with.len(), 1);
+}
+
+/// A blade lying across the road takes the top off and leaves the wheels below.
+#[test]
+fn a_lying_blade_takes_the_top_off() {
+    let w = world(Start { upright: false, height: 1.0, ..Start::default() }, 0.45);
+    let p = w.pieces();
+    assert_eq!(p.len(), 2, "{p:?}");
+    assert!(p[0].0 > 2.0 * p[1].0 && p[0].1.y < 0.7 && p[1].1.y > 0.9, "{p:?}");
+}
+
+/// A car that passes beside the sword is not touched and drives straight on.
+#[test]
+fn a_miss_changes_nothing() {
+    let w = world(Start { offset: 1.5, ..Start::default() }, 1.5);
+    let p = w.pieces();
+    assert!(w.events.is_empty() && p.len() == 1);
+    assert!(p[0].2.x > 26.0 && (p[0].1.z - 1.5).abs() < 0.1, "{p:?}");
+}
+
+/// The halves really are separate: they fall over, stay above the ground, and
+/// end up in different places.
+#[test]
+fn halves_live_on_by_themselves() {
+    let w = world(Start { offset: 0.35, ..Start::default() }, 6.0);
+    let p = w.pieces();
+    assert!(p.len() >= 2);
+    assert!((p[0].1 - p[1].1).length() > 1.5, "{p:?}");
+    for j in w.car.cells.iter().enumerate().filter(|(_, c)| c.alive) {
+        for t in &j.1.touch {
+            let at = w.car.world(j.0 as u32, *t);
+            assert!(at.y > -0.15 && at.y < 3.0, "{at:?}");
+        }
+    }
+}
+
+/// The same start gives exactly the same wreck.
+#[test]
+fn same_start_same_wreck() {
+    let s = Start { speed: 25.0, angle: 0.6, offset: 0.2, lean: 0.3, ..Start::default() };
+    assert_eq!(world(s, 1.2).fingerprint(), world(s, 1.2).fingerprint());
+}

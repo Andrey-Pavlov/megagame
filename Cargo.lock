@@ -28,6 +28,7 @@ dependencies = [
  "mechanics",
  "sim",
  "street",
+ "sword",
 ]
 
 [[package]]
@@ -43,4 +44,12 @@ version = "0.1.0"
 dependencies = [
  "mechanics",
  "sim",
+]
+
+[[package]]
+name = "sword"
+version = "0.1.0"
+dependencies = [
+ "mechanics",
+ "street",
 ]

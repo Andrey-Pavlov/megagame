@@ -7,4 +7,5 @@ edition = "2021"
 sim = { path = "../sim" }
 crash = { path = "../crash" }
 street = { path = "../street" }
+sword = { path = "../sword" }
 mechanics = { path = "../mechanics" }
