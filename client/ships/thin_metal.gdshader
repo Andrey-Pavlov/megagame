@@ -95,10 +95,15 @@ void fragment() {
 		colour = mix(colour, stripe, step(abs(home.x - 26.0), 1.0) + step(abs(home.x + 38.0), 0.5));
 		colour = mix(colour, vec3(0.34, 0.31, 0.29), bare);
 		ALBEDO = colour * (1.0 - 0.45 * seam);
+		if (kind.x > 3.5 && kind.x < 4.5) {
+			// Ceramic belt: pale tiles.
+			vec2 tile = abs(fract(patch * 3.0) - 0.5);
+			ALBEDO = vec3(0.72, 0.69, 0.62) * (max(tile.x, tile.y) > 0.45 ? 0.6 : 1.0);
+		}
 		// Small lit windows where people live and the power is on.
 		vec2 pane = fract(patch * vec2(2.0, 1.0)) - vec2(0.5, 0.58);
-		bool glass = kind.x > 3.5;
-		bool window = kind.y < 0.5 && home.y > -3.0 && home.y < 8.5 && abs(upright.y) < 0.6 && abs(pane.x) < 0.13 && abs(pane.y) < 0.09 && abs(home.z) > 5.0;
+		bool glass = kind.x > 5.5;
+		bool window = kind.y < 0.5 && !(kind.x > 3.5 && kind.x < 4.5) && home.y > -3.0 && home.y < 8.5 && abs(upright.y) < 0.6 && abs(pane.x) < 0.13 && abs(pane.y) < 0.09 && abs(home.z) > 5.0;
 		if (glass) {
 			ALBEDO = vec3(0.05, 0.08, 0.1);
 			ROUGHNESS = 0.1;
@@ -111,6 +116,9 @@ void fragment() {
 		EMISSION += vec3(1.0, 0.22, 0.03) * clamp((lamp.w - 900.0) / 2500.0, 0.0, 0.7) * step(1.0, lamp.y);
 	} else {
 		vec3 wall = kind.y > 1.5 ? vec3(0.62, 0.66, 0.68) : (kind.y > 0.5 ? vec3(0.36, 0.38, 0.4) : vec3(0.5, 0.52, 0.52));
+		if (kind.x > 0.5 && kind.x < 1.5) wall = vec3(0.42, 0.34, 0.30);
+		if (kind.x > 1.5 && kind.x < 2.5) wall = vec3(0.74, 0.76, 0.74);
+		if (kind.x > 2.5 && kind.x < 3.5) wall = vec3(0.46, 0.52, 0.62);
 		wall = mix(wall, vec3(0.3, 0.27, 0.25), bare) * (1.0 - 0.4 * seam);
 		float soot = clamp(1.0 - seen2.x * 6.0, 0.15, 1.0);
 		float air = clamp(seen.x, 0.0, 1.0);

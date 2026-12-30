@@ -28,6 +28,9 @@ fn movement(w: &World) -> V3 {
         for t in &s.built.shell.torn {
             sum += t.speed * t.mass;
         }
+        for t in s.things.iter().filter(|t| t.floor.is_none()) {
+            sum += t.speed * t.mass;
+        }
     }
     sum
 }
@@ -85,4 +88,34 @@ fn a_firecracker_bursts_a_can() {
     };
     assert_eq!(burst(0.02), 0);
     assert!(burst(0.2) > 50);
+}
+
+/// After a hard ram, objects have come loose and air has dragged some into
+/// space, some of them much faster than the ship. After a gentle bump only
+/// light things such as chairs come loose, and nothing leaves the ship.
+#[test]
+fn loose_things_are_sucked_out() {
+    let w = play(START, 4.0, None);
+    let s = &w.ships[1];
+    let out: Vec<f64> = s.things.iter().filter(|t| t.room == u32::MAX).map(|t| (t.speed - s.velocity()).length()).collect();
+    assert!(out.len() >= 5 && out.iter().any(|v| *v > 25.0), "{out:.0?}");
+    let w = play(Start { speed: 2.0, other_speed: 0.0, ..START }, 5.0, None);
+    assert!(w.ships.iter().all(|s| s.things.iter().all(|t| t.floor.is_some() || (t.mass < 100.0 && t.room != u32::MAX))));
+}
+
+/// On the way to the crash, everything on board travels along with its ship.
+#[test]
+fn cargo_travels_along() {
+    let mut w = World::new(&content(), START).unwrap();
+    let apart = |w: &World| -> Vec<f64> {
+        w.ships.iter().flat_map(|s| s.things.iter().map(|t| (t.at - s.built.shell.joints[t.floor.unwrap()[0] as usize].at).length())).collect()
+    };
+    let before = apart(&w);
+    while w.cruising && w.time() < 1.0 {
+        w.step();
+    }
+    assert!(w.time() > 0.5);
+    for (a, b) in before.iter().zip(apart(&w)) {
+        assert!((a - b).abs() < 0.2, "{a} became {b}");
+    }
 }

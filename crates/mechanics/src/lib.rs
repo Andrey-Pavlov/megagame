@@ -35,6 +35,7 @@ pub mod shell;
 pub mod skin;
 pub mod solid;
 pub mod space;
+pub mod stowed;
 pub mod spill;
 pub mod stress;
 pub mod touch;

@@ -130,21 +130,26 @@ down begin what ships seconds_per_step
 down room ship id name kind tank x y z size_x size_y size_z
 # plates: four corner numbers each. looks: metal, part (0 hull 1 floor 2 wall), front room, back room (65535 is space)
 down hull ship plates looks homes
+# solid objects: what kinds there are, and where each one stood in the ship's own space
+down item kind name size_x size_y size_z red green blue
+down stowed ship homes
 down built
 # x y z per corner, filled up with zeros to a multiple of 256; count is how many are real
 down joints ship count points
 # plates that split get other corners: plate and its four corners
 down corners ship plates
-# plates that tore off: plate, seconds, 4 corners x y z, speed x y z, spin x y z
+# plates that tore off: plate, seconds, 4 corners x y z, speed x y z, spin x y z, share of the plate
 down torn ship plates
 # per room: pressure (1 is normal), oxygen share, kelvin, fire in megawatt, smoke, lit, share filled, share not crushed
 down rooms ship values
+# per object: x y z, kind (+0.5 for a strip of a burst one), turn x y z w
+down things ship values
 # per stream: x y z, direction x y z, kg per second, what (0 air 1 fuel 2 water 3 burning)
 down streams ship values
 # per spot where metal rubs: x y z, speed x y z, watt
 down sparks values
 down tell ship what room time value
-down ship ship air fuel water reactor_kelvin reactor_on engine_on pieces speed
+down ship ship air fuel water reactor_kelvin reactor_on engine_on pieces speed overboard
 # pace: game seconds per real second. limited: 1 when the PC decides the pace. cost: milliseconds per step.
 down tempo time pace limited cost touching
 

@@ -32,7 +32,8 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `recoil` | A kick that moves a tool, the arms and the body | any weapon, drills, fire hoses | yes |
 | `walker` | A person on foot who cannot walk through things | every game with people | yes |
 | `chance` | Chance that repeats: same seed, same numbers | everything | yes |
-| `shell` | Thin metal that bends, stays bent, crumples and splits along seams, thousands of plates at once | ship hulls, containers, cans, aircraft, car bodies | yes |
+| `shell` | Thin plates that bend, stay bent, crumple and split along seams, thousands at once. Each material has its own stiffness; brittle ones shatter into splinters | ship hulls, containers, cans, aircraft, car bodies | yes |
+| `stowed` | Solid objects that do not bend: stand on a floor, break loose from a knock, are dragged along and out by escaping air, bump into walls, and burst if they are sealed and the air around them is gone | cargo, furniture, machines, supply crates | yes |
 | `touch` | Two thin-walled things that press into each other, with friction | docking, trucks, wrecks | yes |
 | `deckplan` | Builds decks, walls, rooms and doors from a drawing made of letters in a text file | stations, bunkers, flats | yes |
 | `compartments` | Air, oxygen, smoke, fuel, water, fire and explosions per room; vacuum outside | submarines, tunnels, houses, engines | yes |
@@ -84,6 +85,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 |---|---|---|
 | `vessel.gd`, `thin_metal.gdshader` | Draws thousands of bending plates on the graphics card, with room light, fire and an air view | yes |
 | `dust.gd`, `dust.gdshader` | Thousands of specks in a vacuum: air, drops, sparks, burning gas | yes |
+| `things.gd`, `things.gdshader`, `debris.gdshader` | Thousands of solid objects, torn plates and splinters, placed by the graphics card | yes |
 | `room_map.gd` | Map of all rooms with their state | yes |
 
 ## Sword scene (`crates/sword`, `client/sword`)

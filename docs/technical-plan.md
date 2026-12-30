@@ -116,6 +116,10 @@ Collision slow motion works in two layers:
 - **By design:** a collision can be slowed on purpose, the same for every player.
 - **Automatic:** when a PC cannot keep up, game time runs slower still and the picture stays smooth. The simulation measures how long a step takes and runs only as many as fit in a frame. The result of the crash never changes.
 
+Bending metal and solid objects are two different calculations that push each other. Hulls, walls and panels bend, tear or shatter. Machines, cargo and furniture stay solid: they only move, turn, bump and burst. A solid object costs far less than a bending one, so only what a player should see bend is made to bend.
+
+Things that touch each other only now and then, such as two ships, are worked out at the same time on separate processor cores. The result stays the same on every PC.
+
 Open: in multiplayer the shared server sets the pace, so one slow player's PC must not slow the others.
 
 ## Speed test

@@ -17,6 +17,10 @@ pub struct Metal {
     pub density: f64,
     /// Pascal at which it starts to bend for good.
     pub yields: f64,
+    /// How hard it is to stretch, in pascal. Little: it gives and springs back.
+    /// Everything here is about ten times springier than the real thing, which
+    /// allows longer steps; the force and the energy to wreck a plate stay real.
+    pub stiffness: f64,
     /// Lasting stretch at which it tears.
     pub tears: f64,
     /// Breaks to pieces instead of splitting, like glass.
@@ -37,8 +41,8 @@ pub struct Joint {
 pub struct Bar {
     pub a: u32,
     pub b: u32,
-    /// Cross-section of metal, and the pull at which it yields.
-    pub area: f64,
+    /// Newton for twice the length, and the pull at which it yields.
+    pub stiff: f64,
     pub limit: f64,
     pub made: f64,
     pub rest: f64,
@@ -74,7 +78,7 @@ pub struct Plate {
     pub alive: bool,
 }
 
-/// A plate that tore off. It flies on in a straight line.
+/// A plate that tore off, or one splinter of it. It flies on in a straight line.
 #[derive(Clone, Copy, Debug)]
 pub struct Torn {
     pub plate: u32,
@@ -82,6 +86,8 @@ pub struct Torn {
     pub speed: V3,
     pub spin: V3,
     pub mass: f64,
+    /// The part of the plate that this is.
+    pub part: f64,
     pub time: f64,
 }
 
@@ -105,7 +111,7 @@ pub struct Shell {
     pub plates: Vec<Plate>,
     /// Plates around each joint.
     pub around: Vec<Vec<u32>>,
-    /// Metal and pull that a plate gives to its long edges, short edges and diagonals.
+    /// Stiffness and pull that a plate gives to its long edges, short edges and diagonals.
     pub shares: Vec<[(f64, f64); 3]>,
     pub torn: Vec<Torn>,
     pub cracks: Vec<Crack>,
@@ -120,20 +126,20 @@ pub struct Shell {
     pub bent_energy: f64,
     pub time: f64,
     pub suspects: Vec<u32>,
+    /// Length of a step, set by `finish`.
+    pub dt: f64,
     /// Weight added so that a step is never too coarse for a small part.
     pub added_mass: f64,
 }
 
-/// Stiffness of all metal, in pascal. Real steel is about eleven times stiffer.
-/// Being springier allows longer steps; the force and the energy it takes to
-/// wreck a plate stay the same.
-pub const STIFFNESS: f64 = 18e9;
 /// How far a bar can be crushed before it is a solid lump and pushes back.
 const CRUSHED: f64 = 0.25;
 /// How fast ringing dies out, as a share of the most possible.
 const DAMPING: f64 = 0.06;
 /// How much stronger metal gets while it is stretched. This spreads damage out.
 const HARDENS: f64 = 2.0;
+/// Pieces that a brittle plate breaks into, each way.
+const SPLINTERS: (usize, usize) = (2, 3);
 /// Past this many times the stretch at which it splits, a plate is in shreds.
 const RUINED: f64 = 2.2;
 /// Folding between two plates: sag, as a share of the length, that springs back.
@@ -171,12 +177,13 @@ impl Shell {
             _ => 0.35 * u.min(v),
         };
         let area = wide * p.thickness;
-        (area, area * self.metals[p.metal as usize].yields)
+        (area * self.metals[p.metal as usize].stiffness, area * self.metals[p.metal as usize].yields)
     }
 
     /// Works out bars and ribs. `dt` is the step that will be used.
     pub fn finish(&mut self, dt: f64) {
         let mut known = std::collections::BTreeMap::new();
+        self.dt = dt;
         self.weakest = self.metals.iter().map(|m| m.tears).fold(f64::MAX, f64::min);
         for i in 0..self.plates.len() {
             let c = self.plates[i].corners;
@@ -185,11 +192,11 @@ impl Shell {
             for (n, (a, b)) in pairs.into_iter().enumerate() {
                 let bar = *known.entry((a.min(b), a.max(b))).or_insert_with(|| {
                     let made = (self.joints[a as usize].at - self.joints[b as usize].at).length();
-                    self.bars.push(Bar { a, b, area: 0.0, limit: 0.0, made, rest: made, spring: 0.0, damp: 0.0, slack: 0.0 });
+                    self.bars.push(Bar { a, b, stiff: 0.0, limit: 0.0, made, rest: made, spring: 0.0, damp: 0.0, slack: 0.0 });
                     self.bars.len() as u32 - 1
                 });
-                let (area, limit) = self.shares[i][if n < 4 { n % 2 } else { 2 }];
-                self.bars[bar as usize].area += area;
+                let (stiff, limit) = self.shares[i][if n < 4 { n % 2 } else { 2 }];
+                self.bars[bar as usize].stiff += stiff;
                 self.bars[bar as usize].limit += limit;
                 self.plates[i].bars[n] = bar;
             }
@@ -198,7 +205,7 @@ impl Shell {
         // Stiffness that each joint feels decides how heavy it must be.
         let mut stiff = vec![0.0; self.joints.len()];
         for b in &self.bars {
-            let k = STIFFNESS * b.area / b.made;
+            let k = b.stiff / b.made;
             stiff[b.a as usize] += k;
             stiff[b.b as usize] += k;
         }
@@ -223,11 +230,11 @@ impl Shell {
     /// Works out how a bar behaves after its metal or its joints have changed.
     fn weigh(&mut self, bar: usize) {
         let b = &mut self.bars[bar];
-        if b.area <= 0.0 {
+        if b.stiff <= 0.0 {
             return;
         }
         let (p, q) = (self.joints[b.a as usize].mass, self.joints[b.b as usize].mass);
-        b.spring = STIFFNESS * b.area / b.made;
+        b.spring = b.stiff / b.made;
         b.slack = b.limit / b.spring;
         b.damp = 2.0 * DAMPING * (b.spring * p * q / (p + q)).sqrt();
     }
@@ -279,7 +286,7 @@ impl Shell {
         let joints = &mut self.joints[..];
         let mut bent = 0.0;
         for (i, bar) in self.bars.iter_mut().enumerate() {
-            if bar.area <= 0.0 {
+            if bar.stiff <= 0.0 {
                 continue;
             }
             let (a, b) = (&joints[bar.a as usize], &joints[bar.b as usize]);
@@ -312,7 +319,12 @@ impl Shell {
             if !r.alive {
                 continue;
             }
-            let (a, m, b) = (joints[r.a as usize].at, joints[r.middle as usize].at, joints[r.b as usize].at);
+            let (a, m, b) = (&joints[r.a as usize], &joints[r.middle as usize], &joints[r.b as usize]);
+            if a.plates.min(m.plates).min(b.plates) == 0 {
+                r.alive = false;
+                continue;
+            }
+            let (a, m, b) = (a.at, m.at, b.at);
             let off = m - (a + b) * 0.5;
             let sag = off.length();
             let slack = r.slack;
@@ -339,7 +351,7 @@ impl Shell {
         let suspects = std::mem::take(&mut self.suspects);
         for &bar in &suspects {
             let b = self.bars[bar as usize];
-            if b.area <= 0.0 {
+            if b.stiff <= 0.0 {
                 continue;
             }
             let stretch = b.rest / b.made - 1.0;
@@ -399,17 +411,17 @@ impl Shell {
                 if b.a != joint && b.b != joint {
                     continue;
                 }
-                let (area, limit) = self.shares[p as usize][if n < 4 { n % 2 } else { 2 }];
-                self.less(bar, area, limit);
+                let (stiff, limit) = self.shares[p as usize][if n < 4 { n % 2 } else { 2 }];
+                self.less(bar, stiff, limit);
                 match moved.iter().find(|m| m.0 == bar) {
                     Some(&(_, to)) => {
-                        self.bars[to as usize].area += area;
+                        self.bars[to as usize].stiff += stiff;
                         self.bars[to as usize].limit += limit;
                         self.plates[p as usize].bars[n] = to;
                     }
                     None => {
                         let swap = |x: u32| if x == joint { new } else { x };
-                        self.bars.push(Bar { a: swap(b.a), b: swap(b.b), area, limit, ..b });
+                        self.bars.push(Bar { a: swap(b.a), b: swap(b.b), stiff, limit, ..b });
                         moved.push((bar, self.bars.len() as u32 - 1));
                         self.plates[p as usize].bars[n] = self.bars.len() as u32 - 1;
                     }
@@ -444,11 +456,11 @@ impl Shell {
     }
 
     /// Takes metal out of a bar. A bar without metal is gone.
-    fn less(&mut self, bar: u32, area: f64, limit: f64) {
+    fn less(&mut self, bar: u32, stiff: f64, limit: f64) {
         let b = &mut self.bars[bar as usize];
-        (b.area, b.limit) = (b.area - area, b.limit - limit);
-        if b.area < 1e-3 * area {
-            (b.area, b.limit) = (0.0, 0.0);
+        (b.stiff, b.limit) = (b.stiff - stiff, b.limit - limit);
+        if b.stiff < 1e-3 * stiff {
+            (b.stiff, b.limit) = (0.0, 0.0);
         }
         self.weigh(bar as usize);
     }
@@ -461,8 +473,8 @@ impl Shell {
         }
         self.plates[p as usize].alive = false;
         for (n, bar) in plate.bars.into_iter().enumerate() {
-            let (area, limit) = self.shares[p as usize][if n < 4 { n % 2 } else { 2 }];
-            self.less(bar, area, limit);
+            let (stiff, limit) = self.shares[p as usize][if n < 4 { n % 2 } else { 2 }];
+            self.less(bar, stiff, limit);
         }
         let j = plate.corners.map(|c| self.joints[c as usize]);
         // Machines and cargo that were fixed to it go along.
@@ -472,6 +484,10 @@ impl Shell {
             let part = q.mass / q.plates as f64;
             mass += part;
             speed += q.speed * part;
+            if q.plates == 1 {
+                // Nothing stays behind to receive the push of this step.
+                speed += q.push * self.dt;
+            }
             let q = &mut self.joints[c as usize];
             q.plates -= 1;
             q.mass -= part;
@@ -485,7 +501,45 @@ impl Shell {
             turning += r.cross(q.speed - speed);
             reach += r.dot(r);
         }
-        self.torn.push(Torn { plate: p, corners: j.map(|q| q.at), speed, spin: turning * (1.0 / reach), mass, time: self.time });
+        let spin = turning * (1.0 / reach);
+        let whole = Torn { plate: p, corners: j.map(|q| q.at), speed, spin, mass, part: 1.0, time: self.time };
+        let metal = &self.metals[plate.metal as usize];
+        if metal.shatters {
+            // The tension that was in it drives the splinters apart.
+            let burst = metal.yields / (metal.stiffness * metal.density).sqrt();
+            self.shatter(whole, burst);
+        } else {
+            self.torn.push(whole);
+        }
+    }
+
+    /// Splits a loose plate into splinters that together weigh and move the same.
+    fn shatter(&mut self, t: Torn, burst: f64) {
+        let c = t.corners;
+        let on = |u: f64, v: f64| (c[0] * (1.0 - u) + c[1] * u) * (1.0 - v) + (c[3] * (1.0 - u) + c[2] * u) * v;
+        let middle = on(0.5, 0.5);
+        let (across, down) = SPLINTERS;
+        let count = (across * down) as f64;
+        // Uneven cuts, that differ from plate to plate but not from run to run.
+        let odd = |n: usize, i: usize| {
+            let shift = ((t.plate as usize * 7 + i * 5) % 11) as f64 / 11.0 - 0.5;
+            if i == 0 || i == n { i as f64 / n as f64 } else { (i as f64 + 0.6 * shift) / n as f64 }
+        };
+        let first = self.torn.len();
+        let mut sum = ZERO;
+        for a in 0..across {
+            for b in 0..down {
+                let (u, w, v, x) = (odd(across, a), odd(across, a + 1), odd(down, b), odd(down, b + 1));
+                let corners = [on(u, v), on(w, v), on(w, x), on(u, x)];
+                let away = (corners[0] + corners[2]) * 0.5 - middle;
+                let speed = t.speed + t.spin.cross(away) + away.unit() * burst;
+                let tumble = t.spin + t.corners[(a + b) % 4].cross(away).unit() * (burst / (0.2 + away.length()));
+                sum += speed;
+                self.torn.push(Torn { corners, speed, spin: tumble, mass: t.mass / count, part: 1.0 / count, ..t });
+            }
+        }
+        let too_much = sum * (1.0 / count) - t.speed;
+        self.torn[first..].iter_mut().for_each(|s| s.speed -= too_much);
     }
 
     /// Moves everything on by one step.
@@ -540,7 +594,7 @@ impl Shell {
             }
             i
         }
-        for b in self.bars.iter().filter(|b| b.area > 0.0) {
+        for b in self.bars.iter().filter(|b| b.stiff > 0.0) {
             let (x, y) = (top(&mut up, b.a), top(&mut up, b.b));
             up[x.max(y) as usize] = x.min(y);
         }
@@ -569,7 +623,7 @@ pub mod tests {
     /// A flat strip of steel plates, n long and 2 wide.
     fn strip(n: usize, tears: f64) -> Shell {
         let mut s = Shell { rib_height: 0.25, ..Shell::default() };
-        s.metals.push(Metal { name: "steel".into(), density: 7850.0, yields: 355e6, tears, shatters: false });
+        s.metals.push(Metal { name: "steel".into(), density: 7850.0, yields: 355e6, stiffness: 18e9, tears, shatters: false });
         for i in 0..=n {
             for k in 0..3 {
                 s.add_joint(v3(i as f64 * 2.0, 0.0, k as f64 * 2.0));
@@ -613,6 +667,34 @@ pub mod tests {
         s.tear_off(8);
         pull_ends(&mut s, 5.0, 500);
         assert!(s.torn.len() < 8 && s.parts().1.len() >= 2, "{:?}", s.parts().1);
+    }
+
+    /// The same blow bends steel, breaks nothing in springy titanium, and
+    /// shatters glass into splinters that together weigh as much as before.
+    #[test]
+    fn every_material_breaks_its_own_way() {
+        let hit = |yields, stiffness, tears, shatters| {
+            let mut s = strip(8, tears);
+            s = Shell { metals: vec![Metal { yields, stiffness, shatters, ..s.metals[0].clone() }], joints: s.joints, rib_height: 0.25, ..Shell::default() };
+            s.around = vec![vec![]; s.joints.len()];
+            s.joints.iter_mut().for_each(|j| (j.mass, j.plates) = (0.0, 0));
+            for i in 0..8u32 {
+                for k in 0..2 {
+                    let a = i * 3 + k;
+                    s.add_plate([a, a + 3, a + 4, a + 1], 0, 0.02);
+                }
+            }
+            s.finish(1e-3);
+            let mass = s.motion().0;
+            pull_ends(&mut s, 2.0, 250);
+            let flown: f64 = s.torn.iter().map(|t| t.mass).sum();
+            assert!((s.motion().0 + flown - mass).abs() < 1e-6 * mass);
+            (s.bent_energy, s.torn.len())
+        };
+        let (steel, titanium, glass) = (hit(355e6, 18e9, 0.15, false), hit(850e6, 12e9, 0.15, false), hit(60e6, 18e9, 0.006, true));
+        assert!(steel.0 > 0.0 && steel.1 == 0, "{steel:?}");
+        assert!(titanium == (0.0, 0), "{titanium:?}");
+        assert!(glass.1 >= 6, "{glass:?}");
     }
 
     /// Crumpling and tearing neither create nor lose movement or weight:
