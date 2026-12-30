@@ -1,0 +1,5 @@
+# twist = metres of barrel for one full turn of the bullet
+[ak-103]
+ammo = 7.62x39 steel core
+muzzle_speed = 718
+twist = 0.24

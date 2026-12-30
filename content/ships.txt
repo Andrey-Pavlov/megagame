@@ -1,0 +1,388 @@
+# Space ships, drawn as text. One letter is one square of a deck, "." is
+# outside. The stern is on the left, the bow on the right. Different letters
+# next to each other get a wall. Units: metres, kilograms, pascal.
+#
+# Strengths are rounded, typical values from general knowledge, except:
+# steel "tears" and "necks": Germanischer Lloyd's rule for ship collisions, as
+#   given in Curved and Layered Structures 2022, doi 10.1515/cls-2022-0021.
+# steel "quickens": DNV RP-C208, as given in Storheim, thesis NTNU 2016.
+#
+# tears, necks   stretch at which it tears = tears + necks x thickness / size.
+#                A large thin plate tears sooner than a small thick one.
+# quickens       stretching it this fast (lengths per second) doubles its strength.
+
+# stiffness   how hard it is to stretch. Little stiffness and high strength:
+#             it gives way and springs back. All are about ten times springier
+#             than the real thing, so that the PC can take longer steps.
+# shatters    breaks to splinters instead of bending.
+
+# Bends, stays bent, then splits.
+[metal steel]
+density = 7850
+yields = 355e6
+stiffness = 18e9
+tears = 0.056
+necks = 0.54
+quickens = 4000
+
+# Hard to bend, but splits soon after.
+[metal armour]
+density = 7850
+yields = 900e6
+stiffness = 22e9
+tears = 0.035
+necks = 0.3
+quickens = 40000
+
+# Light and soft. Crumples.
+[metal aluminium]
+density = 2700
+yields = 200e6
+stiffness = 7e9
+tears = 0.06
+necks = 0.4
+
+# Gives far and springs back.
+[metal titanium]
+density = 4500
+yields = 850e6
+stiffness = 11e9
+tears = 0.05
+necks = 0.4
+
+# Very hard. Does not bend at all, then shatters.
+[metal ceramic]
+density = 3900
+yields = 450e6
+stiffness = 30e9
+tears = 0.004
+shatters = yes
+
+[metal can metal]
+density = 2700
+yields = 290e6
+stiffness = 18e9
+tears = 0.06
+
+[metal glass]
+density = 2500
+yields = 60e6
+stiffness = 18e9
+tears = 0.006
+shatters = yes
+
+# load      kg of machines, cargo and furniture per cubic metre
+# air       pressure, where normal is 1
+# oxygen    share of the gas by weight, normal is 0.23
+# fuel, water   share of the room that is filled
+# wall      its own kind of wall. The stronger of two neighbours counts.
+# crew      people in every room of this kind at the start
+# flags     tall: no floors inside. closed: a tank without doors.
+#           windows: outer walls are glass. hall: has doors to everything.
+
+[room E]
+name = engine room
+crew = 6
+kind = engine
+load = 350
+flags = tall
+
+[room R]
+name = reactor
+crew = 3
+kind = reactor
+wall = armour 0.03
+load = 500
+
+[room F]
+name = fuel tank
+kind = fuel
+air = 1.6
+oxygen = 0
+fuel = 0.85
+wall = titanium 0.012
+load = 5
+flags = closed
+
+[room W]
+name = water tank
+kind = water
+air = 1.5
+water = 0.9
+load = 5
+flags = closed
+
+[room O]
+name = oxygen store
+kind = oxygen
+air = 6
+oxygen = 1
+wall = titanium 0.02
+load = 60
+flags = closed
+
+[room K]
+name = cargo hold
+crew = 2
+kind = cargo
+load = 200
+
+[room G]
+name = gun deck
+crew = 3
+kind = guns
+load = 220
+
+[room N]
+name = bow
+kind = plain
+load = 30
+
+[room P]
+name = machine room
+crew = 3
+kind = plain
+load = 150
+
+[room Q]
+name = quarters
+crew = 3
+kind = living
+wall = aluminium 0.012
+load = 45
+
+[room S]
+name = stores
+crew = 1
+kind = plain
+wall = aluminium 0.012
+load = 90
+
+[room M]
+name = sick bay
+crew = 4
+kind = living
+wall = aluminium 0.012
+load = 45
+
+[room C]
+name = control room
+crew = 4
+kind = plain
+wall = aluminium 0.012
+load = 70
+
+[room B]
+name = bridge
+crew = 6
+kind = bridge
+load = 50
+flags = windows
+
+[room h]
+name = corridor
+kind = hall
+load = 15
+flags = hall
+
+# Solid objects. They never bend.
+# holds   how hard a blow its fastening takes, in times its own weight on Earth
+# share   part of the squares that have one; 0 is one per room, in the middle
+# sealed  has air inside, and bursts at this pressure difference (1 is normal air)
+
+[item reactor core]
+size = 5 2.2 5
+mass = 90000
+holds = 60
+rooms = R
+share = 0
+colour = 0.25 0.55 0.6
+
+[item main engine]
+size = 9 4.4 5
+mass = 160000
+holds = 60
+rooms = E
+share = 0
+colour = 0.5 0.42 0.3
+
+[item gun]
+size = 3.5 1.8 1.8
+mass = 12000
+holds = 40
+rooms = G
+share = 0
+colour = 0.3 0.32 0.36
+
+[item container]
+size = 1.7 1.6 1.5
+mass = 1500
+holds = 8
+rooms = K
+share = 0.35
+colour = 0.75 0.3 0.12
+
+[item pump]
+size = 1.5 1.4 1.1
+mass = 900
+holds = 15
+rooms = PE
+share = 0.2
+colour = 0.35 0.45 0.35
+
+[item drum]
+size = 0.7 1.1 0.7
+mass = 25
+holds = 4
+rooms = PKS
+share = 0.2
+sealed = 0.8
+colour = 0.15 0.35 0.75
+
+[item box]
+size = 0.9 0.7 0.7
+mass = 40
+holds = 2
+rooms = SMG
+share = 0.4
+colour = 0.7 0.55 0.32
+
+[item bed]
+size = 1.9 0.6 0.9
+mass = 45
+holds = 6
+rooms = QM
+share = 0.3
+colour = 0.85 0.85 0.8
+
+[item chair]
+size = 0.6 1.0 0.6
+mass = 9
+holds = 1.5
+rooms = QBCM
+share = 0.35
+colour = 0.8 0.25 0.2
+
+[item desk]
+size = 1.6 0.9 0.8
+mass = 60
+holds = 6
+rooms = BC
+share = 0.3
+colour = 0.4 0.42 0.48
+
+# The crew. Where they are at the start stands with the rooms ("crew").
+[item person]
+size = 0.5 1.8 0.35
+mass = 80
+holds = 1.5
+rooms = -
+share = 0
+colour = 1.0 0.85 0.1
+
+[ship cruiser]
+square = 2
+deck_height = 3
+hull = steel 0.025
+floor = steel 0.012
+wall = steel 0.010
+window = glass 0.03
+# Width along the ship (in squares from the stern) and by deck.
+width_along = 0:0.75 6:0.95 14:1 44:1 60:0.75
+width_by_height = 0:0.72 1:0.92 2:1 3:0.96 4:0.82 6:0.75
+# The bow is thicker. It can also get a metal of its own.
+hull_thicker_along = 0:1 48:1 54:1.6
+bow_metal = steel
+bow_from = 50
+# A belt of ceramic plates on both sides: from square, to square, on which deck.
+belt = ceramic 0.03
+belt_at = 20 44 2
+# Height of the beams behind the plates.
+rib_height = 0.25
+bulkheads = 12 20 28 36 44 52
+# Metres per second, per second.
+engine = 0.8
+
+# Deck 1
+deck1 = ............................................................
+deck1 = ......EEEEEEFFFFFFFFRRRRRRRRWWWWWWWWKKKKKKKKGGG.............
+deck1 = EEEEEEEEEEEEFFFFFFFFRRRRRRRRWWWWWWWWKKKKKKKKGGGGGGGG........
+deck1 = EEEEEEEEEEEEFFFFFFFFRRRRRRRRWWWWWWWWKKKKKKKKGGGGGGGGNNNN....
+deck1 = EEEEEEEEEEEEhhhhhhhhRRRRRRRRhhhhhhhhhhhhhhhhhhhhhhhhNNNNNNNN
+deck1 = EEEEEEEEEEEEhhhhhhhhRRRRRRRRhhhhhhhhhhhhhhhhhhhhhhhhNNNNNNNN
+deck1 = EEEEEEEEEEEEFFFFFFFFRRRRRRRRWWWWWWWWKKKKKKKKGGGGGGGGNNNN....
+deck1 = EEEEEEEEEEEEFFFFFFFFRRRRRRRRWWWWWWWWKKKKKKKKGGGGGGGG........
+deck1 = ......EEEEEEFFFFFFFFRRRRRRRRWWWWWWWWKKKKKKKKGGG.............
+deck1 = ............................................................
+
+# Deck 2
+deck2 = EEEEEEEEEEEEFFFFFFFFOOOOOOOOKKKKKKKKKKKKKKKK................
+deck2 = EEEEEEEEEEEEFFFFFFFFOOOOOOOOKKKKKKKKKKKKKKKKGGGGG...........
+deck2 = EEEEEEEEEEEEFFFFFFFFOOOOOOOOKKKKKKKKKKKKKKKKGGGGGGGGNN......
+deck2 = EEEEEEEEEEEEFFFFFFFFOOOOOOOOKKKKKKKKKKKKKKKKGGGGGGGGNNNNNN..
+deck2 = EEEEEEEEEEEEhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhNNNNNNNN
+deck2 = EEEEEEEEEEEEhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhNNNNNNNN
+deck2 = EEEEEEEEEEEEFFFFFFFFOOOOOOOOKKKKKKKKKKKKKKKKGGGGGGGGNNNNNN..
+deck2 = EEEEEEEEEEEEFFFFFFFFOOOOOOOOKKKKKKKKKKKKKKKKGGGGGGGGNN......
+deck2 = EEEEEEEEEEEEFFFFFFFFOOOOOOOOKKKKKKKKKKKKKKKKGGGGG...........
+deck2 = EEEEEEEEEEEEFFFFFFFFOOOOOOOOKKKKKKKKKKKKKKKK................
+
+# Deck 3
+deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMM................
+deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGG...........
+deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGGGGGNN......
+deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGGGGGNNNNNN..
+deck3 = hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhNNNNNNNN
+deck3 = hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhNNNNNNNN
+deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGGGGGNNNNNN..
+deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGGGGGNN......
+deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGG...........
+deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMM................
+
+# Deck 4
+deck4 = ............................................................
+deck4 = ..PPPPPPPPPPQQQQSSSSQQQQSSSSCCCCCCCCQQQQQQQQSSSSS...........
+deck4 = ..PPPPPPPPPPQQQQSSSSQQQQSSSSCCCCCCCCQQQQQQQQSSSSSSSS........
+deck4 = ..PPPPPPPPPPQQQQSSSSQQQQSSSSCCCCCCCCQQQQQQQQSSSSSSSS........
+deck4 = ..hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh........
+deck4 = ..hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh........
+deck4 = ..PPPPPPPPPPQQQQSSSSQQQQSSSSCCCCCCCCQQQQQQQQSSSSSSSS........
+deck4 = ..PPPPPPPPPPQQQQSSSSQQQQSSSSCCCCCCCCQQQQQQQQSSSSSSSS........
+deck4 = ..PPPPPPPPPPQQQQSSSSQQQQSSSSCCCCCCCCQQQQQQQQSSSSS...........
+deck4 = ............................................................
+
+# Deck 5
+deck5 = ............................................................
+deck5 = ............................................................
+deck5 = ..............QQQQQQQQQQQQQQCCCCCC..........................
+deck5 = ..............QQQQQQQQQQQQQQCCCCCC..........................
+deck5 = ..............hhhhhhhhhhhhhhhhhhhh..........................
+deck5 = ..............hhhhhhhhhhhhhhhhhhhh..........................
+deck5 = ..............QQQQQQQQQQQQQQCCCCCC..........................
+deck5 = ..............QQQQQQQQQQQQQQCCCCCC..........................
+deck5 = ............................................................
+deck5 = ............................................................
+
+# Deck 6
+deck6 = ............................................................
+deck6 = ............................................................
+deck6 = ....................BBBBBBBB................................
+deck6 = ....................BBBBBBBB................................
+deck6 = ....................BBBBBBBB................................
+deck6 = ....................BBBBBBBB................................
+deck6 = ....................BBBBBBBB................................
+deck6 = ....................BBBBBBBB................................
+deck6 = ............................................................
+deck6 = ............................................................
+
+# A drink can with a firecracker inside: the same metal rules, much smaller.
+# powder_heat is joule per kilogram of flash powder.
+[can beer]
+metal = can metal
+radius = 0.033
+height = 0.12
+squares_round = 32
+squares_up = 18
+wall = 0.0001
+lid = 0.00022
+powder_heat = 6e6

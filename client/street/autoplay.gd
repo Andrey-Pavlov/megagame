@@ -1,0 +1,422 @@
+extends Node
+## Plays the scene by itself: "-- --selftest" checks it, "-- --film" records it.
+## It only presses the same buttons a player has.
+
+@onready var s: Node = get_parent()
+
+
+func _ready() -> void:
+	get_tree().create_timer(900 if s._film else 100).timeout.connect(func(): _end("too slow", 1))
+	while not s._loaded or s._me.is_empty():
+		await get_tree().process_frame
+	await _frames(20)
+	if "--bench" in OS.get_cmdline_user_args():
+		await _bench()
+	elif "--stills" in OS.get_cmdline_user_args():
+		await _stills()
+	elif s._film:
+		await _play_film()
+	else:
+		await _check()
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func _end(text: String, code: int) -> void:
+	print("SELFTEST ", "ok: " if code == 0 else "FAILED: ", text)
+	get_tree().quit(code)
+
+
+## Turns until the mark is on this point.
+func _aim(target: Vector3, frames := 40, firm := 0.25) -> void:
+	for i in frames:
+		var from: Vector3 = s._me.camera
+		var d := (target - from).normalized()
+		s.turn((atan2(-d.x, -d.z) - s._yaw) * firm, (asin(d.y) - s._pitch) * firm)
+		await get_tree().process_frame
+
+
+func _tap(target: Vector3) -> void:
+	await _aim(target)
+	s.trigger(true)
+	await _frames(3)
+	s.trigger(false)
+	await _frames(4)
+	while s._now.flying:
+		await get_tree().process_frame
+	await _frames(12)
+
+
+func _check() -> void:
+	s.automatic(false)
+	s._script = {stance = [0, 0, 1]}
+	s.lines.show_lines(true)
+	for t in [Vector3(0.4, 0.7, 0.83), Vector3(1.4, 0.5, 0.82), Vector3(-1.85, 0.4, 0.82), Vector3(3.85, 1.3, -3.4)]:
+		await _tap(t)
+	if s._bullets.size() != 4:
+		return _end("%d bullets instead of 4" % s._bullets.size(), 1)
+	if s.solids.damaged < 5:
+		return _end("only %d damaged solids drawn" % s.solids.damaged, 1)
+	if s.effects._streams.is_empty():
+		return _end("no leak drawn", 1)
+	# The other weapons.
+	s.gun(1)
+	await _frames(30)
+	s.load_other()
+	await get_tree().create_timer(0.6).timeout
+	await _tap(Vector3(0.4, 0.7, 0.83))
+	if s._holds.round != ".45 hollow point" or s._bullets.size() != 5:
+		return _end("the other weapon did not fire", 1)
+	s.gun(2)
+	await _frames(30)
+	var solid_count: int = s.solids.solids.size()
+	s.trigger(true)
+	for i in 300:
+		await get_tree().process_frame
+		if s._holds.beam:
+			break
+	if not s._holds.beam:
+		return _end("no beam", 1)
+	await _aim(Vector3(1.9, 0.7, 0.83), 60, 0.05)
+	s.trigger(false)
+	await _frames(20)
+	if s.solids.solids.size() < solid_count + 5:
+		return _end("the beam cut nothing", 1)
+	s.link.send("throw")
+	var until := Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+		if s.effects.shake > 0.0:
+			break
+	if s.effects.shake <= 0.0:
+		return _end("no blast", 1)
+	s.teleport(2)
+	await _frames(20)
+	if absf(s._me.feet.z - 200.0) > 0.1:
+		return _end("teleport failed", 1)
+	s.link.send("reset")
+	await _frames(60)
+	if s.solids.damaged != 0 or s.solids.solids.size() < 10000:
+		return _end("repair failed", 1)
+	_end("shot, cut, blown up, leaked, teleported and repaired", 0)
+
+
+func _play_film() -> void:
+	s.hud.show_help = false
+	s._script = {side = 1}
+	await _frames(35)
+	s._script = {side = -1}
+	await _frames(35)
+	s._script = {stance = [0, 0, 1]}
+	await _aim(Vector3(-0.5, 0.62, 0.83), 25)
+	# A burst in real time, across the doors.
+	s.trigger(true)
+	for i in 50:
+		await _aim(Vector3(-0.5 + 0.042 * i, 0.62, 0.83), 1)
+	s.trigger(false)
+	await _frames(35)
+	s.lines.show_lines(true)
+	await _frames(50)
+	# One shot in slow motion, watched from behind the bullet.
+	s.automatic(false)
+	s.set_slow(true, 3)
+	s._ride = true
+	await _tap(Vector3(0.2, 1.12, 0.73))
+	await _frames(20)
+	s._ride = false
+	s.set_slow(true, 1)
+	await _tap(Vector3(1.38, 0.52, 0.82))
+	s.set_slow(false, 1)
+	await _tap(Vector3(1.32, 0.50, 0.82))
+	await _tap(Vector3(-1.85, 0.42, 0.82))
+	s.lines.show_lines(false)
+	s._script = {ahead = 1}
+	await _aim(Vector3(0.6, 0.5, 0.0), 75)
+	s._script = {}
+	await _frames(60)
+	s.lines.show_lines(true)
+	s.teleport(1)
+	s._script = {stance = [0, 0, 1]}
+	await _aim(Vector3(0.4, 0.8, 0.8), 40)
+	s.set_slow(true, 0)
+	await _tap(Vector3(0.4, 0.8, 0.8))
+	await _frames(30)
+	_end("film done", 0)
+
+
+## A few pictures, to check how things look. They go to the folder in STILLS.
+func _still(title: String, eye := Vector3.ZERO, at := Vector3.ZERO) -> void:
+	var before: Dictionary = s._script
+	if eye != Vector3.ZERO:
+		s._script = {eye = eye, at = at}
+	# Nothing is drawn while the scene only plays, which is much quicker.
+	RenderingServer.render_loop_enabled = true
+	await _frames(4)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(OS.get_environment("STILLS").path_join(title + ".png"))
+	RenderingServer.render_loop_enabled = false
+	s._script = before
+
+
+func _stills() -> void:
+	if OS.get_environment("SET") == "rooms":
+		await _rooms()
+		return _end("stills done", 0)
+	if OS.get_environment("SET") == "roof":
+		await _roof()
+		return _end("stills done", 0)
+	if OS.get_environment("SET") == "cloth":
+		await _cloth()
+		return _end("stills done", 0)
+	if OS.get_environment("SET") == "fire":
+		await _burn()
+		return _end("stills done", 0)
+	if OS.get_environment("SET") == "liquid":
+		await _liquid()
+		return _end("stills done", 0)
+	if OS.get_environment("SET") == "smoke":
+		await _smoke()
+		return _end("stills done", 0)
+	if OS.get_environment("SET") == "arms":
+		await _arms()
+		return _end("stills done", 0)
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	s._script = {stance = [0, 0, 1]}
+	s.automatic(false)
+	for i in 7:
+		await _pop(Vector3(-0.35 + 0.11 * i, 0.58 + 0.03 * (i % 3), 0.83))
+	for i in 3:
+		await _pop(Vector3(-2.9 + 0.2 * i, 1.3 + 0.2 * (i % 2), -3.4))
+	for i in 24:
+		await _pop(Vector3(3.72 + 0.05 * (i % 6), 1.25 + 0.06 * (i / 6), -3.4))
+	await _pop(Vector3(0.45, 1.2, 0.6))
+	await _frames(60)
+	await _still("1 car", Vector3(1.6, 1.5, 3.2), Vector3(0.2, 0.6, 0))
+	await _still("2 holes", Vector3(-0.3, 0.75, 1.25), Vector3(-0.1, 0.62, 0.84))
+	await _still("3 far side", Vector3(0.0, 1.1, -2.0), Vector3(0.0, 0.7, -0.8))
+	await _still("4 wall", Vector3(3.4, 1.5, -2.5), Vector3(3.8, 1.3, -3.4))
+	await _still("5 inside", Vector3(1.9, 1.6, -6.0), Vector3(3.6, 0.9, -3.6))
+	await _still("6 window", Vector3(-2.4, 1.6, -2.2), Vector3(-2.7, 1.5, -3.4))
+	await _still("7 between", Vector3(-0.5, 1.6, -2.6), Vector3(0.6, 0.0, -1.4))
+	_end("stills done", 0)
+
+
+func _rooms() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	s.automatic(false)
+	s._script = {stance = [0, 0, 1]}
+	await _frames(60)
+	await _still("1 living", Vector3(-3.6, 1.9, -4.0), Vector3(-0.6, 0.6, -7.2))
+	await _still("2 tv", Vector3(-3.4, 1.6, -8.4), Vector3(0.5, 0.7, -5.0))
+	await _still("3 kitchen", Vector3(1.2, 1.7, -4.4), Vector3(2.6, 0.8, -8.9))
+	await _still("4 car", Vector3(-0.75, 1.25, 0.35), Vector3(0.7, 0.7, -0.2))
+	await _still("5 boot", Vector3(-2.9, 1.7, 1.6), Vector3(-1.5, 0.4, 0.0))
+	for t in [Vector3(-0.4, 0.86, -6.1), Vector3(-0.3, 0.86, -6.2), Vector3(0.6, 0.9, -5.2), Vector3(-0.55, 0.86, -5.95), Vector3(-0.5, 1.3, -8.9)]:
+		await _pop(t)
+	await _frames(60)
+	await _still("6 shot", Vector3(-2.2, 1.7, -4.2), Vector3(-0.2, 0.7, -6.6))
+
+
+func _roof() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	s.automatic(false)
+	s._script = {stance = [0, 0, 1]}
+	await _frames(60)
+	await _still("1 outside", Vector3(3.5, 5.2, 3.5), Vector3(0.0, 2.6, -5.0))
+	await _still("2 far", Vector3(3, 2, 60), Vector3(0, 1.5, 0))
+	await _still("3 attic", Vector3(-3.6, 3.1, -6.0), Vector3(3.0, 3.6, -6.6))
+	await _still("4 glass", Vector3(-1.9, 1.5, 3.0), Vector3(0.2, 1.0, 0.0))
+	for t in [Vector3(0.6, 3.4, -4.3), Vector3(-0.6, 3.4, -4.3), Vector3(-0.4, 1.2, 0.7), Vector3(-2.4, 1.6, -3.45), Vector3(0.6, 1.25, 0.6)]:
+		await _pop(t)
+	await _frames(120)
+	await _still("5 shot", Vector3(3.5, 5.2, 3.5), Vector3(0.0, 2.6, -5.0))
+	await _still("6 glass shot", Vector3(-0.5, 1.7, 3.4), Vector3(0.0, 1.0, 0.0))
+
+
+func _cloth() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	s.automatic(false)
+	s._script = {stance = [0, 0, 1]}
+	await _frames(200)
+	await _still("1 rack", Vector3(-3.0, 1.7, -5.6), Vector3(-1.6, 1.0, -8.8))
+	await _still("2 curtains", Vector3(-1.8, 1.7, -8.0), Vector3(-0.9, 1.3, -3.7))
+	await _still("3 washing", Vector3(5.2, 1.7, -1.2), Vector3(6.6, 1.1, -4.6))
+	await _still("4 coats", Vector3(1.3, 1.7, -4.2), Vector3(3.8, 1.0, -6.0))
+	for t in [Vector3(5.9, 1.3, -4.5), Vector3(5.8, 1.5, -4.5), Vector3(6.0, 1.0, -4.5), Vector3(6.7, 1.5, -4.5)]:
+		await _pop(t)
+	await _still("5 shot", Vector3(5.6, 1.6, -2.6), Vector3(6.1, 1.3, -4.6))
+	s.link.send("throw")
+	await _frames(400)
+	await _still("6 outside", Vector3(-1.0, 1.7, 1.2), Vector3(-1.0, 1.5, -3.5))
+
+
+func _burn() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	s.automatic(false)
+	for t in [Vector3(-1.85, 0.4, 0.82), Vector3(-1.8, 0.37, 0.82), Vector3(-1.9, 0.38, 0.82)]:
+		await _pop(t)
+	s.gun(2)
+	await _frames(200)
+	await _aim(Vector3(-1.9, 1.5, -3.8), 30)
+	s.trigger(true)
+	await _frames(30)
+	s.trigger(false)
+	await _aim(Vector3(-1.75, 0.0, 1.3), 30)
+	s.trigger(true)
+	await _frames(12)
+	s.trigger(false)
+	await _frames(60)
+	await _still("1 petrol", Vector3(-3.6, 1.7, 5.0), Vector3(-1.0, 0.6, 0.0))
+	await _frames(500)
+	await _still("2 window", Vector3(-3.4, 1.7, 1.2), Vector3(-2.0, 1.6, -3.8))
+	await _frames(900)
+	await _still("3 inside", Vector3(-0.9, 1.7, -8.2), Vector3(-2.4, 1.6, -3.8))
+	await _still("4 car", Vector3(3.0, 1.7, 4.0), Vector3(-0.5, 0.8, 0.0))
+	await _frames(1500)
+	await _still("5 house", Vector3(5.0, 3.0, 8.0), Vector3(-0.5, 2.0, -3.0))
+	print("draws ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " sim behind? ", s._now)
+
+
+func _liquid() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	s.automatic(false)
+	s._script = {stance = [0, 0, 1]}
+	for t in [Vector3(-1.85, 0.4, 0.82), Vector3(-1.8, 0.37, 0.82), Vector3(2.0, 0.45, 0.8), Vector3(1.3, 0.30, 0.82), Vector3(1.4, 0.28, 0.82)]:
+		await _pop(t)
+	await _frames(200)
+	await _still("1 soon", Vector3(-2.6, 1.3, 3.2), Vector3(-1.6, 0.2, 0.8))
+	await _frames(1500)
+	await _still("2 later", Vector3(-2.6, 1.6, 4.2), Vector3(-1.2, 0.0, 0.8))
+	await _still("3 front", Vector3(3.2, 1.5, 3.4), Vector3(1.8, 0.0, 0.8))
+
+
+func _smoke() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	await _aim(Vector3(3.6, 1.4, -3.4), 30)
+	s.trigger(true)
+	await _frames(100)
+	s.trigger(false)
+	await _still("1 wall")
+	await _frames(240)
+	await _still("2 inside", Vector3(-1.0, 1.6, -8.0), Vector3(3.6, 1.2, -3.6))
+	await _aim(Vector3(0.6, 3.2, 0.8), 30)
+	s.link.send("throw")
+	for i in 400:
+		await get_tree().process_frame
+		if s.effects.shake > 0.0:
+			break
+	await _frames(20)
+	await _still("3 blast", Vector3(4.0, 2.0, 7.0), Vector3(0.0, 1.0, -1.0))
+	await _frames(300)
+	await _still("4 later", Vector3(4.0, 2.0, 7.0), Vector3(0.0, 1.0, -1.0))
+	await _frames(600)
+	await _still("5 much later", Vector3(4.0, 2.0, 7.0), Vector3(0.0, 1.0, -1.0))
+
+
+func _arms() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	s.automatic(false)
+	s._script = {stance = [0, 0, 1]}
+	s.load_other()
+	await _frames(30)
+	for i in 4:
+		await _pop(Vector3(-0.35 + 0.16 * i, 0.62, 0.83))
+	s.gun(1)
+	await _frames(30)
+	await _still("1 vector", Vector3(1.6, 1.6, 10.6), Vector3(0.2, 1.3, 12.0))
+	await _still("2 soft", Vector3(-0.3, 0.75, 1.25), Vector3(-0.1, 0.62, 0.84))
+	s.gun(2)
+	await _frames(30)
+	await _aim(Vector3(-5.5, 0.2, -3.4), 30)
+	s.trigger(true)
+	for i in 200:
+		var d: Vector3 = (Vector3(-5.5 + 0.03 * i, 0.2 + 0.036 * i, -3.4) - s._me.camera).normalized()
+		s.turn(atan2(-d.x, -d.z) - s._yaw, asin(d.y) - s._pitch)
+		await get_tree().process_frame
+		if i == 90:
+			await _still("3 beam")
+	s.trigger(false)
+	await _frames(200)
+	await _still("4 slid", Vector3(-1.0, 3.0, 9.0), Vector3(0.0, 2.5, -4))
+	s._script = {}
+	await _aim(Vector3(0.6, 2.2, 0.8), 30)
+	s.link.send("throw")
+	var until := Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+		if s.effects.shake > 0.0:
+			break
+	s.lines.show_lines(true)
+	await _still("5 blast")
+	await _frames(100)
+	s.lines.show_lines(false)
+	s.gun(0)
+	await _frames(40)
+	for i in 5:
+		await _pop(Vector3(3.44, 1.0 + 0.16 * i, -4.0))
+	await _frames(40)
+	await _still("7 wood", Vector3(3.0, 1.35, -3.2), Vector3(3.44, 1.3, -3.95))
+	await _still("6 after", Vector3(3.2, 2.2, 5.0), Vector3(0.5, 0.8, -1))
+
+
+func _pop(target: Vector3) -> void:
+	await _aim(target, 14, 0.6)
+	s.trigger(true)
+	await _frames(2)
+	s.trigger(false)
+	await _frames(12)
+
+
+## How long the screen's own work takes per picture, before and while shooting.
+func _bench() -> void:
+	Engine.max_fps = 60
+	await _aim(Vector3(-0.9, 0.7, 0.83), 60)
+	await _measure("still    ", 120, false)
+	s.trigger(true)
+	await _measure("shooting ", 420, true)
+	s.trigger(false)
+	await _measure("afterwards", 120, false)
+	_end("bench done, %d solids damaged" % s.solids.damaged, 0)
+
+
+func _measure(title: String, frames: int, sweep: bool) -> void:
+	var all := {}
+	for i in frames:
+		if sweep:
+			s.turn((-0.0022 if i % 210 < 105 else 0.0022), 0.00012)
+		await get_tree().process_frame
+		var spent: Dictionary = s.spent.duplicate()
+		spent.reading = s.link.spent
+		spent.lines = s.lines.spent
+		spent.total = 0.0
+		for k in spent:
+			if k != "total":
+				spent.total += spent[k]
+		for k in spent:
+			all.get_or_add(k, []).append(spent[k])
+	var text := title
+	for k in all:
+		var list: Array = all[k]
+		text += "   %s %.2f / %.1f" % [k, list.reduce(func(a, b): return a + b, 0.0) / frames, list.max()]
+	print(text, "   (ms, average / worst)")
+	var info := func(k): return RenderingServer.get_rendering_info(k)
+	print("   %d things drawn, %d triangles" % [info.call(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), info.call(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])

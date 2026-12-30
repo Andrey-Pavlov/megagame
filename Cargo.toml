@@ -1,0 +1,6 @@
+[workspace]
+resolver = "2"
+members = ["crates/mechanics", "crates/sim", "crates/crash", "crates/street", "crates/sword", "crates/ships", "crates/range", "crates/server"]
+
+[profile.release]
+panic = "abort"

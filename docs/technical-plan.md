@@ -1,0 +1,139 @@
+# Technical plan
+
+## Overview
+
+```
+Rust server, no graphics
+  rules <-> world state <-> network
+                 |
+   state and events down, commands up
+                 |
+     Godot client        Unreal client
+     now                 later, optional
+```
+
+- **Alone:** the game starts the Rust server invisibly on the player's own PC.
+- **With friends:** everyone connects to one shared Rust server.
+
+| Part | Technology |
+|---|---|
+| Simulation and server | Rust |
+| First client | Godot, GDScript, Compatibility renderer |
+| High-end client | Unreal, C++, only if the game is already fun |
+
+## Messages
+
+- Messages describe meaning, not graphics: `pipe 88 burst, room 4, pressure 40%`.
+- On joining, a client gets the layout it can see. After that it gets only changes.
+- Fine detail, such as every bolt, is sent only when a player opens a panel.
+- A client never receives what its character cannot see.
+- All messages are defined in one file, and the code for each language is generated from it.
+- Objects have an ID and fixed dimensions in the simulation. Each client has its own model for that ID.
+
+## Update speeds (starting values)
+
+| What | How often |
+|---|---|
+| Bullet close to or inside a target | 1,000,000 per second, only for those few thousandths of a second |
+| Bullet flying far from its target | 1,000 per second |
+| Vehicle and ship movement | 60 to 120 per second |
+| Falling rubble, cutting | 120 per second |
+| Bending of a crashing car | 3,840 per second, only while it moves |
+| People, combat | 20 per second |
+| Air, bleeding, heat, fire | 1 per second, faster if needed for stability |
+| Rust, healing, wear | Every few minutes, or when looked at |
+| Breakage, wounds | Only when something happens |
+
+Clients slide objects between the last two known positions, so movement looks smooth.
+
+## Bullets
+
+- Air slows a bullet and gravity pulls it down, so distance changes flight time and impact energy.
+- In a soft material, pressure on each piece of the bullet's surface slows it, bends its path and turns it over. Nothing is set per bullet except its outline and mass.
+- Spin keeps a bullet straight in air. In gel it is far too weak.
+- The energy a bullet loses is always the energy the material receives.
+- Bullets, weapons and materials are described in the `content` text files.
+
+## Cutting and breaking
+
+- Objects are true solids, not cells. Any solid shape can be cut out of them in real time, with smooth faces. Car, laser and bullet use the same cut.
+- A solid object is a set of simple solids joined face to face. The engine works out the load on each joint and breaks those that are too weak.
+- What is no longer held falls, and can break again when it lands.
+- Vehicles are a frame of joints and bars that bend, stay bent and snap.
+- In the crash scene the car erases what it touches of the house. That is a design choice; a button lets the house slow the car.
+- Never script an outcome. Choose only how things start.
+
+## Solids, holes and leaks
+
+- Cars, walls and furniture are made of solids with exact flat faces. Each brick and each car part is one solid with its own material.
+- A bullet goes through them in steps of one millionth of a second. Each material pushes on the bullet's shape. That alone decides how deep it goes, how it turns and where it stops.
+- The bullet's path is cut out of the solid with exact boolean operations. The next bullet can fly through that hole.
+- Brittle materials break out in a cone. Its size follows from the force of the bullet and the strength of the material.
+- Equal bricks share one shape. A brick only gets its own shape once it is damaged.
+- Tanks leak through the real holes, down to the height of the hole. Coolant on hot parts makes steam. An engine without coolant slowly overheats, smokes and stops.
+- Slow motion only changes how fast you watch. It never changes the result.
+- In the street scene everything is held by mortar, glue or bolts. What loses its hold becomes one loose body with real mass, up to half a house.
+- The laser is a cut, not damage points: a thin wedge between where the beam was and where it is now is taken out of every solid in the way.
+- Bullets have stages of flattening. Each stage is a real shape with its own weight; flight and tumbling follow from it.
+- Splinters and grenade fragments are ordinary bullets. Weak ones (under 14 joules) stop at the first solid, to save work.
+- When too much breaks in one picture (over 12 ms of work), game time runs slower for a moment. Steps never get bigger.
+- Air is worked out in boxes of 35 cm, 20 times per second, only where there is something in it. Which sides are open comes from the real solids, so a new hole lets smoke through. Liquid on the ground is worked out in squares of 7 cm, only while it moves.
+- Furniture and loose items are ordinary solids from the content file. Known limit: a stack of light things can slide a few centimetres when it is touched.
+- Metal sheet thinner than the bullet only tears and folds, so it takes far less energy than thick metal. Spent bullets belong to what stopped them.
+- Bricks inside a whole wall are drawn with two sides only, until something next to them changes.
+- Cloth is a net of points held by threads, worked out 50 times per second and only while it moves. Bullets, blasts, the laser, fire and moving air all act on it.
+- Fire spreads by heat only. What can burn is divided into parts of about 40 cm. A burning part warms its surroundings through open air, most of all above it, and uses up the oxygen there: in a closed room the fire smoulders and smokes, and it flares up when a wall or window opens. Burned parts are cut out of the solid, and what they held falls. Solid things burn 6 times quicker than in reality (`haste` in street_house.txt), so that a fire is worth watching.
+- Not included in the street scene yet: tyres that go flat, putting a fire out.
+
+## Thin metal and rooms (space ships)
+
+- A ship is a few thousand steel plates between joints. Plates bend, stay bent, crumple, split along seams and tear off. Where a ship breaks is never written down anywhere.
+- Steel in the simulation is about eleven times springier than real steel, so that steps can be longer. The force and energy needed to wreck a plate stay real.
+- Each room is one mixture of gas and liquid. Air, fuel and water stream through doors, cracks and holes. Fire needs fuel and oxygen, and dies in a vacuum. Explosions follow from the heat.
+- Cables and pipes run through the metal and break with it.
+- Ships are drawn with letters in `content/ships.txt`.
+
+## Reusable mechanics
+
+- General rules live in their own library, `crates/mechanics`, which knows nothing about a particular game.
+- Mechanics that are no longer used stay in the library, with their tests. `MECHANICS.md` lists them all.
+
+## Levels of detail
+
+1. **Full detail:** all parts loaded, for example during a rebuild.
+2. **Summary:** a few values, a fault list and a usage log, for example while driving.
+3. **Asleep:** saved to disk. Elapsed time is worked out on return.
+
+- Parts are the truth. Summaries are always calculated from them.
+- Recalculate only what changed.
+- When parts are loaded again, the usage log is applied to them.
+
+## When the PC is too slow
+
+Cut in this order:
+1. Graphics
+2. Background work, which can wait a few seconds
+3. The number of people and objects in full detail
+4. Game speed, gradually, with an on-screen indicator
+
+Limit how many steps may be caught up per frame, and drop the rest.
+
+Collision slow motion works in two layers:
+- **By design:** a collision can be slowed on purpose, the same for every player.
+- **Automatic:** when a PC cannot keep up, game time runs slower still and the picture stays smooth. The simulation measures how long a step takes and runs only as many as fit in a frame. The result of the crash never changes.
+
+Bending metal and solid objects are two different calculations that push each other. Hulls, walls and panels bend, tear or shatter. Machines, cargo and furniture stay solid: they only move, turn, bump and burst. A solid object costs far less than a bending one, so only what a player should see bend is made to bend.
+
+Damage has to match a real rule. The energy a ship crash takes is compared with Minorsky's rule from real ship collisions (47.2 MJ per cubic metre of damaged steel, plus 32.7 MJ) and must stay within a factor of two. When a large steel plate tears follows Germanischer Lloyd's rule for ship collisions. Only the springiness is not real: metal springs about ten times further, so that a step can be ten times cheaper.
+
+Things that touch each other only now and then, such as two ships, are worked out at the same time on separate processor cores. The result stays the same on every PC.
+
+Open: in multiplayer the shared server sets the pace, so one slow player's PC must not slow the others.
+
+## Speed test
+
+A fixed test with 1,000 rooms and 10,000 parts, run after every change to the simulation. Record the results, so a slowdown is noticed at once.
+
+## Security
+
+Before opening a public server, an experienced developer must review it.

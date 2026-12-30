@@ -1,0 +1,537 @@
+# Materials a bullet can pass through. Units: metres, kilograms, seconds.
+# Nothing here is about a particular bullet or shot.
+#
+# density    kg per cubic metre
+# toughness  extra pressure needed to push through at any speed (pascal)
+# spring     how hard it pulls a cavity shut again (pascal)
+# bounce     share of closing speed left after a cavity snaps shut
+
+[air]
+density = 1.2
+toughness = 0
+spring = 0
+bounce = 0
+
+# Density is known. The other three are estimates: no source checked yet.
+[ballistic gel]
+density = 1040
+toughness = 150000
+spring = 950000
+bounce = 0.35
+
+# Solids that can be shot through. Extra lines for these:
+# tension    pressure that tears it apart (pascal); only for brittle materials,
+#            which break out in craters
+# front      share of the push that also breaks out the side that was hit
+# shatters   yes: the whole pane falls apart after one hole (hardened glass)
+# bond       strength of a glued or mortared joint with it (pascal); without
+#            this line it is held by bolts or nails
+# bolt       what one bolt, nail or clip in it carries (newton)
+# cracks     how many cracks run out from a hole
+# lands      it breaks when it lands faster than this (metres per second)
+# splinter   outline of a sharp bit that a hit throws off it (metres)
+# splinters  how many of those a hard hit throws, each with real flight and holes
+# grain      yes: it tears and splits along its longest side
+# look       colour (red green blue, 0 to 1) and how see-through it is
+# Densities are common handbook values. Toughness is an estimate, chosen so
+# that this bullet stops after roughly 15 cm of brick. No source checked yet.
+
+[red brick]
+splinter = 0:0.001 0.002:0.0025 0.006:0.0025 0.008:0.001
+splinters = 2
+density = 1800
+toughness = 230000000
+spring = 0
+bounce = 0
+tension = 2200000
+front = 0.35
+bond = 300000
+cracks = 1
+lands = 7
+look = 0.47 0.20 0.14 1
+
+[silicate brick]
+splinter = 0:0.001 0.002:0.0025 0.006:0.0025 0.008:0.001
+splinters = 2
+density = 1900
+toughness = 260000000
+spring = 0
+bounce = 0
+tension = 2600000
+front = 0.35
+bond = 300000
+cracks = 1
+lands = 7
+look = 0.80 0.79 0.74 1
+
+[mortar]
+density = 1800
+toughness = 100000000
+spring = 0
+bounce = 0
+tension = 1000000
+front = 0.35
+bond = 300000
+look = 0.52 0.50 0.46 1
+
+[concrete]
+splinter = 0:0.001 0.002:0.0025 0.006:0.0025 0.008:0.001
+splinters = 2
+density = 2350
+toughness = 450000000
+spring = 0
+bounce = 0
+tension = 3000000
+front = 0.35
+bond = 300000
+cracks = 1
+look = 0.62 0.62 0.60 1
+
+[roof tile]
+splinter = 0:0.001 0.002:0.0022 0.006:0.0022 0.008:0.001
+splinters = 3
+density = 2000
+toughness = 260000000
+spring = 0
+bounce = 0
+tension = 5000000
+front = 0.3
+cracks = 5
+lands = 5
+bolt = 1500
+look = 0.36 0.20 0.17 1
+
+[wood]
+lights = 573
+burns = 0.012
+gives = 15000000
+soot = 0.0020
+splinter = 0:0.0003 0.006:0.0012 0.030:0.0012 0.045:0.0003
+splinters = 3
+grain = yes
+density = 520
+toughness = 80000000
+spring = 0
+bounce = 0
+bolt = 2000
+look = 0.52 0.36 0.22 1
+
+[white wood]
+lights = 573
+burns = 0.012
+gives = 15000000
+soot = 0.0025
+splinter = 0:0.0003 0.006:0.0012 0.030:0.0012 0.045:0.0003
+splinters = 3
+grain = yes
+density = 520
+toughness = 80000000
+spring = 0
+bounce = 0
+bolt = 2000
+look = 0.90 0.89 0.85 1
+
+[window glass]
+splinter = 0:0.0004 0.002:0.0015 0.006:0.0015 0.009:0.0004
+splinters = 3
+density = 2500
+toughness = 1500000000
+spring = 0
+bounce = 0
+tension = 40000000
+front = 0.3
+bond = 100000
+cracks = 9
+lands = 3
+look = 0.62 0.75 0.78 0.30
+
+[layered glass]
+splinter = 0:0.0004 0.002:0.0013 0.005:0.0013 0.007:0.0004
+splinters = 2
+density = 2500
+toughness = 1500000000
+spring = 0
+bounce = 0
+tension = 40000000
+front = 0.3
+bond = 2000000
+cracks = 11
+lands = 3
+look = 0.62 0.75 0.78 0.16
+[clear foil]
+density = 1070
+toughness = 60000000
+spring = 0
+bounce = 0
+bond = 2000000
+bolt = 2000
+look = 0.80 0.86 0.88 0.10
+[hardened glass]
+density = 2500
+toughness = 1500000000
+spring = 0
+bounce = 0
+tension = 90000000
+front = 0.3
+shatters = yes
+lands = 2.5
+look = 0.42 0.55 0.56 0.38
+
+[body steel]
+splinter = 0:0.0004 0.001:0.0012 0.003:0.0012 0.0045:0.0004
+splinters = 2
+density = 7850
+toughness = 3000000000
+spring = 0
+bounce = 0
+look = 0.13 0.40 0.50 1
+
+[dark steel]
+splinter = 0:0.0004 0.001:0.0014 0.004:0.0014 0.0055:0.0004
+splinters = 2
+density = 7850
+toughness = 3000000000
+spring = 0
+bounce = 0
+look = 0.16 0.17 0.18 1
+
+[cast iron]
+splinter = 0:0.0006 0.0015:0.0018 0.005:0.0018 0.0065:0.0006
+splinters = 3
+density = 7200
+toughness = 3000000000
+spring = 0
+bounce = 0
+look = 0.30 0.30 0.31 1
+
+[aluminium]
+splinter = 0:0.0004 0.001:0.0014 0.004:0.0014 0.005:0.0004
+splinters = 2
+density = 2700
+toughness = 1300000000
+spring = 0
+bounce = 0
+look = 0.68 0.70 0.72 1
+
+[plastic]
+lights = 640
+burns = 0.02
+gives = 28000000
+soot = 0.0150
+density = 1050
+toughness = 200000000
+spring = 0
+bounce = 0
+bolt = 700
+look = 0.10 0.10 0.11 1
+
+[light plastic]
+lights = 640
+burns = 0.02
+gives = 28000000
+soot = 0.0150
+density = 1050
+toughness = 200000000
+spring = 0
+bounce = 0
+bolt = 700
+look = 0.86 0.84 0.76 1
+
+[red plastic]
+lights = 640
+burns = 0.02
+gives = 28000000
+soot = 0.0150
+density = 1050
+toughness = 200000000
+spring = 0
+bounce = 0
+bolt = 700
+look = 0.70 0.07 0.06 1
+
+# Copper strands in a plastic coat, taken as one material.
+[copper wire]
+density = 4500
+toughness = 900000000
+spring = 0
+bounce = 0
+bolt = 400
+look = 0.62 0.13 0.10 1
+
+[seat foam]
+lights = 580
+burns = 0.02
+gives = 24000000
+soot = 0.0200
+closes = 0.45
+density = 60
+toughness = 300000
+spring = 0
+bounce = 0
+bolt = 400
+look = 0.27 0.23 0.21 1
+
+[tyre rubber]
+lights = 650
+burns = 0.014
+gives = 32000000
+soot = 0.0225
+closes = 0.35
+density = 1150
+toughness = 40000000
+spring = 0
+bounce = 0
+bond = 400000
+bolt = 0
+look = 0.07 0.07 0.075 1
+
+[soil]
+density = 1700
+toughness = 20000000
+spring = 0
+bounce = 0
+look = 0.42 0.40 0.36 1
+
+[petrol]
+density = 745
+toughness = 0
+spring = 0
+bounce = 0
+look = 0.72 0.55 0.22 0.55
+
+[coolant]
+density = 1060
+toughness = 0
+spring = 0
+bounce = 0
+look = 0.18 0.72 0.42 0.6
+
+[oil]
+density = 870
+toughness = 0
+spring = 0
+bounce = 0
+look = 0.13 0.09 0.04 0.9
+[grenade steel]
+density = 2600
+toughness = 2000000000
+spring = 0
+bounce = 0
+look = 0.24 0.29 0.17 1
+[lead]
+splinter = 0:0.0006 0.001:0.0016 0.0025:0.0016 0.0035:0.0006
+splinters = 3
+density = 11300
+toughness = 60000000
+spring = 0
+bounce = 0
+look = 0.42 0.42 0.45 1
+
+# lights  kelvin at which it catches fire. burns: kilograms per square metre and
+#         second. gives: joules per kilogram. soot: share that becomes smoke.
+# ---- Things in the house ----
+# closes: how much of a hole is left once soft stuff has sprung back.
+[porcelain]
+density = 2400
+toughness = 1200000000
+spring = 0
+bounce = 0
+splinter = 0:0.0004 0.002:0.0015 0.006:0.0015 0.009:0.0004
+splinters = 3
+tension = 35000000
+front = 0.3
+shatters = yes
+lands = 2.2
+look = 0.93 0.93 0.90 1
+[green glass]
+density = 2500
+toughness = 1500000000
+spring = 0
+bounce = 0
+splinter = 0:0.0004 0.002:0.0015 0.006:0.0015 0.009:0.0004
+splinters = 3
+tension = 40000000
+front = 0.3
+bond = 20000000
+shatters = yes
+lands = 3
+look = 0.12 0.36 0.16 0.62
+[clear glass]
+density = 2500
+toughness = 1500000000
+spring = 0
+bounce = 0
+splinter = 0:0.0004 0.002:0.0015 0.006:0.0015 0.009:0.0004
+splinters = 3
+tension = 40000000
+front = 0.3
+bond = 20000000
+shatters = yes
+lands = 3
+look = 0.75 0.85 0.86 0.35
+[screen glass]
+density = 2500
+toughness = 1500000000
+spring = 0
+bounce = 0
+tension = 40000000
+front = 0.3
+bolt = 700
+cracks = 11
+lands = 3
+look = 0.03 0.03 0.04 1
+[plasterboard]
+density = 750
+toughness = 25000000
+spring = 0
+bounce = 0
+tension = 900000
+front = 0.3
+bolt = 900
+cracks = 1
+lands = 4
+look = 0.90 0.89 0.84 1
+[paper]
+lights = 510
+burns = 0.008
+gives = 15000000
+soot = 0.0015
+density = 700
+toughness = 110000000
+spring = 0
+bounce = 0
+bolt = 60
+closes = 0.6
+look = 0.86 0.83 0.74 1
+[red paper]
+lights = 510
+burns = 0.008
+gives = 15000000
+soot = 0.0015
+density = 700
+toughness = 110000000
+spring = 0
+bounce = 0
+bolt = 60
+closes = 0.6
+look = 0.50 0.12 0.10 1
+[blue paper]
+lights = 510
+burns = 0.008
+gives = 15000000
+soot = 0.0015
+density = 700
+toughness = 110000000
+spring = 0
+bounce = 0
+bolt = 60
+closes = 0.6
+look = 0.13 0.24 0.42 1
+[carton]
+lights = 500
+burns = 0.012
+gives = 15000000
+soot = 0.0025
+density = 150
+toughness = 25000000
+spring = 0
+bounce = 0
+bolt = 100
+look = 0.66 0.50 0.33 1
+[sofa cloth]
+lights = 580
+burns = 0.02
+gives = 24000000
+soot = 0.0200
+density = 60
+toughness = 900000
+spring = 0
+bounce = 0
+bolt = 600
+closes = 0.45
+look = 0.30 0.36 0.38 1
+[red cloth]
+lights = 580
+burns = 0.02
+gives = 18000000
+soot = 0.0075
+density = 90
+toughness = 1200000
+spring = 0
+bounce = 0
+bolt = 300
+closes = 0.45
+look = 0.50 0.15 0.13 1
+[plastic lampshade]
+lights = 600
+burns = 0.02
+gives = 28000000
+soot = 0.0150
+density = 1050
+toughness = 60000000
+spring = 0
+bounce = 0
+bolt = 100
+look = 0.92 0.84 0.66 1
+[white steel]
+density = 7850
+toughness = 3000000000
+spring = 0
+bounce = 0
+splinter = 0:0.0004 0.001:0.0012 0.003:0.0012 0.0045:0.0004
+splinters = 2
+look = 0.88 0.89 0.90 1
+[red steel]
+density = 7850
+toughness = 3000000000
+spring = 0
+bounce = 0
+splinter = 0:0.0004 0.001:0.0012 0.003:0.0012 0.0045:0.0004
+splinters = 2
+look = 0.52 0.09 0.07 1
+[oak]
+lights = 590
+burns = 0.01
+gives = 16000000
+soot = 0.0020
+splinter = 0:0.0003 0.006:0.0012 0.030:0.0012 0.045:0.0003
+splinters = 3
+grain = yes
+density = 700
+toughness = 110000000
+spring = 0
+bounce = 0
+bolt = 2000
+look = 0.74 0.55 0.34 1
+[curtain cloth]
+density = 300
+toughness = 30000000
+spring = 0
+bounce = 0
+bolt = 100
+closes = 0.6
+look = 0.80 0.70 0.52 1
+[white cloth]
+density = 300
+toughness = 30000000
+spring = 0
+bounce = 0
+bolt = 100
+closes = 0.6
+look = 0.74 0.74 0.71 1
+[blue cloth]
+density = 300
+toughness = 30000000
+spring = 0
+bounce = 0
+bolt = 100
+closes = 0.6
+look = 0.16 0.27 0.47 1
+[grey cloth]
+density = 300
+toughness = 30000000
+spring = 0
+bounce = 0
+bolt = 100
+closes = 0.6
+look = 0.24 0.25 0.27 1

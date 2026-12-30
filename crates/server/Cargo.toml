@@ -1,0 +1,12 @@
+[package]
+name = "server"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+sim = { path = "../sim" }
+crash = { path = "../crash" }
+ships = { path = "../ships" }
+street = { path = "../street" }
+sword = { path = "../sword" }
+mechanics = { path = "../mechanics" }

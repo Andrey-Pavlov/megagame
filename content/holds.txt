@@ -1,0 +1,83 @@
+# How weapons kick and are held.
+# The kick is the bullet's own momentum plus the powder gas, so it is
+# worked out, not set. The other numbers describe the rifle and how it is held.
+# gas_mass, gas_speed  powder gas leaving the muzzle; the brake turns part of it
+# bolt_mass, bolt_speed  moving parts, which hit the rear and then the front
+# above, beside        how far the barrel lies above and beside the shoulder (m)
+# scatter              barrel accuracy, radians
+# sights               distance the sights are set to (m)
+# sway                 how far it wanders in the hands (radians)
+# rounds               name:speed at the muzzle (m/s), more than one with commas
+# reach                shoulder to muzzle (m)
+[ak-103]
+rounds = 7.62x39 steel core:718, 7.62x39 hollow point:715
+reach = 0.86
+mass = 4.1
+rounds_per_minute = 600
+gas_mass = 0.0016
+gas_speed = 1250
+brake = 0.35
+bolt_mass = 0.52
+bolt_speed = 6.5
+bolt_back = 0.035
+arms_mass = 2.2
+turning_weight = 0.9
+above = 0.042
+beside = 0.009
+scatter = 0.0005
+speed_scatter = 4
+sights = 100
+sway = 0.0011
+# The Vector's bolt drives a weight down instead of back, and the barrel lies low,
+# in line with the hand. That is why it climbs so little.
+[kriss vector]
+rounds = .45 full jacket:270, .45 hollow point:270
+reach = 0.60
+mass = 3.3
+rounds_per_minute = 1200
+gas_mass = 0.0004
+gas_speed = 900
+brake = 0.0
+bolt_mass = 0.25
+bolt_speed = 5.5
+bolt_back = 0.022
+arms_mass = 2.2
+turning_weight = 0.42
+above = 0.006
+beside = 0.006
+scatter = 0.0012
+speed_scatter = 4
+sights = 50
+sway = 0.0011
+# It never runs out, and it cuts through everything in its line.
+[laser cutter]
+rounds = beam
+reach = 0.80
+mass = 5
+rounds_per_minute = 600
+gas_mass = 0
+gas_speed = 0
+brake = 0
+bolt_mass = 0
+bolt_speed = 0
+bolt_back = 0.03
+arms_mass = 2.2
+turning_weight = 0.9
+above = 0.04
+beside = 0.0
+scatter = 0
+speed_scatter = 0
+sights = 100
+sway = 0
+# charge   kilograms of explosive, as TNT      shell    kilograms around it
+# filling  Gurney speed of the explosive (m/s)
+# fuse     seconds      throw    m/s
+# fragments  simulated ones; a real one makes more, smaller ones
+[grenade]
+charge = 0.20
+shell = 0.21
+filling = 2700
+fuse = 3.5
+throw = 14
+fragment = grenade fragment
+fragments = 90

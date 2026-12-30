@@ -1,0 +1,446 @@
+//! Air that moves, and what hangs in it: smoke, dust, steam and heat. Space is
+//! divided into coarse boxes. Air flows from box to box, warm air rises, and
+//! nothing passes a wall unless there is an opening. Nothing disappears by
+//! itself: dust hangs until it settles, leaves through a window or blows away.
+//!
+//! Only the part of space where something happens is worked out.
+
+/// What the air carries, in kilograms per cubic metre.
+pub const SOOT: usize = 0;
+pub const DUST: usize = 1;
+pub const STEAM: usize = 2;
+/// Degrees above normal.
+pub const HEAT: usize = 3;
+/// Oxygen that fire has used up.
+pub const SPENT: usize = 4;
+pub const KINDS: usize = 5;
+
+const GRAVITY: f32 = 9.81;
+const NORMAL: f32 = 293.0;
+const AIR: f32 = 1.2;
+const ROUNDS: usize = 10;
+/// Metres per second that fine dust and soot sink in still air.
+const SINKS: [f32; KINDS] = [0.0004, 0.003, 0.0, 0.0, 0.0];
+/// Small whirls mix neighbouring boxes, square metres per second.
+const MIXES: f32 = 0.012;
+/// Per second: steam that dries up, heat that walls and mixing take away.
+const FADES: [f32; KINDS] = [0.0, 0.0, 0.16, 0.10, 0.0];
+/// Less than this cannot be seen or felt.
+const NOTHING: [f32; KINDS] = [2e-6, 6e-6, 2e-5, 0.4, 3e-3];
+const FASTEST: f32 = 9.0;
+
+pub struct Haze {
+    pub low: [f64; 3],
+    pub cell: f64,
+    pub size: [usize; 3],
+    /// Share of the side towards the next box (along x, y, z) that is open.
+    open: [Vec<f32>; 3],
+    /// Speed of the air through those sides.
+    flow: [Vec<f32>; 3],
+    pub carried: [Vec<f32>; KINDS],
+    press: Vec<f32>,
+    wind: [f32; 2],
+    /// Boxes from and up to which something happens. Empty when all is calm.
+    pub busy: Option<([usize; 3], [usize; 3])>,
+    spare: Vec<f32>,
+    /// Any oxygen used up at all?
+    burnt: bool,
+}
+
+impl Haze {
+    pub fn new(low: [f64; 3], cell: f64, size: [usize; 3], wind: [f64; 2]) -> Haze {
+        let n = size[0] * size[1] * size[2];
+        let many = |v: f32| vec![v; n];
+        Haze {
+            low, cell, size,
+            open: [many(1.0), many(1.0), many(1.0)],
+            flow: [many(wind[0] as f32), many(0.0), many(wind[1] as f32)],
+            carried: std::array::from_fn(|_| many(0.0)),
+            press: many(0.0), wind: [wind[0] as f32, wind[1] as f32], busy: None, spare: many(0.0), burnt: false,
+        }
+    }
+
+    /// Boxes lie x by x, then z by z, then layer by layer.
+    pub fn index(&self, c: [usize; 3]) -> usize {
+        (c[1] * self.size[2] + c[2]) * self.size[0] + c[0]
+    }
+
+    fn stride(&self) -> [usize; 3] {
+        [1, self.size[0] * self.size[2], self.size[0]]
+    }
+
+    pub fn middle(&self, c: [usize; 3]) -> [f64; 3] {
+        std::array::from_fn(|k| self.low[k] + (c[k] as f64 + 0.5) * self.cell)
+    }
+
+    pub fn place(&self, at: [f64; 3]) -> Option<[usize; 3]> {
+        let mut c = [0; 3];
+        for k in 0..3 {
+            let v = (at[k] - self.low[k]) / self.cell;
+            if v < 0.0 || v >= self.size[k] as f64 {
+                return None;
+            }
+            c[k] = v as usize;
+        }
+        Some(c)
+    }
+
+    /// How much of the side of box `c` towards the next one along `axis` is open.
+    pub fn set_open(&mut self, c: [usize; 3], axis: usize, share: f64) {
+        let i = self.index(c);
+        self.open[axis][i] = if share < 0.02 { 0.0 } else { share as f32 };
+    }
+
+    pub fn is_open(&self, c: [usize; 3], axis: usize) -> f64 {
+        self.open[axis][self.index(c)] as f64
+    }
+
+    /// How fast the air moves here, in metres per second.
+    pub fn moves(&self, at: [f64; 3]) -> [f64; 3] {
+        match self.place(at) {
+            Some(c) => {
+                let (i, s) = (self.index(c), self.stride());
+                std::array::from_fn(|k| if c[k] > 0 { 0.5 * (self.flow[k][i] + self.flow[k][i - s[k]]) } else { self.flow[k][i] } as f64)
+            }
+            None => [self.wind[0] as f64, 0.0, self.wind[1] as f64],
+        }
+    }
+
+    /// Lets the wind find its way around everything once. Closed rooms are calm.
+    pub fn settle(&mut self) {
+        let all = ([1, 0, 1], [self.size[0] - 1, self.size[1] - 1, self.size[2] - 1]);
+        for _ in 0..8 {
+            self.even_out(all, 1.7);
+        }
+    }
+
+    /// Adds kilograms of something (or, for heat, joules) in the box at a point.
+    pub fn add(&mut self, at: [f64; 3], kind: usize, amount: f64) {
+        let Some(c) = self.place(at) else { return };
+        let volume = self.cell * self.cell * self.cell;
+        let i = self.index(c);
+        let more = if kind == HEAT { amount / (volume * 1.2 * 1005.0) } else { amount / volume };
+        self.carried[kind][i] = (self.carried[kind][i] + more as f32).min(if kind == HEAT { 1500.0 } else { 10.0 });
+        self.burnt |= kind == SPENT;
+        self.wake(c, c);
+    }
+
+    fn wake(&mut self, a: [usize; 3], b: [usize; 3]) {
+        let (l, h) = self.busy.unwrap_or((a, b));
+        let end: [usize; 3] = std::array::from_fn(|k| (b[k] + 3).min(self.size[k] - 1));
+        let begin: [usize; 3] = std::array::from_fn(|k| a[k].saturating_sub(2).max(if k == 1 { 0 } else { 1 }));
+        self.busy = Some((std::array::from_fn(|k| l[k].min(begin[k])), std::array::from_fn(|k| h[k].max(end[k]))));
+    }
+
+    /// A blast throws the air outwards, in metres per second at one metre.
+    pub fn burst(&mut self, at: [f64; 3], speed: f64, reach: f64) {
+        let Some(c) = self.place(at) else { return };
+        let r = (reach / self.cell) as usize + 1;
+        let a: [usize; 3] = std::array::from_fn(|k| c[k].saturating_sub(r).max(1 - (k == 1) as usize));
+        let b: [usize; 3] = std::array::from_fn(|k| (c[k] + r).min(self.size[k] - 2));
+        for y in a[1]..=b[1] {
+            for z in a[2]..=b[2] {
+                for x in a[0]..=b[0] {
+                    let (m, i) = (self.middle([x, y, z]), self.index([x, y, z]));
+                    for axis in 0..3 {
+                        let mut d: [f64; 3] = std::array::from_fn(|k| m[k] - at[k]);
+                        d[axis] += self.cell * 0.5;
+                        let far = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(self.cell);
+                        if far < reach && self.open[axis][i] > 0.0 {
+                            self.flow[axis][i] += (speed * d[axis] / far / far.max(0.5) * (1.0 - far / reach)) as f32;
+                        }
+                    }
+                }
+            }
+        }
+        self.wake(a, b);
+    }
+
+    /// Makes as much air flow into every box as out of it.
+    fn even_out(&mut self, (a, b): ([usize; 3], [usize; 3]), eager: f32) {
+        let s = self.stride();
+        let nx = self.size[0];
+        for round in 0..ROUNDS * 2 {
+            // Every other box, so the order does not matter.
+            for y in a[1]..b[1] {
+                for z in a[2]..b[2] {
+                    let row = (y * self.size[2] + z) * nx;
+                    let first = a[0] + ((a[0] + y + z + round) & 1);
+                    for i in (row + first..row + b[0]).step_by(2) {
+                        let o = [
+                            self.open[0][i], self.open[0][i - 1], self.open[1][i],
+                            if y > 0 { self.open[1][i - s[1]] } else { 0.0 }, self.open[2][i], self.open[2][i - nx],
+                        ];
+                        let all = o[0] + o[1] + o[2] + o[3] + o[4] + o[5];
+                        if all < 0.02 {
+                            continue;
+                        }
+                        let down = if y > 0 { self.flow[1][i - s[1]] } else { 0.0 };
+                        let too_much = o[0] * self.flow[0][i] - o[1] * self.flow[0][i - 1] + o[2] * self.flow[1][i] - o[3] * down
+                            + o[4] * self.flow[2][i] - o[5] * self.flow[2][i - nx];
+                        let p = -too_much / all * eager;
+                        self.flow[0][i] += p;
+                        self.flow[0][i - 1] -= p;
+                        self.flow[1][i] += p;
+                        if y > 0 {
+                            self.flow[1][i - s[1]] -= p;
+                        }
+                        self.flow[2][i] += p;
+                        self.flow[2][i - nx] -= p;
+                    }
+                }
+            }
+        }
+        for axis in 0..3 {
+            for y in a[1]..b[1] {
+                for z in a[2]..b[2] {
+                    let row = (y * self.size[2] + z) * nx;
+                    for i in row + a[0]..row + b[0] {
+                        if self.open[axis][i] <= 0.0 {
+                            self.flow[axis][i] = 0.0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn step(&mut self, dt: f64) {
+        let Some((a, b)) = self.busy else { return };
+        let (dt, h) = (dt as f32, self.cell as f32);
+        let (s, nx) = (self.stride(), self.size[0]);
+        // Warm air rises, air full of dust sinks.
+        for y in a[1]..b[1].min(self.size[1] - 2) {
+            for z in a[2]..b[2] {
+                let row = (y * self.size[2] + z) * nx;
+                for i in row + a[0]..row + b[0] {
+                    let j = i + s[1];
+                    let both = |k: usize| 0.5 * (self.carried[k][i] + self.carried[k][j]);
+                    let lift = (both(HEAT) / NORMAL).min(1.5) - (both(SOOT) + both(DUST)) / AIR;
+                    if self.open[1][i] > 0.0 {
+                        self.flow[1][i] += GRAVITY * lift * dt;
+                    }
+                }
+            }
+        }
+        self.even_out((a, b), 1.5);
+        // The moving air takes its own speed along, and rubs a little.
+        let quick = self.carry_speed(a, b, dt, h);
+        // Then all it carries, exactly as much out of one box as into the next.
+        let parts = (quick * dt / h / 0.3).ceil().clamp(1.0, 5.0);
+        for _ in 0..parts as usize {
+            self.carry(a, b, dt / parts, h);
+        }
+        self.look_around(a, b);
+    }
+
+    fn carry_speed(&mut self, a: [usize; 3], b: [usize; 3], dt: f32, h: f32) -> f32 {
+        let (s, nx) = (self.stride(), self.size[0]);
+        let mut quick = 0.0f32;
+        let rub = 1.0 - 0.15 * dt;
+        for axis in 0..3 {
+            let mut old = std::mem::take(&mut self.spare);
+            old.copy_from_slice(&self.flow[axis]);
+            for y in a[1].max(1)..b[1] {
+                for z in a[2]..b[2] {
+                    let row = (y * self.size[2] + z) * nx;
+                    for i in row + a[0]..row + b[0] {
+                        if self.open[axis][i] <= 0.0 {
+                            continue;
+                        }
+                        let v = [self.flow[0][i], self.flow[1][i], self.flow[2][i]];
+                        let mut new = old[i];
+                        for k in 0..3 {
+                            let c = (v[k] * dt / h).clamp(-0.33, 0.33);
+                            let from = if c > 0.0 { old[i - s[k]] } else { old[i + s[k]] };
+                            new += c.abs() * (from - old[i]);
+                        }
+                        let new = (new * if axis == 1 { rub } else { 1.0 }).clamp(-FASTEST, FASTEST);
+                        self.flow[axis][i] = new;
+                        quick = quick.max(new.abs());
+                    }
+                }
+            }
+            self.spare = old;
+        }
+        quick
+    }
+
+    fn carry(&mut self, a: [usize; 3], b: [usize; 3], dt: f32, h: f32) {
+        let (s, nx) = (self.stride(), self.size[0]);
+        let mix = MIXES * dt / (h * h);
+        for kind in 0..KINDS {
+            let mut new = std::mem::take(&mut self.spare);
+            if kind == SPENT && !self.burnt {
+                self.spare = new;
+                continue;
+            }
+            new.copy_from_slice(&self.carried[kind]);
+            let old = &self.carried[kind];
+            for axis in 0..3 {
+                let sinks = if axis == 1 { SINKS[kind] } else { 0.0 };
+                let begin: [usize; 3] = std::array::from_fn(|k| if k == axis && a[k] > 0 { a[k] - 1 } else { a[k] });
+                for y in begin[1]..b[1] {
+                    for z in begin[2]..b[2] {
+                        let row = (y * self.size[2] + z) * nx;
+                        for i in row + begin[0]..row + b[0] {
+                            let (here, there) = (old[i], old[i + s[axis]]);
+                            let open = self.open[axis][i];
+                            if open <= 0.0 || here + there <= 0.0 {
+                                continue;
+                            }
+                            let c = ((self.flow[axis][i] - sinks) * dt / h).clamp(-0.3, 0.3);
+                            let goes = open * (if c > 0.0 { c * here } else { c * there } + mix * (here - there));
+                            new[i] -= goes;
+                            new[i + s[axis]] += goes;
+                        }
+                    }
+                }
+            }
+            // On the ground it settles for good.
+            let settled = 1.0 - SINKS[kind] * dt / h;
+            for i in 0..if a[1] == 0 { s[1] } else { 0 } {
+                new[i] *= settled;
+            }
+            if FADES[kind] > 0.0 {
+                let left = 1.0 - FADES[kind] * dt;
+                new.iter_mut().for_each(|v| *v *= left);
+            }
+            self.spare = std::mem::replace(&mut self.carried[kind], new);
+        }
+    }
+
+    /// Where is something going on? At the edge of space it has blown away.
+    fn look_around(&mut self, a: [usize; 3], b: [usize; 3]) {
+        let nx = self.size[0];
+        let (mut low, mut high) = ([usize::MAX; 3], [0; 3]);
+        for y in a[1]..(b[1] + 1).min(self.size[1]) {
+            for z in a[2] - 1..(b[2] + 1).min(self.size[2]) {
+                let row = (y * self.size[2] + z) * nx;
+                for x in a[0] - 1..(b[0] + 1).min(nx) {
+                    let i = row + x;
+                    let edge = x == 0 || z == 0 || x + 1 == nx || z + 1 == self.size[2] || y + 1 == self.size[1];
+                    let mut some = false;
+                    for k in 0..KINDS {
+                        let v = &mut self.carried[k][i];
+                        if edge || *v < NOTHING[k] * 0.1 {
+                            *v = 0.0;
+                        }
+                        some |= *v > NOTHING[k];
+                    }
+                    if some {
+                        for (k, v) in [x, y, z].into_iter().enumerate() {
+                            low[k] = low[k].min(v);
+                            high[k] = high[k].max(v);
+                        }
+                    }
+                }
+            }
+        }
+        // Outside, the wind comes back by itself.
+        for i in [0, self.size[0] * (self.size[2] - 1)] {
+            self.flow[0][i] = self.wind[0];
+            self.flow[2][i] = self.wind[1];
+        }
+        self.busy = None;
+        if low[0] != usize::MAX {
+            self.wake(low, high);
+        } else {
+            self.press.fill(0.0);
+        }
+    }
+
+    /// Kilograms of something in all the air.
+    pub fn total(&self, kind: usize) -> f64 {
+        self.carried[kind].iter().map(|v| *v as f64).sum::<f64>() * self.cell.powi(3)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A closed room of six by four by six boxes, with an opening if wanted.
+    fn room(open: bool) -> Haze {
+        let mut h = Haze::new([0.0; 3], 0.35, [16, 10, 16], [0.5, 0.0]);
+        let inside = |c: [usize; 3]| (4..10).contains(&c[0]) && c[1] < 4 && (4..10).contains(&c[2]);
+        for y in 0..9 {
+            for z in 0..15 {
+                for x in 0..15 {
+                    for axis in 0..3 {
+                        let mut n = [x, y, z];
+                        n[axis] += 1;
+                        if inside([x, y, z]) != inside(n) {
+                            let window = open && axis == 0 && y == 2 && (6..8).contains(&z);
+                            h.set_open([x, y, z], axis, if window { 1.0 } else { 0.0 });
+                        }
+                    }
+                }
+            }
+        }
+        h.settle();
+        h
+    }
+
+    /// Smoke in a closed room stays there: after two minutes it has spread through
+    /// the whole room, none has gone through a wall, and most still hangs.
+    #[test]
+    fn smoke_fills_a_closed_room_and_stays() {
+        let mut h = room(false);
+        for _ in 0..20 {
+            h.add([2.0, 0.2, 2.0], SOOT, 0.001);
+            h.add([2.0, 0.2, 2.0], HEAT, 4000.0);
+            h.step(0.05);
+        }
+        for _ in 0..2400 {
+            h.step(0.05);
+        }
+        assert!((h.total(SOOT) - 0.02).abs() < 0.002, "{}", h.total(SOOT));
+        let at = |c| h.carried[SOOT][h.index(c)];
+        assert_eq!(at([3, 2, 6]) + at([10, 2, 6]) + at([6, 4, 6]), 0.0);
+        assert!(at([4, 3, 4]) > 1e-4 && at([9, 3, 9]) > 1e-4, "{} {}", at([4, 3, 4]), at([9, 3, 9]));
+    }
+
+    /// With broken windows on both sides the wind clears the same room, slowly.
+    #[test]
+    fn a_draught_clears_the_room() {
+        let mut h = room(true);
+        for z in 4..10 {
+            for x in 4..10 {
+                h.add([0.35 * x as f64 + 0.1, 0.5, 0.35 * z as f64 + 0.1], DUST, 0.0005);
+            }
+        }
+        let before = h.total(DUST);
+        for _ in 0..200 {
+            h.step(0.05);
+        }
+        let soon = h.total(DUST);
+        for _ in 0..3400 {
+            h.step(0.05);
+        }
+        assert!(soon > 0.5 * before && h.total(DUST) < 0.5 * before, "{before} {soon} {}", h.total(DUST));
+    }
+
+    /// Hot smoke outside goes up and away with the wind.
+    #[test]
+    fn hot_smoke_rises() {
+        let mut h = Haze::new([0.0; 3], 0.35, [30, 14, 12], [0.6, 0.0]);
+        h.settle();
+        h.add([2.0, 0.2, 2.0], SOOT, 0.01);
+        h.add([2.0, 0.2, 2.0], HEAT, 20_000.0);
+        for _ in 0..60 {
+            h.step(0.05);
+        }
+        let (mut m, mut all) = ([0.0; 2], 0.0);
+        for y in 0..14 {
+            for x in 0..30 {
+                for z in 0..12 {
+                    let v = h.carried[SOOT][h.index([x, y, z])] as f64;
+                    let c = h.middle([x, y, z]);
+                    (m[0], m[1], all) = (m[0] + v * c[0], m[1] + v * c[1], all + v);
+                }
+            }
+        }
+        assert!(m[1] / all > 0.8 && m[0] / all > 2.8, "{} {}", m[0] / all, m[1] / all);
+    }
+}

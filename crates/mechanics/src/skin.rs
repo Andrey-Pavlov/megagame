@@ -1,0 +1,181 @@
+//! The outside of a solid that is stored as convex pieces: every surface that can
+//! really be seen or touched, exactly once, and none of the hidden seams.
+
+use crate::{pierce::Piece, space::V3};
+
+pub struct Patch {
+    pub normal: V3,
+    /// Laid bare by a cut.
+    pub raw: bool,
+    pub corners: Vec<V3>,
+}
+
+const SAME: f64 = 1e-6;
+/// Patches smaller than this cannot be seen (a square of 0.03 mm).
+const SPECK: f64 = 1e-9;
+
+fn area(p: &[V3]) -> f64 {
+    (1..p.len().saturating_sub(1))
+        .map(|i| (p[i] - p[0]).cross(p[i + 1] - p[0]))
+        .fold(V3::default(), |a, b| a + b)
+        .length() * 0.5
+}
+
+/// Divides a flat convex patch along a line into inside and outside parts.
+fn divide(p: &[V3], n: V3, limit: f64) -> (Vec<V3>, Vec<V3>) {
+    let (mut low, mut high) = (vec![], vec![]);
+    for i in 0..p.len() {
+        let (a, b) = (p[i], p[(i + 1) % p.len()]);
+        let (da, db) = (n.dot(a) - limit, n.dot(b) - limit);
+        if da <= 0.0 {
+            low.push(a);
+        }
+        if da >= 0.0 {
+            high.push(a);
+        }
+        if (da < 0.0 && db > 0.0) || (da > 0.0 && db < 0.0) {
+            let m = a + (b - a) * (da / (da - db));
+            low.push(m);
+            high.push(m);
+        }
+    }
+    (low, high)
+}
+
+/// What is left of these patches after covering them with another flat shape.
+fn uncover(patches: Vec<Vec<V3>>, cover: &[V3], cover_normal: V3) -> Vec<Vec<V3>> {
+    let mut left = vec![];
+    for p in patches {
+        let (mut inside, mut parts) = (p.clone(), vec![]);
+        for i in 0..cover.len() {
+            let (a, b) = (cover[i], cover[(i + 1) % cover.len()]);
+            let out = (b - a).cross(cover_normal).unit();
+            let (low, high) = divide(&inside, out, out.dot(a));
+            if area(&high) > SPECK {
+                parts.push(high);
+            }
+            inside = low;
+            if area(&inside) <= SPECK {
+                break;
+            }
+        }
+        if area(&inside) <= SPECK {
+            left.push(p);
+        } else {
+            left.append(&mut parts);
+        }
+    }
+    left
+}
+
+/// Two flat convex patches that share a whole edge, as one, if that is convex too.
+fn unite(a: &[V3], b: &[V3], n: V3) -> Option<Vec<V3>> {
+    const NEAR: f64 = 1e-12;
+    let same = |p: V3, q: V3| (p - q).dot(p - q) < NEAR;
+    for i in 0..a.len() {
+        let (p, q) = (a[i], a[(i + 1) % a.len()]);
+        for j in 0..b.len() {
+            if !same(b[j], q) || !same(b[(j + 1) % b.len()], p) {
+                continue;
+            }
+            let mut all: Vec<V3> = (1..=a.len()).map(|k| a[(i + k) % a.len()]).collect();
+            all.extend((2..b.len()).map(|k| b[(j + k) % b.len()]));
+            // Drop corners on a straight line, refuse corners that point inwards.
+            let mut k = 0;
+            while k < all.len() && all.len() > 3 {
+                let m = all.len();
+                let (u, v) = (all[k] - all[(k + m - 1) % m], all[(k + 1) % m] - all[k]);
+                let bend = u.cross(v).dot(n);
+                let straight = 1e-9 * (1.0 + u.length() + v.length()) + 1e-6 * u.length() * v.length();
+                if bend < -straight {
+                    return None;
+                }
+                if bend < straight {
+                    all.remove(k);
+                } else {
+                    k += 1;
+                }
+            }
+            return Some(all);
+        }
+    }
+    None
+}
+
+/// Joins patches of the same surface, so that there is less to draw.
+fn gather(mut all: Vec<Patch>) -> Vec<Patch> {
+    let mut done: Vec<Patch> = vec![];
+    while let Some(mut p) = all.pop() {
+        let level = p.normal.dot(p.corners[0]);
+        let mut i = 0;
+        while i < all.len() {
+            let q = &all[i];
+            let flat = q.raw == p.raw && q.normal.dot(p.normal) > 0.999_999_9
+                && (p.normal.dot(q.corners[0]) - level).abs() < SAME;
+            match if flat { unite(&p.corners, &q.corners, p.normal) } else { None } {
+                Some(c) => {
+                    p.corners = c;
+                    all.swap_remove(i);
+                    i = 0;
+                }
+                None => i += 1,
+            }
+        }
+        done.push(p);
+    }
+    done
+}
+
+pub fn skin(pieces: &[Piece]) -> Vec<Patch> {
+    let mut all = vec![];
+    for (i, p) in pieces.iter().enumerate() {
+        let touching: Vec<&Piece> = pieces.iter().enumerate()
+            .filter(|(j, q)| {
+                *j != i && p.low.x <= q.high.x + SAME && q.low.x <= p.high.x + SAME
+                    && p.low.y <= q.high.y + SAME && q.low.y <= p.high.y + SAME
+                    && p.low.z <= q.high.z + SAME && q.low.z <= p.high.z + SAME
+            })
+            .map(|(_, q)| q)
+            .collect();
+        for f in &p.shape.faces {
+            let mut patches = vec![f.corners.clone()];
+            if f.raw {
+                for g in touching.iter().flat_map(|q| &q.shape.faces) {
+                    if (f.limit + g.limit).abs() < SAME && f.normal.dot(g.normal) < -0.999_999 {
+                        patches = uncover(patches, &g.corners, g.normal);
+                        if patches.is_empty() {
+                            break;
+                        }
+                    }
+                }
+            }
+            all.extend(patches.into_iter().map(|corners| Patch { normal: f.normal, raw: f.raw, corners }));
+        }
+    }
+    gather(all)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{carve::Shape, chance::Chance, pierce::{crater, cut, tunnel, DUST}, space::v3};
+
+    /// The skin of a shot-up brick is closed: the volume worked out from the skin
+    /// alone equals the volume of the pieces, so no patch is missing or doubled.
+    #[test]
+    fn the_skin_has_no_gaps() {
+        let mut b = vec![Piece::new(Shape::cuboid(v3(0.0, 0.0, 0.0), v3(0.25, 0.065, 0.12)))];
+        let mut luck = Chance::new(9);
+        for i in 0..8 {
+            let p = v3(0.03 + 0.19 * luck.next(), 0.01 + 0.045 * luck.next(), 0.0);
+            let q = p + v3(0.02, 0.005 * i as f64 - 0.02, 0.13);
+            cut(&mut b, &tunnel(p - (q - p) * 0.1, q, 0.006, 0.004, v3(0.0, 1.0, 0.0), 8), DUST);
+            cut(&mut b, &crater(p, p - q, 0.015, 0.02, 7, &mut luck), DUST);
+            let real: f64 = b.iter().map(|p| p.shape.volume()).sum();
+            let from_skin: f64 = skin(&b).iter()
+                .flat_map(|f| (1..f.corners.len() - 1).map(|i| f.corners[0].dot(f.corners[i].cross(f.corners[i + 1])) / 6.0).collect::<Vec<_>>())
+                .sum();
+            assert!((real - from_skin).abs() < 2e-3 * real, "{i}: {real} {from_skin}");
+        }
+    }
+}

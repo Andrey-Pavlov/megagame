@@ -1,0 +1,49 @@
+# The sword scene. Metres, kilograms, seconds.
+#
+# The car is made of the parts in street_car.txt. Here is only how it bends.
+# from, to      room for the body; boxes: how many boxes it is divided into
+# body, wheels  how the boxes bend: stiffness damping springs_back snaps hardens
+#               (explained in vehicles.txt)
+# box_weight    kg added to every box, so that thin places are not weightless
+# body_weight, wheel_weight  times the weight of the drawn parts. The drawn body
+#               leaves out wiring, bolts, seats' insides and much more; the drawn
+#               tyres are solid rubber but should be full of air.
+# Stiffness, springs and dampers are estimates, chosen to look right.
+[car]
+from = -2.12 0.22 -0.86
+to = 2.12 1.44 0.86
+boxes = 12 4 5
+body = 9e5 0.12 0.008 0.45 2.5
+wheels = 9e5 0.3 0.08 0.6 1
+wheel_radius = 0.31
+wheel_width = 0.2
+axles = 1.28 -1.28
+wheel_middle = 0.745
+spring = 16000
+damper = 1300
+tyre_grip = 0.9
+body_weight = 1.3
+box_weight = 2.2
+wheel_weight = 0.4
+
+# height, width, thickness   of the blade, which nothing can bend or break
+# edge     width of the edge in metres, for the sharpest and the dullest setting.
+#          Material in its way is squashed, which takes three times its strength.
+# bite     breaking through a surface is this many times harder than cutting on
+# clamp    share of its strength with which cut material squeezes the flat.
+#          Together with its friction that is the friction along the blade (estimate).
+# crush    push of crumpling car against the flat of the blade, pascal (estimate)
+# parting  how fast a stroke in blade mode wedges both sides apart, m/s (chosen)
+# drag     how fast a stroke with a normal edge drags what it cuts along, m/s (chosen)
+[sword]
+height = 3.2
+width = 0.16
+thickness = 0.012
+edge = 0.0002 0.012
+bite = 3
+clamp = 0.008
+crush = 400000
+parting = 3
+drag = 0.8
+
+# Strength, friction and all else about the materials: see handbook.txt.

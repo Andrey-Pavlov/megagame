@@ -1,0 +1,227 @@
+# Every message between the simulation and the screen, one per line.
+# A line on the wire is the name, then the values in this order, with spaces between.
+# Lengths in metres, speeds in m/s, energy in joules, angles in radians, time in seconds.
+
+# pace: how many times slower than real time to play while a bullet is at a block.
+# Bullets far away always fly in real time.
+
+# From the screen to the simulation
+up clear
+up add_block distance thickness
+up fire block wobble at_time
+up pace times_slower
+up pause on
+
+# From the simulation to the screen
+down clear
+down block id distance thickness slice_thickness height
+down clock time awake slow_motion
+down bullet block x y angle tilt speed energy flight
+down slice block index centre radius cut widest energy
+down event kind block time depth speed energy
+down problem text
+
+# The crash scene. "packed" is a list of 4-byte numbers written as base64.
+
+# From the screen to the simulation. "pace" and "pause" work here too.
+# skid 0 is nose first, resistance 0 to 1 is how much the house slows the car
+up crash speed skid spin resistance
+# for tests and recordings: from now on time only passes when told so
+up tick seconds
+
+# From the simulation to the screen
+# piece faces: for each face the count of corners, 1 if it is a cut face, then x y z per corner
+down stuff id name
+down piece id body stuff faces_packed
+# joints: x y z each. panels: four joint numbers and 1 for glass. wheels: joint radius width.
+down car_shape joints_packed panels_packed wheels_packed
+down ready
+# back to the pieces that were sent before "ready"
+down restart
+down gone pieces_packed
+# these pieces broke off together
+down body id pieces_packed
+# body, x y z, turn x y z w
+down places packed
+# joints x y z, then for each wheel the axle x y z and how far it has rolled
+down car joints_packed wheels_packed
+down panel_lost id
+down crash_event kind time speed
+down crash_clock time awake slow_motion speed turns car_damage house_erased house_standing
+
+# ---- Street scene ("ship-sim <port> <content> street") ----
+# Names use _ for spaces. Directions have length one. "..." repeats.
+
+# slow: how many times slower than real time while a bullet is close to
+# something. In the long stretch between, time runs 15 times faster than that.
+up walk ahead side
+up look yaw pitch
+up stance sprint crouch aim
+up jump
+up trigger on
+up automatic on
+up teleport metres_from_car
+# The numbers follow the order in content/holds.txt.
+up gun number
+up load number
+up throw
+up slow times_slower
+up reset
+# From now on time only passes by this much for each such line. For recording films.
+up film seconds
+
+# clear: forget everything. Then: what all is made of and where it stands.
+down clear
+down stuff id name red green blue solidness
+# Triangles travel as packed numbers: how many corners belong to the old surface
+# and how many a hole has laid bare, then all points, then all directions.
+down form id stuff old fresh points directions
+# hidden: 1 when others stand all around it, so only two sides can be seen.
+down solid id form name x y z hidden
+# How a kind of bullet looks at each stage of flattening: length:radius pairs.
+down shape kind stage outline...
+# The air is divided into boxes: lowest corner, size of a box, number of boxes.
+down airbox x y z cell nx ny nz
+# The same for the ground.
+down floodbox x z cell nx nz
+down ready
+# A damaged solid gets its own shape, already in its place in the world.
+down mesh solid old fresh points directions
+down gone solid
+# Something came loose. A loose body is a group of solids that moves as one. Its
+# solids keep the place where they were built; x y z is the middle there. "pose"
+# says where that middle is now and how it has turned; asleep: it lies still.
+down loose body x y z
+down join body solids...
+down pose body x y z qx qy qz qw asleep
+down drop body
+
+# What hangs in the air: a block of boxes from x0 y0 z0 on, x by x, then z, then
+# y. Three bytes each: soot, dust, steam. (byte/255)^2 x 8 is how much light it
+# stops per metre. All zero and "-": the air is clear.
+down air x0 y0 z0 nx ny nz packed
+
+# The player, the rifle, and the world.
+down me x y z low speed cx cy cz sx sy sz bx by bz mx my mz reach kick_up kick_side
+down now time slower flying running engine_heat steam smoke
+# A bullet: middle, direction of the tip, speed, energy, fate (flying stuck gone).
+# Pieces of a grenade are only told where they end.
+down round id x y z ax ay az speed energy fate kind stage
+# Which weapon, what is loaded, and whether its cutting beam is on.
+down holds number weapon round beam
+down trail bullet x y z speed
+down hit bullet solid ex ey ez lx ly lz nx ny nz before after stuck
+# free: how far a leak sprays before it hits something and runs down.
+# what: shot chips broke ground, size in cubic centimetres; struck (a bullet came
+# back and hit the player), size in joules; landed, size in kilograms; burned (a
+# beam cuts here); blast, size in grams of explosive.
+down spot what stuff solid x y z wx wy wz size
+down leak id stuff x y z wx wy wz speed flow free
+# Liquid on the ground: a block of squares from x0 z0 on, three bytes each:
+# petrol, coolant, oil. (byte/255)^2 x 4 is the depth in millimetres.
+# Cloth: how many points across and down, its width and height in metres, which
+# squares are there (one byte each), and what it is made of. Then where all its
+# points are, squares that went, and new holes (square, place in it, radius).
+down cloth id across down width height squares stuff
+down drape id packed
+down tear id square ...
+down hole id square u v radius
+# Every flame: its place and its power in kilowatts. None: the fire is out.
+# char: how black a solid has become, 0 to 4.
+down fires x y z kilowatts ...
+down char solid amount
+down flood x0 z0 nx nz packed
+down tank id name full pressure
+
+# ---- Space ships ("ship-sim <port> <content> ships") ----
+# Lists are packed 4-byte numbers written as base64. Ships are number 0 and 1.
+# In its own space a ship has x to the bow, y up. "home" is where a corner was when built.
+
+# aim: where on the second ship, -1 stern to 1 bow. fine: 1 or 2, how finely metal is split.
+up ships speed other_speed angle aim height fine
+# A drink can with a firecracker of this many grams.
+up can grams
+# At least this many times slower. The simulation slows down more by itself when the PC needs it.
+up pace times_slower
+up pause on
+up orders doors_shut valves_shut engines_on
+# The game: the player is the computer of ship 1. Same numbers as "ships".
+up save_ship speed other_speed angle aim height fine
+# what: 0 bulkhead, 1 doors of a room, 2 hatch to space of a room, 3 fuel valve. The same order again undoes it.
+up order what which
+# The built-in computer plays, as an example.
+up adviser on
+up tick seconds
+
+# what: ships, can or game
+down begin what ships seconds_per_step
+# x y z and size count squares and decks, not metres
+down room ship id name kind tank x y z size_x size_y size_z
+# plates: four corner numbers each. looks: metal, part (0 hull 1 floor 2 wall), front room, back room (65535 is space)
+down hull ship plates looks homes
+# solid objects: what kinds there are, and where each one stood in the ship's own space
+down item kind name size_x size_y size_z red green blue
+down stowed ship homes
+down built
+# x y z per corner, filled up with zeros to a multiple of 256; count is how many are real
+down joints ship count points
+# plates that split get other corners: plate and its four corners
+down corners ship plates
+# plates that tore off: plate, seconds, 4 corners x y z, speed x y z, spin x y z, share of the plate
+down torn ship plates
+# per room: pressure (1 is normal), oxygen share, kelvin, fire in megawatt, smoke, lit, share filled, share not crushed
+down rooms ship values
+# per object: x y z, kind (+0.5 for a strip of a burst one), turn x y z w
+down things ship values
+# per stream: x y z, direction x y z, kg per second, what (0 air 1 fuel 2 water 3 burning)
+down streams ship values
+# per spot where metal rubs: x y z, speed x y z, watt
+down sparks values
+down tell ship what room time value
+down ship ship air fuel water reactor_kelvin reactor_on engine_on pieces speed overboard
+# The game. rooms: per room people with air, people without, and 1 sealed + 2 hatch open + 4 doors obey + 8 hatch obeys.
+# bulkheads: per bulkhead square from the stern, shut, obeys.
+down controls ship orders seconds_left with_air lost people valve_shut rooms bulkheads
+# who: 0 the player, 1 the same crash without help. score is out of 100.
+down ending who people with_air lost air engine score
+# pace: game seconds per real second. limited: 1 when the PC decides the pace. cost: milliseconds per step.
+down tempo time pace limited cost touching
+
+# ---- Sword scene ("ship-sim <port> <content> slice") ----
+# "pace", "pause" and "tick" of the crash scene work here too. "packed" is a
+# list of 4-byte numbers written as base64.
+
+# Puts the car in place and the blade in position, and waits.
+# angle 0 is nose first. lying 0: the blade stands upright. 1: it lies across the road.
+# sharp 1 is a razor, 0 about as sharp as a steel bar.
+up slice_ready speed angle offset lean lying height sharp
+up slice_go
+# blade mode: time nearly stands still. A slash runs from the eye between two
+# points, given as nine numbers: eye, first point, second point.
+up slice_aim on
+up slice_slash ex ey ez ax ay az bx by bz
+
+# rough 0 is a mirror. shiny and metal: the outside, and a fresh cut, look like
+# bare metal. The last three are the colour of a fresh cut.
+down slice_stuff id name red green blue solidness rough shiny metal cut_red cut_green cut_blue
+# forget all shapes
+down slice_clear
+# both ends of its middle line, then width and thickness
+down slice_blade ends_packed sizes_packed
+# One group of boxes, clear 1 is glass. Points in box lengths, for each point its
+# row in slice_place and 2 * material + (1 if a cut face or cracked glass), then triangles as point numbers.
+down slice_shape group clear points_packed codes_packed corners_packed
+# The eight corners of every box in the world, as x y z 1.
+down slice_place rows packed
+# kind: touched divided glass cracked axle stuck still. Places are where glass fell out.
+down slice_event kind time speed pieces places_packed
+# Drops as x y z, speed x y z, size, material. Puddles as x z radius material.
+down slice_drops packed
+down slice_puddles packed
+# Crumbs of glass, twelve numbers each: three rows of turn, size and place.
+down slice_crumbs count packed
+# weight, x y z, speed of every separate piece, heaviest first
+down slice_pieces packed
+# energy the cut took so far (joule), power now (watt), and where. keeps_up: 1, or
+# less when time runs slower because the PC can't follow.
+down slice_clock time running slow_motion energy power x y z bent keeps_up

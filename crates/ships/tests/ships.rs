@@ -1,0 +1,186 @@
+use mechanics::space::{V3, ZERO};
+use ships::{Content, Kind, Start, World, START};
+
+fn content() -> Content {
+    Content::load(include_str!("../../../content/ships.txt")).unwrap()
+}
+
+fn play(start: Start, seconds: f64, orders: Option<bool>) -> World {
+    let mut w = World::new(&content(), start).unwrap();
+    while w.time() < seconds {
+        w.step();
+        if let (Some(doors), true) = (orders, w.steps % 1000 == 1) {
+            w.ships.iter_mut().for_each(|s| s.order(doors, false, true));
+        }
+    }
+    w
+}
+
+fn happened(w: &World, ship: usize, kind: Kind) -> bool {
+    w.events.iter().any(|e| e.ship == ship && e.kind == kind)
+}
+
+/// Movement of everything, also of what tore off, without what gas and engines added.
+fn movement(w: &World) -> V3 {
+    let mut sum = ZERO;
+    for s in &w.ships {
+        sum += s.built.shell.motion().1 - s.given;
+        for t in &s.built.shell.torn {
+            sum += t.speed * t.mass;
+        }
+        for t in s.things.iter().filter(|t| t.floor.is_none()) {
+            sum += t.speed * t.mass;
+        }
+    }
+    sum
+}
+
+/// A ship that is rammed in the middle at 80 m/s breaks into two big parts,
+/// although nothing in the program says where or when.
+#[test]
+fn a_hard_ram_breaks_a_ship_in_two() {
+    let w = play(START, 4.0, None);
+    assert!(happened(&w, 1, Kind::Split), "{:?}", w.ships[1].pieces);
+}
+
+/// Ships that bump at 2 m/s stay whole, keep their air and do not burn.
+#[test]
+fn a_gentle_bump_does_no_harm() {
+    let w = play(Start { speed: 2.0, other_speed: 0.0, ..START }, 5.0, None);
+    assert!(!w.cruising, "they never touched");
+    for s in &w.ships {
+        assert!(s.built.shell.torn.is_empty() && s.built.shell.cracks.is_empty() && s.air() > 0.99);
+    }
+}
+
+/// In a crash no movement appears from nowhere and none is lost.
+#[test]
+fn movement_is_kept() {
+    let w = World::new(&content(), START).unwrap();
+    let before = movement(&w);
+    let after = movement(&play(START, 3.0, None));
+    assert!((after - before).length() < 1e-4 * before.length(), "{before:?} {after:?}");
+}
+
+/// A hit in the fuel tanks starts a fire that explodes. A hit far from them does not.
+#[test]
+fn torn_fuel_tanks_explode() {
+    assert!(happened(&play(Start { aim: -0.45, ..START }, 3.0, None), 1, Kind::Blast));
+    assert!(!happened(&play(Start { aim: 0.1, ..START }, 3.0, None), 1, Kind::Blast));
+}
+
+/// Closed doors keep more of the ship's air after the same hit.
+#[test]
+fn closed_doors_save_air() {
+    let start = Start { speed: 60.0, ..START };
+    let gas = |doors| play(start, 7.0, Some(doors)).ships[1].rooms.total()[0];
+    let (open, shut) = (gas(false), gas(true));
+    assert!(shut > 1.3 * open, "open {open:.0} kg, closed {shut:.0} kg");
+}
+
+/// A tiny firecracker leaves the can whole, a bigger one splits it open.
+#[test]
+fn a_firecracker_bursts_a_can() {
+    let burst = |grams| {
+        let mut w = World::can(&content(), grams).unwrap();
+        (0..1500).for_each(|_| w.step());
+        w.ships[0].built.shell.cracks.len()
+    };
+    assert_eq!(burst(0.02), 0);
+    assert!(burst(0.2) > 50);
+}
+
+/// After a hard ram, objects have come loose and air has dragged some into
+/// space, some of them much faster than the ship. After a gentle bump only
+/// light things such as chairs come loose, and nothing leaves the ship.
+#[test]
+fn loose_things_are_sucked_out() {
+    let w = play(START, 4.0, None);
+    let s = &w.ships[1];
+    let out: Vec<f64> = s.things.iter().filter(|t| t.room == u32::MAX).map(|t| (t.speed - s.velocity()).length()).collect();
+    assert!(out.len() >= 5 && out.iter().any(|v| *v > 25.0), "{out:.0?}");
+    let w = play(Start { speed: 2.0, other_speed: 0.0, ..START }, 5.0, None);
+    assert!(w.ships.iter().all(|s| s.things.iter().all(|t| t.floor.is_some() || (t.mass < 100.0 && t.room != u32::MAX))));
+}
+
+/// On the way to the crash, everything on board travels along with its ship.
+#[test]
+fn cargo_travels_along() {
+    let mut w = World::new(&content(), START).unwrap();
+    let apart = |w: &World| -> Vec<f64> {
+        w.ships.iter().flat_map(|s| s.things.iter().map(|t| (t.at - s.built.shell.joints[t.floor.unwrap()[0] as usize].at).length())).collect()
+    };
+    let before = apart(&w);
+    while w.cruising && w.time() < 1.0 {
+        w.step();
+    }
+    assert!(w.time() > 0.5);
+    for (a, b) in before.iter().zip(apart(&w)) {
+        assert!((a - b).abs() < 0.2, "{a} became {b}");
+    }
+}
+
+/// The energy that a crash takes agrees, within a factor of two, with
+/// Minorsky's rule from real ship collisions: 47.2 MJ for every cubic metre of
+/// damaged steel, plus 32.7 MJ.
+#[test]
+fn damage_agrees_with_real_ship_collisions() {
+    for speed in [40.0, 60.0] {
+        let mut w = World::new(&content(), Start { speed, ..START }).unwrap();
+        w.ships.iter_mut().for_each(|s| s.order(false, false, false));
+        let energy = |w: &World| -> f64 {
+            w.ships.iter().map(|s| {
+                let of = |m: f64, v: V3| 0.5 * m * v.dot(v);
+                s.built.shell.energy() + s.built.shell.torn.iter().map(|t| of(t.mass, t.speed)).sum::<f64>()
+                    + s.things.iter().filter(|t| t.floor.is_none()).map(|t| of(t.mass, t.speed)).sum::<f64>()
+            }).sum()
+        };
+        let before = energy(&w);
+        while w.cruising || w.time() < w.first_hit + 2.0 {
+            w.step();
+        }
+        let damaged: f64 = w.ships.iter().map(|s| {
+            let sh = &s.built.shell;
+            let bent = |b: &u32| (sh.bars[*b as usize].rest / sh.bars[*b as usize].made - 1.0).abs() > 0.01;
+            sh.plates.iter().filter(|p| !p.alive || p.bars.iter().any(bent)).map(|p| p.size * p.thickness).sum::<f64>()
+        }).sum();
+        let (taken, rule) = ((before - energy(&w)) / 1e6, 47.2 * damaged + 32.7);
+        println!("{speed} m/s: {taken:.0} MJ, rule {rule:.0} MJ, {damaged:.0} m3");
+        assert!(taken > 0.5 * rule && taken < 2.0 * rule, "{speed} m/s: {taken:.0} MJ, the rule says {rule:.0}");
+    }
+}
+
+/// In the same crash, a player who shuts the right doors saves at least 40
+/// people who would have had no air without help.
+#[test]
+fn good_orders_save_people() {
+    use ships::rescue::{without_help, Rescue};
+    let start = Start { speed: 45.0, ..START };
+    let alone = std::thread::spawn(move || without_help(World::new(&content(), start).unwrap(), 1));
+    let mut w = World::new(&content(), start).unwrap();
+    let mut game = Rescue::new(1);
+    while game.left(&w) > 0.0 {
+        w.step();
+        game.step(&w);
+        if w.steps % 100 == 0 && !w.cruising {
+            if let Some(o) = game.advice(&w) {
+                assert!(game.order(&mut w, o));
+            }
+        }
+    }
+    let (helped, alone) = (game.outcome(&w), alone.join().unwrap());
+    assert!(helped.with_air >= alone.with_air + 40 && helped.score > alone.score, "{helped:?} {alone:?}");
+}
+
+/// Orders run out, and a room without power does not listen.
+#[test]
+fn orders_are_limited_and_need_power() {
+    use ships::rescue::{Order, Rescue};
+    let mut w = World::new(&content(), START).unwrap();
+    let mut game = Rescue::new(1);
+    let rooms: Vec<u32> = (0..w.ships[1].kinds.len() as u32).filter(|r| w.ships[1].doors_of(*r).next().is_some()).collect();
+    w.ships[1].powered[rooms[0] as usize] = false;
+    assert!(!game.order(&mut w, Order::Doors(rooms[0])));
+    let done = rooms.iter().filter(|r| game.order(&mut w, Order::Doors(**r))).count();
+    assert_eq!(done, 4);
+}

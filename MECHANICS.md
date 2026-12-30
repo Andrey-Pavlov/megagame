@@ -1,0 +1,115 @@
+# Reusable mechanics
+
+Building blocks that any game can use. Rule: nothing is deleted when a game stops using it. An automatic test fails when a mechanic in `crates/mechanics` is missing from this list.
+
+## Simulation (`crates/mechanics`)
+
+| Part | What it does | Could also be used for | Used now |
+|---|---|---|---|
+| `solid` | Weight balance and push of a material, worked out from an object's outline | shells, debris, dropped cargo | yes |
+| `flight` | Flight through air with drag and gravity, and aiming | thrown tools, missiles, falling cargo | yes |
+| `cavity` | A hole in soft material that opens and springs shut | wounds, soft armour, mud | yes |
+| `tumble_simple` | Quick tumbling from a few measured numbers | crowds of small debris | no, kept |
+| `carve` | Cuts true solid shapes with other solid shapes in real time (boolean cut), with smooth cut faces | laser holes, bullet holes, drilling, explosions, docking damage | yes |
+| `rubble` | Things built from joined solids: carry weight, get cut or chipped, break off, fall, land, break again | houses, hulls, bulkheads, asteroids | yes |
+| `balance` | Works out how weight travels through joined solids, a little per step | bridges, cranes, ship frames | yes |
+| `plan` | Reads a building from a list of simple shapes in a text file | rooms, stations, furniture | yes |
+| `bend` | Joints and bars that bend, stay bent and snap | vehicles, masts, pipes, crash barriers | yes |
+| `hull` | Builds a bendable vehicle with wheels from its outline in a text file | trucks, buses, small ships | yes |
+| `space` | Points, directions and rotations in 3D | everything | yes |
+| `cells` | Solids made of small cubes, cut 64 at a time | digging, very large or far away objects | no, kept |
+| `breakable`, `stress`, `build` | The same house physics, but for cubes | the same | only the list of materials, rest kept |
+| `datafile` | Reads content from text files and explains mistakes | parts, rooms, trucks, weapons | yes |
+| `fingerprint` | One number that shows two runs are identical | multiplayer checks, replays | yes |
+| `math` | Sine, angle and logarithm that are equal on every PC | everything | yes |
+| `pierce` | Holes, dents, slivers along the grain of wood, torn metal, cracks in glass and craters that a fast body leaves; which parts still hang together; how much of a path runs through a solid | bullets, meteorites, shrapnel, laser | yes |
+| `blast` | Pressure wave, dents in thin metal and fragment speed of an explosion, from the weight of explosive and shell | mines, engines that blow up, meteorites | yes |
+| `flame` | Fire that spreads by heat only, climbs, burns things away and feeds `haze` with smoke | ships, forests, engines, furnaces | yes |
+| `haze` | Smoke, dust, steam and heat that hang in the air, rise, drift with the wind and pass through real openings | fires, engine rooms, sand storms, gas | yes |
+| `cloth` | Cloth that hangs, swings, is pulled by moving air, gets holes, tears and burns; rests when nothing happens | curtains, clothes, flags, sails, truck covers | yes |
+| `flood` | Thin liquid that runs downhill, fills hollows, joins and leaves a film | rain, leaking trucks, flooded decks, lava | yes |
+| `skin` | The outside of a solid that has been cut, without gaps or hidden seams | everything that is drawn | yes |
+| `loose` | Loose solid objects that fall, turn, hit things, slide, pile up and come to rest | cargo, furniture, wreckage, thrown items | yes |
+| `tumble` | A round body that flies, slows, turns over and gets stuck in 3D | shells, debris, thrown tools | yes |
+| `leak` | A tank that leaks through real holes, by weight and pressure | fuel lines, air out of a hull breach, water | yes |
+| `recoil` | A kick that moves a tool, the arms and the body | any weapon, drills, fire hoses | yes |
+| `walker` | A person on foot who cannot walk through things | every game with people | yes |
+| `chance` | Chance that repeats: same seed, same numbers | everything | yes |
+| `shell` | Thin plates that bend, stay bent, crumple and split along seams, thousands at once. Each material has its own stiffness; brittle ones shatter into splinters | ship hulls, containers, cans, aircraft, car bodies | yes |
+| `stowed` | Solid objects that do not bend: stand on a floor, break loose from a knock, are dragged along and out by escaping air, bump into walls, and burst if they are sealed and the air around them is gone | cargo, furniture, machines, supply crates | yes |
+| `touch` | Two thin-walled things that press into each other, with friction | docking, trucks, wrecks | yes |
+| `deckplan` | Builds decks, walls, rooms and doors from a drawing made of letters in a text file | stations, bunkers, flats | yes |
+| `compartments` | Air, oxygen, smoke, fuel, water, fire and explosions per room; vacuum outside | submarines, tunnels, houses, engines | yes |
+| `crew` | People who need air, run through open doors to safety, faint, and are hurt by heat, blasts and crushing | every game with people in rooms | yes |
+| `network` | Cables and pipes; what lies behind a cut goes without | power grid, plumbing, truck brakes | yes |
+| `governor` | Slows game time by itself, so that the picture stays smooth on a slow PC | every demo and game | yes |
+| `lattice` | A thing made of real parts that bends as a whole and can be cut; every part that nothing holds becomes an object of its own, and cut edges are bent and torn | trucks, ship hulls, trees, furniture | yes |
+| `blade` | An unbreakable edge, from razor to dull bar: it dents first, breaks through under pressure, rubs, and cuts as far as the material lets it. Also free strokes from the player's eye | swords, axes, propellers, cables, laser cutters | yes |
+| `bump` | Pieces of a `lattice` lie on the ground and bump into each other's real parts, also inside something hollow | wrecks, cargo, debris | yes |
+| `grains` | Thousands of small hard bits that fly, bounce, slide and stop | broken glass, gravel, shells, sand | yes |
+| `spill` | Liquid outside its tank: drops that fly and run together into puddles | rain, fuel, coolant, blood | yes |
+| `axle` | Wheels on springs that roll by grip and stay upright, and tear or are cut off | trucks, landing gear, doors on hinges, propellers | yes |
+
+`crates/server/src/session.rs` holds automatic slow motion and "fewer steps when the PC is slow".
+
+## Screen (`client`)
+
+| Part | What it does | Used now |
+|---|---|---|
+| `link.gd` | Starts the simulation and talks to it | yes |
+| `menu.gd` | Start menu with one button per scene | yes |
+| `crash_house.gd` | Draws any structure made of solids, and its loose pieces | yes |
+| `crash_car.gd` | Draws any bendable vehicle | yes |
+| `solid.gdshader` | Brick, wood, concrete and tile looks without image files, and a see-through opening | yes |
+| `state.gd` | Remembers what was last reported | yes |
+| `street/smoke.gd` | Draws the air of `haze` as real clouds in the scene | yes |
+| `street/cloth.gd` | Draws the cloth of `cloth`, with holes and smooth motion | yes |
+| `street/fire.gd` | Draws the flames of `flame` as one thing, with light and flicker | yes |
+| `street/flood.gd` | Draws the liquid of `flood` from one small picture | yes |
+| `range_view.gd` | Flat 2D view | yes, "2D" button |
+| `range_3d.gd` | 3D view with a camera you can turn | yes, "3D" button |
+| `models.gd` | Low-poly shapes from simple pieces | yes |
+| `tube.gdshader` | Draws a changing cavity cheaply | yes |
+
+## Street scene (`crates/street`, `client/street`)
+
+`crates/street` puts the parts above together: a person, a car, a house. The car and the house are text files in `content/`. Damage, tanks and heat work for anything described in such a file.
+
+| Part | What it does | Used now |
+|---|---|---|
+| `solids.gd` | Draws any world of solids quickly, and swaps in damaged shapes | yes |
+| `hold.rs` | What holds what: mortar, glue and bolts, the way down to the ground, and balance | yes |
+| `fall.rs` | After a hit: solids split, joints give way, and what is not held falls | yes |
+| `person.gd` | Low-poly person with moving arms and legs | yes |
+| `effects.gd` | Dust, splinters, steam, smoke, streams, puddles | yes |
+| `lines.gd` | Debug lines of bullet paths | yes |
+| `sounds.gd` | Sounds made from noise, without sound files | yes |
+
+## Space ships (`crates/ships`, `client/ships`)
+
+`crates/ships` puts the parts together: two ships with rooms, tanks, cables and pipes, and a drink can. Ships, rooms and metals are in `content/ships.txt`; the ship is drawn there with letters.
+
+| Part | What it does | Used now |
+|---|---|---|
+| `vessel.gd`, `thin_metal.gdshader` | Draws thousands of bending plates on the graphics card, with room light, fire and an air view | yes |
+| `dust.gd`, `dust.gdshader` | Thousands of specks in a vacuum: air, drops, sparks, burning gas | yes |
+| `things.gd`, `things.gdshader`, `debris.gdshader` | Thousands of solid objects, torn plates and splinters, placed by the graphics card | yes |
+| `room_map.gd` | Map of all rooms with their state | yes |
+| `rescue.gd` | The same map with people, shut doors and orders by clicking, for the game "Save the ship" (rules in `crates/ships/src/rescue.rs`) | yes |
+
+## Sword scene (`crates/sword`, `client/sword`)
+
+`crates/sword` puts `lattice`, `blade`, `bump` and `axle` together with `spill`, `leak` and the car from `content/slicing_car.txt`. The blade and how the car bends are in `content/slicing.txt`. Real, sourced properties of every material are in `content/handbook.txt`.
+
+| Part | What it does | Used now |
+|---|---|---|
+| `sliced.gd`, `bend.gdshaderinc` | Draws anything built with `lattice`; the graphics card does the bending | yes |
+| `liquid.gd` | Draws drops and puddles | yes |
+| `sword.gd` | Draws the blade exactly where the simulation cuts | yes |
+| `glass.gdshader` | Glass with reflections and a pattern of cracks | yes |
+
+Rules that still live inside the sword scene. Move them to `crates/mechanics` as soon as a second scene needs them:
+
+- **Glass by type**: a tempered window falls into crumbs, a windscreen with foil cracks and holds. It breaks by real strength and stiffness.
+- **Coming to rest**: pieces that stay in place cost no computing time, and wake up when something hits them.
+- **Material handbook**: `content/handbook.txt`, real properties with their sources. Any scene can read the file.
