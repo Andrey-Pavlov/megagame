@@ -10,7 +10,9 @@ func _ready() -> void:
 	while not s._loaded or s._me.is_empty():
 		await get_tree().process_frame
 	await _frames(20)
-	if "--bench" in OS.get_cmdline_user_args():
+	if "--first" in OS.get_cmdline_user_args() or "--cold" in OS.get_cmdline_user_args():
+		await _first()
+	elif "--bench" in OS.get_cmdline_user_args():
 		await _bench()
 	elif "--costs" in OS.get_cmdline_user_args():
 		await _costs()
@@ -530,12 +532,52 @@ func _bench() -> void:
 	_end("bench done, %d solids damaged" % s.solids.damaged, 0)
 
 
+## The longest picture around the first shot, the first blast and the first fire.
+func _first() -> void:
+	RenderingServer.render_loop_enabled = true
+	s.quality(5)
+	await _longest("nothing", 25)
+	s.trigger(true)
+	await _longest("shot   ", 25)
+	s.trigger(false)
+	await _longest("after  ", 25)
+	s.link.send("throw")
+	await _longest("blast  ", 60)
+	s.gun(2)
+	s.trigger(true)
+	await _longest("beam   ", 60)
+	s.trigger(false)
+	s.quality(0)
+	await _longest("best   ", 12)
+	s.quality(1)
+	await _longest("second ", 12)
+	_end("first done", 0)
+
+
+func _longest(title: String, frames: int) -> void:
+	var all := []
+	for i in frames:
+		var begun := Time.get_ticks_usec()
+		await get_tree().process_frame
+		all.append((Time.get_ticks_usec() - begun) / 1000.0)
+	var worst: float = all.max()
+	all.sort()
+	print("FIRST %s usual %.0f ms, longest %.0f ms" % [title, all[frames / 2], worst])
+
+
 func _measure(title: String, frames: int, sweep: bool) -> void:
 	var all := {}
+	var gaps := []
+	var clock := 0.0
+	var world: float = s._now.time
+	var last := Time.get_ticks_usec()
 	for i in frames:
 		if sweep:
 			s.turn((-0.0022 if i % 210 < 105 else 0.0022), 0.00012)
 		await get_tree().process_frame
+		gaps.append((Time.get_ticks_usec() - last) / 1000.0)
+		clock += gaps[-1] / 1000.0
+		last = Time.get_ticks_usec()
 		var spent: Dictionary = s.spent.duplicate()
 		spent.reading = s.link.spent
 		spent.lines = s.lines.spent
@@ -550,5 +592,8 @@ func _measure(title: String, frames: int, sweep: bool) -> void:
 		var list: Array = all[k]
 		text += "   %s %.2f / %.1f" % [k, list.reduce(func(a, b): return a + b, 0.0) / frames, list.max()]
 	print(text, "   (ms, average / worst)")
+	gaps.sort()
+	print("   picture to picture: middle %.1f, 1 in 100 %.1f, longest %.1f ms, %d of %d over 25 ms; the scene ran %.1f times slower" % [
+		gaps[frames / 2], gaps[frames * 99 / 100], gaps[-1], gaps.filter(func(g): return g > 25.0).size(), frames, clock / maxf(s._now.time - world, 0.001)])
 	var info := func(k): return RenderingServer.get_rendering_info(k)
 	print("   %d things drawn, %d triangles" % [info.call(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), info.call(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])

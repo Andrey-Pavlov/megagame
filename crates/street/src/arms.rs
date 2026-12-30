@@ -41,6 +41,25 @@ pub struct Grenade {
     pub fragments: usize,
 }
 
+/// How far a blast is followed, in metres.
+const REACH: f64 = 9.0;
+/// What the fireball gives to things close by, in joules per square metre.
+const FIREBALL: f64 = 9e4;
+
+/// A pressure wave on its way outwards.
+pub(crate) struct Wave {
+    at: V3,
+    charge: f64,
+    stage: u8,
+    echo: f64,
+    breach: f64,
+    hole: Tool,
+    began: u64,
+    /// What it still has to reach, the nearest last.
+    near: Vec<(f64, SolidId)>,
+    loose: Vec<(f64, usize)>,
+}
+
 impl World {
     /// Cuts everything the beam swept over since the last time.
     pub(crate) fn burn(&mut self) {
@@ -125,12 +144,16 @@ impl World {
             let whole: Tool = mine.iter().map(|(n, l)| (*n, l + n.dot(at))).collect();
             let severed = self.scene.sever(id, &whole);
             let mut pieces = self.scene.pieces(id).to_vec();
-            if pierce::cut(&mut pieces, &mine, pierce::DUST).is_none() {
+            let mut core = vec![];
+            if pierce::cut_out(&mut pieces, &mine, pierce::DUST, &mut core).is_none() {
                 if severed {
                     self.blows.push(Blow { solid: id, at: ZERO, push: ZERO, shatter: false });
                 }
                 continue;
             }
+            let far = v3(1e9, 1e9, 1e9);
+            let (l, h) = core.iter().fold((far, -far), |(l, h), c| (l.min(c.low), h.max(c.high)));
+            pierce::fuse(&mut pieces, l, h, 3e-4);
             self.scene.reshape(id, pieces);
             self.touch_up(id);
             let shatter = self.scene.stuff_of(id).shatters;
@@ -234,9 +257,8 @@ impl World {
         let (charge, shell) = (self.grenade.charge, self.grenade.shell);
         let at = v3(at.x, at.y.max(0.03), at.z);
         self.events.push(Event { what: Happening::Blast, at, way: v3(0.0, 1.0, 0.0), size: charge * 1e3, stuff: self.soil, solid: None });
-        self.pressure(at, charge);
+        self.waves.push(Wave { at, charge, stage: 0, echo: 1.0, breach: 0.0, hole: vec![], began: self.time, near: vec![], loose: vec![] });
         self.blast_smoke(at, charge);
-        self.blow_fire_out();
         // It shoves the thrower as well.
         let from = self.player.body.feet + v3(0.0, 1.0, 0.0) - at;
         let push = blast::shove(charge, from.length()) * 0.6 / 85.0;
@@ -262,39 +284,101 @@ impl World {
         }
     }
 
-    /// Things that the pressure wave reaches now. A few at a time.
+    /// Things that the pressure waves reach now. A few at a time.
     pub(crate) fn follow_waves(&mut self) {
-        const MOST: usize = 14;
-        for _ in 0..MOST {
-            if self.waves.last().map_or(true, |w| w.0 > self.time) {
-                break;
+        // Joules and boxes are looked at in this order, so it always goes the same.
+        const MOST: usize = 9;
+        const LOOKS: usize = 220;
+        let mut left = LOOKS;
+        for mut w in std::mem::take(&mut self.waves) {
+            // First the big things, each in a millisecond of its own.
+            w.stage = (w.stage + 1).min(7);
+            match w.stage {
+                1 => self.pressure(&mut w),
+                2..=4 => {
+                    self.gather(&mut w);
+                    self.learn_fuel(w.at, FIREBALL);
+                }
+                5 => {
+                    // The fireball is short: it lights petrol, and singes what is thin.
+                    self.scorch(w.at, FIREBALL);
+                    self.light_petrol(w.at, 1.6);
+                    self.blow_fire_out();
+                }
+                6 => self.blow_cloth(w.at, w.charge, w.echo),
+                _ => {}
             }
-            let Some((_, blow)) = self.waves.pop() else { break };
-            self.blows.push(blow);
+            if w.stage <= 6 {
+                w.began = self.time;
+                self.waves.push(w);
+                continue;
+            }
+            let mut hits = 0;
+            while hits < MOST && left > 0 {
+                match w.near.last() {
+                    Some((far, _)) if self.time >= w.began + (far / 0.40) as u64 * TICK => {}
+                    _ => break,
+                }
+                let Some((_, id)) = w.near.pop() else { break };
+                left -= 1;
+                hits += self.press_on(&w, id) as usize;
+            }
+            for _ in 0..MOST {
+                if w.loose.last().map_or(true, |(far, _)| self.time < w.began + (far / 0.40) as u64 * TICK) {
+                    break;
+                }
+                let Some((_, body)) = w.loose.pop() else { break };
+                self.push_body(&w, body);
+            }
+            if !w.near.is_empty() || !w.loose.is_empty() {
+                self.waves.push(w);
+            }
         }
     }
 
     /// The pressure wave: tears out brick close by, breaks joints and panes, and
     /// throws loose things. What stands behind something else gets less.
-    fn pressure(&mut self, at: V3, charge: f64) {
-        const REACH: f64 = 9.0;
-        let mut near = vec![];
-        let e = v3(REACH, REACH, REACH);
-        self.scene.in_box(at - e, at + e, &mut near);
-        near.sort();
+    fn pressure(&mut self, w: &mut Wave) {
+        let (at, charge) = (w.at, w.charge);
         let breach = blast::breach(charge);
         // Walls, floor and ceiling throw the pressure back into the room. In the
         // open only the ground does, and that is in the numbers already.
         let sides = [v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0), v3(0.0, 1.0, 0.0)];
         let closed = sides.iter().filter(|w| self.scene.look(at + v3(0.0, 1.0, 0.0), **w, 5.0).is_some()).count();
         let echo = 1.0 + 0.35 * closed.saturating_sub(1) as f64;
-        // The fireball is short: it lights petrol, and singes what is thin.
-        self.scorch(at, 9e4);
-        self.light_petrol(at, 1.6);
-        self.blow_cloth(at, charge, echo);
-        let hole = ball(at, breach);
+        let mut loose: Vec<(f64, usize)> = self.loose.bodies.iter().enumerate().filter(|(_, b)| b.alive)
+            .map(|(i, b)| ((b.at - at).length(), i)).filter(|b| b.0 < REACH).collect();
+        loose.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)));
+        (w.echo, w.breach, w.hole, w.loose) = (echo, breach, ball(at, breach), loose);
+    }
+
+    /// Finds what the wave will reach, a third of the neighbourhood at a time.
+    fn gather(&self, w: &mut Wave) {
+        let part = (w.stage - 2) as f64;
+        let (low, high) = (w.at - v3(REACH, REACH, REACH), w.at + v3(REACH, REACH, REACH));
+        let (a, b) = (low.x + part * REACH * 2.0 / 3.0, low.x + (part + 1.0) * REACH * 2.0 / 3.0);
+        let mut near = vec![];
+        self.scene.in_box(v3(a, low.y, low.z), v3(b, high.y, high.z), &mut near);
         for i in near {
-            let id = SolidId(i as usize);
+            let s = &self.scene.solids[i as usize];
+            // What lies in two parts counts for the first.
+            if s.low.x >= a || part == 0.0 {
+                w.near.push(((w.at.max(s.low).min(s.high) - w.at).length(), SolidId(i as usize)));
+            }
+        }
+        if w.stage == 4 {
+            // Nearest last: the wave takes them from the end.
+            w.near.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)));
+        }
+    }
+
+    /// The wave gets to one solid. True: that had to do something.
+    fn press_on(&mut self, w: &Wave, id: SolidId) -> bool {
+        let Wave { at, charge, echo, breach, ref hole, .. } = *w;
+        {
+            if self.scene.solids[id.0].gone || self.scene.solids[id.0].body.is_some() {
+                return false;
+            }
             let s = &self.scene.solids[id.0];
             let (low, high, o) = (s.low, s.high, s.at);
             let close = at.max(low).min(high);
@@ -315,7 +399,7 @@ impl World {
             let least = if pane { 0.5 * mass } else { (0.6 * holds * mass * give).sqrt().max(0.25 * mass) };
             let torn = far < breach && brittle && !pane;
             if push < least && !torn {
-                continue;
+                return false;
             }
             // In the shadow of something else it is much weaker.
             let to = close - at;
@@ -325,7 +409,7 @@ impl World {
                 }
             }
             if push < least {
-                continue;
+                return false;
             }
             if torn {
                 let mut pieces = self.scene.pieces(id).to_vec();
@@ -339,23 +423,26 @@ impl World {
                 }
             }
             let shatter = pane && push / mass.max(0.01) > 0.5;
-            // The wave needs time to get there.
-            let comes = self.time + (far / 0.40) as u64 * TICK;
-            self.waves.push((comes, Blow { solid: id, at: close - o, push: way * push, shatter }));
+            self.blows.push(Blow { solid: id, at: close - o, push: way * push, shatter });
         }
-        self.waves.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.solid.cmp(&a.1.solid)));
-        for i in 0..self.loose.bodies.len() {
+        true
+    }
+
+    /// The wave gets to something loose and throws it.
+    fn push_body(&mut self, w: &Wave, i: usize) {
+        let Wave { at, charge, echo, .. } = *w;
+        {
             let b = &self.loose.bodies[i];
             let far = (b.at - at).length();
-            if !b.alive || far > REACH || b.parts.len() > 64 {
-                continue;
+            if !b.alive || b.parts.len() > 64 {
+                return;
             }
             let way = (b.at - at).unit();
             let blocked = self.scene.look(at + way * 0.02, way, (far - b.reach).max(0.0)).is_some();
             let push = echo * blast::shove(charge, (far - b.reach).max(0.05)) * PI * 0.4 * b.reach * b.reach * if blocked { 0.15 } else { 1.0 };
             let push = push.min(b.mass * 26.0);
             if push / b.mass < 0.1 {
-                continue;
+                return;
             }
             let lift = v3(0.0, 0.25 * push, 0.0);
             // Slightly off its middle, because nothing is hit evenly.

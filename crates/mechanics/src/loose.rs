@@ -2,7 +2,7 @@
 //! rest. Made for many small ones among a lot of scenery that stands still.
 //! What stands still, and the shapes, come from the game through `Place`.
 
-use crate::{pierce::{entry, Piece}, space::{Turn, M3, V3, ZERO}};
+use crate::{gang::in_order, pierce::{entry, Piece}, space::{Turn, M3, V3, ZERO}};
 
 pub trait Place {
     /// Everything that stands still near this box.
@@ -78,7 +78,7 @@ pub struct Body {
     /// Scenery it could touch as long as it stays in this box.
     near: Vec<u32>,
     around: (V3, V3),
-    seen: u64,
+    seen: bool,
 }
 
 /// Something landed: how fast it hit.
@@ -93,7 +93,8 @@ pub struct Thud {
 pub struct Loose {
     pub bodies: Vec<Body>,
     pub thuds: Vec<Thud>,
-    changes: u64,
+    /// Boxes where the scenery changed since the last step.
+    fresh: Vec<(V3, V3)>,
 }
 
 struct Contact {
@@ -147,6 +148,13 @@ fn spread(mut from: Vec<V3>, most: usize) -> Vec<V3> {
         out.push(p);
     }
     out
+}
+
+/// What one body found around it.
+struct Touch {
+    around: Option<(V3, V3, Vec<u32>)>,
+    clear: Vec<V3>,
+    contacts: Vec<Contact>,
 }
 
 /// Which bodies are near a place, so that nobody has to look at all of them.
@@ -237,7 +245,7 @@ impl Body {
             speed: ZERO, spin: ZERO, asleep: false, alive: true, keep: false, reach,
             low: w.middle - r, high: w.middle + r,
             light: w.turning.unwrap_or(M3::ONE).undo(), feelers, still: 0.0,
-            near: vec![], around: (ZERO, ZERO), seen: 0,
+            near: vec![], around: (ZERO, ZERO), seen: false,
         }
     }
 
@@ -329,9 +337,9 @@ impl Loose {
         }
     }
 
-    /// Call when something was added to what stands still.
-    pub fn scenery_changed(&mut self) {
-        self.changes += 1;
+    /// Call when something was added to what stands still, or went away there.
+    pub fn scenery_changed(&mut self, low: V3, high: V3) {
+        self.fresh.push((low, high));
     }
 
     /// Living bodies whose box touches this one.
@@ -346,7 +354,7 @@ impl Loose {
         self.bodies.iter().filter(|b| b.alive && !b.asleep).count()
     }
 
-    pub fn step(&mut self, place: &impl Place, gravity: f64, dt: f64) {
+    pub fn step(&mut self, place: &(impl Place + Sync), gravity: f64, dt: f64) {
         self.thuds.clear();
         let awake: Vec<usize> = (0..self.bodies.len()).filter(|&i| self.bodies[i].alive && !self.bodies[i].asleep).collect();
         for &i in &awake {
@@ -367,8 +375,24 @@ impl Loose {
         }
         let mut contacts: Vec<Contact> = vec![];
         let map = Map::of(&self.bodies);
-        for &i in &awake {
-            self.touch(i, place, &map, &mut contacts);
+        // Where the scenery is new, what stood near has to be looked up again.
+        for (l, h) in std::mem::take(&mut self.fresh) {
+            for &i in &awake {
+                let b = &mut self.bodies[i];
+                b.seen &= apart(l, h, b.around.0, b.around.1);
+            }
+        }
+        let me = &*self;
+        let found = in_order(&awake, 12, |&i| me.touch(i, place, &map));
+        for (&i, t) in awake.iter().zip(found) {
+            let b = &mut self.bodies[i];
+            if let Some((low, high, near)) = t.around {
+                (b.around, b.near, b.seen) = ((low, high), near, true);
+            }
+            for (f, c) in b.feelers.iter_mut().zip(t.clear) {
+                f.clear = c;
+            }
+            contacts.extend(t.contacts);
         }
         for c in &contacts {
             if let Some(b) = c.b {
@@ -434,29 +458,29 @@ impl Loose {
         }
     }
 
-    fn touch(&mut self, i: usize, place: &impl Place, map: &Map, out: &mut Vec<Contact>) {
-        let fresh = self.changes + 1;
+    /// What this body touches. Only looks, so many bodies can do it at once.
+    fn touch(&self, i: usize, place: &(impl Place + Sync), map: &Map) -> Touch {
         let me = &self.bodies[i];
+        let mut out: Vec<Contact> = vec![];
+        let mut around = None;
         let slack = me.speed.length() * 0.01 + 0.002;
         let e = crate::space::v3(slack, slack, slack);
         let (low, high) = (me.low - e, me.high + e);
         let inside = |a: V3, b: V3| low.x >= a.x && low.y >= a.y && low.z >= a.z && high.x <= b.x && high.y <= b.y && high.z <= b.z;
-        if me.seen != fresh || !inside(me.around.0, me.around.1) {
-            let me = &mut self.bodies[i];
+        if !me.seen || !inside(me.around.0, me.around.1) {
             let more = 0.03 + me.speed.length() * 0.012;
             let e = crate::space::v3(more, more, more);
-            me.around = (low - e, high + e);
-            me.seen = fresh;
-            me.near.clear();
-            place.standing(me.around.0, me.around.1, &mut me.near);
+            let mut near = vec![];
+            place.standing(low - e, high + e, &mut near);
+            around = Some((low - e, high + e, near));
         }
-        let me = &self.bodies[i];
+        let near = around.as_ref().map_or(&me.near, |a| &a.2);
         let others: Vec<usize> = map.around(low, high).into_iter().filter(|&j| {
             let o = &self.bodies[j];
             j != i && o.mass.max(me.mass) > LIGHT && !apart(low, high, o.low, o.high)
         }).collect();
         let mut clear = vec![];
-        let (begun, mut whose) = (out.len(), vec![]);
+        let mut whose = vec![];
         let mut few = vec![];
         let mut some = vec![];
         for f in &me.feelers {
@@ -466,12 +490,12 @@ impl Loose {
             let mut best: Option<(V3, f64, Option<usize>)> = (to.y < 0.0).then_some((V3::axis(1), -to.y, None));
             let (l, h) = (from.min(to), from.max(to));
             // Many things around: look only at the few close to this feeler.
-            let list = if me.near.len() > 160 {
+            let list = if near.len() > 160 {
                 few.clear();
                 place.standing(l, h, &mut few);
                 &few
             } else {
-                &me.near
+                near
             };
             for &p in list {
                 let (bl, bh) = place.around(p);
@@ -523,8 +547,8 @@ impl Loose {
         if me.mass > HEAVY && whose.len() > 2 {
             // What stands in the way of its main support only counts once it is
             // more than a crumbling edge.
-            let main = out[begun..].iter().fold(ZERO, |s, c| s + c.normal).unit();
-            let mut k = begun;
+            let main = out.iter().fold(ZERO, |s, c| s + c.normal).unit();
+            let mut k = 0;
             for n in whose {
                 if out[k].deep < EDGE && out[k].normal.dot(main) < 0.85 {
                     out.remove(k);
@@ -534,9 +558,7 @@ impl Loose {
                 }
             }
         }
-        for (f, c) in self.bodies[i].feelers.iter_mut().zip(clear) {
-            f.clear = c;
-        }
+        Touch { around, clear, contacts: out }
     }
 }
 

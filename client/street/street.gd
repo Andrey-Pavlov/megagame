@@ -1,6 +1,7 @@
 extends Node3D
 ## The street scene: sends what the player does, draws what the simulation says.
 
+const Warm := preload("res://street/warm.gd")
 const Models := preload("res://models.gd")
 const Person := preload("res://street/person.gd")
 const Effects := preload("res://street/effects.gd")
@@ -54,10 +55,16 @@ var _online := false
 var spent := {}
 var _film := false
 var _loaded := false
+var _preparing := false
+## The best picture this PC could keep up with. Tried again only once.
+var _ceiling := 0
 var _script := {}          # filled by the self test and the film
 var _place := 12
 var _quality := 0
 var _mean := 0.016
+## Seconds between two states of the simulation, and since the last one.
+var _gap := 0.017
+var _state_age := 0.0
 var _since := 0.0
 var _patience := 10.0
 var _went_up := false
@@ -81,7 +88,9 @@ func _ready() -> void:
 	for n in [person, effects, lines, sounds, smoke, flood, cloth, fire]:
 		add_child(n)
 	lines.show_lines(false)
-	link.most_time = 5.0
+	link.most_time = 2.5
+	link.beat = 0.0 if _film else 0.006
+	link.unpack = {mesh = func(w: PackedStringArray) -> Dictionary: return solids.unpack(w, 2), air = smoke.unpack}
 	link.line_received.connect(_on_line)
 	link.connected.connect(func(): _online = true)
 	link.failed.connect(func(why: String): hud.problem = why)
@@ -92,7 +101,7 @@ func _ready() -> void:
 
 
 func _automated() -> bool:
-	return _film or "--selftest" in OS.get_cmdline_user_args() or "--stills" in OS.get_cmdline_user_args() or "--costs" in OS.get_cmdline_user_args() or "--bench" in OS.get_cmdline_user_args()
+	return _film or "--selftest" in OS.get_cmdline_user_args() or "--stills" in OS.get_cmdline_user_args() or "--costs" in OS.get_cmdline_user_args() or "--bench" in OS.get_cmdline_user_args() or "--first" in OS.get_cmdline_user_args() or "--cold" in OS.get_cmdline_user_args()
 
 
 # ---- the surroundings ----
@@ -212,10 +221,9 @@ func _slab(at: Vector3, size: Vector3, colour: Color) -> void:
 # ---- from the simulation ----
 
 func _on_line(w: PackedStringArray) -> void:
-	if solids.receive(w):
-		if w[0] == "ready" and not _loaded:
-			_loaded = true
-			effects.warm_up()
+	if solids.receive(w, link.unpacked):
+		if w[0] == "ready" and not _loaded and not _preparing:
+			_prepare()
 		return
 	var at := func(i: int) -> Vector3: return solids.vec(w, i)
 	match w[0]:
@@ -239,6 +247,7 @@ func _on_line(w: PackedStringArray) -> void:
 			_now = {time = float(w[1]), slower = float(w[2]), flying = w[3] == "1", running = w[4] == "1",
 				heat = float(w[5]), steam = float(w[6]), smoke = float(w[7])}
 			effects.slower = _now.slower
+			_new_state()
 			fire.slower = _now.slower
 			smoke.slower = _now.slower
 			effects.engine(_now.steam, _now.smoke)
@@ -249,7 +258,7 @@ func _on_line(w: PackedStringArray) -> void:
 		"airbox":
 			smoke.space(w)
 			fire.air(smoke._paint)
-		"air": smoke.fill(w)
+		"air": smoke.fill(w, link.unpacked)
 		"cloth": cloth.add(w, solids.stuffs[int(w[7])].colour)
 		"drape": cloth.move(w)
 		"tear": cloth.tear(w)
@@ -349,6 +358,22 @@ func _on_spot(w: PackedStringArray, at: Vector3, way: Vector3) -> void:
 			sounds.landed(size, _camera.global_position.distance_to(at), _now.slower)
 
 
+## Everything that takes long is done once, before the player can see it.
+func _prepare() -> void:
+	_preparing = true
+	if not _automated() or "--selftest" in OS.get_cmdline_user_args() or "--first" in OS.get_cmdline_user_args():
+		var warm := Warm.new()
+		warm.s = self
+		add_child(warm)
+		var best: int = await warm.run()
+		warm.queue_free()
+		_ceiling = 0
+		quality(best if not _automated() else 0)
+	_mean = 0.016
+	_since = 0.0
+	_loaded = true
+
+
 # ---- from the player ----
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -419,12 +444,14 @@ func _keep_up(delta: float) -> void:
 	_since += delta
 	if _mean > 1.0 / 50.0:
 		if _since > 1.2 and _quality < LEVELS.size() - 1:
-			# It was better a moment ago and that was too much: wait longer next time.
-			_patience = minf(_patience * 2.0, 120.0) if _went_up else _patience
+			# It was better a moment ago and that was too much: every change costs a
+			# short stutter, so that level is not tried again.
+			if _went_up:
+				_ceiling = _quality + 1
 			_went_up = false
 			_since = 0.0
 			quality(_quality + (2 if _mean > 1.0 / 28.0 and _quality < LEVELS.size() - 2 else 1))
-	elif _mean < 1.0 / 57.0 and _since > _patience and _quality > 0:
+	elif _mean < 1.0 / 57.0 and _since > _patience and _quality > _ceiling:
 		_went_up = true
 		_since = 0.0
 		quality(_quality - 1)
@@ -523,15 +550,15 @@ func _process(delta: float) -> void:
 	_send_controls()
 	var begun := Time.get_ticks_usec()
 	solids.refresh()
-	solids.glide(delta)
+	var near := _nearer(delta)
+	solids.glide(near)
 	spent.shapes = (Time.get_ticks_usec() - begun) / 1000.0
 	begun = Time.get_ticks_usec()
 	if _me.is_empty():
 		return
 	if _shown.is_empty() or _shown.feet.distance_to(_me.feet) > 3.0:
 		_shown = _me.duplicate()
-	var near := 1.0 - exp(-30.0 * delta)
-	for k in ["feet", "camera", "shoulder", "barrel", "muzzle"]:
+	for k in ["feet", "camera", "shoulder", "barrel", "muzzle", "kick"]:
 		_shown[k] = _shown[k].lerp(_me[k], near)
 	person.pose(_shown.feet, _me.low, _me.speed, _shown.shoulder, _shown.barrel.normalized(), _shown.muzzle, delta / _now.slower)
 	spent.person = (Time.get_ticks_usec() - begun) / 1000.0
@@ -540,7 +567,7 @@ func _process(delta: float) -> void:
 	for id in _bullets:
 		var b: Dictionary = _bullets[id]
 		if b.fate != "gone":
-			b.node.position = b.node.position.lerp(b.at, 1.0 - exp(-45.0 * delta))
+			b.node.position = b.node.position.lerp(b.at, near)
 	if not _script.has("eye"):
 		_place_camera(delta)
 	else:
@@ -553,6 +580,20 @@ func _process(delta: float) -> void:
 	lines.eye = _camera.global_position
 	_write()
 	spent.rest = (Time.get_ticks_usec() - begun) / 1000.0
+
+
+## Which part of the way to the latest state to go in this picture. Everything
+## then arrives just when the next state comes, at an even speed. So a state that
+## is a little early or late does not show.
+func _nearer(delta: float) -> float:
+	var left := maxf(_gap - _state_age, 0.0)
+	_state_age += delta
+	return 1.0 if delta >= left * 0.8 else delta / left
+
+
+func _new_state() -> void:
+	_gap = lerpf(_gap, clampf(_state_age, 0.008, 0.1), 0.15)
+	_state_age = 0.0
 
 
 func _place_camera(delta: float) -> void:
@@ -576,7 +617,7 @@ func _place_camera(delta: float) -> void:
 		# The further the nearest thing, the finer the depth of everything else.
 		_camera.near = 0.08 if _shown.feet.z < 20.0 else 0.4
 		_camera.position = _shown.camera
-		_camera.rotation = Vector3(_pitch + _me.kick.x, _yaw - _me.kick.y, 0)
+		_camera.rotation = Vector3(_pitch + _shown.kick.x, _yaw - _shown.kick.y, 0)
 	var zoom := 65.0
 	if _script.get("stance", [0, 0, 0])[2] or (not _automated() and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)):
 		zoom = 65.0 if riding else (38.0 if _shown.feet.z < 50.0 else 16.0)

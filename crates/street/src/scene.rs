@@ -1,6 +1,6 @@
 //! Everything solid in the street, in lists, and a grid to find it quickly.
 
-use std::{cell::RefCell, collections::HashMap};
+use std::{collections::HashMap, sync::Mutex};
 use mechanics::{datafile::read, flame::Fuel, leak::Tank, loose::{Place, Weight}, pierce::Piece, space::{v3, V3, ZERO}};
 
 macro_rules! ids {
@@ -182,8 +182,8 @@ pub struct Scene {
     grid: Grid,
     /// How two whole forms touch at a certain distance: surface and middle.
     /// Which solids a search has seen, by the number of that search.
-    pub(crate) marks: RefCell<(u32, Vec<u32>)>,
-    pub(crate) met: RefCell<HashMap<(usize, usize, [i64; 3]), (f64, V3)>>,
+    pub(crate) marks: Mutex<(u32, Vec<u32>)>,
+    pub(crate) met: Mutex<HashMap<(usize, usize, [i64; 3]), (f64, V3)>>,
 }
 
 impl Scene {

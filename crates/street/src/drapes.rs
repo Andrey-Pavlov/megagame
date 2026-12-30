@@ -81,7 +81,7 @@ pub(crate) fn read_drapes(house: &str, scene: &Scene) -> Result<Vec<Drape>, Stri
 impl World {
     pub(crate) fn move_cloth(&mut self, dt: f64) {
         let mut all = std::mem::take(&mut self.drapes);
-        let look = self.time % 200_000 == 0;
+        let look = (self.time + crate::world::CLOTH_LATER) % 200_000 == 0;
         for d in &mut all {
             let mut free = vec![];
             for (k, p) in d.pins.iter().enumerate() {

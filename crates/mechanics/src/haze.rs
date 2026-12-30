@@ -61,12 +61,23 @@ pub struct Haze {
     /// Boxes from and up to which something happens. Empty when all is calm.
     pub busy: Option<([usize; 3], [usize; 3])>,
     spare: Vec<f32>,
-    spares: [Vec<f32>; KINDS],
     /// Which kinds are in the air at all.
     any: [bool; KINDS],
     /// Kinds that are left out. Heat and used-up oxygen always count.
     pub without: [bool; KINDS],
     gusts: Vec<Gust>,
+    /// The step that is being done in slices.
+    under_way: Option<Step>,
+}
+
+/// How far a step has come. All its slices work on the same boxes.
+#[derive(Clone, Copy)]
+struct Step {
+    a: [usize; 3],
+    b: [usize; 3],
+    dt: f32,
+    quick: f32,
+    at: usize,
 }
 
 impl Haze {
@@ -78,7 +89,7 @@ impl Haze {
             open: [many(1.0), many(1.0), many(1.0)],
             flow: [many(wind[0] as f32), many(0.0), many(wind[1] as f32)],
             carried: std::array::from_fn(|_| many(0.0)),
-            press: many(0.0), wind: [wind[0] as f32, wind[1] as f32], busy: None, spare: many(0.0), spares: Default::default(), any: [false; KINDS], without: [false; KINDS], gusts: vec![],
+            press: many(0.0), wind: [wind[0] as f32, wind[1] as f32], busy: None, spare: many(0.0), any: [false; KINDS], without: [false; KINDS], gusts: vec![], under_way: None,
         }
     }
 
@@ -180,9 +191,16 @@ impl Haze {
 
     /// Makes as much air flow into every box as out of it.
     fn even_out(&mut self, (a, b): ([usize; 3], [usize; 3]), eager: f32) {
+        for round in 0..ROUNDS * 2 {
+            self.even_round((a, b), eager, round);
+        }
+        self.close_walls(a, b);
+    }
+
+    fn even_round(&mut self, (a, b): ([usize; 3], [usize; 3]), eager: f32, round: usize) {
         let s = self.stride();
         let nx = self.size[0];
-        for round in 0..ROUNDS * 2 {
+        {
             // Every other box, so the order does not matter.
             for y in a[1]..b[1] {
                 for z in a[2]..b[2] {
@@ -213,6 +231,11 @@ impl Haze {
                 }
             }
         }
+    }
+
+    /// Nothing flows through what is closed.
+    fn close_walls(&mut self, a: [usize; 3], b: [usize; 3]) {
+        let nx = self.size[0];
         for axis in 0..3 {
             for y in a[1]..b[1] {
                 for z in a[2]..b[2] {
@@ -227,11 +250,76 @@ impl Haze {
         }
     }
 
+    /// One step in one go.
     pub fn step(&mut self, dt: f64) {
-        let Some((a, b)) = self.busy else { return };
-        let (dt, h) = (dt as f32, self.cell as f32);
+        self.begin(dt);
+        while self.slice() {}
+    }
+
+    /// Starts a step that is then done in slices, so that no moment has to do
+    /// all the work. What is added in between counts right away.
+    pub fn begin(&mut self, dt: f64) {
+        while self.slice() {}
+        self.under_way = self.busy.map(|(a, b)| Step { a, b, dt: dt as f32, quick: 0.0, at: 0 });
+    }
+
+    /// Slices of the step that are left, about.
+    pub fn slices(&self) -> usize {
+        self.under_way.map_or(0, |s| (ROUNDS + 5 + self.parts(&s) * KINDS + 1).saturating_sub(s.at))
+    }
+
+    /// So many rounds are needed for the quickest air.
+    fn parts(&self, s: &Step) -> usize {
+        (s.quick * s.dt / self.cell as f32 / 0.3).ceil().clamp(1.0, 5.0) as usize
+    }
+
+    /// Does the next slice. False: the step is finished.
+    pub fn slice(&mut self) -> bool {
+        const EVEN: usize = 1;
+        const SPEED: usize = EVEN + ROUNDS + 1;
+        const CARRY: usize = SPEED + 3;
+        let Some(mut now) = self.under_way else { return false };
+        let (a, b, dt, h) = (now.a, now.b, now.dt, self.cell as f32);
+        let parts = self.parts(&now);
+        match now.at {
+            0 => {
+                self.lift(a, b, dt);
+                self.blow_out(dt);
+            }
+            n if n < EVEN + ROUNDS => {
+                for half in 0..2 {
+                    self.even_round((a, b), 1.5, (n - EVEN) * 2 + half);
+                }
+            }
+            n if n < SPEED => self.close_walls(a, b),
+            // The moving air takes its own speed along, and rubs a little.
+            n if n < CARRY => now.quick = now.quick.max(self.carry_speed(n - SPEED, a, b, dt, h)),
+            // Then all it carries, exactly as much out of one box as into the next.
+            n if n < CARRY + parts * KINDS => {
+                // Kinds that are not there cost nothing, so they are skipped at once.
+                let mut n = n - CARRY;
+                while n < parts * KINDS && !self.any[n % KINDS] {
+                    n += 1;
+                }
+                if n < parts * KINDS {
+                    self.carry(n % KINDS, a, b, dt / parts as f32, h);
+                }
+                now.at = CARRY + n;
+            }
+            _ => {
+                self.under_way = None;
+                self.look_around();
+                return false;
+            }
+        }
+        now.at += 1;
+        self.under_way = Some(now);
+        true
+    }
+
+    /// Warm air rises, air full of dust sinks.
+    fn lift(&mut self, a: [usize; 3], b: [usize; 3], dt: f32) {
         let (s, nx) = (self.stride(), self.size[0]);
-        // Warm air rises, air full of dust sinks.
         for y in a[1]..b[1].min(self.size[1] - 2) {
             for z in a[2]..b[2] {
                 let row = (y * self.size[2] + z) * nx;
@@ -245,23 +333,13 @@ impl Haze {
                 }
             }
         }
-        self.blow_out(dt);
-        self.even_out((a, b), 1.5);
-        // The moving air takes its own speed along, and rubs a little.
-        let quick = self.carry_speed(a, b, dt, h);
-        // Then all it carries, exactly as much out of one box as into the next.
-        let parts = (quick * dt / h / 0.3).ceil().clamp(1.0, 5.0);
-        for _ in 0..parts as usize {
-            self.carry(a, b, dt / parts, h);
-        }
-        self.look_around(a, b);
     }
 
-    fn carry_speed(&mut self, a: [usize; 3], b: [usize; 3], dt: f32, h: f32) -> f32 {
+    fn carry_speed(&mut self, axis: usize, a: [usize; 3], b: [usize; 3], dt: f32, h: f32) -> f32 {
         let (s, nx) = (self.stride(), self.size[0]);
         let mut quick = 0.0f32;
         let rub = 1.0 - 0.15 * dt;
-        for axis in 0..3 {
+        {
             let mut old = std::mem::take(&mut self.spare);
             old.copy_from_slice(&self.flow[axis]);
             for y in a[1].max(1)..b[1] {
@@ -289,30 +367,11 @@ impl Haze {
         quick
     }
 
-    fn carry(&mut self, a: [usize; 3], b: [usize; 3], dt: f32, h: f32) {
-        let mut spares = std::mem::take(&mut self.spares);
-        let kinds: Vec<usize> = (0..KINDS).filter(|&k| self.any[k]).collect();
-        let me = &*self;
-        let mut work: Vec<(usize, &mut Vec<f32>)> = spares.iter_mut().enumerate().filter(|(k, _)| kinds.contains(k)).collect();
-        // Every kind moves by itself, so they can be done at the same time, and
-        // the result is the same as one after the other.
-        if (0..3).map(|k| b[k] - a[k]).product::<usize>() > 6000 && work.len() > 1 {
-            std::thread::scope(|s| {
-                let mine = work.pop();
-                for (k, new) in work {
-                    s.spawn(move || me.carry_one(k, new, a, b, dt, h));
-                }
-                if let Some((k, new)) = mine {
-                    me.carry_one(k, new, a, b, dt, h);
-                }
-            });
-        } else {
-            work.into_iter().for_each(|(k, new)| me.carry_one(k, new, a, b, dt, h));
-        }
-        for k in kinds {
-            std::mem::swap(&mut self.carried[k], &mut spares[k]);
-        }
-        self.spares = spares;
+    fn carry(&mut self, kind: usize, a: [usize; 3], b: [usize; 3], dt: f32, h: f32) {
+        let mut spare = std::mem::take(&mut self.spare);
+        self.carry_one(kind, &mut spare, a, b, dt, h);
+        std::mem::swap(&mut self.carried[kind], &mut spare);
+        self.spare = spare;
     }
 
     fn carry_one(&self, kind: usize, new: &mut Vec<f32>, a: [usize; 3], b: [usize; 3], dt: f32, h: f32) {
@@ -423,7 +482,9 @@ impl Haze {
     }
 
     /// Where is something going on? At the edge of space it has blown away.
-    fn look_around(&mut self, a: [usize; 3], b: [usize; 3]) {
+    fn look_around(&mut self) {
+        // Things may have been added elsewhere since this step began.
+        let Some((a, b)) = self.busy else { return };
         let nx = self.size[0];
         let (mut low, mut high) = ([usize::MAX; 3], [0; 3]);
         let mut any = [false; KINDS];
@@ -501,6 +562,29 @@ mod tests {
         }
         h.settle();
         h
+    }
+
+    /// Air that is worked out in small slices, spread over many moments, moves
+    /// exactly like air that is worked out all at once.
+    #[test]
+    fn slices_give_the_same_air() {
+        let (mut a, mut b) = (room(true), room(true));
+        for _ in 0..40 {
+            for h in [&mut a, &mut b] {
+                h.add([2.5, 0.5, 2.5], 0, 1e-4);
+                h.add([2.5, 0.5, 2.5], 3, 5e3);
+            }
+            a.step(0.05);
+            b.begin(0.05);
+            assert!(b.slices() > 5);
+            let mut count = 0;
+            while b.slice() {
+                count += 1;
+            }
+            // No slice may hide a whole step.
+            assert!(count > 10);
+        }
+        assert!(a.carried == b.carried);
     }
 
     /// Smoke in a closed room stays there: after two minutes it has spread through

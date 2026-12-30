@@ -25,6 +25,7 @@ pub mod deckplan;
 pub mod flame;
 pub mod flight;
 pub mod flood;
+pub mod gang;
 pub mod governor;
 pub mod haze;
 pub mod grains;

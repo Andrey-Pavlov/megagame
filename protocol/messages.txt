@@ -11,6 +11,8 @@ up add_block distance thickness
 up fire block wobble at_time
 up pace times_slower
 up pause on
+# once per picture, with the time it took: every picture then gets one fresh state
+up beat seconds
 
 # From the simulation to the screen
 down clear

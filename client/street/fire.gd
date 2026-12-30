@@ -87,6 +87,15 @@ func burn(w: PackedStringArray) -> void:
 		multimesh.set_instance_custom_data(i, Color(phase + 2.0 * roundf(_leans[i].x * 20.0 + 40.0), wide, tall, _leans[i].y))
 
 
+## For a moment: flames here, with all their light.
+func sample(at: Vector3) -> void:
+	var w := PackedStringArray(["fires"])
+	for i in LIGHTS:
+		w.append_array([str(at.x + 3.0 * (i - 1)), str(at.y), str(at.z), "400", "0", "0"])
+		_bright[i] = 1.0
+	burn(w)
+
+
 ## How well the fire is heard from here.
 func loud(from: Vector3) -> float:
 	var all := 0.0

@@ -76,7 +76,10 @@ Clients slide objects between the last two known positions, so movement looks sm
 - The laser is a cut, not damage points: a thin wedge between where the beam was and where it is now is taken out of every solid in the way.
 - Every hit changes a bullet's shape: the tip gets blunt (12 steps, each a real shape with its own weight), the pressed side gets flat and bent, the base flares. How much follows from the pressure against the bullet's strength and the energy it loses. A lopsided bullet is pushed off centre, so it turns and flies crooked. Splinters and grenade fragments keep their shape.
 - Splinters and grenade fragments are ordinary bullets. Weak ones (under 14 joules) stop at the first solid, to save work.
-- When too much breaks in one picture (over 12 ms of work), game time runs slower for a moment. Steps never get bigger.
+- When too much breaks in one picture (over 70% of its time), game time runs slower for a moment. Steps never get bigger.
+- No single moment may take long: air is worked out in slices, a blast reaches a few things per millisecond, and slow jobs never share a millisecond.
+- The screen asks for one fresh state per picture. When the screen falls behind, it asks later, so the scene slows down instead of the picture.
+- Everything that can be drawn is drawn once behind a "Getting ready" cover, so nothing has to be prepared during play. The first picture level is measured there too.
 - Air is worked out in boxes of 35 cm, 20 times per second, only where there is something in it. Which sides are open comes from the real solids, so a new hole lets smoke through. Liquid on the ground is worked out in squares of 7 cm, only while it moves.
 - Furniture and loose items are ordinary solids from the content file. Known limit: a stack of light things can slide a few centimetres when it is touched.
 - Metal sheet thinner than the bullet only tears and folds, so it takes far less energy than thick metal. Spent bullets belong to what stopped them.
