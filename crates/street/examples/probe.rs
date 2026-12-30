@@ -9,11 +9,16 @@ fn main() {
     for frame in 0..std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(600u64) {
         let t = frame as f64 / 600.0;
         w.command(Command::Look { yaw: 0.2 - 0.4 * t, pitch: -0.07 });
+        let before = w.spent;
         let start = Instant::now();
         while w.time < (frame + 1) * 16_667 {
             w.step();
         }
         let ms = start.elapsed().as_secs_f64() * 1e3;
+        if ms > 8.0 {
+            let d: Vec<String> = (0..4).map(|i| format!("{:.1}", (w.spent[i] - before[i]) * 1e3)).collect();
+            println!("slow {frame}: {ms:.1} ms: bullets, damage, falling, rest {d:?}");
+        }
         if frame % 40 == 0 {
             let alive = w.loose.bodies.iter().filter(|b| b.alive).count();
             println!("{frame}: {ms:.1} ms, {} hits, {alive} loose, {} moving, {} solids; {:?}", w.hits.len(), w.loose.moving(), w.scene.solids.len(), w.spent);

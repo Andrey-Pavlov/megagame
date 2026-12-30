@@ -21,9 +21,9 @@ const GIVE: (f64, f64) = (0.00025, 0.003);
 /// Nothing is thrown faster than this by a hit.
 const FASTEST: f64 = 28.0;
 /// Things lighter than this are dust and only drawn.
-const SPECK: f64 = 0.0015;
+const SPECK: f64 = 0.005;
 const MOST_BODIES: usize = 220;
-const MOST_AWAKE: usize = 110;
+const MOST_AWAKE: usize = 80;
 const SHARDS: usize = 34;
 const HEAVY: f64 = 8.0;
 
@@ -59,7 +59,7 @@ impl World {
         let mass = |p: &Piece| p.shape.volume() * density;
         bits.retain(|b| mass(b) > SPECK);
         bits.sort_by(|a, b| mass(b).total_cmp(&mass(a)));
-        bits.truncate(3);
+        bits.truncate(2);
         let all: f64 = bits.iter().map(mass).sum();
         // About a hundredth of the energy goes into throwing them.
         let speed = (2.0 * 0.01 * energy / all.max(0.004)).sqrt().min(FASTEST);
