@@ -179,6 +179,20 @@ kind = bridge
 load = 50
 flags = windows
 
+# The ship's computers stand here, each with its own battery. The first is the
+# main one, the other the backup, at the other end and on the other side.
+[room V]
+name = computer room
+crew = 2
+kind = computer
+wall = armour 0.01
+load = 60
+
+[room L]
+name = pod bay
+kind = pods
+load = 20
+
 [room h]
 name = corridor
 kind = hall
@@ -271,6 +285,14 @@ rooms = BC
 share = 0.3
 colour = 0.4 0.42 0.48
 
+[item computer rack]
+size = 1.0 1.9 0.8
+mass = 400
+holds = 60
+rooms = V
+share = 0.5
+colour = 0.15 0.85 0.75
+
 # The crew. Where they are at the start stands with the rooms ("crew").
 [item person]
 size = 0.5 1.8 0.35
@@ -302,6 +324,19 @@ rib_height = 0.25
 bulkheads = 12 20 28 36 44 52
 # Metres per second, per second.
 engine = 0.8
+# Seconds the main computer and the slower backup need for one order: sensor,
+# decision and signal. Industrial control computers take 0.01 to 0.1 s.
+thinks = 0.02
+backup_thinks = 0.06
+# Seconds that doors, hatches and the fuel valve take to move. Watertight doors
+# of sea ships take 20 to 40 s (SOLAS); these are quick emergency doors.
+door_moves = 0.8
+valve_moves = 0.3
+# Seconds that a computer's battery feeds it and the doors without the reactor.
+battery = 20
+# Escape pods: people per pod, and metres per second with which they shoot away.
+pod_seats = 6
+pod_speed = 12
 
 # Deck 1
 deck1 = ............................................................
@@ -328,16 +363,16 @@ deck2 = EEEEEEEEEEEEFFFFFFFFOOOOOOOOKKKKKKKKKKKKKKKKGGGGG...........
 deck2 = EEEEEEEEEEEEFFFFFFFFOOOOOOOOKKKKKKKKKKKKKKKK................
 
 # Deck 3
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMM................
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGG...........
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGGGGGNN......
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGGGGGNNNNNN..
+deck3 = VVVVPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMM................
+deck3 = VVVVPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMMLLLLG...........
+deck3 = VVVVPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMMLLLLGGGGNN......
+deck3 = VVVVPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMMLLLLGGGGNNNNNN..
 deck3 = hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhNNNNNNNN
 deck3 = hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhNNNNNNNN
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGGGGGNNNNNN..
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGGGGGNN......
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGG...........
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMM................
+deck3 = PPPPPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMMLLLLVVVVNNNNNN..
+deck3 = PPPPPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMMLLLLVVVVNN......
+deck3 = PPPPPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMMLLLLV...........
+deck3 = PPPPPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMM................
 
 # Deck 4
 deck4 = ............................................................

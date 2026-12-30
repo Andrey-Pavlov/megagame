@@ -1,13 +1,15 @@
 //! One vessel: its metal, its rooms and what runs through them.
 
 use mechanics::compartments::{Room, Rooms, FUEL_DENSITY, NORMAL, OUTSIDE, WATER_DENSITY};
-use mechanics::crew::{Body, Cause};
+use mechanics::crew::{Body, Cause, State};
 use mechanics::datafile::Entry;
 use mechanics::deckplan::{self, box_volume, Built, Part, Rules, Space};
 use mechanics::math::{sin_cos, PI};
 use mechanics::network::Network;
 use mechanics::shell::{Metal, Shell};
 use mechanics::chance::Chance;
+use mechanics::control::{turn, Computer};
+use mechanics::evacuate::{ways_out, Berth, Passage, Pod, BOARDING};
 use mechanics::strike::{Rock, Shot, Strike};
 use mechanics::stowed::{faces, Draught, Face, Thing};
 use mechanics::space::{v3, V3, ZERO};
@@ -38,6 +40,11 @@ pub enum Kind {
     PersonLost,
     Pierced,
     ShellBursts,
+    ComputerStops,
+    NoComputer,
+    Alarm,
+    PodLeaves,
+    PodLost,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -215,6 +222,16 @@ struct Line {
     source_room: u32,
 }
 
+/// Seconds that things take, from the file.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Timing {
+    pub thinks: f64,
+    pub backup_thinks: f64,
+    doors: f64,
+    valve: f64,
+    pod_speed: f64,
+}
+
 pub struct Vessel {
     pub built: Built,
     /// Where each corner was when it was built, in the ship's own space.
@@ -252,6 +269,23 @@ pub struct Vessel {
     pub walls: Vec<usize>,
     pub hatches: Vec<bool>,
     pub powered: Vec<bool>,
+    /// Reached by a working computer and by electricity, if only from a battery.
+    pub obeys: Vec<bool>,
+    /// The first is the main one, the others are backups.
+    pub computers: Vec<Computer>,
+    /// Cables between the computers and every room.
+    data: Option<Line>,
+    battery_power: Vec<bool>,
+    batteries: usize,
+    /// How far each door, hatch and the fuel valve are open, from 0 to 1.
+    ajar: Vec<f64>,
+    hatch_ajar: Vec<f64>,
+    valve_open: f64,
+    pub timing: Timing,
+    /// The alarm is on: who hears it goes to the escape pods.
+    pub alarm: bool,
+    pub pods: Vec<Pod>,
+    passages: Vec<Passage>,
     pub doors_shut: bool,
     pub valves_shut: bool,
     pub engines: bool,
@@ -280,6 +314,16 @@ pub const ROOM_STEP: f64 = 0.004;
 const EXPLODES: f64 = 4.2e6;
 /// Square metres of a hatch to space.
 const HATCH: f64 = 3.0;
+/// Metres per second that people run inside a ship.
+const RUNS: f64 = 3.0;
+/// Speed at which somebody who floats can still get hold of the floor, and the seconds that takes.
+const GRABS: f64 = 4.0;
+const GETS_UP: f64 = 1.5;
+/// Pressure difference at which a shut door can still be pushed open, and the seconds that takes.
+const BY_HAND: f64 = 0.1 * NORMAL;
+const OPENS: f64 = 1.5;
+/// Weight of a pod with people, in kilograms.
+const POD: f64 = 3000.0;
 /// Metal carries this much more pressure than it was built for without notice.
 const UNNOTICED: f64 = 0.3 * NORMAL;
 
@@ -302,6 +346,11 @@ impl Vessel {
         v.engine_push = content.ship.number("engine")?;
         v.lay_lines();
         v.fix_doors();
+        let e = &content.ship;
+        v.timing = Timing {
+            thinks: e.above_zero("thinks")?, backup_thinks: e.above_zero("backup_thinks")?, doors: e.above_zero("door_moves")?,
+            valve: e.above_zero("valve_moves")?, pod_speed: e.above_zero("pod_speed")?,
+        };
         let walls: Vec<usize> = content.ship.text("bulkheads").unwrap_or("").split_whitespace().filter_map(|w| w.parse().ok()).collect();
         v.walls = walls.clone();
         for (s, to) in v.built.spaces.iter().zip(&mut v.sections) {
@@ -309,6 +358,7 @@ impl Vessel {
             *to = walls.iter().filter(|w| **w <= first).count();
         }
         v.furnish(content);
+        v.fit_out(content)?;
         v.widths();
         Ok(v)
     }
@@ -416,7 +466,9 @@ impl Vessel {
             mass: built.shell.joints.iter().map(|j| j.mass).sum(),
             homes: built.shell.joints.iter().map(|j| j.at).collect(),
             built, kinds, rooms, carries, ways: BTreeMap::new(), gaps: vec![], loads: vec![], kicks: vec![], holds: vec![], jets: vec![],
-            things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, powered: vec![true; n], doors_shut: false, valves_shut: false,
+            things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, powered: vec![true; n],
+            obeys: vec![true; n], computers: vec![], data: None, battery_power: vec![true; n], batteries: usize::MAX, ajar: vec![], hatch_ajar: vec![0.0; n], valve_open: 1.0,
+            timing: Timing::default(), alarm: false, pods: vec![], passages: vec![], doors_shut: false, valves_shut: false,
             engines: true, engine_runs: true, reactor_heat: 600.0, reactor_on: true, engine_push: 0.0,
             breached: vec![false; n], airless: vec![false; n], was_burning: vec![0.0; n], crushed: vec![false; n],
             pieces: vec![1.0], seen_torn: 0, torn_from: BTreeMap::new(), events: vec![], worst_pressure: 1.0, given: ZERO,
@@ -489,6 +541,152 @@ impl Vessel {
             }
         }
         self.mass = self.built.shell.joints.iter().map(|j| j.mass).sum();
+    }
+
+    /// Computers, escape pods and the ways to walk.
+    fn fit_out(&mut self, content: &Content) -> Result<(), String> {
+        let rack = content.items.iter().position(|i| i.name == "computer rack");
+        for room in self.rooms_of("computer").collect::<Vec<_>>() {
+            let racks = (0..self.things.len() as u32).filter(|t| {
+                let t = &self.things[*t as usize];
+                t.room == room && Some(t.kind as usize) == rack
+            }).collect();
+            self.computers.push(Computer { room, racks, battery: content.ship.above_zero("battery")?, works: true });
+        }
+        let seats = content.ship.above_zero("pod_seats")? as usize;
+        let shell = &self.built.shell;
+        for room in self.rooms_of("pods").collect::<Vec<_>>() {
+            for p in &self.plates_of_room[room as usize] {
+                let normal = shell.normal(&shell.plates[*p as usize]).unit();
+                // On the sides of the hull, not on a roof.
+                if self.built.sides[*p as usize].contains(&OUTSIDE) && self.built.parts[*p as usize] == Part::Hull && normal.z.abs() > 0.7 {
+                    self.pods.push(Pod::new(room, *p, seats, ZERO, ZERO));
+                }
+            }
+        }
+        for d in &self.built.doors {
+            let at = |r: u32| self.homes[self.built.spaces[r as usize].hub as usize];
+            self.passages.push(Passage { a: d.a, b: d.b, seconds: (at(d.a) - at(d.b)).length().max(3.0) / RUNS });
+        }
+        self.move_pods(0.0);
+        Ok(())
+    }
+
+    /// Doors, hatches and the valve turn, computers live or stop.
+    pub fn controls(&mut self, seconds: f64) {
+        for n in 0..self.ajar.len() {
+            let d = self.built.doors[n];
+            let power = [d.a, d.b].iter().any(|r| self.powered[*r as usize] || self.battery_power[*r as usize]);
+            turn(&mut self.ajar[n], !self.shut[n], power, self.timing.doors, seconds);
+        }
+        for r in 0..self.hatches.len() {
+            turn(&mut self.hatch_ajar[r], self.hatches[r], self.powered[r] || self.battery_power[r], self.timing.doors, seconds);
+        }
+        turn(&mut self.valve_open, !self.valves_shut, true, self.timing.valve, seconds);
+        let any = self.working().is_some();
+        for n in 0..self.computers.len() {
+            let c = &mut self.computers[n];
+            let r = &self.rooms.rooms[c.room as usize];
+            c.racks.retain(|t| self.things[*t as usize].floor.is_some());
+            let fit = r.volume > 0.4 * r.built && r.heat < 420.0;
+            if c.step(fit, self.powered[c.room as usize], seconds) {
+                let room = c.room;
+                if let Some(line) = &mut self.data {
+                    line.net.sources.retain(|s| *s != self.built.spaces[room as usize].hub);
+                    line.net.refresh();
+                }
+                self.say(Kind::ComputerStops, Some(room), n as f64);
+            }
+        }
+        if any && self.working().is_none() {
+            self.say(Kind::NoComputer, None, 0.0);
+        }
+    }
+
+    /// Number of the computer that is in charge: the first that works.
+    pub fn working(&self) -> Option<usize> {
+        self.computers.iter().position(|c| c.works)
+    }
+
+    /// How long that computer takes for one order.
+    pub fn thinks(&self) -> f64 {
+        if self.working() == Some(0) { self.timing.thinks } else { self.timing.backup_thinks }
+    }
+
+    /// The control cables for the screen: both ends in squares, decks and share
+    /// of the width, and 0 cut, 1 reached by a computer, 2 not reached.
+    pub fn cables(&self) -> Vec<[f64; 7]> {
+        let Some(line) = &self.data else { return vec![] };
+        let far = v3(1e9, 1e9, 1e9);
+        let (l, h) = self.homes.iter().fold((far, -far), |(l, h), p| (l.min(*p), h.max(*p)));
+        let place = |j: u32| {
+            let p = self.homes[j as usize] - l;
+            [p.x / 2.0, p.y / 3.0, p.z / (h.z - l.z)]
+        };
+        line.net.stretches.iter().map(|s| {
+            let (a, b) = (place(s.a), place(s.b));
+            let state = if s.cut { 0.0 } else if line.net.fed[s.a as usize] { 1.0 } else { 2.0 };
+            [a[0], a[1], a[2], b[0], b[1], b[2], state]
+        }).collect()
+    }
+
+    /// Escape pods hang on the hull, leave, or are lost with the wall they hang on.
+    fn move_pods(&mut self, seconds: f64) {
+        for n in 0..self.pods.len() {
+            let p = &mut self.pods[n];
+            if p.berth == Berth::Away {
+                p.at += p.speed * seconds;
+            } else if p.berth == Berth::Docked {
+                let shell = &mut self.built.shell;
+                let plate = shell.plates[p.plate as usize];
+                if !plate.alive {
+                    p.berth = Berth::Lost;
+                    let aboard = p.aboard.clone();
+                    for b in &aboard {
+                        self.crew[*b as usize].lose(Cause::Crushed);
+                    }
+                    self.say(Kind::PodLost, Some(self.pods[n].room), aboard.len() as f64);
+                    continue;
+                }
+                let out = if self.built.sides[p.plate as usize][0] == OUTSIDE { 1.0 } else { -1.0 };
+                let c = plate.corners.map(|c| shell.joints[c as usize].speed);
+                p.way = shell.normal(&plate).unit() * out;
+                p.at = shell.middle(&plate) + p.way * 1.3;
+                p.speed = (c[0] + c[1] + c[2] + c[3]) * 0.25;
+                if p.leaves(&self.rooms.rooms[p.room as usize], seconds) {
+                    p.berth = Berth::Away;
+                    let push = p.way * self.timing.pod_speed;
+                    p.speed += push;
+                    // The pod bay takes the kick.
+                    let list = &self.plates_of_room[p.room as usize];
+                    let joints: Vec<u32> = list.iter().filter(|p| shell.plates[**p as usize].alive).flat_map(|p| shell.plates[*p as usize].corners).collect();
+                    let all: f64 = joints.iter().map(|j| shell.joints[*j as usize].mass).sum();
+                    let kick = push * (-POD / all);
+                    joints.iter().for_each(|j| shell.joints[*j as usize].speed += kick);
+                    self.given += push * -POD;
+                    let (room, aboard) = (p.room, p.aboard.clone());
+                    for b in &aboard {
+                        if !self.crew[*b as usize].lost() {
+                            self.crew[*b as usize].state = State::Away;
+                        }
+                    }
+                    self.say(Kind::PodLeaves, Some(room), aboard.len() as f64);
+                }
+            }
+            let p = &self.pods[n];
+            for b in &p.aboard {
+                let t = &mut self.things[self.crew[*b as usize].thing as usize];
+                (t.at, t.speed) = (p.at, p.speed);
+            }
+        }
+    }
+
+    /// Whether somebody could push this door open by hand: it is open already,
+    /// or the air on both sides is about the same.
+    fn passable(&self, door: usize) -> bool {
+        let d = self.built.doors[door];
+        self.built.shell.plates[d.plate as usize].alive
+            && (self.ajar[door] > 0.3 || (self.rooms.pressure(d.a) - self.rooms.pressure(d.b)).abs() < BY_HAND)
     }
 
     /// Streams of gas in and out of every room, for the objects there.
@@ -606,18 +804,42 @@ impl Vessel {
             let far = |c: &u32| (shell.joints[*c as usize].at - middle).length();
             s.hub = corners.iter().copied().min_by(|a, b| far(a).total_cmp(&far(b)).then(a.cmp(b))).unwrap_or(s.hub);
         }
+        let hub = |r: u32| self.built.spaces[r as usize].hub;
+        let all: Vec<u32> = (0..self.kinds.len() as u32).collect();
+        let hubs: Vec<u32> = all.iter().map(|r| hub(*r)).collect();
+        let bars_of = |net: &Network| net.stretches.iter().map(|s| bars[&(s.a.min(s.b), s.a.max(s.b))]).collect::<Vec<_>>();
+        // Every computer has its own cable to every room, along other walls
+        // than the cable of the one before.
+        let computers: Vec<u32> = self.rooms_of("computer").collect();
+        let mut data: Option<Network> = None;
+        for c in &computers {
+            let taken: std::collections::BTreeSet<(u32, u32)> = data.iter().flat_map(|d| &d.stretches).map(|s| (s.a.min(s.b), s.a.max(s.b))).collect();
+            let free: Vec<(u32, u32)> = ways.iter().copied().filter(|w| !taken.contains(w)).collect();
+            let net = Network::lay(shell.joints.len(), &free, vec![hub(*c)], &hubs);
+            match &mut data {
+                Some(d) => d.join(net),
+                None => data = Some(net),
+            }
+        }
         let line = |from: &str, to: Vec<u32>| {
-            let hub = |r: u32| self.built.spaces[r as usize].hub;
             let sources: Vec<u32> = self.rooms_of(from).collect();
             let users: Vec<u32> = to.iter().map(|r| hub(*r)).collect();
             let net = Network::lay(shell.joints.len(), &ways, sources.iter().map(|r| hub(*r)).collect(), &users);
-            let bars = net.stretches.iter().map(|s| bars[&(s.a.min(s.b), s.a.max(s.b))]).collect();
+            let bars = bars_of(&net);
             sources.first().map(|&source_room| Line { net, bars, source_room })
         };
-        let all = (0..self.kinds.len() as u32).collect();
-        let (power, fuel, coolant) =
+        let (mut power, fuel, coolant) =
             (line("reactor", all), line("fuel", self.rooms_of("engine").collect()), line("water", self.rooms_of("reactor").collect()));
-        (self.power, self.fuel, self.coolant) = (power, fuel, coolant);
+        // The batteries feed the same cables from both ends.
+        if let (Some(p), false) = (&mut power, computers.is_empty()) {
+            let sources = p.net.sources.clone();
+            p.net.join(Network::lay(shell.joints.len(), &ways, computers.iter().map(|c| hub(*c)).collect(), &hubs));
+            p.net.sources = sources;
+            p.net.refresh();
+            p.bars = bars_of(&p.net);
+        }
+        let data = data.map(|net| Line { bars: bars_of(&net), net, source_room: computers[0] });
+        (self.power, self.fuel, self.coolant, self.data) = (power, fuel, coolant, data);
     }
 
     fn say(&mut self, kind: Kind, room: Option<u32>, value: f64) {
@@ -672,7 +894,9 @@ impl Vessel {
             self.lines(8.0 * ROOM_STEP);
             self.built.shell.tidy();
         }
+        self.controls(ROOM_STEP);
         self.move_things(ROOM_STEP);
+        self.move_pods(ROOM_STEP);
         self.leaking_pipes(ROOM_STEP);
         self.rooms.step(ROOM_STEP);
         self.spread_fire();
@@ -725,22 +949,24 @@ impl Vessel {
         self.gaps.iter_mut().for_each(|g| g.clear());
         {
             for (n, d) in self.built.doors.clone().into_iter().enumerate() {
-                if !self.shut[n] && self.built.shell.plates[d.plate as usize].alive {
+                let wide = 2.0 * self.ajar[n];
+                if wide > 0.0 && self.built.shell.plates[d.plate as usize].alive {
                     let i = self.way(d.a, d.b);
-                    self.rooms.openings[i].area += 2.0;
+                    self.rooms.openings[i].area += wide;
                     let plate = self.built.shell.plates[d.plate as usize];
                     let (at, way) = (self.built.shell.middle(&plate), -self.built.shell.normal(&plate).unit());
-                    self.gaps[i].push(Gap { plate: d.plate, area: 2.0, at, way });
+                    self.gaps[i].push(Gap { plate: d.plate, area: wide, at, way });
                 }
             }
         }
-        for r in (0..self.kinds.len() as u32).filter(|r| self.hatches[*r as usize]).collect::<Vec<_>>() {
+        for r in (0..self.kinds.len() as u32).filter(|r| self.hatch_ajar[*r as usize] > 0.0).collect::<Vec<_>>() {
             let Some(p) = self.hatch_of(r) else { continue };
             let i = self.way(r, OUTSIDE);
-            self.rooms.openings[i].area += HATCH;
+            let wide = HATCH * self.hatch_ajar[r as usize];
+            self.rooms.openings[i].area += wide;
             let plate = self.built.shell.plates[p as usize];
             let way = -self.built.shell.normal(&plate).unit();
-            self.gaps[i].push(Gap { plate: p, area: HATCH, at: self.built.shell.middle(&plate), way });
+            self.gaps[i].push(Gap { plate: p, area: wide, at: self.built.shell.middle(&plate), way });
         }
         let small = self.kinds[0].kind == "can";
         for n in 0..self.built.shell.torn.len() {
@@ -819,7 +1045,8 @@ impl Vessel {
         let shell = &self.built.shell;
         let rooms = &mut self.rooms;
         let mut cut_in = vec![];
-        for (which, line) in [&mut self.power, &mut self.fuel, &mut self.coolant].into_iter().enumerate() {
+        let mut rewired = false;
+        for (which, line) in [&mut self.power, &mut self.data, &mut self.fuel, &mut self.coolant].into_iter().enumerate() {
             let Some(line) = line else { continue };
             let mut changed = false;
             for (s, (bar, room)) in line.net.stretches.iter_mut().zip(&line.bars) {
@@ -830,7 +1057,7 @@ impl Vessel {
                 let bent = (b.rest / b.made - 1.0).abs();
                 let hot = rooms.rooms.get(*room as usize).is_some_and(|r| r.burning && r.heat > 900.0);
                 // Cables burn through; pipes only break when the metal around them does.
-                if b.stiff <= 0.0 || bent > 0.12 || self.severed.contains(bar) || (hot && which == 0) {
+                if b.stiff <= 0.0 || bent > 0.12 || self.severed.contains(bar) || (hot && which <= 1) {
                     s.cut = true;
                     changed = true;
                     cut_in.push((which, *room));
@@ -838,13 +1065,14 @@ impl Vessel {
             }
             if changed {
                 line.net.refresh();
+                rewired |= which == 0;
             }
         }
         for (which, room) in cut_in {
             if which == 0 {
                 self.rooms.spark(room);
                 self.say(Kind::PowerCut, Some(room), 0.0);
-            } else if which == 1 {
+            } else if which == 2 {
                 self.say(Kind::FuelLeak, Some(room), 0.0);
             }
         }
@@ -859,6 +1087,21 @@ impl Vessel {
             }
             for r in 0..self.powered.len() {
                 self.powered[r] = line.net.fed[hub(r)];
+            }
+            // The same cables, but fed by the batteries that still have charge.
+            let batteries: Vec<u32> = self.computers.iter().filter(|c| c.battery > 0.0 && !c.racks.is_empty()).map(|c| hubs[c.room as usize]).collect();
+            if rewired || batteries.len() != self.batteries {
+                self.batteries = batteries.len();
+                let reactor = std::mem::replace(&mut line.net.sources, batteries);
+                line.net.refresh();
+                for r in 0..self.battery_power.len() {
+                    self.battery_power[r] = line.net.fed[hub(r)];
+                }
+                line.net.sources = reactor;
+                line.net.refresh();
+            }
+            for r in 0..self.obeys.len() {
+                self.obeys[r] = (self.powered[r] || self.battery_power[r]) && self.data.as_ref().is_some_and(|d| d.net.fed[hub(r)]);
             }
         }
         // Without cooling water the reactor heats up and shuts itself down.
@@ -890,10 +1133,7 @@ impl Vessel {
 
     /// A cut pipe sprays until the valve is shut or the tank is empty.
     fn leaking_pipes(&mut self, seconds: f64) {
-        if self.valves_shut {
-            return;
-        }
-        for (line, rate) in [(&self.fuel, 40.0), (&self.coolant, 60.0)] {
+        for (line, rate) in [(&self.fuel, 40.0 * self.valve_open), (&self.coolant, 60.0 * self.valve_open)] {
             let Some(line) = line else { continue };
             for (s, (_, room)) in line.net.stretches.iter().zip(&line.bars) {
                 if !s.cut || line.net.fed[s.a as usize] == line.net.fed[s.b as usize] || *room == line.source_room || *room == OUTSIDE {
@@ -1097,7 +1337,7 @@ impl Vessel {
         self.strike.step(&mut self.built.shell, &self.built.sides, dt);
         for n in 0..self.crew.len() {
             let t = self.things[self.crew[n].thing as usize];
-            if self.crew[n].lost() || t.room == OUTSIDE {
+            if self.crew[n].lost() || t.room == OUTSIDE || self.crew[n].pod.is_some() {
                 continue;
             }
             let hit = self.strike.paths.iter().any(|(a, b, room)| {
@@ -1108,6 +1348,17 @@ impl Vessel {
                 self.crew[n].lose(Cause::Hit);
                 self.say(Kind::PersonLost, Some(t.room), 1.0);
             }
+        }
+        for c in &mut self.computers {
+            let things = &mut self.things;
+            let paths = &self.strike.paths;
+            c.racks.retain(|n| {
+                let t = things[*n as usize];
+                !paths.iter().any(|(a, b, room)| {
+                    let (line, from) = (*b - *a, t.at - *a);
+                    *room == t.room && (from - line * (from.dot(line) / line.dot(line).max(1e-9)).clamp(0.0, 1.0)).length() < 0.7
+                })
+            });
         }
         while self.seen_holes < self.strike.holes.len() {
             let h = self.strike.holes[self.seen_holes];
@@ -1144,9 +1395,27 @@ impl Vessel {
 
     /// What happens to the people, and where they run.
     fn move_crew(&mut self, seconds: f64) {
+        let ways = if self.alarm {
+            let exits: Vec<u32> = self.pods.iter().filter(|p| p.free()).map(|p| p.room).collect();
+            let passages: Vec<Passage> = self.passages.iter().enumerate().filter(|(d, _)| self.passable(*d))
+                .map(|(d, p)| Passage { seconds: p.seconds + if self.ajar[d] > 0.3 { 0.0 } else { OPENS }, ..*p }).collect();
+            // Who hears the alarm takes along everybody in the room.
+            let mut called = self.obeys.clone();
+            for b in self.crew.iter().filter(|b| b.called && !b.lost()) {
+                if let Some(c) = called.get_mut(self.things[b.thing as usize].room as usize) {
+                    *c = true;
+                }
+            }
+            for b in &mut self.crew {
+                b.called |= called.get(self.things[b.thing as usize].room as usize) == Some(&true);
+            }
+            ways_out(&self.rooms.rooms, &exits, &passages)
+        } else {
+            vec![]
+        };
         for n in 0..self.crew.len() {
             let mut body = self.crew[n];
-            if body.lost() {
+            if body.lost() || body.state == State::Away || body.pod.is_some() {
                 continue;
             }
             let t = self.things[body.thing as usize];
@@ -1154,8 +1423,37 @@ impl Vessel {
                 body.lose(Cause::SuckedOut);
             } else {
                 body.feel(&self.rooms.rooms[t.room as usize], seconds);
-                let doors: Vec<u32> = self.doors_of(t.room).filter(|(d, r)| !self.shut[*d] && !self.kinds[*r as usize].is_tank()).map(|(_, r)| r).collect();
-                let to = if t.floor.is_some() { body.flee(&self.rooms.rooms, t.room, doors.into_iter(), seconds) } else { None };
+                let doors: Vec<u32> = self.doors_of(t.room).filter(|(d, r)| self.ajar[*d] > 0.3 && !self.kinds[*r as usize].is_tank()).map(|(_, r)| r).collect();
+                if t.floor.is_none() && t.half.z >= 0.2 * t.half.x {
+                    // Knocked over or floating: takes a moment to get hold of something.
+                    let shell = &mut self.built.shell;
+                    let far = |b: &&[u32; 8]| (shell.joints[b[0] as usize].at - t.at).length();
+                    let near = self.built.spaces[t.room as usize].boxes.iter().min_by(|a, b| far(a).total_cmp(&far(b))).copied();
+                    let near = near.filter(|b| (shell.joints[b[0] as usize].speed - t.speed).length() < GRABS);
+                    if let (Some(b), true) = (near, body.goes(GETS_UP, seconds)) {
+                        self.things[body.thing as usize].stand([b[0], b[1], b[5], b[4]], shell);
+                    }
+                    self.crew[n] = body;
+                    if !body.lost() {
+                        continue;
+                    }
+                }
+                let way = ways.get(t.room as usize).filter(|w| body.called && t.floor.is_some() && w.0.is_finite()).copied();
+                if way.is_some_and(|w| w.1 == t.room) {
+                    if body.goes(BOARDING, seconds) {
+                        if let Some(p) = self.pods.iter().position(|p| p.room == t.room && p.free()) {
+                            self.pods[p].board(n as u32);
+                            body.pod = Some(p as u32);
+                            self.things[body.thing as usize].leave(&mut self.built.shell, OUTSIDE);
+                        }
+                    }
+                    self.crew[n] = body;
+                    continue;
+                }
+                let to = if let Some((_, next)) = way {
+                    let takes = self.passages.iter().filter(|p| (p.a, p.b) == (t.room, next) || (p.b, p.a) == (t.room, next)).map(|p| p.seconds).fold(f64::MAX, f64::min);
+                    body.goes(takes, seconds).then_some(next)
+                } else if t.floor.is_some() { body.flee(&self.rooms.rooms, t.room, doors.into_iter(), seconds) } else { None };
                 if let Some(to) = to {
                     let shell = &mut self.built.shell;
                     let far = |b: &&[u32; 8]| (shell.joints[b[0] as usize].at - t.at).length();
@@ -1216,6 +1514,18 @@ impl Vessel {
         self.fuel.as_ref().is_some_and(|l| l.net.stretches.iter().any(|s| s.cut && l.net.fed[s.a as usize] != l.net.fed[s.b as usize]))
     }
 
+    pub fn sound_alarm(&mut self) {
+        if !self.alarm {
+            self.alarm = true;
+            self.say(Kind::Alarm, None, 0.0);
+        }
+    }
+
+    /// Whether a door still has to move to where it was told.
+    pub fn moving(&self, doors: impl Iterator<Item = usize>) -> bool {
+        doors.into_iter().any(|d| self.ajar[d] != if self.shut[d] { 0.0 } else { 1.0 })
+    }
+
     pub fn order(&mut self, doors_shut: bool, valves_shut: bool, engines: bool) {
         if doors_shut != self.doors_shut {
             self.say(if doors_shut { Kind::DoorsClosed } else { Kind::DoorsOpened }, None, 0.0);
@@ -1228,6 +1538,7 @@ impl Vessel {
     fn fix_doors(&mut self) {
         self.built.doors.retain(|d| d.a != OUTSIDE && d.b != OUTSIDE);
         self.shut = vec![false; self.built.doors.len()];
+        self.ajar = vec![1.0; self.built.doors.len()];
     }
 
     /// Share of all living space that still has air to breathe.

@@ -151,7 +151,12 @@ up save_ship speed other_speed angle aim height fine
 # (content/ships.txt). level: 0 to 2. game 1: the player is the computer of the ship, number 0.
 up attack which level other_speed angle aim height fine game
 # what: 0 bulkhead, 1 doors of a room, 2 hatch to space of a room, 3 fuel valve. The same order again undoes it.
+# 4 sounds the alarm: everybody to the escape pods.
 up order what which
+# Less slow motion in the game.
+up hurry on
+# The alarm on all ships, outside the game.
+up abandon
 # The built-in computer plays, as an example.
 up adviser on
 up tick seconds
@@ -186,15 +191,22 @@ down rocks values
 down shots values
 # New holes: plate, place along its sides (0 to 1), radius in metres, seconds since the start.
 down holes ship values
+# Control cables of the ship that is hit, sent when something changes. Per stretch both ends in squares
+# from the stern, decks from below and share of the width; then 0 cut, 1 reached by a computer, 2 not reached.
+down cables ship values
+# Escape pods of all ships: x y z, direction x y z, speed x y z, 0 docked 1 away 2 lost, people, seats.
+down pods values
 # New explosions: x y z, kilograms of explosive.
 down bursts values
 down tell ship what room time value
 down ship ship air fuel water reactor_kelvin reactor_on engine_on pieces speed overboard
-# The game. rooms: per room people with air, people without, and 1 sealed + 2 hatch open + 4 doors obey + 8 hatch obeys.
-# bulkheads: per bulkhead square from the stern, shut, obeys.
-down controls ship orders seconds_left with_air lost people valve_shut rooms bulkheads
+# The game. rooms: per room people with air, people without, and 1 sealed + 2 hatch open + 4 doors obey + 8 hatch obeys
+# + 16 a computer reaches it + 32 its doors are moving. waiting: orders the computer is still working on.
+# escaped: left in pods. aboard: sit in pods, gone or not. computers: per computer its room, works, seconds of battery.
+# bulkheads: per bulkhead square from the stern, shut (0.5 while moving), obeys.
+down controls ship waiting seconds_left with_air lost people valve_shut escaped aboard alarm computers rooms bulkheads
 # who: 0 the player, 1 the same crash without help. score is out of 100.
-down ending who people with_air lost air engine score
+down ending who people with_air lost air engine score escaped
 # pace: game seconds per real second. limited: 1 when the PC decides the pace. cost: milliseconds per step.
 down tempo time pace limited cost touching
 

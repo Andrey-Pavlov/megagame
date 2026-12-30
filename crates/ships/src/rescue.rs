@@ -1,17 +1,16 @@
-//! The game "save the ship": the player is the ship's computer. A few orders,
-//! that come back slowly, go to single rooms. Orders reach a room only while
-//! its cable is whole. What they do follows from the same rules as everything.
+//! The game "save the ship": the player is the ship's computer. There is no
+//! limit on orders, but each takes the computer a moment and doors take time to
+//! move. Orders reach a room only while a cable ties it to a working computer. What they do follows from the same rules as everything.
 
 use crate::{Vessel, World};
 use mechanics::compartments::{NORMAL, OUTSIDE};
+use mechanics::control::Queue;
 use mechanics::crew::State;
 
-/// Orders at the start, most that can be saved up, and seconds for a new one.
-const FIRST: f64 = 4.0;
-const MOST: f64 = 5.0;
-const RETURNS: f64 = 0.6;
 /// Seconds after the first touch that the game lasts.
 pub const LASTS: f64 = 12.0;
+/// And when the alarm is on, because people need time to walk.
+pub const EVACUATION: f64 = 45.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Order {
@@ -22,12 +21,15 @@ pub enum Order {
     /// Opens a hatch to space, or shuts it again.
     Hatch(u32),
     FuelValve,
+    /// Sounds the alarm: everybody to the escape pods.
+    Abandon,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Rescue {
     pub ship: usize,
-    pub orders: f64,
+    /// Orders that the computer is still working on.
+    pub waiting: Queue<Order>,
 }
 
 /// How it ended. `score` counts to 100: people 60, air 20, engine 20.
@@ -35,6 +37,8 @@ pub struct Rescue {
 pub struct Outcome {
     pub people: usize,
     pub with_air: usize,
+    /// Left in a pod.
+    pub escaped: usize,
     pub lost: usize,
     pub air: f64,
     pub engine: bool,
@@ -43,47 +47,57 @@ pub struct Outcome {
 
 impl Rescue {
     pub fn new(ship: usize) -> Rescue {
-        Rescue { ship, orders: FIRST }
+        Rescue { ship, waiting: Queue::default() }
     }
 
     /// Call after every step of the world.
-    pub fn step(&mut self, world: &World) {
-        if !world.cruising {
-            self.orders = (self.orders + world.dt / RETURNS).min(MOST);
+    pub fn step(&mut self, world: &mut World) {
+        while let Some(order) = self.waiting.next(world.time()) {
+            self.carry_out(world, order);
         }
     }
 
     pub fn left(&self, world: &World) -> f64 {
-        if world.cruising { LASTS } else { (LASTS - (world.time() - world.first_hit)).max(0.0) }
+        let lasts = if world.ships[self.ship].alarm { EVACUATION } else { LASTS };
+        if world.cruising { lasts } else { (lasts - (world.time() - world.first_hit)).max(0.0) }
     }
 
     pub fn can(&self, world: &World, order: Order) -> bool {
         let s = &world.ships[self.ship];
-        let ok = |r: u32| s.powered.get(r as usize) == Some(&true);
-        self.orders >= 1.0 && self.left(world) > 0.0 && match order {
+        let ok = |r: u32| s.obeys.get(r as usize) == Some(&true);
+        self.left(world) > 0.0 && match order {
             // Power on one side is enough.
             Order::Bulkhead(n) => s.through(n as usize).next().is_some()
-                && (0..s.kinds.len()).any(|r| s.powered[r] && s.sections[r].abs_diff(n as usize) <= 1 && s.sections[r] >= n as usize),
+                && (0..s.kinds.len()).any(|r| s.obeys[r] && s.sections[r].abs_diff(n as usize) <= 1 && s.sections[r] >= n as usize),
             Order::Doors(r) => ok(r) && s.doors_of(r).next().is_some(),
             Order::Hatch(r) => ok(r) && s.hatch_of(r).is_some(),
             Order::FuelValve => s.rooms_of("fuel").any(ok),
+            Order::Abandon => !s.alarm && s.obeys.contains(&true),
         }
     }
 
-    /// Carries out an order if it can. False if nothing happened.
-    pub fn order(&mut self, world: &mut World, order: Order) -> bool {
-        if !self.can(world, order) {
-            return false;
+    /// Gives an order to the computer. False if it cannot be done.
+    pub fn order(&mut self, world: &World, order: Order) -> bool {
+        let can = self.can(world, order);
+        if can {
+            self.waiting.give(world.time(), order, world.ships[self.ship].thinks());
         }
-        self.orders -= 1.0;
+        can
+    }
+
+    fn carry_out(&mut self, world: &mut World, order: Order) {
+        // The cable may have been cut while the computer was thinking.
+        if !self.can(world, order) {
+            return;
+        }
         let s = &mut world.ships[self.ship];
         match order {
             Order::Bulkhead(n) => s.part(n as usize, !s.parted(n as usize)),
             Order::Doors(r) => s.seal(r, !s.sealed(r)),
             Order::Hatch(r) => s.hatches[r as usize] = !s.hatches[r as usize],
             Order::FuelValve => s.valves_shut = !s.valves_shut,
+            Order::Abandon => s.sound_alarm(),
         }
-        true
     }
 
     pub fn outcome(&self, world: &World) -> Outcome {
@@ -94,6 +108,13 @@ impl Rescue {
     /// fires, and shut the valve of a leaking pipe.
     pub fn advice(&self, world: &World) -> Option<Order> {
         let s = &world.ships[self.ship];
+        if !self.waiting.is_empty() {
+            return None;
+        }
+        let since = world.time() - world.first_hit;
+        if since > 1.0 && s.outcome().air < 0.6 && self.can(world, Order::Abandon) {
+            return Some(Order::Abandon);
+        }
         if s.fuel_leaks() && !s.valves_shut && self.can(world, Order::FuelValve) {
             return Some(Order::FuelValve);
         }
@@ -142,16 +163,17 @@ impl Vessel {
     pub fn outcome(&self) -> Outcome {
         let people = self.crew.len();
         let with_air = self.crew.iter().filter(|b| b.state == State::Well).count();
+        let escaped = self.crew.iter().filter(|b| b.state == State::Away).count();
         let lost = self.crew.iter().filter(|b| b.lost()).count();
         let (air, engine) = (self.air(), self.engine_runs);
-        let score = 60.0 * with_air as f64 / people.max(1) as f64 + 20.0 * air + if engine { 20.0 } else { 0.0 };
-        Outcome { people, with_air, lost, air, engine, score }
+        let score = 60.0 * (with_air + escaped) as f64 / people.max(1) as f64 + 20.0 * air + if engine { 20.0 } else { 0.0 };
+        Outcome { people, with_air, escaped, lost, air, engine, score }
     }
 }
 
-/// How the same crash ends when nobody does anything.
-pub fn without_help(mut world: World, ship: usize) -> Outcome {
-    while world.cruising || world.time() < world.first_hit + LASTS {
+/// How the same crash ends after some seconds when nobody does anything.
+pub fn without_help(mut world: World, ship: usize, seconds: f64) -> Outcome {
+    while world.cruising || world.time() < world.first_hit + seconds {
         world.step();
     }
     world.ships[ship].outcome()

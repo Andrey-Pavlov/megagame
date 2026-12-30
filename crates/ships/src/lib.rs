@@ -126,6 +126,7 @@ impl World {
             ship.built.shell.go(dt);
             if cruising && steps % each == 0 {
                 ship.ride();
+                ship.controls(vessel::ROOM_STEP);
             }
         };
         // Between contacts a ship needs nothing of the other one, so each gets its

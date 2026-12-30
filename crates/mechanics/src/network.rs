@@ -54,6 +54,21 @@ impl Network {
         n
     }
 
+    /// Adds the lines of another network along the same points.
+    pub fn join(&mut self, other: Network) {
+        for s in other.stretches {
+            if !self.stretches.iter().any(|o| (o.a.min(o.b), o.a.max(o.b)) == (s.a.min(s.b), s.a.max(s.b))) {
+                self.stretches.push(s);
+            }
+        }
+        for s in other.sources {
+            if !self.sources.contains(&s) {
+                self.sources.push(s);
+            }
+        }
+        self.refresh();
+    }
+
     /// Call after cutting stretches or losing sources.
     pub fn refresh(&mut self) {
         self.fed.iter_mut().for_each(|f| *f = false);
@@ -81,6 +96,21 @@ impl Network {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With a second source at the other end and a second cable, one cut hurts nobody.
+    #[test]
+    fn a_backup_line_helps() {
+        let one: Vec<(u32, u32)> = (0..4).map(|i| (i, i + 1)).collect();
+        let two = [(0, 5), (5, 2), (2, 6), (6, 4)];
+        let mut n = Network::lay(7, &one, vec![0], &[2, 4]);
+        n.join(Network::lay(7, &two, vec![4], &[2, 0]));
+        n.stretches[1].cut = true;
+        n.refresh();
+        assert!(n.fed[2] && n.fed[4]);
+        n.sources.clear();
+        n.refresh();
+        assert!(!n.fed[2]);
+    }
 
     /// Cutting a cable darkens only what lies behind the cut.
     #[test]

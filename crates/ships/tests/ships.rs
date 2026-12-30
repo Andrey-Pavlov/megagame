@@ -156,33 +156,82 @@ fn damage_agrees_with_real_ship_collisions() {
 fn good_orders_save_people() {
     use ships::rescue::{without_help, Rescue};
     let start = Start { speed: 45.0, ..START };
-    let alone = std::thread::spawn(move || without_help(World::new(&content(), start).unwrap(), 1));
+    let alone = std::thread::spawn(move || without_help(World::new(&content(), start).unwrap(), 1, 12.0));
     let mut w = World::new(&content(), start).unwrap();
     let mut game = Rescue::new(1);
-    while game.left(&w) > 0.0 {
+    while w.cruising || w.time() < w.first_hit + 12.0 {
         w.step();
-        game.step(&w);
+        game.step(&mut w);
         if w.steps % 100 == 0 && !w.cruising {
             if let Some(o) = game.advice(&w) {
-                assert!(game.order(&mut w, o));
+                assert!(game.order(&w, o));
             }
         }
     }
     let (helped, alone) = (game.outcome(&w), alone.join().unwrap());
-    assert!(helped.with_air >= alone.with_air + 40 && helped.score > alone.score, "{helped:?} {alone:?}");
+    assert!(helped.with_air + helped.escaped >= alone.with_air + 40 && helped.score > alone.score, "{helped:?} {alone:?}");
 }
 
-/// Orders run out, and a room without power does not listen.
+/// A room listens only while a computer reaches it. The computer needs a moment
+/// for each order, and a door needs time to move.
 #[test]
-fn orders_are_limited_and_need_power() {
+fn orders_need_a_computer_and_time() {
     use ships::rescue::{Order, Rescue};
     let mut w = World::new(&content(), START).unwrap();
     let mut game = Rescue::new(1);
     let rooms: Vec<u32> = (0..w.ships[1].kinds.len() as u32).filter(|r| w.ships[1].doors_of(*r).next().is_some()).collect();
-    w.ships[1].powered[rooms[0] as usize] = false;
-    assert!(!game.order(&mut w, Order::Doors(rooms[0])));
-    let done = rooms.iter().filter(|r| game.order(&mut w, Order::Doors(**r))).count();
-    assert_eq!(done, 4);
+    w.ships[1].obeys[rooms[0] as usize] = false;
+    assert!(!game.order(&w, Order::Doors(rooms[0])));
+    assert!(rooms[1..].iter().filter(|r| game.order(&w, Order::Doors(**r))).count() > 10);
+    w.step();
+    game.step(&mut w);
+    let first = rooms[1];
+    let ready = |w: &World| (w.ships[1].sealed(first), w.ships[1].moving(w.ships[1].doors_of(first).map(|d| d.0)));
+    assert_eq!(ready(&w), (false, false), "still thinking");
+    let mut run = |w: &mut World, until: f64| while w.time() < until {
+        w.step();
+        game.step(w);
+    };
+    run(&mut w, 0.05);
+    assert_eq!(ready(&w), (true, true), "still moving");
+    run(&mut w, 1.2);
+    assert_eq!(ready(&w), (true, false), "shut");
+}
+
+/// With the main computer gone the backup at the other end takes over. With
+/// both gone nothing obeys any more.
+#[test]
+fn the_backup_computer_takes_over() {
+    let mut w = World::new(&content(), START).unwrap();
+    w.cruising = false;
+    let length = |w: &World, n: usize| w.ships[1].sections[w.ships[1].computers[n].room as usize];
+    assert!(length(&w, 1) >= length(&w, 0) + 4, "at opposite ends");
+    let obey = |w: &World| w.ships[1].obeys.iter().filter(|o| **o).count();
+    let all = obey(&w);
+    let fast = w.ships[1].thinks();
+    for (n, left) in [(0, all), (1, 0)] {
+        w.ships[1].computers[n].racks.clear();
+        (0..80).for_each(|_| w.step());
+        assert_eq!(obey(&w), left);
+    }
+    assert!(w.ships[1].working().is_none() && w.ships[1].thinks() > fast);
+}
+
+/// After the alarm in a whole ship, nearly everybody walks to a pod and gets
+/// away within 45 seconds; nobody does without the alarm.
+#[test]
+fn people_reach_the_pods() {
+    let start = Start { attack: Some((1, 0)), height: 500.0, ..START };
+    let mut w = World::new(&content(), start).unwrap();
+    w.cruising = false;
+    (0..1000).for_each(|_| w.step());
+    assert!(w.ships[0].crew.iter().all(|b| b.pod.is_none()));
+    w.ships[0].sound_alarm();
+    (0..45000).for_each(|_| w.step());
+    let o = w.ships[0].outcome();
+    assert!(o.escaped > 110 && o.lost == 0, "{o:?}");
+    let speed = |p: &mechanics::evacuate::Pod| (p.speed - mechanics::space::v3(0.0, 0.0, START.other_speed)).length();
+    assert!(w.ships[0].pods.iter().any(|p| p.aboard.len() == p.seats && speed(p) > 5.0));
 }
 
 fn attacked(which: usize, level: usize, seconds: f64) -> World {

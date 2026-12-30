@@ -18,19 +18,22 @@ const HITS := ["Another ship", "Meteor", "Barrage of shells", "Rail shots", "Exp
 const LEVELS := [["30 m/s", "45 m/s", "80 m/s"], ["4 m", "9 m", "20 m"], ["4 shells", "12 shells", "30 shells"], ["3 shots", "8 shots", "20 shots"], ["3 shells", "8 shells", "20 shells"]]
 const RAMS := [30, 45, 80]
 const HOW_TO_PLAY := """You are the computer of this ship. It is about to be hit.
-Keep as many people as possible in rooms with air, for 12 seconds.
+Save as many people as you can: rooms with air, or an escape pod.
 
 1.  Click an orange line on the map: shuts all doors through that bulkhead.
 2.  Click a room: shuts only the doors of that room.
 3.  Right click a burning room: opens its hatch, so the fire runs out of air.
      This also takes the air of the people in it.
-4.  You start with 4 orders. A new one comes every 0.6 seconds.
+4.  "Abandon ship": people run to the pod bays (P) and leave. That takes them
+     20 to 40 seconds. Doors with air on both sides they open by hand.
+
+You need 0.02 s for an order, so time runs up to 40x slower. A door needs 0.8 s.
+You live in the two computer rooms (C). Blue lines are your cables. A room
+without a cable to you, or without electricity, does not listen (striped).
+If both computer rooms are lost, you are gone.
 
 Yellow dot: person with air.     Red dot: person without.
-Striped room: its cable is cut, so it does not listen any more.
-
-Tip: first shut the bulkheads on both sides of the hole.
-Space: pause to think.     Drag: turn the picture.     Wheel: closer."""
+Space: pause to think.     F: faster.     Drag: turn.     Wheel: closer."""
 const VIEWS := {
 	"Both": {turn = -30.0, tilt = 32.0, away = 175.0},
 	"Impact": {turn = -38.0, tilt = 30.0, away = 75.0},
@@ -40,7 +43,8 @@ const VIEWS := {
 const NEWS := {"hit": "Collision at %d m/s", "no_air_left": "no air left", "fire": "on fire", "explosion": "explodes, %.1f× normal pressure",
 	"crushed": "crushed", "breaks_apart": "BREAKS INTO %d PIECES", "fuel_pipe_cut": "fuel pipe cut, spraying", "engine_stops": "engine stops",
 	"reactor_loses_cooling": "reactor loses its cooling water", "reactor_shuts_down": "reactor shuts down, no power",
-	"tank_torn_open": "torn open", "machine_breaks_loose": "%d kg machine breaks loose", "drum_bursts": "drum bursts, no air around it", "pierced": "shot through, %.1f m hole", "shell_explodes": "SHELL EXPLODES, %d kg", "person_lost": "PERSON LOST", "doors_closed": "doors closed", "doors_opened": "doors open"}
+	"tank_torn_open": "torn open", "machine_breaks_loose": "%d kg machine breaks loose", "drum_bursts": "drum bursts, no air around it", "pierced": "shot through, %.1f m hole", "shell_explodes": "SHELL EXPLODES, %d kg", "computer_stops": "A COMPUTER STOPS", "no_computer": "NO COMPUTER LEFT, nothing obeys",
+	"alarm": "alarm: everybody to the pods", "pod_leaves": "pod leaves with %d people", "pod_lost": "escape pod destroyed, %d inside", "person_lost": "PERSON LOST", "doors_closed": "doors closed", "doors_opened": "doors open"}
 ## The can is drawn a thousand times larger than it is.
 const CAN_SCALE := 400.0
 
@@ -60,12 +64,14 @@ var _shift := Vector3.ZERO
 var _can := false
 ## The game "save the ship": you are the computer of ship 2.
 var _game := false
-var _control := {orders = 0.0, left = 0.0, with_air = 0, lost = 0, people = 0, valve = false}
+var _control := {waiting = 0, left = 0.0, with_air = 0, lost = 0, people = 0, valve = false, escaped = 0, aboard = 0, alarm = false, computers = PackedFloat32Array()}
 var _map: Control = Rescue.new()
 var _panel := PanelContainer.new()
 var _game_panel := PanelContainer.new()
 var _facts := Label.new()
 var _valve: Button
+var _abandon: Button
+var _faster: Button
 var _hit_at := 0.1
 ## Which of HITS, and which of its three sizes.
 var _hit := 0
@@ -246,6 +252,10 @@ func _on_line(w: PackedStringArray) -> void:
 			_flying.shots(_floats(w[1]))
 		"holes":
 			_ships[int(w[1])].pierce(_floats(w[2]))
+		"cables":
+			_map.cables = _floats(w[2])
+		"pods":
+			_flying.pods(_floats(w[1]))
 		"bursts":
 			_explode(_floats(w[1]))
 		"tell":
@@ -254,9 +264,12 @@ func _on_line(w: PackedStringArray) -> void:
 			_ships[int(w[1])].state = {air = float(w[2]), fuel = float(w[3]), water = float(w[4]), reactor = float(w[5]),
 				reactor_on = w[6] == "1", engine_on = w[7] == "1", pieces = int(w[8]), speed = float(w[9]), out = int(w[10])}
 		"controls":
-			_control = {orders = float(w[2]), left = float(w[3]), with_air = int(w[4]), lost = int(w[5]), people = int(w[6]), valve = w[7] == "1"}
-			_map.rooms = _floats(w[8])
-			_map.bulkheads = _floats(w[9])
+			_control = {waiting = int(w[2]), left = float(w[3]), with_air = int(w[4]), lost = int(w[5]), people = int(w[6]), valve = w[7] == "1",
+				escaped = int(w[8]), aboard = int(w[9]), alarm = w[10] == "1", computers = _floats(w[11])}
+			_map.computers = _control.computers
+			_abandon.disabled = _control.alarm
+			_map.rooms = _floats(w[12])
+			_map.bulkheads = _floats(w[13])
 			_valve.set_pressed_no_signal(_control.valve)
 		"ending":
 			_show_ending(w)
@@ -319,6 +332,7 @@ func _begin(can: bool, count: int, game := false) -> void:
 	if game:
 		_map.ship = _ships[-1]
 		_map.rooms = PackedFloat32Array()
+		_map.cables = PackedFloat32Array()
 	_choose_view(_view)
 	if game:
 		_turn = -24.0
@@ -342,8 +356,8 @@ func _show_help(on: bool) -> void:
 
 func _show_ending(w: PackedStringArray) -> void:
 	var who := "With you" if w[1] == "0" else "Without you"
-	var line := "%s:  %s points     %s of %s people have air, %s lost     ship %d%% breathable     engine %s" % [
-		who, w[7], w[3], w[2], w[4], roundi(float(w[5]) * 100), "runs" if w[6] == "1" else "dead"]
+	var line := "%s:  %s points     %s with air and %s in pods, of %s people. %s lost     ship %d%% breathable     engine %s" % [
+		who, w[7], w[3], w[8], w[2], w[4], roundi(float(w[5]) * 100), "runs" if w[6] == "1" else "dead"]
 	if w[1] == "0":
 		_verdict.text = line + "\nWorking out what would have happened without you..."
 	else:
@@ -470,8 +484,8 @@ func _process(delta: float) -> void:
 func _try_clicking() -> void:
 	if _map.bulkheads.is_empty():
 		return
-	if _map.bulkheads[10] > 0.5:
-		_finish_test("a click shut the bulkhead, %.1f orders left" % _control.orders, 0)
+	if _map.bulkheads[10] > 0.2:
+		_finish_test("a click shut the bulkhead", 0)
 	elif _frame_times.size() == 30:
 		var click := InputEventMouseButton.new()
 		click.button_index = MOUSE_BUTTON_LEFT
@@ -515,9 +529,14 @@ func _write() -> void:
 	_tempo.text = t if _step else "%s\n%d pictures per second" % [t, Engine.get_frames_per_second()]
 	_story.text = "\n".join(_news.slice(-9))
 	if _game:
-		var whole := int(_control.orders)
-		_facts.text = "Orders: %s%s\n\n%d of %d people have air\n%d lost\n\n%.1f s to go%s" % ["●".repeat(whole), "○".repeat(5 - whole),
-			_control.with_air, _control.people, _control.lost, _control.left, "" if _clock.time > 0 and _control.left < 12.0 else "\nThe hit comes soon"]
+		var c: PackedFloat32Array = _control.computers
+		var you := ""
+		for n in c.size() / 3:
+			var text := "gone" if c[n * 3 + 1] < 0.5 else ("works" if c[n * 3 + 2] > 19.9 else "battery %d s" % ceili(c[n * 3 + 2]))
+			you += "%s computer: %s\n" % ["Main" if n == 0 else "Backup", text]
+		_facts.text = "%s\n%d of %d people have air\n%d in pods, %d away\n%d lost\n\n%.1f s to go%s" % [you,
+			_control.with_air, _control.people, _control.aboard, _control.escaped, _control.lost, _control.left,
+			"\nThe hit comes soon" if _clock.time < 1.5 else ("\n%d orders under way" % _control.waiting if _control.waiting > 0 else "")]
 	for i in mini(_ships.size(), _maps.size()):
 		var s: Dictionary = _ships[i].state
 		if not _can and not s.is_empty():
@@ -567,6 +586,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					_start(_can)
 			KEY_P:
 				_pause.button_pressed = not _pause.button_pressed
+			KEY_F:
+				if _game:
+					_faster.button_pressed = not _faster.button_pressed
 			KEY_ESCAPE:
 				get_tree().change_scene_to_file("res://menu.tscn")
 
@@ -685,7 +707,7 @@ func _build_controls() -> void:
 	_sliders.angle = _slider(row, "Angle", 30, 180, 5, 90, "%d°", _ship_only)
 	_sliders.powder = _slider(row, "Firecracker", 0.02, 1.0, 0.02, 0.14, "%.2f gram", _can_only)
 	_choice(row, "Aim at", AIMS.keys(), AIMS.keys().find(_aim), func(i: int): _aim = AIMS.keys()[i], _ship_only)
-	_choice(row, "Metal detail", ["Normal", "Fine"], 0, func(i: int): _fine = i + 1, _ship_only)
+	_list(row, "Metal detail", ["Normal", "Fine"], _fine - 1, func(i: int): _fine = i + 1, _ship_only)
 	row = _row(rows)
 	var hits := HBoxContainer.new()
 	_column(row, "What hits", _ship_only).add_child(hits)
@@ -702,6 +724,9 @@ func _build_controls() -> void:
 			_orders[item[0]] = on
 			link.send("orders %d %d %d" % [int(_orders.doors), int(_orders.valves), int(not _orders.engines)]))
 		_ship_only.append(_buttons[item[0]])
+	var out := _button(row, "Abandon ship", 104)
+	out.pressed.connect(func(): link.send("abandon"))
+	_ship_only.append(out)
 	_build_game(layer, style)
 
 
@@ -721,10 +746,14 @@ func _build_game(layer: CanvasLayer, style: StyleBoxFlat) -> void:
 	_facts.add_theme_font_size_override("font_size", 16)
 	row.add_child(_facts)
 	var tools := VBoxContainer.new()
-	tools.add_theme_constant_override("separation", 6)
+	tools.add_theme_constant_override("separation", 2)
 	row.add_child(tools)
 	_switch(tools, "Click opens hatches", 200, func(on: bool): _map.open_to_space = on)
 	_valve = _switch(tools, "Shut fuel valve", 200, func(_on: bool): link.send("order 3 0"))
+	_abandon = _button(tools, "Abandon ship", 200)
+	_abandon.add_theme_color_override("font_color", Color("ff9a6a"))
+	_abandon.pressed.connect(func(): link.send("order 4 0"))
+	_faster = _switch(tools, "Faster", 200, func(on: bool): link.send("hurry %d" % int(on)))
 	_game_pause = _switch(tools, "Pause to think", 200, func(on: bool): link.send("pause %d" % int(on)))
 	_adviser = _switch(tools, "Let the computer play", 200, func(on: bool): link.send("adviser %d" % int(on)))
 	_button(tools, "How to play", 200).pressed.connect(func(): _show_help(not _help.visible))
@@ -858,7 +887,7 @@ func _choice(row: Control, title: String, names: Array, start: int, act: Callabl
 
 
 ## Like _choice, but folded into one button.
-func _list(row: Control, title: String, names: Array, start: int, act: Callable) -> void:
+func _list(row: Control, title: String, names: Array, start: int, act: Callable, group: Array[Control] = []) -> void:
 	var list := OptionButton.new()
 	list.focus_mode = Control.FOCUS_NONE
 	list.add_theme_font_size_override("font_size", 13)
@@ -867,7 +896,7 @@ func _list(row: Control, title: String, names: Array, start: int, act: Callable)
 		list.add_item(text)
 	list.select(start)
 	list.item_selected.connect(act)
-	_column(row, title, [] as Array[Control]).add_child(list)
+	_column(row, title, group).add_child(list)
 
 
 func _slider(row: Control, title: String, low: float, high: float, step: float, start: float, form: String, group: Array[Control]) -> HSlider:

@@ -12,10 +12,15 @@ var _rock_list := PackedFloat32Array()
 var _shot_list := PackedFloat32Array()
 
 
+var _pods := MultiMeshInstance3D.new()
+var _pod_list := PackedFloat32Array()
+
+
 func _ready() -> void:
+	_pods.multimesh = _many(_pod(), 60, true)
 	_rocks.multimesh = _many(_lump(), MOST_ROCKS, false)
 	_shots.multimesh = _many(_streak(), MOST_SHOTS, true)
-	for m in [_rocks, _shots]:
+	for m in [_rocks, _shots, _pods]:
 		m.custom_aabb = AABB(Vector3.ONE * -4000, Vector3.ONE * 8000)
 		add_child(m)
 
@@ -56,6 +61,25 @@ func _lump() -> Mesh:
 	return tool.commit()
 
 
+## An escape pod: a rounded can of 3 metres, lying along z.
+func _pod() -> Mesh:
+	var tool := SurfaceTool.new()
+	var body := CapsuleMesh.new()
+	body.radius = 0.95
+	body.height = 3.0
+	body.radial_segments = 12
+	body.rings = 3
+	tool.append_from(body, 0, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO))
+	var paint := StandardMaterial3D.new()
+	paint.vertex_color_use_as_albedo = true
+	paint.emission_enabled = true
+	paint.emission = Color("ff7a30")
+	paint.emission_energy_multiplier = 0.35
+	paint.roughness = 0.5
+	tool.set_material(paint)
+	return tool.commit()
+
+
 func _streak() -> Mesh:
 	var box := BoxMesh.new()
 	box.size = Vector3.ONE
@@ -71,10 +95,15 @@ func _streak() -> Mesh:
 func clear() -> void:
 	_rock_list.clear()
 	_shot_list.clear()
+	_pod_list.clear()
 
 
 func rocks(list: PackedFloat32Array) -> void:
 	_rock_list = list
+
+
+func pods(list: PackedFloat32Array) -> void:
+	_pod_list = list
 
 
 func shots(list: PackedFloat32Array) -> void:
@@ -109,3 +138,16 @@ func draw_at(time: float, late: float, long: float) -> void:
 		var up := Vector3.UP if absf(way.y) < 0.95 else Vector3.RIGHT
 		_shots.multimesh.set_instance_transform(n, Transform3D(Basis.looking_at(way, up) * Basis.from_scale(Vector3(wide, wide, length)), at))
 		_shots.multimesh.set_instance_color(n, COLOURS[what])
+	count = 0
+	for i in range(0, _pod_list.size(), 12):
+		if _pod_list[i + 9] > 1.5 or count >= 60:
+			continue
+		var way := Vector3(_pod_list[i + 3], _pod_list[i + 4], _pod_list[i + 5])
+		var at := Vector3(_pod_list[i], _pod_list[i + 1], _pod_list[i + 2]) - Vector3(_pod_list[i + 6], _pod_list[i + 7], _pod_list[i + 8]) * late
+		if way.length() < 0.5:
+			continue
+		_pods.multimesh.set_instance_transform(count, Transform3D(Basis.looking_at(way, Vector3.UP if absf(way.y) < 0.95 else Vector3.RIGHT), at))
+		# Orange with people, white and empty while it waits.
+		_pods.multimesh.set_instance_color(count, Color("ff8a30") if _pod_list[i + 10] > 0.0 else Color("d8d2c4"))
+		count += 1
+	_pods.multimesh.visible_instance_count = count
