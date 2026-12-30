@@ -101,6 +101,8 @@ impl Content {
                     yields: e.above_zero("yields")?,
                     stiffness: e.above_zero("stiffness")?,
                     tears: e.above_zero("tears")?,
+                    necks: e.number("necks").unwrap_or(0.0),
+                    quickens: e.number("quickens").unwrap_or(0.0),
                     shatters: e.text("shatters").is_ok(),
                 }),
                 Some(("room", letter)) => types.push(RoomType {
@@ -337,10 +339,11 @@ impl Vessel {
             // Machines, cargo and liquid rest on the corners of the room.
             let each = (t.load * s.volume + r.fuel + r.water) / (8 * s.boxes.len()).max(1) as f64;
             for c in s.boxes.iter().flatten() {
-                built.shell.joints[*c as usize].mass += each;
+                built.shell.load(*c, each);
             }
             rooms.rooms.push(r);
         }
+        built.shell.loaded();
         let carries = built.sides.iter().map(|[f, b]| rooms.pressure(*b) - rooms.pressure(*f)).collect();
         let n = kinds.len();
         Vessel {

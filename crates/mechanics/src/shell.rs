@@ -21,8 +21,14 @@ pub struct Metal {
     /// Everything here is about ten times springier than the real thing, which
     /// allows longer steps; the force and the energy to wreck a plate stay real.
     pub stiffness: f64,
-    /// Lasting stretch at which it tears.
+    /// Lasting stretch at which it tears. A big plate tears sooner than a small
+    /// thick one, because all the stretch gathers in one narrow line: the
+    /// limit is `tears + necks * thickness / size`.
     pub tears: f64,
+    pub necks: f64,
+    /// Metal that is stretched fast is stronger: twice as strong at this many
+    /// times its own length per second. Zero: speed makes no difference.
+    pub quickens: f64,
     /// Breaks to pieces instead of splitting, like glass.
     pub shatters: bool,
 }
@@ -51,6 +57,7 @@ pub struct Bar {
     spring: f64,
     damp: f64,
     slack: f64,
+    quickens: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -91,6 +98,16 @@ pub struct Torn {
     pub time: f64,
 }
 
+/// Weight of a joint that has to do with the length of a step. Kept apart from
+/// `Joint`, which every step reads and which has to stay small.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Ballast {
+    /// Lightest that the joint may be.
+    pub least: f64,
+    /// The part of its weight that was only added to reach that.
+    pub added: f64,
+}
+
 /// A place where the metal has split. The two joints were one; the gap between
 /// them shows how far the crack is open.
 #[derive(Clone, Copy, Debug)]
@@ -106,6 +123,8 @@ pub struct Crack {
 pub struct Shell {
     pub metals: Vec<Metal>,
     pub joints: Vec<Joint>,
+    /// One for each joint.
+    pub ballast: Vec<Ballast>,
     pub bars: Vec<Bar>,
     pub ribs: Vec<Rib>,
     pub plates: Vec<Plate>,
@@ -144,6 +163,19 @@ const SPLINTERS: (usize, usize) = (2, 3);
 const RUINED: f64 = 2.2;
 /// Folding between two plates: sag, as a share of the length, that springs back.
 const RIB_SAG: f64 = 0.012;
+
+/// Only plain sums, so that it is equal on every PC. Good to about 1 percent
+/// between a millionth and a thousand.
+fn fifth_root(x: f64) -> f64 {
+    if x < 1e-6 {
+        return 0.0;
+    }
+    let mut y = x.sqrt().sqrt().max(0.06);
+    for _ in 0..6 {
+        y = 0.8 * y + 0.2 * x / (y * y * y * y);
+    }
+    y
+}
 
 impl Shell {
     pub fn add_joint(&mut self, at: V3) -> u32 {
@@ -187,12 +219,13 @@ impl Shell {
         self.weakest = self.metals.iter().map(|m| m.tears).fold(f64::MAX, f64::min);
         for i in 0..self.plates.len() {
             let c = self.plates[i].corners;
+            let quickens = self.metals[self.plates[i].metal as usize].quickens;
             let pairs = [(c[0], c[1]), (c[1], c[2]), (c[2], c[3]), (c[3], c[0]), (c[0], c[2]), (c[1], c[3])];
             self.shares.push([0, 1, 4].map(|n| self.share(&self.plates[i], n)));
             for (n, (a, b)) in pairs.into_iter().enumerate() {
                 let bar = *known.entry((a.min(b), a.max(b))).or_insert_with(|| {
                     let made = (self.joints[a as usize].at - self.joints[b as usize].at).length();
-                    self.bars.push(Bar { a, b, stiff: 0.0, limit: 0.0, made, rest: made, spring: 0.0, damp: 0.0, slack: 0.0 });
+                    self.bars.push(Bar { a, b, stiff: 0.0, limit: 0.0, made, rest: made, spring: 0.0, damp: 0.0, slack: 0.0, quickens });
                     self.bars.len() as u32 - 1
                 });
                 let (stiff, limit) = self.shares[i][if n < 4 { n % 2 } else { 2 }];
@@ -215,16 +248,31 @@ impl Shell {
             stiff[r.a as usize] += k / 2.0;
             stiff[r.b as usize] += k / 2.0;
         }
+        self.ballast.clear();
         for (j, k) in self.joints.iter_mut().zip(stiff) {
             let least = 0.8 * k * dt * dt;
-            if j.mass < least {
-                self.added_mass += least - j.mass;
-                j.mass = least;
-            }
+            let added = (least - j.mass).max(0.0);
+            self.ballast.push(Ballast { least, added });
+            self.added_mass += added;
+            j.mass += added;
         }
         for b in 0..self.bars.len() {
             self.weigh(b);
         }
+    }
+
+    /// Puts lasting weight on a joint. It first takes the place of ballast.
+    pub fn load(&mut self, joint: u32, mass: f64) {
+        let b = &mut self.ballast[joint as usize];
+        let instead = mass.min(b.added);
+        b.added -= instead;
+        self.joints[joint as usize].mass += mass - instead;
+        self.added_mass -= instead;
+    }
+
+    /// Call after the last `load`: how hard metal rings depends on its weight.
+    pub fn loaded(&mut self) {
+        (0..self.bars.len()).for_each(|b| self.weigh(b));
     }
 
     /// Works out how a bar behaves after its metal or its joints have changed.
@@ -293,8 +341,11 @@ impl Shell {
             let line = b.at - a.at;
             let length = line.length().max(1e-6);
             let way = line * (1.0 / length);
-            let slack = bar.slack * (1.0 + HARDENS * ((bar.rest - bar.made).abs() / bar.made).min(0.3));
+            let mut slack = bar.slack * (1.0 + HARDENS * ((bar.rest - bar.made).abs() / bar.made).min(0.3));
             let mut stretch = length - bar.rest;
+            if bar.quickens > 0.0 && stretch.abs() > slack {
+                slack *= 1.0 + fifth_root((b.speed - a.speed).dot(way).abs() / (length * bar.quickens));
+            }
             let mut lump = 1.0;
             if stretch > slack {
                 bent += bar.limit * (stretch - slack);
@@ -359,7 +410,7 @@ impl Shell {
                 continue;
             }
             let near: Vec<u32> = self.plates_of(bar);
-            let holds = near.iter().map(|p| self.metals[self.plates[*p as usize].metal as usize].tears).fold(f64::MAX, f64::min);
+            let holds = near.iter().map(|p| self.tears_at(&self.plates[*p as usize])).fold(f64::MAX, f64::min);
             if stretch <= holds {
                 continue;
             }
@@ -382,6 +433,12 @@ impl Shell {
         self.suspects.clear();
     }
 
+    /// Lasting stretch at which this plate tears.
+    pub fn tears_at(&self, p: &Plate) -> f64 {
+        let m = &self.metals[p.metal as usize];
+        m.tears + m.necks * p.thickness / p.size.sqrt()
+    }
+
     /// Opens the metal at a joint: plates on the far side of the plane across
     /// `way` get a corner of their own. False if all plates are on one side.
     pub fn split(&mut self, joint: u32, way: V3) -> bool {
@@ -398,6 +455,9 @@ impl Shell {
         self.joints.push(Joint { mass: old.mass * part, push: old.push * part, plates: far.len() as u32, ..old });
         let j = &mut self.joints[joint as usize];
         (j.mass, j.push, j.plates) = (old.mass * (1.0 - part), old.push * (1.0 - part), near.len() as u32);
+        let own = self.ballast[joint as usize];
+        self.ballast.push(Ballast { least: own.least * part, added: own.added * part });
+        self.ballast[joint as usize] = Ballast { least: own.least * (1.0 - part), added: own.added * (1.0 - part) };
         let mut moved: Vec<(u32, u32)> = vec![];
         for &p in &far {
             for n in 0..4 {
@@ -489,6 +549,9 @@ impl Shell {
                 speed += q.push * self.dt;
             }
             let q = &mut self.joints[c as usize];
+            let left = 1.0 - 1.0 / q.plates as f64;
+            let b = &mut self.ballast[c as usize];
+            (b.least, b.added) = (b.least * left, b.added * left);
             q.plates -= 1;
             q.mass -= part;
             self.around[c as usize].retain(|x| *x != p);
@@ -623,7 +686,7 @@ pub mod tests {
     /// A flat strip of steel plates, n long and 2 wide.
     fn strip(n: usize, tears: f64) -> Shell {
         let mut s = Shell { rib_height: 0.25, ..Shell::default() };
-        s.metals.push(Metal { name: "steel".into(), density: 7850.0, yields: 355e6, stiffness: 18e9, tears, shatters: false });
+        s.metals.push(Metal { name: "steel".into(), density: 7850.0, yields: 355e6, stiffness: 18e9, tears, necks: 0.0, quickens: 0.0, shatters: false });
         for i in 0..=n {
             for k in 0..3 {
                 s.add_joint(v3(i as f64 * 2.0, 0.0, k as f64 * 2.0));
@@ -720,5 +783,31 @@ pub mod tests {
         assert!((left + flown - mass).abs() < 1e-6 * mass);
         assert!((after - before).length() < 1e-6 * mass * 80.0, "{after:?} {before:?}");
         assert!(s.energy() < energy);
+    }
+
+    /// Two published steel rules: a large thin plate tears sooner than a small
+    /// thick one, and steel that is stretched fast is stronger.
+    #[test]
+    fn steel_follows_the_published_rules() {
+        let mut s = strip(4, 0.056);
+        s.metals[0].necks = 0.54;
+        let plate = |size: f64, thickness: f64| Plate { size: size * size, thickness, ..s.plates[0] };
+        assert!((s.tears_at(&plate(2.0, 0.025)) - 0.0628).abs() < 1e-3);
+        assert!((s.tears_at(&plate(0.125, 0.025)) - 0.164).abs() < 1e-3);
+        for (x, y) in [(1e-4, 0.1585), (0.01, 0.3981), (1.0, 1.0), (32.0, 2.0)] {
+            assert!((fifth_root(x) / y - 1.0).abs() < 0.02, "{x}: {}", fifth_root(x));
+        }
+    }
+
+    /// Cargo first replaces the weight that was only there to keep the sums steady.
+    #[test]
+    fn cargo_takes_the_place_of_ballast() {
+        let mut s = strip(4, 0.1);
+        let before = s.motion().0;
+        s.ballast[0] = Ballast { least: 500.0, added: 300.0 };
+        s.load(0, 200.0);
+        assert!((s.motion().0 - before).abs() < 1e-9 && s.ballast[0].added == 100.0);
+        s.load(0, 400.0);
+        assert!((s.motion().0 - before - 300.0).abs() < 1e-9 && s.ballast[0].added == 0.0);
     }
 }

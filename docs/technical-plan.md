@@ -120,6 +120,8 @@ Collision slow motion works in two layers:
 
 Bending metal and solid objects are two different calculations that push each other. Hulls, walls and panels bend, tear or shatter. Machines, cargo and furniture stay solid: they only move, turn, bump and burst. A solid object costs far less than a bending one, so only what a player should see bend is made to bend.
 
+Damage has to match a real rule. The energy a ship crash takes is compared with Minorsky's rule from real ship collisions (47.2 MJ per cubic metre of damaged steel, plus 32.7 MJ) and must stay within a factor of two. When a large steel plate tears follows Germanischer Lloyd's rule for ship collisions. Only the springiness is not real: metal springs about ten times further, so that a step can be ten times cheaper.
+
 Things that touch each other only now and then, such as two ships, are worked out at the same time on separate processor cores. The result stays the same on every PC.
 
 Open: in multiplayer the shared server sets the pace, so one slow player's PC must not slow the others.

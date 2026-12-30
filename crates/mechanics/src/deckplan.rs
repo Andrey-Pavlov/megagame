@@ -298,7 +298,7 @@ mod tests {
             width_along = 0:1\nwidth_by_height = 0:1\nhull_thicker_along = 0:1\nbulkheads = 4\nrib_height = 0.2\n\
             deck1 = aaaaaa\ndeck1 = hhhhhh\ndeck2 = bbb...\ndeck2 = hhh...";
         let e = crate::datafile::read(text).unwrap();
-        let metal = Metal { name: "steel".into(), density: 7850.0, yields: 355e6, stiffness: 18e9, tears: 0.15, shatters: false };
+        let metal = Metal { name: "steel".into(), density: 7850.0, yields: 355e6, stiffness: 18e9, tears: 0.15, necks: 0.0, quickens: 0.0, shatters: false };
         let rules = Rules { halls: "h".into(), ..Rules::default() };
         for fine in [1, 2] {
             let b = build(&e[0], &rules, vec![metal.clone()], fine, 0.001).unwrap();
