@@ -17,6 +17,14 @@ pub const BURNS: f64 = 420.0;
 const BURNS_FOR: f64 = 1.5;
 /// This many times longer in a spacesuit.
 const SUIT: f64 = 6.0;
+/// Share of a room under water from which there is nothing left to breathe.
+pub const UNDER: f64 = 0.6;
+/// Metres from the end of a live cable that are deadly: on dry floor and in water.
+const REACHES: (f64, f64) = (0.8, 7.0);
+/// Share of a room under water from which the floor carries current.
+const WET: f64 = 0.01;
+/// Seconds that somebody lies stunned by a shock that did not kill.
+const STUNNED: f64 = 20.0;
 /// Share of a room that is left when nobody fits in it any more.
 const CRUSHED: f64 = 0.3;
 /// Seconds to get to the next room.
@@ -42,6 +50,9 @@ pub enum Cause {
     SuckedOut,
     /// By a shot or a splinter.
     Hit,
+    Drowned,
+    /// Electricity.
+    Shocked,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -53,6 +64,9 @@ pub struct Body {
     without: f64,
     scorched: f64,
     running: f64,
+    stunned: f64,
+    /// Seconds already spent on putting on a suit. A fall does not undo that.
+    dressed: f64,
     /// Heard the alarm: goes to the pods.
     pub called: bool,
     /// Wears a spacesuit: needs no air, and stands heat for longer.
@@ -69,7 +83,7 @@ pub fn safety(r: &Room) -> f64 {
 
 impl Body {
     pub fn new(thing: u32) -> Body {
-        Body { thing, state: State::Well, without: 0.0, scorched: 0.0, running: 0.0, called: false, suit: false, pod: None }
+        Body { thing, state: State::Well, without: 0.0, scorched: 0.0, running: 0.0, stunned: 0.0, dressed: 0.0, called: false, suit: false, pod: None }
     }
 
     /// Something else ended it, such as being dragged into space.
@@ -89,7 +103,9 @@ impl Body {
             return;
         }
         // Recovering goes faster than running out.
-        self.without = if self.suit || r.breathable() { (self.without - 3.0 * seconds).max(0.0) } else { self.without + seconds };
+        let under = !self.suit && r.filled() > UNDER;
+        self.stunned = (self.stunned - seconds).max(0.0);
+        self.without = if self.suit || (r.breathable() && !under) { (self.without - 3.0 * seconds).max(0.0) } else { self.without + seconds };
         self.scorched = if r.heat > BURNS && r.gas / r.free() > 0.1 { self.scorched + seconds } else { 0.0 };
         self.state = if r.pressure() > BLAST * NORMAL {
             State::Lost(Cause::Blast)
@@ -98,14 +114,31 @@ impl Body {
         } else if r.volume < CRUSHED * r.built {
             State::Lost(Cause::Crushed)
         } else if self.without > DIES {
-            State::Lost(Cause::NoAir)
-        } else if self.without > FAINTS {
+            State::Lost(if under { Cause::Drowned } else { Cause::NoAir })
+        } else if self.without > FAINTS || self.stunned > 0.0 {
             State::Fainted
         } else if self.without > 0.0 {
             State::Gasping
         } else {
             State::Well
         };
+    }
+
+    /// The end of a live cable is this many metres away. Water on the floor
+    /// carries the current through the whole room and kills; on a dry floor
+    /// most people are thrown down. True if it hit.
+    pub fn near_current(&mut self, far: f64, r: &Room) -> bool {
+        let wet = r.water > 0.0 && r.filled() > WET;
+        if self.lost() || self.suit || self.stunned > 0.0 || far > if wet { REACHES.1 } else { REACHES.0 } {
+            return false;
+        }
+        if wet {
+            self.lose(Cause::Shocked);
+        } else {
+            self.stunned = STUNNED;
+            self.state = State::Fainted;
+        }
+        true
     }
 
     /// Goes on with something that takes some seconds, such as walking to the
@@ -120,6 +153,12 @@ impl Body {
             self.running = 0.0;
         }
         there
+    }
+
+    /// Goes on putting on a spacesuit. True when that is done.
+    pub fn dresses(&mut self, takes: f64, seconds: f64) -> bool {
+        self.dressed += if matches!(self.state, State::Well | State::Gasping) { seconds } else { 0.0 };
+        self.dressed >= takes
     }
 
     /// Runs from room `here` to the best of the rooms next door, if that is
@@ -162,6 +201,23 @@ mod tests {
         assert_eq!(saved.state, State::Well);
         (0..720).for_each(|_| b.feel(&empty, 0.1));
         assert_eq!(b.state, State::Lost(Cause::NoAir));
+    }
+
+    /// The same live cable stuns somebody on a dry floor and kills on a wet one.
+    /// Who is under water for long drowns.
+    #[test]
+    fn water_carries_current_and_drowns() {
+        let (dry, mut wet) = (Room::with_gas(50.0, NORMAL, 0.23), Room::with_gas(50.0, NORMAL, 0.23));
+        wet.water = 1000.0;
+        let (mut a, mut b, mut c) = (Body::new(0), Body::new(1), Body::new(2));
+        assert!(!a.near_current(3.0, &dry) && a.near_current(0.5, &dry) && b.near_current(3.0, &wet));
+        assert_eq!((a.state, b.state), (State::Fainted, State::Lost(Cause::Shocked)));
+        (0..220).for_each(|_| a.feel(&dry, 0.1));
+        assert_eq!(a.state, State::Well);
+        wet.water = 40_000.0;
+        (wet.gas, wet.oxygen) = (0.2 * wet.gas, 0.2 * wet.oxygen);
+        (0..1000).for_each(|_| c.feel(&wet, 0.1));
+        assert_eq!(c.state, State::Lost(Cause::Drowned));
     }
 
     /// In a spacesuit somebody stays well without any air.

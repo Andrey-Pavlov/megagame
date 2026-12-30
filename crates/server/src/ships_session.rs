@@ -6,7 +6,10 @@ use mechanics::compartments::NORMAL;
 use mechanics::governor::Governor;
 use mechanics::crew::State;
 use mechanics::evacuate::Berth;
-use ships::rescue::{self, Order, Outcome, Rescue};
+use mechanics::crew::Cause;
+use mechanics::hindsight::study;
+use ships::rescue::{self, Ask, Order, Outcome, Rescue, Wish};
+use ships::review::Review;
 use ships::{Content, Kind, Start, World};
 use std::sync::mpsc::{channel, Receiver};
 use std::fmt::Write;
@@ -40,7 +43,14 @@ pub struct ShipsSession {
     /// The player wants less slow motion.
     hurry: bool,
     cables_seen: usize,
-    alone: Option<Receiver<Outcome>>,
+    alone: Option<Receiver<(u8, Outcome)>>,
+    /// Every decision so far; after the game what comes out when they are
+    /// played again with other choices, and how many of those are done.
+    review: Option<Review>,
+    tried: Option<Receiver<(usize, usize, Outcome)>>,
+    done: (usize, usize),
+    /// What the screen knows about each radio call.
+    calls_sent: Vec<(u32, bool, bool)>,
 }
 
 fn word(kind: Kind) -> &'static str {
@@ -73,6 +83,11 @@ fn word(kind: Kind) -> &'static str {
         Kind::Alarm => "alarm",
         Kind::PodLeaves => "pod_leaves",
         Kind::PodLost => "pod_lost",
+        Kind::Patched => "hole_covered",
+        Kind::AirOn => "oxygen_flows",
+        Kind::AirOff => "oxygen_store_empty",
+        Kind::Panic => "panic",
+        Kind::Shock => "electric_shock",
     }
 }
 
@@ -81,20 +96,53 @@ fn word(kind: Kind) -> &'static str {
 /// slower that is about as long as a person needs to click. Later less is needed.
 const PACE: [(f64, f64); 6] = [(0.0, 40.0), (0.6, 40.0), (2.0, 12.0), (5.0, 5.0), (9.0, 2.0), (14.0, 1.0)];
 
-fn game_pace(world: &World, hurry: bool) -> f64 {
+/// The same for the time since somebody called: the player can answer every
+/// call at the speed of a computer.
+const CALL_PACE: [(f64, f64); 4] = [(0.0, 40.0), (0.08, 40.0), (0.2, 10.0), (0.4, 1.0)];
+
+fn along(curve: &[(f64, f64)], at: f64) -> f64 {
+    let after = curve.partition_point(|p| p.0 <= at).max(1);
+    let (a, b) = (curve[after - 1], curve.get(after).copied().unwrap_or(curve[after - 1]));
+    a.1 + (b.1 - a.1) * ((at - a.0) / (b.0 - a.0).max(1e-9)).clamp(0.0, 1.0)
+}
+
+fn game_pace(world: &World, game: &Rescue, adviser: bool, hurry: bool) -> f64 {
     if world.cruising {
         return if hurry { 1.0 } else { 3.0 };
     }
     let since = world.time() - world.first_hit;
-    let after = PACE.partition_point(|p| p.0 <= since).max(1);
-    let (a, b) = (PACE[after - 1], PACE.get(after).copied().unwrap_or(PACE[after - 1]));
-    let pace = a.1 + (b.1 - a.1) * ((since - a.0) / (b.0 - a.0).max(1e-9)).clamp(0.0, 1.0);
+    let called = game.calls.iter().filter(|c| !adviser && c.open && !c.answered).map(|c| world.time() - c.since).fold(f64::MAX, f64::min);
+    let pace = along(&PACE, since).max(along(&CALL_PACE, called));
     if hurry { (pace / 5.0).max(1.0) } else { pace }
 }
 
-/// who: 0 is the player, 1 the same crash without anybody helping.
+/// who: 0 is the player, 1 the same crash without anybody helping, 2 with the built-in computer.
 fn tell_ending(who: u8, o: Outcome, out: &mut String) {
     let _ = writeln!(out, "ending {who} {} {} {} {:.3} {} {:.0} {}", o.people, o.with_air, o.lost, o.air, o.engine as u8, o.score, o.escaped);
+}
+
+/// The number of an order in the messages, as listed in protocol/messages.txt.
+fn code((order, on): &Wish) -> [f64; 3] {
+    let (what, which) = match *order {
+        Order::Bulkhead(n) => (0, n),
+        Order::Doors(r) => (1, r),
+        Order::Hatch(r) => (2, r),
+        Order::FuelValve => (3, 0),
+        Order::Abandon => (4, 0),
+        Order::Door(d) => (5, d),
+        Order::Hold(r) => (6, r),
+        Order::Air(r) => (7, r),
+    };
+    [what as f64, which as f64, *on as u8 as f64]
+}
+
+fn ask(a: Ask) -> &'static str {
+    match a {
+        Ask::Trapped => "trapped",
+        Ask::Cut => "cut",
+        Ask::Vent => "vent",
+        Ask::Wait => "wait",
+    }
 }
 
 impl ShipsSession {
@@ -103,6 +151,7 @@ impl ShipsSession {
             content, world: None, governor: Governor::new(0.001, SHARE), normal: 1.0, slower: 1.0, paused: false,
             ticks: None, since_picture: 0.0, sent_torn: vec![], sent_events: 0, sent_holes: 0, sent_bursts: 0,
             game: None, over: false, adviser: false, hurry: false, cables_seen: usize::MAX, alone: None,
+            review: None, tried: None, done: (0, 0), calls_sent: vec![],
         }
     }
 
@@ -118,6 +167,8 @@ impl ShipsSession {
         self.normal = normal;
         self.paused = false;
         (self.game, self.over, self.alone) = (None, false, None);
+        (self.review, self.tried) = (None, None);
+        self.calls_sent.clear();
         (self.sent_events, self.sent_holes, self.sent_bursts) = (0, 0, 0);
         self.cables_seen = usize::MAX;
         self.sent_torn = vec![0; world.ships.len()];
@@ -158,16 +209,42 @@ impl ShipsSession {
         self.report(out);
     }
 
+    fn give(&mut self, order: Order, out: &mut String) {
+        if let (Some((game, _)), Some(world), false) = (&mut self.game, &self.world, self.over) {
+            if game.can(world, order) {
+                if let Some(r) = &mut self.review {
+                    r.ordered(world, game, order);
+                }
+                game.order(world, order);
+            }
+        }
+        let mut fresh = String::new();
+        self.controls(&mut fresh);
+        self.calls(&mut fresh);
+        *out += &fresh;
+    }
+
     pub fn advance(&mut self, seconds: f64, out: &mut String) {
-        if let Some(outcome) = self.alone.as_ref().and_then(|a| a.try_recv().ok()) {
-            self.alone = None;
-            tell_ending(1, outcome, out);
+        use std::sync::mpsc::TryRecvError;
+        match self.alone.as_ref().map(|a| a.try_recv()) {
+            Some(Ok((who, outcome))) => tell_ending(who, outcome, out),
+            Some(Err(TryRecvError::Disconnected)) => self.alone = None,
+            _ => {}
+        }
+        while let Some((moment, choice, o)) = self.tried.as_ref().and_then(|t| t.try_recv().ok()) {
+            self.done.0 += 1;
+            let orders = self.review.as_ref().filter(|_| choice > 0).map_or(vec![], |r| r.log.moments[moment].instead[choice - 1].clone());
+            let _ = writeln!(out, "tried {moment} {} {} {} {} {} {}", floats(orders.iter().flat_map(code)), o.with_air, o.escaped, o.lost, self.done.0, self.done.1);
+            if self.done.0 == self.done.1 {
+                self.tried = None;
+                break;
+            }
         }
         let Some(world) = &mut self.world else { return };
         if self.paused || self.over {
             return;
         }
-        let slower = self.game.as_ref().map_or(self.slower, |_| self.slower.max(game_pace(world, self.hurry)));
+        let slower = self.game.as_ref().map_or(self.slower, |(g, _)| self.slower.max(game_pace(world, g, self.adviser, self.hurry)));
         let wanted = self.normal / slower;
         let steps = match &mut self.ticks {
             Some(t) => (std::mem::take(t) * wanted / world.dt).round() as usize,
@@ -180,9 +257,16 @@ impl ShipsSession {
             world.step();
             done += 1;
             if let Some((game, _)) = &mut self.game {
-                game.step(world);
+                for call in game.step(world) {
+                    if let Some(r) = &mut self.review {
+                        r.asked(world, game, call);
+                    }
+                }
                 if self.adviser && !world.cruising && world.steps % 100 == 0 {
                     if let Some(order) = game.advice(world) {
+                        if let Some(r) = &mut self.review {
+                            r.ordered(world, game, order);
+                        }
                         game.order(world, order);
                     }
                 }
@@ -207,13 +291,36 @@ impl ShipsSession {
         }
         if let (true, Some((game, start)), Some(world)) = (self.over, &self.game, &self.world) {
             tell_ending(0, game.outcome(world), out);
+            let s = &world.ships[game.ship];
+            let died = |c: Cause| s.crew.iter().filter(|b| b.state == State::Lost(c)).count();
+            let d = s.deeds;
+            let _ = writeln!(out, "crew_story {} {} {} {} {} {} {} {} {} {} {} {} {}", died(Cause::NoAir), died(Cause::Blast), died(Cause::Burnt), died(Cause::Crushed),
+                died(Cause::SuckedOut), died(Cause::Hit), died(Cause::Drowned), died(Cause::Shocked), d.shaken, d.crazy, d.patched, d.doused, d.carried);
+            if let Some(review) = &self.review {
+                for (n, m) in review.log.moments.iter().enumerate() {
+                    let call = m.question.map(|q| &game.calls[q as usize]);
+                    let _ = writeln!(out, "moment {n} {:.2} {} {} {} {} {}", m.before.world.time() - world.first_hit, call.map_or("own", |c| ask(c.ask)), call.map_or(-1, |c| c.room as i64),
+                        call.map_or(0, |c| c.few), call.map_or(0, |c| c.many), floats(m.given.iter().flat_map(|g| code(&g.1))));
+                }
+                let jobs = review.log.jobs();
+                self.done = (0, jobs.len());
+                if !jobs.is_empty() {
+                    // One core stays free for the screen.
+                    let cores = std::thread::available_parallelism().map_or(1, |c| c.get().saturating_sub(1)).clamp(1, 6);
+                    self.tried = Some(study(jobs, cores));
+                }
+            }
             // The game stands still now, so there is time to find out what
             // would have happened without the player.
             if let Ok(fresh) = World::new(&self.content, *start) {
                 let (send, receive) = channel();
                 self.alone = Some(receive);
                 let (ship, seconds) = (game.ship, world.time() - world.first_hit);
-                std::thread::spawn(move || send.send(rescue::without_help(fresh, ship, seconds)));
+                std::thread::spawn(move || {
+                    let again = fresh.clone();
+                    let _ = send.send((1, rescue::without_help(fresh, ship, seconds)));
+                    let _ = send.send((2, rescue::with_computer(again, ship)));
+                });
             }
         }
     }
@@ -222,18 +329,13 @@ impl ShipsSession {
     fn controls(&self, out: &mut String) {
         let (Some((game, _)), Some(world)) = (&self.game, &self.world) else { return };
         let s = &world.ships[game.ship];
-        let mut people = vec![[0.0; 2]; s.kinds.len()];
-        for b in s.crew.iter().filter(|b| !b.lost()) {
-            if let Some(p) = people.get_mut(s.things[b.thing as usize].room as usize) {
-                p[(b.state != State::Well) as usize] += 1.0;
-            }
-        }
         let rooms = floats((0..s.kinds.len() as u32).flat_map(|r| {
             let flags = s.sealed(r) as u8 + 2 * s.hatches[r as usize] as u8 + 4 * game.can(world, Order::Doors(r)) as u8 + 8 * game.can(world, Order::Hatch(r)) as u8 + 16 * s.obeys[r as usize] as u8
-                + 32 * s.moving(s.doors_of(r).map(|d| d.0)) as u8;
-            let [well, bad] = people[r as usize];
-            [well, bad, flags as f64]
+                + 32 * s.moving(s.doors_of(r).map(|d| d.0)) as u8 + 64 * s.airing[r as usize] as u8;
+            let seen = &s.sensors[r as usize].shown;
+            [seen[3].round(), seen[4].round(), flags as f64]
         }));
+        let _ = writeln!(out, "sensed {}", floats(s.sensors.iter().flat_map(|q| q.shown.into_iter().chain([if q.silent() { 1.0 } else { 0.0 }]))));
         let walls = floats(s.walls.iter().enumerate().flat_map(|(n, x)| [*x as f64, s.parted(n) as u8 as f64 * if s.moving(s.through(n)) { 0.5 } else { 1.0 }, game.can(world, Order::Bulkhead(n as u32)) as u8 as f64]));
         let o = game.outcome(world);
         let _ = writeln!(out, "controls {} {} {:.2} {} {} {} {} {} {} {} {} {} {} {rooms} {walls}", game.ship, game.waiting.len(), game.left(world), o.with_air, o.lost, o.people, s.valves_shut as u8,
@@ -241,6 +343,21 @@ impl ShipsSession {
             s.crew.iter().filter(|b| b.pod.is_none() && !b.lost() && s.things[b.thing as usize].room == mechanics::compartments::OUTSIDE).count(),
             floats(s.lockers.iter().flat_map(|l| [s.things[l.0 as usize].room as f64, l.1 as f64])),
             floats(s.computers.iter().flat_map(|c| [c.room as f64, c.works as u8 as f64, c.battery])));
+    }
+
+    /// Radio calls that are new or have changed.
+    fn calls(&mut self, out: &mut String) {
+        let Some((game, _)) = &self.game else { return };
+        for c in &game.calls {
+            let now = (c.says, c.open, c.answered);
+            let n = c.id as usize;
+            if self.calls_sent.get(n) == Some(&now) {
+                continue;
+            }
+            self.calls_sent.resize(self.calls_sent.len().max(n + 1), (0, false, false));
+            self.calls_sent[n] = now;
+            let _ = writeln!(out, "call {n} {} {} {} {} {} {} {}", ask(c.ask), c.room, c.other, c.says, c.open as u8, c.answered as u8, floats(c.answers.iter().flat_map(code)));
+        }
     }
 
     fn report(&mut self, out: &mut String) {
@@ -283,6 +400,7 @@ impl ShipsSession {
                 s.reactor_heat, s.reactor_on as u8, s.engine_runs as u8, s.pieces.iter().filter(|p| **p > 0.08).count(), s.velocity().length(), s.overboard);
         }
         self.controls(out);
+        self.calls(out);
         let Some(world) = &mut self.world else { return };
         let target = world.target();
         let cables = world.ships[target].cables();
@@ -317,7 +435,7 @@ impl ShipsSession {
             let _ = writeln!(out, "tell {} {} {} {:.6} {:.2}", e.ship, word(e.kind), e.room.map_or(-1, |r| r as i64), e.time, e.value);
         }
         self.sent_events = world.events.len();
-        let slower = self.game.as_ref().map_or(self.slower, |_| self.slower.max(game_pace(world, self.hurry)));
+        let slower = self.game.as_ref().map_or(self.slower, |(g, _)| self.slower.max(game_pace(world, g, self.adviser, self.hurry)));
         let limited = self.ticks.is_none() && self.governor.pace() < 0.9 * self.normal / slower;
         let pace = if self.ticks.is_some() { 1.0 / slower } else { self.governor.pace() / self.normal };
         let _ = writeln!(out, "tempo {:.6} {pace:.4} {} {:.4} {}", world.time(), limited as u8, self.governor.cost(), world.touch.contacts);
@@ -339,6 +457,7 @@ impl crate::Scene for ShipsSession {
                 let start = Start { speed, other_speed, angle: angle.clamp(-7.0, 7.0), aim, height, fine: fine as usize, attack: None };
                 let world = World::new(&self.content, start);
                 self.begin(world, "game", 1.0, out);
+                self.review = self.world.as_ref().map(Review::new);
                 self.game = Some((Rescue::new(1), start));
                 self.report(out);
             }
@@ -349,6 +468,7 @@ impl crate::Scene for ShipsSession {
                 let ready = world.is_ok();
                 self.begin(world, if game != 0.0 { "game" } else { "ships" }, 1.0, out);
                 if ready && game != 0.0 {
+                    self.review = self.world.as_ref().map(Review::new);
                     self.game = Some((Rescue::new(0), start));
                     self.report(out);
                 }
@@ -360,14 +480,21 @@ impl crate::Scene for ShipsSession {
                     1 => Order::Doors(which),
                     2 => Order::Hatch(which),
                     3 => Order::FuelValve,
-                    _ => Order::Abandon,
+                    4 => Order::Abandon,
+                    5 => Order::Door(which),
+                    6 => Order::Hold(which),
+                    _ => Order::Air(which),
                 };
-                if let (Some((game, _)), Some(world)) = (&mut self.game, &self.world) {
-                    game.order(world, order);
+                self.give(order, out);
+            }
+            ("answer", Some(&[call, which])) => {
+                let wish = self.game.as_ref().and_then(|(g, _)| g.calls.get(call.max(0.0) as usize)?.answers.get(which.max(0.0) as usize).copied());
+                if let (Some(wish), Some((game, _)), Some(world)) = (wish, &self.game, &self.world) {
+                    // Once it is so, the same order would undo it.
+                    if game.wish(world, wish.0) == wish {
+                        self.give(wish.0, out);
+                    }
                 }
-                let mut fresh = String::new();
-                self.controls(&mut fresh);
-                *out += &fresh;
             }
             ("hurry", Some(&[on])) => self.hurry = on != 0.0,
             ("abandon", Some(&[])) => self.world.iter_mut().flat_map(|w| &mut w.ships).for_each(|s| s.sound_alarm()),
@@ -418,16 +545,21 @@ mod tests {
             s.advance(0.03, &mut out);
         }
         // The game, with the built-in adviser as the player.
-        for line in ["adviser 1", "save_ship 60 15 1.57 0.6 1.5 1", "order 1 9", "order 3 0"] {
+        for line in ["adviser 1", "save_ship 60 15 1.57 0.6 1.5 1", "attack 4 0 0 1.57 0.1 0 1 1", "order 1 9", "order 3 0"] {
             s.receive(line, &mut out);
         }
-        for _ in 0..4000 {
+        for _ in 0..30000 {
             s.receive("tick 0.1", &mut out);
             s.advance(0.1, &mut out);
             if s.world.as_ref().is_some_and(|w| !w.cruising && w.time() > w.first_hit + 0.5) {
                 s.receive("adviser 0", &mut out);
             }
-            if s.over && s.alone.is_none() {
+            // One decision is enough here, with one other choice.
+            if let (false, Some(r)) = (s.over, &mut s.review) {
+                r.log.moments.truncate(1);
+                r.log.moments.iter_mut().for_each(|m| m.instead.truncate(1));
+            }
+            if s.over && s.alone.is_none() && s.tried.is_none() {
                 break;
             }
             if s.over {
@@ -438,7 +570,7 @@ mod tests {
         for line in ["attack 3 0 0 1.57 0.1 0 1 0", "abandon", "pause 0"] {
             s.receive(line, &mut out);
         }
-        assert_eq!(s.content.attacks.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["meteor", "shells", "rail shots", "explosive shells"]);
+        assert_eq!(s.content.attacks.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["meteor", "shells", "rail shots", "explosive shells", "cannon shells"]);
         for _ in 0..60 {
             s.receive("tick 0.03", &mut out);
             s.advance(0.03, &mut out);

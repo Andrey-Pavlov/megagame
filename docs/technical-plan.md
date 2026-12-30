@@ -105,6 +105,12 @@ Clients slide objects between the last two known positions, so movement looks sm
 - An order takes the computer 0.02 s (backup 0.06 s). Doors take 0.8 s and stop where they are without electricity.
 - People choose the quickest way out, worked out from the pods backwards through all rooms: on foot, or first to a spacesuit and then through any hole.
 
+- Armour covers only rooms whose loss costs the whole ship: fuel tanks, reactor and computers. 100 mm outside, 40 mm around them inside, 18 percent of the ship's weight. It stops cannon shells and splinters. Big shells and rail shots go through, as in reality.
+- Everyone in the crew has a character and nerves. Fright adds up from fire, bad air, bangs and deaths; calm people nearby bring it down. Too much of it and people freeze, follow others or do something stupid.
+- Radio calls are never written beforehand. Ten times per second the simulation looks for people who want something that puts others at risk.
+- The computer sees rooms only through sensors. Heat, blasts and holes break them. A broken one goes silent, sticks at an old value or drifts off. The built-in AI reads the same sensors as the player.
+- The report is not a guess. The whole ship is copied at every decision. After the game each decision is played again with other orders, everything else unchanged. "Best" means the best of what was tried, up to 3 other choices per decision.
+
 ## Reusable mechanics
 
 - General rules live in their own library, `crates/mechanics`, which knows nothing about a particular game.

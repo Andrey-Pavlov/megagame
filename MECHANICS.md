@@ -40,6 +40,9 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `shell` | Thin plates that bend, stay bent, crumple and split along seams, thousands at once. Each material has its own stiffness; brittle ones shatter into splinters | ship hulls, containers, cans, aircraft, car bodies | yes |
 | `control` | Computers with racks and a battery, orders that wait their turn, doors and valves that need time and power to move | ship computers, bases, factories, smart houses | yes |
 | `evacuate` | The quickest way out of every room round fire and vacuum, and pods that leave when full or in danger | escape pods, lifeboats, burning buildings, mines | yes |
+| `minds` | Character, nerves and fright of people in danger: they think, freeze, follow others or run anywhere | crews, passengers, crowds, city people | yes |
+| `hindsight` | Keeps a copy of a game at every decision and plays it again with other choices, to show what would really have happened | reports after a mission, training, hints, computer players | yes |
+| `sensors` | Sensors that break by heat, blasts and holes: they go silent, stick at an old value or drift off | instruments of ships, cars, power stations, alarms | yes |
 | `strike` | Shells, rail shots, splinters and rocks that hit thin metal: they go through or stay, leave holes, explode behind a wall, and rocks break up | battles, meteorites, accidents, blasting | yes |
 | `stowed` | Solid objects that do not bend: stand on a floor, break loose from a knock, are dragged along and out by escaping air, bump into walls, and burst if they are sealed and the air around them is gone | cargo, furniture, machines, supply crates | yes |
 | `touch` | Two thin-walled things that press into each other, with friction | docking, trucks, wrecks | yes |
