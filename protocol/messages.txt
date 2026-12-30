@@ -48,3 +48,47 @@ down car joints_packed wheels_packed
 down panel_lost id
 down crash_event kind time speed
 down crash_clock time awake slow_motion speed turns car_damage house_erased house_standing
+
+# ---- Street scene ("ship-sim <port> <content> street") ----
+# Names use _ for spaces. Directions have length one. "..." repeats.
+
+# slow: how many times slower than real time while a bullet is close to
+# something. In the long stretch between, time runs 15 times faster than that.
+up walk ahead side
+up look yaw pitch
+up stance sprint crouch aim
+up jump
+up trigger on
+up automatic on
+up teleport metres_from_car
+up slow times_slower
+up reset
+# From now on time only passes by this much for each such line. For recording films.
+up film seconds
+
+# clear: forget everything. Then: what all is made of and where it stands.
+down clear
+down stuff id name red green blue solidness
+down form id stuff
+down form_face form nx ny nz x y z ...
+down solid id form name x y z
+down ready
+# A damaged solid gets its own shape: "remesh", then all its faces.
+# fresh is 1 for surfaces that a hole has laid bare.
+down remesh solid
+down face solid fresh nx ny nz x y z ...
+down gone solid
+
+# The player, the rifle, and the world.
+down me x y z low speed cx cy cz sx sy sz bx by bz mx my mz reach kick_up kick_side
+down now time slower flying running engine_heat steam smoke
+# A bullet: middle, direction of the tip, speed, energy, fate (flying stuck gone).
+down round id x y z ax ay az speed energy fate
+down trail bullet x y z speed
+down hit bullet solid ex ey ez lx ly lz nx ny nz before after stuck
+# free: how far a leak sprays before it hits something and runs down.
+# what: shot chips broke ground. size in cubic centimetres.
+down spot what stuff solid x y z wx wy wz size
+down leak id stuff x y z wx wy wz speed flow free
+down puddle id stuff x z radius
+down tank id name full pressure

@@ -3,8 +3,10 @@ config_version=5
 [application]
 config/name="Engine tests"
 run/main_scene="res://menu.tscn"
+run/main_scene.ak_demo="res://street/street.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 run/low_processor_mode=true
+run/low_processor_mode.ak_demo=false
 
 [display]
 window/size/viewport_width=1280

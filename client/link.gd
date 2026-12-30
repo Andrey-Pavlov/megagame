@@ -7,8 +7,8 @@ signal failed(reason: String)
 
 const TRY_FOR := 10.0
 
-## Which scene the simulation program plays. Set it before this node is ready.
-@export var scene := "gel"
+## Which scene the simulation should run. Empty is the gel test.
+@export var scene := ""
 
 var _socket := StreamPeerTCP.new()
 var _port := 0

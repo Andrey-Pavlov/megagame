@@ -1,0 +1,268 @@
+//! Reads the car and the house from the content files and builds their solids.
+
+use crate::scene::{read_stuff, FormId, Scene, StuffId, TankId, Vessel};
+use mechanics::{
+    carve::{beam, cuboid, Shape}, datafile::{read, Entry}, leak::Tank, pierce::{cut, Piece, DUST},
+    space::{v3, V3, ZERO},
+};
+
+const DRUM_SIDES: usize = 20;
+
+fn list(e: &Entry, key: &str) -> Result<Vec<Vec<f64>>, String> {
+    let bad = || format!("[{}] cannot read '{key}'", e.name);
+    e.text(key)?
+        .split_whitespace()
+        .map(|w| w.split([',', ':']).map(|n| n.parse::<f64>().map_err(|_| bad())).collect())
+        .collect()
+}
+
+fn point(p: &[f64]) -> Option<V3> {
+    (p.len() == 3).then(|| v3(p[0], p[1], p[2]))
+}
+
+/// A flat sheet around these corners. All sides stand upright on the sheet.
+fn plate(thick: f64, corners: &[V3]) -> Option<Shape> {
+    let n = (corners[1] - corners[0]).cross(corners[2] - corners[0]).unit();
+    let middle = corners.iter().fold(ZERO, |s, p| s + *p) * (1.0 / corners.len() as f64);
+    let at = n.dot(corners[0]);
+    let mut sides = vec![(n, at + thick / 2.0), (-n, -at + thick / 2.0)];
+    for i in 0..corners.len() {
+        let (a, b) = (corners[i], corners[(i + 1) % corners.len()]);
+        let out = (b - a).cross(n).unit();
+        let out = if out.dot(middle - a) > 0.0 { -out } else { out };
+        sides.push((out, out.dot(a)));
+    }
+    Shape::from_sides(&sides)
+}
+
+fn drum(c: V3, radius: f64, half: f64) -> Vec<(V3, f64)> {
+    beam(c - v3(0.0, 0.0, half), c + v3(0.0, 0.0, half), radius, DRUM_SIDES)
+}
+
+/// The solid pieces of one part, and the room inside it if it is hollow.
+fn part(e: &Entry, flip: f64) -> Result<(Vec<Piece>, Option<Piece>), String> {
+    let bad = |k: &str| format!("[{}] cannot build this '{k}'", e.name);
+    let side = |p: V3| v3(p.x, p.y, p.z * flip);
+    let mut inside = None;
+    let mut pieces;
+    if e.text("plate").is_ok() {
+        let l = list(e, "plate")?;
+        let c: Option<Vec<V3>> = l[1..].iter().map(|p| point(p).map(side)).collect();
+        let c = c.filter(|c| c.len() > 2).ok_or(bad("plate"))?;
+        pieces = vec![Piece::new(plate(l[0][0], &c).ok_or(bad("plate"))?)];
+    } else if e.text("drum").is_ok() {
+        let l = list(e, "drum")?;
+        let (Some(c), [_, r, w, hole]) = (point(&l[0]).map(side), &l[..]) else { return Err(bad("drum")) };
+        pieces = vec![Piece::new(Shape::from_sides(&drum(c, r[0], w[0] / 2.0)).ok_or(bad("drum"))?)];
+        cut(&mut pieces, &drum(c, hole[0], w[0]), DUST);
+    } else {
+        let l = list(e, "box")?;
+        let (Some(a), Some(b)) = (l.first().and_then(|p| point(p)), l.get(1).and_then(|p| point(p))) else {
+            return Err(bad("box"));
+        };
+        let (a, b) = (side(a), side(b));
+        let (low, high) = (a.min(b), a.max(b));
+        if low.x >= high.x || low.y >= high.y || low.z >= high.z {
+            return Err(bad("box"));
+        }
+        pieces = vec![Piece::new(Shape::cuboid(low, high))];
+        if e.text("hollow").is_ok() {
+            let t = e.above_zero("hollow")?;
+            let w = v3(t, t, t);
+            inside = Some(Piece::new(Shape::cuboid(low + w, high - w)));
+            cut(&mut pieces, &cuboid(low + w, high - w), DUST);
+        }
+        if e.text("ring").is_ok() {
+            // A round wheel out of a flat box: outside first, then the middle.
+            let (m, r) = ((low + high) * 0.5, e.above_zero("ring")?);
+            let x = v3(high.x - low.x, 0.0, 0.0);
+            pieces = vec![Piece::new(Shape::from_sides(&beam(v3(low.x, m.y, m.z), v3(high.x, m.y, m.z), (high.y - low.y) / 2.0, 14)).ok_or(bad("ring"))?)];
+            cut(&mut pieces, &beam(m - x, m + x, r, 14), DUST);
+        }
+    }
+    if e.text("arch").is_ok() {
+        for a in list(e, "arch")? {
+            let [x, y, r] = a[..] else { return Err(bad("arch")) };
+            cut(&mut pieces, &drum(v3(x, y, 0.0), r, 5.0), DUST);
+        }
+    }
+    // Only later damage counts as a fresh cut.
+    for f in pieces.iter_mut().flat_map(|p| &mut p.shape.faces) {
+        f.raw = false;
+    }
+    Ok((pieces, inside))
+}
+
+fn add_parts(s: &mut Scene, entries: &[Entry]) -> Result<(), String> {
+    // Every tank with the room it has, so that levels can be worked out.
+    let mut rooms: Vec<(String, Vec<Piece>)> = vec![];
+    for e in entries.iter().filter(|e| e.name.starts_with("tank ")) {
+        rooms.push((e.name[5..].to_string(), vec![]));
+        let liquid = s.stuff_id(e.text("liquid")?)?;
+        s.vessels.push(Vessel {
+            name: e.name[5..].to_string(),
+            liquid,
+            tank: Tank {
+                area: 0.0, floor: 0.0, ceiling: 0.0, level: e.number("full")?,
+                density: s.stuff[liquid.0].density, pressure: e.number("pressure")?, holes: vec![],
+            },
+            middle: ZERO,
+            splash: e.number("splash")?,
+        });
+    }
+    for e in entries.iter().filter(|e| e.text("material").is_ok()) {
+        let stuff = s.stuff_id(e.text("material")?)?;
+        let sides: &[f64] = if e.text("mirror") == Ok("yes") { &[1.0, -1.0] } else { &[1.0] };
+        for flip in sides {
+            let (pieces, inside) = part(e, *flip)?;
+            let form = s.add_form(stuff, pieces);
+            let id = s.add(&e.name, form, ZERO);
+            let (Ok(liquid), Some(room)) = (e.text("fill"), inside) else { continue };
+            let wanted = e.text("tank")?;
+            let t = rooms.iter().position(|r| r.0 == wanted).ok_or(format!("unknown tank '{wanted}'"))?;
+            s.solids[id.0].wall_of = Some(TankId(t));
+            let form = s.add_form(s.stuff_id(liquid)?, vec![room.clone()]);
+            let id = s.add(liquid, form, ZERO);
+            s.solids[id.0].liquid_of = Some(TankId(t));
+            rooms[t].1.push(room);
+        }
+    }
+    for (v, (name, rooms)) in s.vessels.iter_mut().zip(&rooms) {
+        let far = v3(1e9, 1e9, 1e9);
+        let (low, high) = rooms.iter().fold((far, -far), |(l, h), p| (l.min(p.low), h.max(p.high)));
+        let volume: f64 = rooms.iter().map(|p| p.shape.volume()).sum();
+        if volume <= 0.0 {
+            return Err(format!("tank '{name}' has no part to hold it"));
+        }
+        v.tank.area = volume / (high.y - low.y);
+        v.tank.floor = low.y;
+        v.tank.ceiling = high.y;
+        v.tank.level = low.y + (high.y - low.y) * v.tank.level.min(1.0);
+        v.middle = (low + high) * 0.5;
+    }
+    Ok(())
+}
+
+/// Shapes that many bricks share: found again by material and size.
+struct Kinds(Vec<(StuffId, [i64; 3], bool, FormId)>);
+
+impl Kinds {
+    /// A plain block, or the mortar under it and at its end: the space of
+    /// block and joints, minus the block itself.
+    fn form(&mut self, s: &mut Scene, stuff: StuffId, size: V3, joint: Option<V3>) -> FormId {
+        let key = size.array().map(|v| (v * 1e5).round() as i64);
+        if let Some(k) = self.0.iter().find(|k| k.0 == stuff && k.1 == key && k.2 == joint.is_some()) {
+            return k.3;
+        }
+        let pieces = match joint {
+            None => vec![Piece::new(Shape::cuboid(ZERO, size))],
+            Some(j) => {
+                let mut p = vec![Piece::new(Shape::cuboid(ZERO, size))];
+                let more = v3(1.0, 1.0, 1.0);
+                cut(&mut p, &cuboid(j, size + more), DUST);
+                p.iter_mut().flat_map(|p| &mut p.shape.faces).for_each(|f| f.raw = false);
+                p
+            }
+        };
+        let id = s.add_form(stuff, pieces);
+        self.0.push((stuff, key, joint.is_some(), id));
+        id
+    }
+}
+
+struct Opening {
+    from: f64,
+    to: f64,
+    bottom: f64,
+    top: f64,
+}
+
+fn add_walls(s: &mut Scene, entries: &[Entry]) -> Result<(), String> {
+    let layers = entries.iter().find(|e| e.name == "layers").ok_or("the house has no [layers]")?;
+    let brick = point(&list(layers, "brick")?[0]).ok_or("a brick needs three sizes")?;
+    let (joint, cavity) = (layers.above_zero("joint")?, layers.number("cavity")?);
+    let lintel = layers.above_zero("lintel")?;
+    let (mortar, concrete) = (s.stuff_id("mortar")?, s.stuff_id("concrete")?);
+    let sorts = [s.stuff_id(layers.text("outer")?)?, s.stuff_id(layers.text("inner")?)?];
+    let mut kinds = Kinds(vec![]);
+    for e in entries.iter().filter(|e| e.name.starts_with("wall ")) {
+        let (line, out) = (list(e, "line")?, list(e, "out")?);
+        let along_x = out[0][0] == 0.0;
+        let way = out[0][0] + out[0][1];
+        let k = usize::from(!along_x);
+        let (start, end, face) = (line[0][k], line[1][k], line[0][1 - k]);
+        let (height, inset) = (e.above_zero("height")?, e.number("inset")?);
+        let mut openings = vec![];
+        if e.text("openings")? != "none" {
+            for o in list(e, "openings")? {
+                let [from, to, bottom, top] = o[..] else { return Err(format!("[{}] bad opening", e.name)) };
+                openings.push(Opening { from, to, bottom, top });
+            }
+        }
+        for (n, stuff) in sorts.into_iter().enumerate() {
+            let (from, to) = if n == 0 { (start, end) } else { (start + inset, end - inset) };
+            let deep = n as f64 * (brick.z + cavity);
+            // From wall measures (along, up, depth from the outer face) to the world.
+            let place = |u: f64, y: f64, len: f64, d: f64, thick: f64| {
+                let near = if way > 0.0 { face - d - thick } else { face + d };
+                if along_x { (v3(u, y, near), v3(len, 0.0, thick)) } else { (v3(near, y, u), v3(thick, 0.0, len)) }
+            };
+            for o in &openings {
+                let (a, b) = ((o.from - 0.2).max(from), (o.to + 0.2).min(to));
+                let (at, size) = place(a, o.top, b - a, deep, brick.z);
+                let form = kinds.form(s, concrete, v3(size.x, lintel, size.z), None);
+                s.add("lintel", form, at);
+            }
+            let course = brick.y + joint;
+            for row in 0..(height / course).round() as usize {
+                let y = row as f64 * course;
+                // Free stretches of this row.
+                let mut free = vec![(from, to)];
+                let mut block = |a: f64, b: f64, low: f64, high: f64| {
+                    if low < y + course - 1e-6 && high > y + 1e-6 {
+                        free = free.iter().flat_map(|f| [(f.0, f.1.min(a)), (f.0.max(b), f.1)])
+                            .filter(|f| f.1 - f.0 > 0.02).collect();
+                    }
+                };
+                for o in &openings {
+                    block(o.from, o.to, o.bottom, o.top);
+                    block(o.from - 0.2, o.to + 0.2, o.top, o.top + lintel);
+                }
+                for (a, b) in free {
+                    let pitch = brick.x + joint;
+                    // Every other row starts half a brick further.
+                    let first = from - if row % 2 == 1 { pitch / 2.0 } else { 0.0 };
+                    let mut u = first + ((a - first) / pitch).floor() * pitch;
+                    while u < b - 1e-6 {
+                        let (l, r) = (u.max(a), (u + pitch).min(b));
+                        u += pitch;
+                        let len = r - l;
+                        if len < joint * 2.5 {
+                            continue;
+                        }
+                        let (at, size) = place(l + joint, y + joint, len - joint, deep, brick.z);
+                        let form = kinds.form(s, stuff, v3(size.x, brick.y, size.z), None);
+                        s.add("brick", form, at);
+                        // Mortar lies 5 mm behind the face of the brick.
+                        let (at, size) = place(l, y, len, deep + 0.005, brick.z - 0.01);
+                        let j = if along_x { v3(joint, joint, -1.0) } else { v3(-1.0, joint, joint) };
+                        let form = kinds.form(s, mortar, v3(size.x, course, size.z), Some(j));
+                        s.add("mortar", form, at);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn street(materials: &str, car: &str, house: &str) -> Result<Scene, String> {
+    let mut s = Scene::default();
+    s.stuff = read_stuff(materials)?;
+    add_parts(&mut s, &read(car)?)?;
+    let house = read(house)?;
+    add_walls(&mut s, &house)?;
+    add_parts(&mut s, &house)?;
+    s.sort_into_grid();
+    Ok(s)
+}

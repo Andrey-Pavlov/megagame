@@ -84,6 +84,12 @@ impl SubAssign for V3 {
     }
 }
 
+/// Some direction at right angles to this one.
+pub fn side(way: V3) -> V3 {
+    let other = if way.y.abs() < 0.9 * way.length() { v3(0.0, 1.0, 0.0) } else { v3(1.0, 0.0, 0.0) };
+    other.cross(way).unit()
+}
+
 /// A 3 by 3 table of numbers, by rows. Used for rotations and turning weight.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct M3(pub [V3; 3]);

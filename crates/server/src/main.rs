@@ -1,11 +1,12 @@
 //! The invisible simulation server. It listens only on this PC.
 //!   ship-sim <port> <content folder> [scene]
-//! Scenes: gel (the default) and crash.
+//! Scenes: gel (the default), crash and street.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod crash_session;
 mod session;
 mod wire;
+mod street_session;
 
 use crash_session::CrashSession;
 use session::Session;
@@ -19,7 +20,7 @@ const WAIT_FOR_CLIENT: Duration = Duration::from_secs(30);
 const LONGEST_LINE: usize = 1000;
 
 /// One demo or game: takes lines from the screen, and tells it what changed.
-trait Scene {
+pub trait Scene {
     fn receive(&mut self, line: &str, out: &mut String);
     fn advance(&mut self, seconds: f64, out: &mut String);
 }
@@ -48,7 +49,11 @@ fn load(folder: &str, scene: &str) -> Result<Box<dyn Scene>, String> {
         std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))
     };
     match scene {
-        "gel" => Ok(Box::new(Session::new(Content::load(&file("materials")?, &file("ammo")?, &file("weapons")?)?)?)),
+        "" | "gel" => Ok(Box::new(Session::new(Content::load(&file("materials")?, &file("ammo")?, &file("weapons")?)?)?)),
+        "street" => {
+            let texts = street_session::FILES.iter().map(|n| file(n)).collect::<Result<Vec<_>, _>>()?;
+            Ok(Box::new(street_session::StreetSession::new(texts)?))
+        }
         "crash" => {
             let content = crash::Content::load(&file("solids")?, &file("structures")?, &file("vehicles")?)?;
             Ok(Box::new(CrashSession::new(&content)))
@@ -78,7 +83,7 @@ fn main() -> std::io::Result<()> {
     };
     client.set_nodelay(true)?;
     client.set_nonblocking(false)?;
-    let scene = args.get(3).map_or("gel", String::as_str);
+    let scene = args.get(3).map_or("", String::as_str);
     match load(folder, scene) {
         Ok(session) => serve(client, session),
         Err(problem) => {

@@ -202,6 +202,7 @@ mod tests {
     #[test]
     fn messages_match_the_list() {
         let list = include_str!("../../../protocol/messages.txt");
+        let list = list.split("# The crash scene").nth(1).unwrap().split("# ----").next().unwrap();
         let sizes: Vec<Vec<&str>> = list.lines().filter_map(|l| l.strip_prefix("down ")).map(|l| l.split(' ').collect()).collect();
         let (s, out) = play(1.0 / 60.0, 2.5);
         let mut shown = std::collections::BTreeSet::new();

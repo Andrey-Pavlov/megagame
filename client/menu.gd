@@ -3,6 +3,7 @@ extends Control
 
 const SCENES := {
 	"Car crash": "res://crash.tscn",
+	"AK shooting demo": "res://street/street.tscn",
 	"Gel test": "res://main.tscn",
 }
 
@@ -36,4 +37,6 @@ func _ready() -> void:
 
 
 func _open(path: String) -> void:
+	# The shooting demo reacts to the mouse in every frame.
+	OS.low_processor_usage_mode = not path.contains("street")
 	get_tree().change_scene_to_file(path)

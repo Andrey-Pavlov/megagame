@@ -22,6 +22,13 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `datafile` | Reads content from text files and explains mistakes | parts, rooms, trucks, weapons | yes |
 | `fingerprint` | One number that shows two runs are identical | multiplayer checks, replays | yes |
 | `math` | Sine, angle and logarithm that are equal on every PC | everything | yes |
+| `carve` | Cuts any solid with any flat-sided tool, exactly (made by the car crash work) | laser, drill, explosions | yes |
+| `pierce` | Holes and craters that a fast body leaves, and how much of a path runs through a solid | bullets, meteorites, shrapnel, laser | yes |
+| `tumble` | A round body that flies, slows, turns over and gets stuck in 3D | shells, debris, thrown tools | yes |
+| `leak` | A tank that leaks through real holes, by weight and pressure | fuel lines, air out of a hull breach, water | yes |
+| `recoil` | A kick that moves a tool, the arms and the body | any weapon, drills, fire hoses | yes |
+| `walker` | A person on foot who cannot walk through things | every game with people | yes |
+| `chance` | Chance that repeats: same seed, same numbers | everything | yes |
 
 `crates/server/src/session.rs` holds automatic slow motion and "fewer steps when the PC is slow".
 
@@ -39,3 +46,15 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `range_3d.gd` | 3D view with a camera you can turn | yes, "3D" button |
 | `models.gd` | Low-poly shapes from simple pieces | yes |
 | `tube.gdshader` | Draws a changing cavity cheaply | yes |
+
+## Street scene (`crates/street`, `client/street`)
+
+`crates/street` puts the parts above together: a person, a car, a house. The car and the house are text files in `content/`. Damage, tanks and heat work for anything described in such a file.
+
+| Part | What it does | Used now |
+|---|---|---|
+| `solids.gd` | Draws any world of solids quickly, and swaps in damaged shapes | yes |
+| `person.gd` | Low-poly person with moving arms and legs | yes |
+| `effects.gd` | Dust, splinters, steam, smoke, streams, puddles | yes |
+| `lines.gd` | Debug lines of bullet paths | yes |
+| `sounds.gd` | Sounds made from noise, without sound files | yes |

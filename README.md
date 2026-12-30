@@ -13,3 +13,7 @@ Car crash in a text window: `cargo run --release --bin crash`, or `crash 130 90 
 Crash in Godot without the menu: add `-- --crash`. Recording: `--step --view=House --pace=4 --walls`. Self-test: `--selftest --step`.
 Tests: `cargo test --release`. Speed test: `cargo run --release --bin range speed`.
 Godot: run `./dev.sh`, then open `client/`. Windows zip: `./package.sh`.
+
+Street scene with the AK: open `client/street/street.tscn` in Godot and run that scene (after `./dev.sh`).
+Its speed test: `cargo run --release --bin street_speed`. Its Windows zip: `./package_ak_demo.sh`.
+Check without a player: add `-- --selftest`. Film: `-- --film`. Pictures: `-- --stills` with a folder in STILLS.

@@ -18,3 +18,181 @@ density = 1040
 toughness = 150000
 spring = 950000
 bounce = 0.35
+
+# Solids that can be shot through. Extra lines for these:
+# tension    pressure that tears it apart (pascal); only for brittle materials,
+#            which break out in craters
+# front      share of the push that also breaks out the side that was hit
+# shatters   yes: the whole pane falls apart after one hole (hardened glass)
+# look       colour (red green blue, 0 to 1) and how see-through it is
+# Densities are common handbook values. Toughness is an estimate, chosen so
+# that this bullet stops after roughly 15 cm of brick. No source checked yet.
+
+[red brick]
+density = 1800
+toughness = 230000000
+spring = 0
+bounce = 0
+tension = 2200000
+front = 0.35
+look = 0.47 0.20 0.14 1
+
+[silicate brick]
+density = 1900
+toughness = 260000000
+spring = 0
+bounce = 0
+tension = 2600000
+front = 0.35
+look = 0.80 0.79 0.74 1
+
+[mortar]
+density = 1800
+toughness = 100000000
+spring = 0
+bounce = 0
+tension = 1000000
+front = 0.35
+look = 0.52 0.50 0.46 1
+
+[concrete]
+density = 2350
+toughness = 450000000
+spring = 0
+bounce = 0
+tension = 3000000
+front = 0.35
+look = 0.62 0.62 0.60 1
+
+[roof tile]
+density = 2000
+toughness = 260000000
+spring = 0
+bounce = 0
+tension = 5000000
+front = 0.3
+look = 0.36 0.20 0.17 1
+
+[wood]
+density = 520
+toughness = 80000000
+spring = 0
+bounce = 0
+look = 0.52 0.36 0.22 1
+
+[white wood]
+density = 520
+toughness = 80000000
+spring = 0
+bounce = 0
+look = 0.90 0.89 0.85 1
+
+[window glass]
+density = 2500
+toughness = 1500000000
+spring = 0
+bounce = 0
+tension = 40000000
+front = 0.3
+look = 0.62 0.75 0.78 0.30
+
+[hardened glass]
+density = 2500
+toughness = 1500000000
+spring = 0
+bounce = 0
+tension = 90000000
+front = 0.3
+shatters = yes
+look = 0.42 0.55 0.56 0.38
+
+[body steel]
+density = 7850
+toughness = 3000000000
+spring = 0
+bounce = 0
+look = 0.13 0.40 0.50 1
+
+[dark steel]
+density = 7850
+toughness = 3000000000
+spring = 0
+bounce = 0
+look = 0.16 0.17 0.18 1
+
+[cast iron]
+density = 7200
+toughness = 3000000000
+spring = 0
+bounce = 0
+look = 0.30 0.30 0.31 1
+
+[aluminium]
+density = 2700
+toughness = 1300000000
+spring = 0
+bounce = 0
+look = 0.68 0.70 0.72 1
+
+[plastic]
+density = 1050
+toughness = 200000000
+spring = 0
+bounce = 0
+look = 0.10 0.10 0.11 1
+
+[light plastic]
+density = 1050
+toughness = 200000000
+spring = 0
+bounce = 0
+look = 0.86 0.84 0.76 1
+
+[red plastic]
+density = 1050
+toughness = 200000000
+spring = 0
+bounce = 0
+look = 0.70 0.07 0.06 1
+
+[seat foam]
+density = 60
+toughness = 300000
+spring = 0
+bounce = 0
+look = 0.27 0.23 0.21 1
+
+[tyre rubber]
+density = 1150
+toughness = 40000000
+spring = 0
+bounce = 0
+look = 0.07 0.07 0.075 1
+
+[soil]
+density = 1700
+toughness = 20000000
+spring = 0
+bounce = 0
+look = 0.42 0.40 0.36 1
+
+[petrol]
+density = 745
+toughness = 0
+spring = 0
+bounce = 0
+look = 0.72 0.55 0.22 0.55
+
+[coolant]
+density = 1060
+toughness = 0
+spring = 0
+bounce = 0
+look = 0.18 0.72 0.42 0.6
+
+[oil]
+density = 870
+toughness = 0
+spring = 0
+bounce = 0
+look = 0.13 0.09 0.04 0.9

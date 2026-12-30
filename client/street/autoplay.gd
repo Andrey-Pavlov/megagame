@@ -1,0 +1,155 @@
+extends Node
+## Plays the scene by itself: "-- --selftest" checks it, "-- --film" records it.
+## It only presses the same buttons a player has.
+
+@onready var s: Node = get_parent()
+
+
+func _ready() -> void:
+	get_tree().create_timer(900 if s._film else 100).timeout.connect(func(): _end("too slow", 1))
+	while not s._loaded or s._me.is_empty():
+		await get_tree().process_frame
+	await _frames(20)
+	if "--stills" in OS.get_cmdline_user_args():
+		await _stills()
+	elif s._film:
+		await _play_film()
+	else:
+		await _check()
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func _end(text: String, code: int) -> void:
+	print("SELFTEST ", "ok: " if code == 0 else "FAILED: ", text)
+	get_tree().quit(code)
+
+
+## Turns until the mark is on this point.
+func _aim(target: Vector3, frames := 40) -> void:
+	for i in frames:
+		var from: Vector3 = s._me.camera
+		var d := (target - from).normalized()
+		s.turn((atan2(-d.x, -d.z) - s._yaw) * 0.25, (asin(d.y) - s._pitch) * 0.25)
+		await get_tree().process_frame
+
+
+func _tap(target: Vector3) -> void:
+	await _aim(target)
+	s.trigger(true)
+	await _frames(3)
+	s.trigger(false)
+	await _frames(4)
+	while s._now.flying:
+		await get_tree().process_frame
+	await _frames(12)
+
+
+func _check() -> void:
+	s.automatic(false)
+	s._script = {stance = [0, 0, 1]}
+	s.lines.show_lines(true)
+	for t in [Vector3(0.4, 0.7, 0.83), Vector3(1.4, 0.5, 0.82), Vector3(-1.85, 0.4, 0.82), Vector3(3.85, 1.3, -3.4)]:
+		await _tap(t)
+	if s._bullets.size() != 4:
+		return _end("%d bullets instead of 4" % s._bullets.size(), 1)
+	if s.solids.damaged < 5:
+		return _end("only %d damaged solids drawn" % s.solids.damaged, 1)
+	if s.effects._streams.is_empty():
+		return _end("no leak drawn", 1)
+	s.teleport(2)
+	await _frames(20)
+	if absf(s._me.feet.z - 200.0) > 0.1:
+		return _end("teleport failed", 1)
+	s.link.send("reset")
+	await _frames(60)
+	if s.solids.damaged != 0 or s.solids.solids.size() < 10000:
+		return _end("repair failed", 1)
+	_end("shot, damaged, leaked, teleported and repaired", 0)
+
+
+func _play_film() -> void:
+	s.hud.show_help = false
+	s._script = {side = 1}
+	await _frames(35)
+	s._script = {side = -1}
+	await _frames(35)
+	s._script = {stance = [0, 0, 1]}
+	await _aim(Vector3(-0.5, 0.62, 0.83), 25)
+	# A burst in real time, across the doors.
+	s.trigger(true)
+	for i in 50:
+		await _aim(Vector3(-0.5 + 0.042 * i, 0.62, 0.83), 1)
+	s.trigger(false)
+	await _frames(35)
+	s.lines.show_lines(true)
+	await _frames(50)
+	# One shot in slow motion, watched from behind the bullet.
+	s.automatic(false)
+	s.set_slow(true, 3)
+	s._ride = true
+	await _tap(Vector3(0.2, 1.12, 0.73))
+	await _frames(20)
+	s._ride = false
+	s.set_slow(true, 1)
+	await _tap(Vector3(1.38, 0.52, 0.82))
+	s.set_slow(false, 1)
+	await _tap(Vector3(1.32, 0.50, 0.82))
+	await _tap(Vector3(-1.85, 0.42, 0.82))
+	s.lines.show_lines(false)
+	s._script = {ahead = 1}
+	await _aim(Vector3(0.6, 0.5, 0.0), 75)
+	s._script = {}
+	await _frames(60)
+	s.lines.show_lines(true)
+	s.teleport(1)
+	s._script = {stance = [0, 0, 1]}
+	await _aim(Vector3(0.4, 0.8, 0.8), 40)
+	s.set_slow(true, 0)
+	await _tap(Vector3(0.4, 0.8, 0.8))
+	await _frames(30)
+	_end("film done", 0)
+
+
+## A few pictures, to check how things look. They go to the folder in STILLS.
+func _still(title: String, eye := Vector3.ZERO, at := Vector3.ZERO) -> void:
+	var before: Dictionary = s._script
+	if eye != Vector3.ZERO:
+		s._script = {eye = eye, at = at}
+	# Nothing is drawn while the scene only plays, which is much quicker.
+	RenderingServer.render_loop_enabled = true
+	await _frames(4)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(OS.get_environment("STILLS").path_join(title + ".png"))
+	RenderingServer.render_loop_enabled = false
+	s._script = before
+
+
+func _stills() -> void:
+	Engine.max_fps = 60
+	await _still("1 start")
+	s._script = {stance = [0, 0, 1]}
+	await _aim(Vector3(-0.9, 0.6, 0.83), 60)
+	s.trigger(true)
+	for i in 80:
+		await _aim(Vector3(-0.9 + 0.022 * i, 0.6, 0.83), 1)
+	s.trigger(false)
+	await _frames(90)
+	await _still("2 aim")
+	s.automatic(false)
+	for t in [Vector3(1.38, 0.52, 0.82), Vector3(-1.85, 0.42, 0.82), Vector3(3.85, 1.3, -3.4), Vector3(3.85, 1.3, -3.4)]:
+		await _aim(t, 60)
+		s.trigger(true)
+		await _frames(5)
+		s.trigger(false)
+		await _frames(80)
+	await _still("3 car", Vector3(1.5, 1.3, 3.2), Vector3(0.2, 0.6, 0))
+	await _still("4 wall", Vector3(3.4, 1.5, -2.2), Vector3(3.8, 1.3, -3.4))
+	await _still("5 inside", Vector3(1.9, 1.6, -8.0), Vector3(0.4, 1.1, -3.6))
+	s.lines.show_lines(true)
+	await _still("6 lines", Vector3(5.5, 1.8, 2.4), Vector3(0.6, 0.7, -1.5))
+	await _still("7 hole", Vector3(-0.1, 0.95, 1.9), Vector3(-0.3, 0.75, 0.8))
+	_end("stills done", 0)

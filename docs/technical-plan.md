@@ -63,6 +63,17 @@ Clients slide objects between the last two known positions, so movement looks sm
 - In the crash scene the car erases what it touches of the house. That is a design choice; a button lets the house slow the car.
 - Never script an outcome. Choose only how things start.
 
+## Solids, holes and leaks
+
+- Cars, walls and furniture are made of solids with exact flat faces. Each brick and each car part is one solid with its own material.
+- A bullet goes through them in steps of one millionth of a second. Each material pushes on the bullet's shape. That alone decides how deep it goes, how it turns and where it stops.
+- The bullet's path is cut out of the solid with exact boolean operations. The next bullet can fly through that hole.
+- Brittle materials break out in a cone. Its size follows from the force of the bullet and the strength of the material.
+- Equal bricks share one shape. A brick only gets its own shape once it is damaged.
+- Tanks leak through the real holes, down to the height of the hole. Coolant on hot parts makes steam. An engine without coolant slowly overheats, smokes and stops.
+- Slow motion only changes how fast you watch. It never changes the result.
+- Not included in the street scene yet: walls that collapse (the crash scene has that), tyres that go flat, fire.
+
 ## Reusable mechanics
 
 - General rules live in their own library, `crates/mechanics`, which knows nothing about a particular game.

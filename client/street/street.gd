@@ -1,0 +1,441 @@
+extends Node3D
+## The street scene: sends what the player does, draws what the simulation says.
+
+const Models := preload("res://models.gd")
+const Person := preload("res://street/person.gd")
+const Effects := preload("res://street/effects.gd")
+const Lines := preload("res://street/lines.gd")
+const Sounds := preload("res://street/sounds.gd")
+
+const PLACES := [12, 100, 200]
+const SLOWNESS := [5, 20, 100, 500, 2000]
+const MOUSE := 0.0022
+
+@onready var link: Node = $Link
+@onready var solids: Node3D = $Solids
+@onready var hud: Control = $Layer/Hud
+
+var person: Node3D
+var effects: Node3D
+var lines: Node3D
+var sounds: Node
+
+var _camera := Camera3D.new()
+var _sun := DirectionalLight3D.new()
+var _yaw := 0.0
+var _pitch := -0.04
+var _look_sent := Vector2(INF, INF)
+var _walk_sent := ""
+var _stance_sent := ""
+var _me := {}
+var _shown := {}
+var _now := {time = 0.0, slower = 1.0, flying = false, running = true, heat = 90.0, steam = 0.0, smoke = 0.0}
+var _tanks := {}
+var _bullets := {}
+var _latest := -1
+var _last_hits: Array = []
+var _shot_energy := 0.0
+var _slow := false
+var _pace := 2
+var _automatic := true
+var _ride := false
+var _ride_hold := 0.0
+var _online := false
+var _film := false
+var _loaded := false
+var _script := {}          # filled by the self test and the film
+var _place := 12
+
+
+func _ready() -> void:
+	_film = "--film" in OS.get_cmdline_user_args()
+	_world()
+	person = Person.new()
+	effects = Effects.new()
+	lines = Lines.new()
+	sounds = Sounds.new()
+	for n in [person, effects, lines, sounds]:
+		add_child(n)
+	lines.show_lines(false)
+	link.line_received.connect(_on_line)
+	link.connected.connect(func(): _online = true)
+	link.failed.connect(func(why: String): hud.problem = why)
+	if DisplayServer.get_name() != "headless" and not _automated():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if _automated():
+		add_child(preload("res://street/autoplay.gd").new())
+
+
+func _automated() -> bool:
+	return _film or "--selftest" in OS.get_cmdline_user_args() or "--stills" in OS.get_cmdline_user_args()
+
+
+# ---- the surroundings ----
+
+func _world() -> void:
+	var sky := ProceduralSkyMaterial.new()
+	sky.sky_top_color = Color("5b8fc4")
+	sky.sky_horizon_color = Color("c9d9e2")
+	sky.ground_horizon_color = Color("b9c2bd")
+	sky.ground_bottom_color = Color("6f7a68")
+	var e := Environment.new()
+	e.background_mode = Environment.BG_SKY
+	e.sky = Sky.new()
+	e.sky.sky_material = sky
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color("b9c8d8")
+	e.ambient_light_energy = 0.42
+	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	e.fog_enabled = true
+	e.fog_light_color = Color("c3d2da")
+	e.fog_density = 0.0012
+	var we := WorldEnvironment.new()
+	we.environment = e
+	add_child(we)
+	_sun.rotation_degrees = Vector3(-42, 32, 0)
+	_sun.light_color = Color("fff0d8")
+	_sun.light_energy = 0.8
+	_sun.shadow_enabled = true
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	_sun.directional_shadow_max_distance = 28.0
+	_sun.shadow_bias = 0.04
+	add_child(_sun)
+	_camera.fov = 65.0
+	_camera.near = 0.03
+	_camera.far = 900.0
+	add_child(_camera)
+	_camera.make_current()
+
+	_slab(Vector3(0, -0.06, 0), Vector3(900, 0.1, 900), Color("5c6e45"))
+	_slab(Vector3(0, -0.045, 0.9), Vector3(900, 0.1, 6.4), Color("55575a"))
+	_slab(Vector3(0, -0.043, 1.2), Vector3(900, 0.1, 0.12), Color("d8d8d0"))
+	_slab(Vector3(2.92, -0.042, -2.7), Vector3(1.3, 0.1, 1.6), Color("a8a69c"))
+	_slab(Vector3(0, -0.044, 120), Vector3(3.0, 0.1, 232), Color("8f8872"))
+	for z in [50, 100, 150, 200]:
+		_slab(Vector3(2.2, 0.6, z), Vector3(0.1, 1.2, 0.1), Color("f0f0ea"))
+		var l := Label3D.new()
+		l.text = "%d m" % z
+		l.font_size = 96
+		l.pixel_size = 0.004
+		l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		l.modulate = Color("20262a")
+		l.outline_modulate = Color.WHITE
+		l.position = Vector3(2.2, 1.45, z)
+		add_child(l)
+	# A few trees, so that distance can be judged.
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = 0.12
+	trunk.bottom_radius = 0.2
+	trunk.height = 2.4
+	trunk.radial_segments = 7
+	trunk.material = Models.paint(Color("5a4634"), 0.95)
+	var crown := SphereMesh.new()
+	crown.radius = 1.7
+	crown.height = 3.8
+	crown.radial_segments = 9
+	crown.rings = 5
+	crown.material = Models.paint(Color("4b6b38"), 0.95)
+	var luck := RandomNumberGenerator.new()
+	luck.seed = 4
+	for i in 46:
+		var side := -1.0 if i % 2 else 1.0
+		var at := Vector3(side * luck.randf_range(9, 60), 0, luck.randf_range(-45, 215))
+		if absf(at.z - 0.9) < 6.0:
+			at.z -= 14.0
+		var size := luck.randf_range(0.8, 1.6)
+		for part in [[trunk, 1.2], [crown, 3.7]]:
+			var n := MeshInstance3D.new()
+			n.mesh = part[0]
+			n.scale = Vector3.ONE * size
+			n.position = at + Vector3.UP * part[1] * size
+			add_child(n)
+
+
+func _slab(at: Vector3, size: Vector3, colour: Color) -> void:
+	var b := BoxMesh.new()
+	b.size = size
+	b.material = Models.paint(colour, 0.95)
+	var n := MeshInstance3D.new()
+	n.mesh = b
+	n.position = at
+	add_child(n)
+
+
+# ---- from the simulation ----
+
+func _on_line(w: PackedStringArray) -> void:
+	if solids.receive(w):
+		_loaded = _loaded or w[0] == "ready"
+		return
+	var at := func(i: int) -> Vector3: return solids.vec(w, i)
+	match w[0]:
+		"clear":
+			solids.clear()
+			effects.clear()
+			lines.clear()
+			for b in _bullets.values():
+				b.node.queue_free()
+			_bullets.clear()
+			_tanks.clear()
+			_latest = -1
+			_last_hits.clear()
+		"me":
+			_me = {feet = at.call(1), low = float(w[4]), speed = float(w[5]), camera = at.call(6),
+				shoulder = at.call(9), barrel = at.call(12), muzzle = at.call(15), reach = float(w[18]),
+				kick = Vector2(float(w[19]), float(w[20]))}
+		"now":
+			_now = {time = float(w[1]), slower = float(w[2]), flying = w[3] == "1", running = w[4] == "1",
+				heat = float(w[5]), steam = float(w[6]), smoke = float(w[7])}
+			effects.slower = _now.slower
+			effects.engine(_now.steam, _now.smoke)
+		"round": _on_round(w, at.call(2), at.call(5))
+		"trail": lines.point(int(w[1]), at.call(2), float(w[5]))
+		"hit":
+			var h := {entry = at.call(3), exit = at.call(6), before = float(w[12]), after = float(w[13]), stuck = w[14] == "1",
+				name = solids.solids[int(w[2])].name, stuff = solids.stuffs[solids.stuff_of(int(w[2]))].name}
+			lines.hit(int(w[1]), h)
+			if h.stuff.ends_with("steel"):
+				# Paint chips off around a hole in sheet metal, on both sides.
+				effects.chipped(h.entry, at.call(9))
+				if not h.stuck and h.entry.distance_to(h.exit) < 0.006:
+					effects.chipped(h.exit, -at.call(9))
+			if int(w[1]) == _latest:
+				_last_hits.append(h)
+		"spot": _on_spot(w, at.call(4), at.call(7))
+		"leak":
+			effects.stream(int(w[1]), solids.stuffs[int(w[2])].colour, at.call(3), at.call(6), float(w[9]), float(w[10]), float(w[11]))
+		"puddle":
+			effects.puddle(int(w[1]), solids.stuffs[int(w[2])].colour, float(w[3]), float(w[4]), float(w[5]))
+		"tank": _tanks[w[2]] = float(w[3])
+		"problem": hud.problem = " ".join(w.slice(1)).replace("_", " ")
+
+
+func _on_round(w: PackedStringArray, at: Vector3, axis: Vector3) -> void:
+	var id := int(w[1])
+	if not _bullets.has(id):
+		var n := MeshInstance3D.new()
+		n.mesh = Models.bullet()
+		n.position = at
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(n)
+		_bullets[id] = {node = n}
+		_latest = id
+		_last_hits = []
+		_shot_energy = float(w[9])
+		if id - 200 in _bullets:
+			_bullets[id - 200].node.queue_free()
+			_bullets.erase(id - 200)
+	var b: Dictionary = _bullets[id]
+	b.at = at
+	b.speed = float(w[8])
+	b.fate = w[10]
+	var up := Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT
+	var z := axis.cross(up).normalized()
+	b.node.basis = Basis(axis, z.cross(axis), z)
+	if b.fate != "flying":
+		b.node.position = at
+		b.node.visible = b.fate == "stuck"
+
+
+func _on_spot(w: PackedStringArray, at: Vector3, way: Vector3) -> void:
+	var colour: Color = solids.stuffs[int(w[2])].colour
+	var size := float(w[10])
+	match w[1]:
+		"shot":
+			effects.shot(at, way)
+			sounds.shot(_now.slower)
+		"chips":
+			effects.burst(at, way, size, colour)
+			sounds.hit(solids.stuffs[int(w[2])].name, _camera.global_position.distance_to(at), _now.slower)
+		"broke":
+			var glass := colour.a < 1.0
+			effects.burst(at, way, size, Color(0.8, 0.9, 0.92) if glass else colour,
+				Vector3(0.35, 0.2, 0.05) if glass else Vector3(0.1, 0.03, 0.05))
+			if glass:
+				sounds.glass(_camera.global_position.distance_to(at), _now.slower)
+		"ground": effects.burst(at, way, size, colour)
+
+
+# ---- from the player ----
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _automated():
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var fine := 0.5 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else 1.0
+		turn(-event.relative.x * MOUSE * fine, -event.relative.y * MOUSE * fine)
+	elif event is InputEventMouseButton:
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			if event.pressed:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			return
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			trigger(event.pressed)
+		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			set_slow(true, _pace + 1)
+		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			set_slow(true, _pace - 1)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		match event.physical_keycode:
+			KEY_ESCAPE:
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+				trigger(false)
+			KEY_Q: set_slow(not _slow, _pace)
+			KEY_F: lines.show_lines(not lines.on)
+			KEY_V: _ride = not _ride
+			KEY_X: automatic(not _automatic)
+			KEY_1: teleport(0)
+			KEY_2: teleport(1)
+			KEY_3: teleport(2)
+			KEY_R: link.send("reset")
+			KEY_L: _sun.shadow_enabled = not _sun.shadow_enabled
+			KEY_H: hud.show_help = not hud.show_help
+			KEY_SPACE: link.send("jump")
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and link:
+		trigger(false)
+
+
+func turn(yaw: float, pitch: float) -> void:
+	_yaw += yaw
+	_pitch = clampf(_pitch + pitch, -1.3, 1.3)
+
+
+func trigger(on: bool) -> void:
+	link.send("trigger %d" % int(on))
+
+
+func automatic(on: bool) -> void:
+	_automatic = on
+	link.send("automatic %d" % int(on))
+
+
+func set_slow(on: bool, pace: int) -> void:
+	_slow = on
+	_pace = clampi(pace, 0, SLOWNESS.size() - 1)
+	link.send("slow %d" % (SLOWNESS[_pace] if on else 1))
+
+
+func teleport(n: int) -> void:
+	_place = PLACES[n]
+	_yaw = 0.0
+	_pitch = -0.04 if n == 0 else -0.004
+	_shown = {}
+	link.send("teleport %d" % PLACES[n])
+	_look_sent = Vector2(INF, INF)
+
+
+func _send_controls() -> void:
+	var ahead := 0
+	var side := 0
+	var stance := [0, 0, 0]
+	if _automated():
+		ahead = _script.get("ahead", 0)
+		side = _script.get("side", 0)
+		stance = _script.get("stance", stance)
+	else:
+		ahead = int(Input.is_physical_key_pressed(KEY_W)) - int(Input.is_physical_key_pressed(KEY_S))
+		side = int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A))
+		stance = [int(Input.is_physical_key_pressed(KEY_SHIFT)), int(Input.is_physical_key_pressed(KEY_C)),
+			int(Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))]
+	if _look_sent != Vector2(_yaw, _pitch):
+		_look_sent = Vector2(_yaw, _pitch)
+		link.send("look %.6f %.6f" % [_yaw, _pitch])
+	var walk := "walk %d %d" % [ahead, side]
+	if walk != _walk_sent:
+		_walk_sent = walk
+		link.send(walk)
+	var line := "stance %d %d %d" % stance
+	if line != _stance_sent:
+		_stance_sent = line
+		link.send(line)
+
+
+# ---- every picture ----
+
+func _process(delta: float) -> void:
+	if not _online:
+		return
+	if _film:
+		delta = 1.0 / 30.0
+		link.send("film %.6f" % delta)
+	_send_controls()
+	solids.refresh()
+	if _me.is_empty():
+		return
+	if _shown.is_empty() or _shown.feet.distance_to(_me.feet) > 3.0:
+		_shown = _me.duplicate()
+	var near := 1.0 - exp(-30.0 * delta)
+	for k in ["feet", "camera", "shoulder", "barrel", "muzzle"]:
+		_shown[k] = _shown[k].lerp(_me[k], near)
+	person.pose(_shown.feet, _me.low, _me.speed, _shown.shoulder, _shown.barrel.normalized(), _shown.muzzle, delta / _now.slower)
+	for id in _bullets:
+		var b: Dictionary = _bullets[id]
+		if b.fate == "flying":
+			b.node.position = b.node.position.lerp(b.at, 1.0 - exp(-45.0 * delta))
+	if not _script.has("eye"):
+		_place_camera(delta)
+	else:
+		_camera.fov = 45.0
+		_camera.look_at_from_position(_script.eye, _script.at)
+		hud.aim = Vector2.ZERO
+	lines.eye = _camera.global_position
+	_write()
+
+
+func _place_camera(delta: float) -> void:
+	var b: Dictionary = _bullets.get(_latest, {})
+	var riding: bool = _ride and _slow and not b.is_empty() and (b.fate == "flying" or _ride_hold > 0.0)
+	person.visible = true
+	if riding:
+		_ride_hold = 1.2 if b.fate == "flying" else _ride_hold - delta
+		var way: Vector3 = b.get("way", _me.barrel)
+		if b.node.position.distance_to(b.at) > 1e-4:
+			way = way.lerp((b.at - b.node.position).normalized(), 0.2).normalized()
+		b.way = way
+		var side := way.cross(Vector3.UP).normalized()
+		var spot: Vector3 = b.node.position - way * 0.20 + Vector3.UP * 0.055 + side * 0.07
+		spot.y = maxf(spot.y, 0.05)
+		_camera.position = spot
+		_camera.look_at(b.node.position + way * 0.35)
+		_camera.near = 0.01
+	else:
+		_ride_hold = 0.0
+		_camera.near = 0.05
+		_camera.position = _shown.camera
+		_camera.rotation = Vector3(_pitch + _me.kick.x, _yaw - _me.kick.y, 0)
+	var zoom := 65.0
+	if _script.get("stance", [0, 0, 0])[2] or (not _automated() and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)):
+		zoom = 65.0 if riding else (38.0 if _shown.feet.z < 50.0 else 16.0)
+	_camera.fov = lerpf(_camera.fov, zoom, 1.0 - exp(-12.0 * delta))
+	# The mark shows where the barrel really points, so it moves with the recoil.
+	var point: Vector3 = _shown.muzzle + _shown.barrel.normalized() * _me.reach
+	hud.aim = Vector2.ZERO if riding or _camera.is_position_behind(point) else _camera.unproject_position(point)
+
+
+func _write() -> void:
+	var engine := "idling" if _now.running else "stopped"
+	hud.info = "%d m from the car\nAK-103  %s   ammo ∞\nEngine %s, %d °C" % [
+		roundi(_me.feet.z), "automatic" if _automatic else "single shots", engine, roundi(_now.heat)]
+	for t in _tanks:
+		hud.info += "\n%s %d%%" % [{"fuel": "Petrol", "cooling": "Coolant", "oil": "Oil"}.get(t, t), roundi(_tanks[t] * 100)]
+	hud.info += "\n%d fps" % Engine.get_frames_per_second()
+	hud.banner = ""
+	if _slow:
+		hud.banner = "Slow motion %d×" % SLOWNESS[_pace]
+		if _now.flying and _now.slower < SLOWNESS[_pace]:
+			hud.banner += "  (bullet on its way)"
+	hud.shot = ""
+	if lines.on and _latest >= 0:
+		hud.shot = "Last bullet   %d J" % _shot_energy
+		var seen := 0
+		for h in _last_hits:
+			seen += 1
+			if seen > 14:
+				break
+			hud.shot += "\n%s (%s)   %d → %d J" % [h.name, h.stuff, h.before, h.after]
+		var b: Dictionary = _bullets.get(_latest, {})
+		if not b.is_empty():
+			hud.shot += "\n" + ("now %d m/s" % b.speed if b.fate == "flying" else {"stuck": "stopped", "gone": "flew away"}[b.fate])

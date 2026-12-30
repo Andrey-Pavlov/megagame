@@ -1,0 +1,325 @@
+//! The street scene as lines of text. The list is in protocol/messages.txt.
+
+use crate::Scene;
+use mechanics::{pierce::exposed, space::V3};
+use std::fmt::Write;
+use street::{world::{Fate, Happening}, Command, World};
+
+pub const FILES: [&str; 6] = ["materials", "ammo", "weapons", "holds", "street_car", "street_house"];
+
+/// Never catch up more than this. The rest is dropped: slower, not bigger steps.
+const MOST_SECONDS: f64 = 0.05;
+const MOST_STEPS: u32 = 5_000;
+const BETWEEN: f64 = 15.0;
+/// Leaks and tanks are reported this often, in microseconds of the scene.
+const REPORT: u64 = 100_000;
+
+pub struct StreetSession {
+    texts: Vec<String>,
+    pub world: World,
+    slower: f64,
+    owed: f64,
+    started: bool,
+    /// When recording a film, the screen says how much time passes.
+    film: bool,
+    film_time: f64,
+    hits: usize,
+    events: usize,
+    trails: Vec<usize>,
+    /// Bullets that may still have news.
+    first: usize,
+    leaks: Vec<String>,
+    puddles: Vec<String>,
+    tanks: Vec<String>,
+    reported: u64,
+    me: String,
+}
+
+struct P(V3);
+
+impl std::fmt::Display for P {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{:.5} {:.5} {:.5}", self.0.x, self.0.y, self.0.z)
+    }
+}
+
+fn build(t: &[String]) -> Result<World, String> {
+    World::new(&t[0], &t[1], &t[2], &t[3], &t[4], &t[5])
+}
+
+impl StreetSession {
+    pub fn new(texts: Vec<String>) -> Result<StreetSession, String> {
+        let world = build(&texts)?;
+        Ok(StreetSession {
+            texts, world, slower: 1.0, owed: 0.0, started: false, film: false, film_time: 0.0, hits: 0, events: 0, trails: vec![],
+            first: 0, leaks: vec![], puddles: vec![], tanks: vec![], reported: 0, me: String::new(),
+        })
+    }
+
+    pub fn pace(&self) -> f64 {
+        if !self.world.shooting() {
+            1.0
+        } else if self.world.close() {
+            self.slower
+        } else {
+            (self.slower / BETWEEN).max(1.0)
+        }
+    }
+
+    fn describe(&self, out: &mut String) {
+        let s = &self.world.scene;
+        for (i, m) in s.stuff.iter().enumerate() {
+            let [r, g, b, a] = m.look;
+            let _ = writeln!(out, "stuff {i} {} {r} {g} {b} {a}", m.name.replace(' ', "_"));
+        }
+        for (i, f) in s.forms.iter().enumerate() {
+            let _ = writeln!(out, "form {i} {}", f.stuff.0);
+            for face in f.pieces.iter().flat_map(|p| &p.shape.faces) {
+                if exposed(&f.pieces, face) {
+                    let _ = write!(out, "form_face {i} {}", P(face.normal));
+                    for c in &face.corners {
+                        let _ = write!(out, " {}", P(*c));
+                    }
+                    out.push('\n');
+                }
+            }
+        }
+        for (i, o) in s.solids.iter().enumerate() {
+            if o.liquid_of.is_none() {
+                let _ = writeln!(out, "solid {i} {} {} {}", o.form.0, o.name.replace(' ', "_"), P(o.at));
+            }
+        }
+        out.push_str("ready\n");
+    }
+
+    fn remesh(&mut self, out: &mut String) {
+        for id in std::mem::take(&mut self.world.changed) {
+            let s = &self.world.scene;
+            if s.solids[id.0].gone {
+                let _ = writeln!(out, "gone {}", id.0);
+                continue;
+            }
+            let _ = writeln!(out, "remesh {}", id.0);
+            let pieces = s.pieces(id);
+            for f in pieces.iter().flat_map(|p| &p.shape.faces) {
+                if !f.raw || exposed(pieces, f) {
+                    let _ = write!(out, "face {} {} {}", id.0, f.raw as u8, P(f.normal));
+                    for c in &f.corners {
+                        let _ = write!(out, " {}", P(*c));
+                    }
+                    out.push('\n');
+                }
+            }
+        }
+    }
+
+    fn report(&mut self, out: &mut String) {
+        self.remesh(out);
+        let w = &self.world;
+        let (v, r) = (w.view(), w.player.recoil.body());
+        let me = format!("me {} {:.3} {:.3} {} {} {} {} {:.3} {:.5} {:.5}\n", P(w.player.body.feet), w.player.low,
+            w.player.body.speed.length(), P(v.camera), P(v.shoulder), P(v.barrel), P(v.muzzle), v.reach, r.0 * 0.5, r.1 * 0.5);
+        if me != self.me {
+            *out += &me;
+            self.me = me;
+        }
+        let e = &w.engine;
+        let _ = writeln!(out, "now {:.6} {} {} {} {:.1} {:.7} {:.7}", w.time as f64 * 1e-6, self.pace(),
+            w.shooting() as u8, e.running as u8, e.heat, e.steam, e.smoke);
+        self.trails.resize(w.bullets.len(), 0);
+        for i in self.first..w.bullets.len() {
+            let b = &w.bullets[i];
+            let fate = match b.fate { Fate::Flying => "flying", Fate::Stuck => "stuck", Fate::Gone => "gone" };
+            let _ = writeln!(out, "round {i} {} {} {:.1} {:.1} {fate}", P(b.t.at), P(b.t.axis),
+                b.t.speed.length(), b.t.energy(&w.ammo[w.rifle.ammo].body));
+            for (at, speed) in &b.trail[self.trails[i].min(b.trail.len())..] {
+                let _ = writeln!(out, "trail {i} {} {speed:.1}", P(*at));
+            }
+            self.trails[i] = b.trail.len();
+        }
+        while self.first < w.bullets.len() && w.bullets[self.first].fate != Fate::Flying {
+            self.first += 1;
+        }
+        for h in &w.hits[self.hits..] {
+            let _ = writeln!(out, "hit {} {} {} {} {} {:.0} {:.0} {}", h.bullet.0, h.solid.0, P(h.entry), P(h.exit), P(h.facing),
+                h.before, h.after, h.stuck as u8);
+        }
+        self.hits = w.hits.len();
+        for e in &w.events[self.events..] {
+            let what = match e.what {
+                Happening::Shot => "shot",
+                Happening::Chips => "chips",
+                Happening::Broke => "broke",
+                Happening::Ground => "ground",
+            };
+            let _ = writeln!(out, "spot {what} {} {} {} {} {:.3}", e.stuff.0, e.solid.map_or(-1, |s| s.0 as i64),
+                P(e.at), P(e.way), e.size);
+        }
+        self.events = w.events.len();
+        if w.time >= self.reported + REPORT || w.leaks.len() != self.leaks.len() {
+            self.reported = w.time;
+            let mut news = |old: &mut Vec<String>, n: usize, line: String| {
+                if n == old.len() {
+                    old.push(String::new());
+                }
+                if old[n] != line {
+                    *out += &line;
+                    old[n] = line;
+                }
+            };
+            for (i, l) in w.leaks.iter().enumerate() {
+                let (speed, flow) = w.stream(l);
+                let stuff = w.scene.vessels[l.tank.0].liquid.0;
+                news(&mut self.leaks, i, format!("leak {i} {stuff} {} {} {speed:.2} {flow:.7} {:.2}\n", P(l.at), P(l.way), l.free));
+            }
+            for (i, p) in w.puddles.iter().enumerate() {
+                let line = format!("puddle {i} {} {:.3} {:.3} {:.2}\n", p.liquid.0, p.at.x, p.at.z, p.radius());
+                news(&mut self.puddles, i, line);
+            }
+            for (i, v) in w.scene.vessels.iter().enumerate() {
+                let t = &v.tank;
+                let full = (t.level - t.floor) / (t.ceiling - t.floor);
+                news(&mut self.tanks, i, format!("tank {i} {} {full:.3} {:.0}\n", v.name, t.pressure));
+            }
+        }
+    }
+}
+
+impl Scene for StreetSession {
+    fn receive(&mut self, line: &str, out: &mut String) {
+        let mut words = line.split_whitespace();
+        let name = words.next().unwrap_or("");
+        let numbers: Option<Vec<f64>> =
+            words.map(|w| w.parse::<f64>().ok().filter(|v| v.is_finite())).collect();
+        let Some(numbers) = numbers else { return };
+        let command = match (name, &numbers[..]) {
+            ("walk", &[ahead, side]) => Command::Move { ahead, side },
+            ("look", &[yaw, pitch]) => Command::Look { yaw, pitch },
+            ("stance", &[s, c, a]) => Command::Stance { sprint: s != 0.0, crouch: c != 0.0, aim: a != 0.0 },
+            ("jump", []) => Command::Jump,
+            ("trigger", &[on]) => Command::Trigger(on != 0.0),
+            ("automatic", &[on]) => Command::Automatic(on != 0.0),
+            ("teleport", &[d]) => Command::Teleport(d),
+            ("slow", &[n]) => {
+                self.slower = n.clamp(1.0, 10_000.0);
+                return;
+            }
+            ("film", &[seconds]) => {
+                self.film = true;
+                self.film_time += seconds.clamp(0.0, 0.1);
+                return;
+            }
+            ("reset", []) => {
+                let feet = self.world.player.body.feet;
+                if let Ok(fresh) = StreetSession::new(std::mem::take(&mut self.texts)) {
+                    let (slower, film) = (self.slower, self.film);
+                    *self = fresh;
+                    (self.slower, self.film) = (slower, film);
+                    self.world.player.body.feet = feet;
+                }
+                *out += "clear\n";
+                return;
+            }
+            _ => return,
+        };
+        self.world.command(command);
+    }
+
+    fn advance(&mut self, seconds: f64, out: &mut String) {
+        if !self.started {
+            self.started = true;
+            self.describe(out);
+        }
+        let seconds = if self.film { std::mem::take(&mut self.film_time) } else { seconds };
+        self.owed = (self.owed + seconds).min(MOST_SECONDS);
+        let mut left = MOST_STEPS;
+        loop {
+            let cost = self.world.next_step() as f64 * 1e-6 * self.pace();
+            if cost > self.owed {
+                break;
+            }
+            if left == 0 {
+                self.owed = 0.0;
+                break;
+            }
+            left -= 1;
+            self.owed -= cost;
+            self.world.step();
+        }
+        self.report(out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use street::{scene::SolidId, world::FLY};
+
+    fn session() -> StreetSession {
+        StreetSession::new(FILES.iter().map(|n| {
+            std::fs::read_to_string(format!("{}/../../content/{n}.txt", env!("CARGO_MANIFEST_DIR"))).unwrap()
+        }).collect()).unwrap()
+    }
+
+    fn burst(slow: &str) -> (StreetSession, String) {
+        let (mut s, mut out) = (session(), String::new());
+        for l in [slow, "look 0.02 -0.06", "stance 0 0 1", "trigger 1"] {
+            s.receive(l, &mut out);
+        }
+        for _ in 0..4000 {
+            s.advance(1.0 / 60.0, &mut out);
+            if s.world.bullets.len() >= 4 {
+                s.receive("trigger 0", &mut out);
+                if !s.world.shooting() {
+                    break;
+                }
+            }
+        }
+        (s, out)
+    }
+
+    /// Every line sent in the street scene matches the message list.
+    #[test]
+    fn messages_match_the_list() {
+        let list = include_str!("../../../protocol/messages.txt").split("---- Street scene").nth(1).unwrap();
+        let known: Vec<Vec<&str>> =
+            list.lines().filter_map(|l| l.strip_prefix("down ")).map(|l| l.split(' ').collect()).collect();
+        let (_, out) = burst("slow 20");
+        for line in out.lines() {
+            let words = line.split(' ').count();
+            let k = known.iter().find(|k| line.split(' ').next() == Some(k[0])).expect(line);
+            let ok = if k.last() == Some(&"...") { words >= k.len() - 1 && (words + 1 - k.len()) % 3 == 0 } else { words == k.len() };
+            assert!(ok, "{line}");
+        }
+        for name in ["solid", "ready", "remesh", "me", "now", "round", "trail", "hit", "spot", "tank"] {
+            assert!(out.lines().any(|l| l.split(' ').next() == Some(name)), "never sent {name}");
+        }
+    }
+
+    /// Slow motion only changes how fast you watch, never what the bullets do.
+    #[test]
+    fn slow_motion_does_not_change_the_result() {
+        let hits = |s: &StreetSession| s.world.hits.iter().map(|h| (h.solid, h.after.to_bits())).collect::<Vec<(SolidId, u64)>>();
+        let (a, b) = (burst("slow 1").0, burst("slow 30").0);
+        let n = hits(&a).len().min(hits(&b).len()).min(4);
+        assert!(n > 2);
+        // Later shots can differ, because the trigger was let go at another time.
+        assert_eq!(hits(&a)[..n], hits(&b)[..n]);
+    }
+
+    /// At 200 m a bullet needs about a third of a second, in real time as well.
+    #[test]
+    fn real_time_is_real() {
+        let (mut s, mut out) = (session(), String::new());
+        for l in ["teleport 200", "automatic 0", "trigger 1"] {
+            s.receive(l, &mut out);
+        }
+        let mut seconds = 0.0;
+        while s.world.hits.is_empty() && seconds < 3.0 {
+            s.advance(1.0 / 60.0, &mut out);
+            seconds += 1.0 / 60.0;
+        }
+        assert!((0.3..0.45).contains(&seconds), "{seconds}");
+        assert_eq!(FLY, 10);
+    }
+}
