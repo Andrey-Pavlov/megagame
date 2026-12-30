@@ -3,7 +3,9 @@
 //! liquid (`compartments`) and cables and pipes (`network`). Nothing here
 //! decides what breaks, burns or explodes.
 
+mod calls;
 pub mod rescue;
+pub mod review;
 mod vessel;
 
 use mechanics::datafile;
@@ -37,6 +39,7 @@ const SPARE: f64 = 3.0;
 /// Seconds of flight before the bows would meet.
 const LEAD: f64 = 1.5;
 
+#[derive(Clone)]
 pub struct World {
     pub ships: Vec<Vessel>,
     pub touch: Touch,
