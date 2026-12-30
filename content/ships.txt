@@ -179,6 +179,20 @@ kind = bridge
 load = 50
 flags = windows
 
+# The ship's computers stand here, each with its own battery. The first is the
+# main one, the other the backup, at the other end and on the other side.
+[room V]
+name = computer room
+crew = 2
+kind = computer
+wall = armour 0.01
+load = 60
+
+[room L]
+name = pod bay
+kind = pods
+load = 20
+
 [room h]
 name = corridor
 kind = hall
@@ -271,6 +285,32 @@ rooms = BC
 share = 0.3
 colour = 0.4 0.42 0.48
 
+[item computer rack]
+size = 1.0 1.9 0.8
+mass = 400
+holds = 60
+rooms = V
+share = 0.5
+colour = 0.15 0.85 0.75
+
+# Spacesuits hang in these, "suits" in each.
+[item suit locker]
+size = 1.2 2.0 0.6
+mass = 150
+holds = 40
+rooms = -
+share = 0
+colour = 0.95 0.95 0.9
+
+# What a person in a spacesuit looks like.
+[item spacesuit]
+size = 0.8 2.0 0.7
+mass = 80
+holds = 1.5
+rooms = -
+share = 0
+colour = 1.0 1.0 1.0
+
 # The crew. Where they are at the start stands with the rooms ("crew").
 [item person]
 size = 0.5 1.8 0.35
@@ -302,6 +342,34 @@ rib_height = 0.25
 bulkheads = 12 20 28 36 44 52
 # Metres per second, per second.
 engine = 0.8
+# Seconds the main computer and the slower backup need for one order: sensor,
+# decision and signal. Industrial control computers take 0.01 to 0.1 s.
+thinks = 0.02
+backup_thinks = 0.06
+# Seconds that doors, hatches and the fuel valve take to move. Watertight doors
+# of sea ships take 20 to 40 s (SOLAS); these are quick emergency doors.
+door_moves = 0.8
+valve_moves = 0.3
+# Seconds that a computer's battery feeds it and the doors without the reactor.
+battery = 20
+# Escape pods: people per pod, and metres per second with which they shoot away.
+pod_seats = 6
+pod_speed = 12
+# Spacesuits: 20 for 138 people, one in seven, because only teams that repair or
+# fight damage go out. Where the number comes from:
+#  - A sea ship of this length must carry about 18 firefighter outfits: 2, plus 2
+#    per 80 m, plus 2 per section, never all in one place (SOLAS II-2).
+#  - Navy ships keep damage teams at the front, the back and near the engines
+#    (US Navy repair parties 2, 3 and 5).
+#  - The space station has 4 suits for work outside, always used in pairs
+#    (NASA IG-17-018). So a locker holds two.
+# Per kind of room the number of lockers: engine room 2, reactor 1, cargo hold 2
+# (work outside), stores amidships 2, gun decks 2, bridge 1.
+suit_lockers = E2 R1 K2 S2 G2 B1
+suits = 2
+# Seconds to put one on. An estimate for a quick emergency suit; the suits for
+# work outside that exist now take far longer.
+suit_on = 8
 
 # Deck 1
 deck1 = ............................................................
@@ -328,16 +396,16 @@ deck2 = EEEEEEEEEEEEFFFFFFFFOOOOOOOOKKKKKKKKKKKKKKKKGGGGG...........
 deck2 = EEEEEEEEEEEEFFFFFFFFOOOOOOOOKKKKKKKKKKKKKKKK................
 
 # Deck 3
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMM................
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGG...........
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGGGGGNN......
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGGGGGNNNNNN..
+deck3 = VVVVPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMM................
+deck3 = VVVVPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMMLLLLG...........
+deck3 = VVVVPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMMLLLLGGGGNN......
+deck3 = VVVVPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMMLLLLGGGGNNNNNN..
 deck3 = hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhNNNNNNNN
 deck3 = hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhNNNNNNNN
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGGGGGNNNNNN..
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGGGGGNN......
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMMGGGGG...........
-deck3 = PPPPPPPPPPPPPPPPPPPPQQQQSSSSQQQQSSSSMMMMMMMM................
+deck3 = PPPPPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMMLLLLVVVVNNNNNN..
+deck3 = PPPPPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMMLLLLVVVVNN......
+deck3 = PPPPPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMMLLLLV...........
+deck3 = PPPPPPPPLLLLPPPPPPPPQQQQLLLLQQQQSSSSMMMMMMMM................
 
 # Deck 4
 deck4 = ............................................................
@@ -363,17 +431,58 @@ deck5 = ..............QQQQQQQQQQQQQQCCCCCC..........................
 deck5 = ............................................................
 deck5 = ............................................................
 
-# Deck 6
+# Deck 6. The stairs (h) lead down from the bridge.
 deck6 = ............................................................
 deck6 = ............................................................
 deck6 = ....................BBBBBBBB................................
 deck6 = ....................BBBBBBBB................................
-deck6 = ....................BBBBBBBB................................
-deck6 = ....................BBBBBBBB................................
+deck6 = ....................BBBBBBhh................................
+deck6 = ....................BBBBBBhh................................
 deck6 = ....................BBBBBBBB................................
 deck6 = ....................BBBBBBBB................................
 deck6 = ............................................................
 deck6 = ............................................................
+
+# What can hit a ship besides another ship.
+# levels   three sizes: metres across for a rock, number of shots for the rest
+# speed    metres per second. Real meteors are 30 to 100 times faster; at that
+#          speed rock and ship turn to gas, which this engine does not work out.
+# mass     of one shot in kg; for a rock per cubic metre
+# wide     metres across. charge: kg of explosive. fuse: seconds after the first wall
+# strength pressure at which a rock breaks up. over: seconds that the attack takes
+# spread   metres to each side of the aim, along the ship
+[attack meteor]
+rock = yes
+levels = 4 9 20
+speed = 250
+mass = 3000
+strength = 8e6
+
+[attack shells]
+levels = 4 12 30
+speed = 800
+mass = 220
+wide = 0.25
+over = 4
+spread = 30
+
+[attack rail shots]
+levels = 3 8 20
+speed = 4000
+mass = 15
+wide = 0.08
+over = 4
+spread = 35
+
+[attack explosive shells]
+levels = 3 8 20
+speed = 700
+mass = 120
+wide = 0.2
+charge = 15
+fuse = 0.008
+over = 4
+spread = 30
 
 # A drink can with a firecracker inside: the same metal rules, much smaller.
 # powder_heat is joule per kilogram of flash powder.

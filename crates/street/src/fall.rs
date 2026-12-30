@@ -21,7 +21,7 @@ pub(crate) const GIVE: (f64, f64) = (0.00025, 0.003);
 /// Nothing is thrown faster than this by a hit.
 const FASTEST: f64 = 28.0;
 /// Things lighter than this are dust and only drawn.
-const SPECK: f64 = 0.005;
+pub(crate) const SPECK: f64 = 0.005;
 const MOST_BODIES: usize = 220;
 const MOST_AWAKE: usize = 80;
 const SHARDS: usize = 34;
@@ -39,7 +39,7 @@ impl World {
         }
     }
 
-    fn new_solid(&mut self, like: SolidId, pieces: Vec<Piece>) -> SolidId {
+    pub(crate) fn new_solid(&mut self, like: SolidId, pieces: Vec<Piece>) -> SolidId {
         let s = &self.scene.solids[like.0];
         let (name, form, at, body, item) = (s.name.clone(), s.form, s.at, s.body, s.item);
         let grounded = item == 0;
@@ -159,7 +159,11 @@ impl World {
                 continue;
             }
             let mine: Vec<&Blow> = blows.iter().filter(|b| b.solid == solid).collect();
-            self.break_up(solid, &mine);
+            // Wood takes a blow by bending, if its joints hold.
+            let mine: Vec<&Blow> = mine.into_iter().filter(|b| !self.strain(b)).collect();
+            if !mine.is_empty() {
+                self.break_up(solid, &mine);
+            }
         }
     }
 
@@ -236,6 +240,12 @@ impl World {
                 }
             }
         }
+        self.settle_down(now, others, pushes, body, low, high);
+    }
+
+    /// After a solid became these: what is no longer held falls, pushed by the
+    /// hits (place and newton seconds, where things were built).
+    pub(crate) fn settle_down(&mut self, now: Vec<SolidId>, others: Vec<SolidId>, pushes: Vec<(SolidId, V3, V3)>, body: Option<usize>, low: V3, high: V3) {
         let mut look: Vec<SolidId> = now;
         look.extend(others);
         self.let_go(&look, body);
@@ -378,6 +388,13 @@ impl World {
             let give = if self.scene.stuff_of(id).tension > 0.0 { GIVE.0 } else { GIVE.1 } * 4.0;
             let force = own.min(mass) * speed * speed / (2.0 * give) * (0.25 / far).min(1.0).powi(2);
             let holds: f64 = s.links.iter().map(|l| l.strength).sum();
+            if force <= holds && speed > 2.5 && self.scene.stuff_of(id).stiff > 0.0 {
+                // Its joints hold, but wood under a heavy fall breaks across.
+                let m = (s.low + s.high) * 0.5;
+                let load = mass.min(own * 6.0) * speed * (0.5 / far).min(1.0);
+                self.blows.push(Blow { solid: id, at: m - s.at, push: self.loose.bodies[n].way_to_built(v3(0.0, load, 0.0)), shatter: false });
+                continue;
+            }
             if force > holds {
                 self.scene.cut_loose(id);
                 broken = true;

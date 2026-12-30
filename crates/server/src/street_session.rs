@@ -201,7 +201,15 @@ impl StreetSession {
         const STOPS: [f32; 3] = [8000.0, 900.0, 500.0];
         // One byte each: 255 stands for eight times "dark after a metre".
         const MOST: f32 = 8.0;
+        if !self.world.foggy() {
+            if std::mem::take(&mut self.hazy) {
+                out.push_str("air 0 0 0 0 0 0 -\n");
+            }
+            return;
+        }
+        // Half as often as it is worked out, except while a blast moves it.
         let now = self.world.time / street::air::AIR_TICK;
+        let now = if self.world.air.haze.gusty() { now } else { now / 2 * 2 };
         if now == self.hazed {
             return;
         }
@@ -274,7 +282,14 @@ impl StreetSession {
         out.push_str("fires");
         for i in strong {
             let ([x, y, z], watts) = places[i];
-            let _ = write!(out, " {x:.2} {y:.2} {z:.2} {:.1}", watts / 1000.0);
+            // Moving air makes flames lean.
+            let h = &self.world.air.haze;
+            let (v, g) = (h.moves([x, y + 0.3, z]), h.gust([x, y + 0.3, z]));
+            let lean = |k: usize| {
+                let steady = v[k] * 0.15;
+                (steady / (1.0 + 2.5 * steady.abs()) + g[k] * 0.3).clamp(-1.6, 1.6)
+            };
+            let _ = write!(out, " {x:.2} {y:.2} {z:.2} {:.1} {:.2} {:.2}", watts / 1000.0, lean(0), lean(2));
         }
         out.push('\n');
     }
@@ -406,6 +421,13 @@ impl Scene for StreetSession {
             ("gun", &[n]) => Command::Gun(n.max(0.0) as usize),
             ("load", &[n]) => Command::Load(n.max(0.0) as usize),
             ("throw", []) => Command::Throw,
+            // For pictures and tests: a grenade that goes off right here.
+            ("wreck", &[x, y, z]) => {
+                self.world.explode(V3 { x, y, z }, ZERO);
+                return;
+            }
+            ("fire", &[on]) => Command::Fire(on != 0.0),
+            ("fog", &[on]) => Command::Fog(on != 0.0),
             ("teleport", &[d]) => Command::Teleport(d),
             ("slow", &[n]) => {
                 self.slower = n.clamp(1.0, 10_000.0);
@@ -419,6 +441,7 @@ impl Scene for StreetSession {
             ("reset", []) => {
                 let feet = self.world.player.body.feet;
                 let (gun, load) = (self.world.gun, self.world.rifle().loaded);
+                let (fire, fog) = (!self.world.fire.off, self.world.foggy());
                 if let Ok(fresh) = StreetSession::new(std::mem::take(&mut self.texts)) {
                     let (slower, film) = (self.slower, self.film);
                     *self = fresh;
@@ -426,6 +449,8 @@ impl Scene for StreetSession {
                     self.world.player.body.feet = feet;
                     self.world.command(Command::Gun(gun));
                     self.world.command(Command::Load(load));
+                    self.world.command(Command::Fire(fire));
+                    self.world.command(Command::Fog(fog));
                 }
                 *out += "clear\n";
                 return;

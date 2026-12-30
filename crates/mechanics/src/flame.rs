@@ -19,6 +19,9 @@ const OXYGEN: f64 = 13.1e6;
 /// The heat of all flames is followed in this many turns, to keep steps short.
 const TURNS: usize = 4;
 
+/// Air quicker than this, in metres per second, blows a flame out.
+pub const BLOWS_OUT: f64 = 6.0;
+
 /// What burns, and how.
 #[derive(Clone, Copy, Debug)]
 pub struct Fuel {
@@ -237,6 +240,18 @@ impl Flames {
             p.lit = p.heat > p.fuel.lights;
         }
         self.patches = patches;
+        out
+    }
+
+    /// Fast air tears flames off what burns. `quick` gives its speed at a place.
+    /// The surface stays hot: with fire around it, it soon burns again.
+    pub fn blow_out(&mut self, quick: impl Fn([f64; 3]) -> f64) -> usize {
+        let mut out = 0;
+        for p in self.patches.iter_mut().filter(|p| p.lit && quick(p.at) > BLOWS_OUT) {
+            p.lit = false;
+            p.heat = p.heat.min(p.fuel.lights - 90.0);
+            out += 1;
+        }
         out
     }
 

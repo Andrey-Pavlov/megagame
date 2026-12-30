@@ -13,18 +13,23 @@ varying flat float clear;
 
 void vertex() {
 	own = INSTANCE_CUSTOM.rgb;
+	// One number carries both the phase and how far it leans along x.
+	float packed = floor(own.x * 0.5);
+	own.x -= packed * 2.0;
+	vec3 lean = vec3(packed / 20.0 - 2.0, 0.0, INSTANCE_CUSTOM.a);
 	vec3 at = MODEL_MATRIX[3].xyz;
 	vec3 to = CAMERA_POSITION_WORLD - at;
 	vec3 side = normalize(vec3(to.z, 0.0, -to.x) + vec3(1e-4, 0.0, 0.0));
 	vec3 spot = at + side * VERTEX.x * own.y * 1.5 + vec3(0.0, VERTEX.y * own.z * 1.25, 0.0);
+	spot += lean * own.z * VERTEX.y * VERTEX.y * 0.8;
 	// A little towards the eye, out of whatever burns.
 	spot += normalize(to) * min(0.12, own.y * 0.3);
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(spot, 1.0)).xyz;
 	// How much smoke is in between?
 	float thick = 0.0;
 	vec3 middle = at + vec3(0.0, own.z * 0.4, 0.0);
-	for (int i = 0; i < 8; i++) {
-		vec3 p = mix(middle, CAMERA_POSITION_WORLD, (float(i) + 0.5) / 8.0);
+	for (int i = 0; i < 6; i++) {
+		vec3 p = mix(middle, CAMERA_POSITION_WORLD, (float(i) + 0.5) / 6.0);
 		vec3 q = (p - low) / size;
 		if (all(greaterThan(q, vec3(0.0))) && all(lessThan(q, vec3(1.0)))) {
 			vec3 c = textureLod(air, q.xzy, 0.0).rgb;
@@ -32,7 +37,7 @@ void vertex() {
 		}
 	}
 	// Bright flames are still seen where other things are not.
-	clear = exp(-0.45 * thick * length(to) / 8.0);
+	clear = exp(-0.45 * thick * length(to) / 6.0);
 }
 
 void fragment() {

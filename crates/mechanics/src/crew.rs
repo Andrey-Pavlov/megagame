@@ -13,8 +13,10 @@ const DIES: f64 = 90.0;
 /// Pressure of a blast, in times normal, that nobody survives.
 const BLAST: f64 = 4.0;
 /// Air this hot, in kelvin, burns; and for this many seconds.
-const BURNS: f64 = 420.0;
+pub const BURNS: f64 = 420.0;
 const BURNS_FOR: f64 = 1.5;
+/// This many times longer in a spacesuit.
+const SUIT: f64 = 6.0;
 /// Share of a room that is left when nobody fits in it any more.
 const CRUSHED: f64 = 0.3;
 /// Seconds to get to the next room.
@@ -26,6 +28,8 @@ pub enum State {
     /// No air. Still helps itself for a few seconds.
     Gasping,
     Fainted,
+    /// Left in an escape pod.
+    Away,
     Lost(Cause),
 }
 
@@ -36,6 +40,8 @@ pub enum Cause {
     Burnt,
     Crushed,
     SuckedOut,
+    /// By a shot or a splinter.
+    Hit,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -47,6 +53,12 @@ pub struct Body {
     without: f64,
     scorched: f64,
     running: f64,
+    /// Heard the alarm: goes to the pods.
+    pub called: bool,
+    /// Wears a spacesuit: needs no air, and stands heat for longer.
+    pub suit: bool,
+    /// Number of the pod it sits in.
+    pub pod: Option<u32>,
 }
 
 /// A room as somebody who wants to live sees it. Higher is better.
@@ -57,7 +69,7 @@ pub fn safety(r: &Room) -> f64 {
 
 impl Body {
     pub fn new(thing: u32) -> Body {
-        Body { thing, state: State::Well, without: 0.0, scorched: 0.0, running: 0.0 }
+        Body { thing, state: State::Well, without: 0.0, scorched: 0.0, running: 0.0, called: false, suit: false, pod: None }
     }
 
     /// Something else ended it, such as being dragged into space.
@@ -77,11 +89,11 @@ impl Body {
             return;
         }
         // Recovering goes faster than running out.
-        self.without = if r.breathable() { (self.without - 3.0 * seconds).max(0.0) } else { self.without + seconds };
+        self.without = if self.suit || r.breathable() { (self.without - 3.0 * seconds).max(0.0) } else { self.without + seconds };
         self.scorched = if r.heat > BURNS && r.gas / r.free() > 0.1 { self.scorched + seconds } else { 0.0 };
         self.state = if r.pressure() > BLAST * NORMAL {
             State::Lost(Cause::Blast)
-        } else if self.scorched > BURNS_FOR {
+        } else if self.scorched > BURNS_FOR * if self.suit { SUIT } else { 1.0 } {
             State::Lost(Cause::Burnt)
         } else if r.volume < CRUSHED * r.built {
             State::Lost(Cause::Crushed)
@@ -94,6 +106,20 @@ impl Body {
         } else {
             State::Well
         };
+    }
+
+    /// Goes on with something that takes some seconds, such as walking to the
+    /// next room. True when that is done. Who has fainted does nothing.
+    pub fn goes(&mut self, takes: f64, seconds: f64) -> bool {
+        if !matches!(self.state, State::Well | State::Gasping) {
+            return false;
+        }
+        self.running += seconds;
+        let there = self.running >= takes;
+        if there {
+            self.running = 0.0;
+        }
+        there
     }
 
     /// Runs from room `here` to the best of the rooms next door, if that is
@@ -136,6 +162,15 @@ mod tests {
         assert_eq!(saved.state, State::Well);
         (0..720).for_each(|_| b.feel(&empty, 0.1));
         assert_eq!(b.state, State::Lost(Cause::NoAir));
+    }
+
+    /// In a spacesuit somebody stays well without any air.
+    #[test]
+    fn a_suit_keeps_people_alive() {
+        let mut b = Body::new(0);
+        b.suit = true;
+        (0..2000).for_each(|_| b.feel(&Room::with_gas(50.0, 0.0, 0.0), 0.1));
+        assert_eq!(b.state, State::Well);
     }
 
     /// Somebody in a room without air runs through an open door to a room with

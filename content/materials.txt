@@ -32,6 +32,8 @@ bounce = 0.35
 # splinter   outline of a sharp bit that a hit throws off it (metres)
 # splinters  how many of those a hard hit throws, each with real flight and holes
 # grain      yes: it tears and splits along its longest side
+# stiff      with a grain: how hard it is to bend, in pascal (real wood: about 10 GPa)
+# tears      with a grain: the stretch at which fibres break (real dry wood: 0.005 to 0.009)
 # look       colour (red green blue, 0 to 1) and how see-through it is
 # Densities are common handbook values. Toughness is an estimate, chosen so
 # that this bullet stops after roughly 15 cm of brick. No source checked yet.
@@ -109,6 +111,8 @@ soot = 0.0020
 splinter = 0:0.0003 0.006:0.0012 0.030:0.0012 0.045:0.0003
 splinters = 3
 grain = yes
+stiff = 10000000000
+tears = 0.007
 density = 520
 toughness = 80000000
 spring = 0
@@ -124,6 +128,8 @@ soot = 0.0025
 splinter = 0:0.0003 0.006:0.0012 0.030:0.0012 0.045:0.0003
 splinters = 3
 grain = yes
+stiff = 10000000000
+tears = 0.007
 density = 520
 toughness = 80000000
 spring = 0
@@ -497,6 +503,8 @@ soot = 0.0020
 splinter = 0:0.0003 0.006:0.0012 0.030:0.0012 0.045:0.0003
 splinters = 3
 grain = yes
+stiff = 10000000000
+tears = 0.007
 density = 700
 toughness = 110000000
 spring = 0

@@ -7,6 +7,8 @@ const STREAM_POINTS := 14
 const GRAVITY := 9.81
 
 var slower := 1.0
+## Hanging dust, steam and smoke may be left out.
+var foggy := true
 
 var _soft: GradientTexture2D
 var _dust: Array[CPUParticles3D] = []
@@ -129,7 +131,7 @@ func blast(at: Vector3, distance: float) -> void:
 	_ball_age = 0.0
 	_light.position = at + Vector3.UP * 0.8
 	shake = clampf(5.0 / maxf(distance, 2.0), 0.0, 1.2)
-	for p in [[_blast_dust, Color(0.62, 0.56, 0.47), 9.0, 3.0], [_blast_smoke, Color(0.30, 0.29, 0.28), 3.0, 4.5]]:
+	for p in [] if not foggy else [[_blast_dust, Color(0.62, 0.56, 0.47), 9.0, 3.0], [_blast_smoke, Color(0.30, 0.29, 0.28), 3.0, 4.5]]:
 		var c: CPUParticles3D = p[0]
 		c.position = at + Vector3.UP * 0.1
 		c.direction = Vector3.UP
@@ -226,7 +228,7 @@ func burst(at: Vector3, way: Vector3, size: float, colour: Color, box := Vector3
 	var strength := clampf(pow(maxf(size, 0.02), 0.33), 0.35, 3.2)
 	var solid := Color(colour, 1.0)
 	var d := _dust[_next]
-	if size > 0.3:
+	if size > 0.3 and foggy:
 		d.position = at
 		d.direction = way
 		d.color = solid.lightened(0.35)
@@ -252,7 +254,7 @@ func engine(steam: float, smoke: float) -> void:
 	for pair in [[_steam, steam, Color(0.95, 0.96, 0.97), 0.0016], [_smoke, smoke, Color(0.24, 0.23, 0.22), 0.0006]]:
 		var p: CPUParticles3D = pair[0]
 		var share := clampf(sqrt(pair[1] / pair[3]), 0.0, 1.6)
-		p.emitting = share > 0.03
+		p.emitting = share > 0.03 and foggy
 		p.color = Color(pair[2], clampf(share, 0.12, 1.0))
 		p.scale_amount_min = 1.0 + 1.6 * share
 		p.scale_amount_max = 2.0 + 3.2 * share

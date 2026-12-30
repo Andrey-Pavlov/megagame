@@ -9,6 +9,7 @@ pub mod fire;
 pub mod hold;
 mod rest;
 pub mod scene;
+pub mod wood;
 pub mod world;
 
 pub use world::{Command, World};

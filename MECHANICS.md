@@ -23,9 +23,10 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `fingerprint` | One number that shows two runs are identical | multiplayer checks, replays | yes |
 | `math` | Sine, angle and logarithm that are equal on every PC | everything | yes |
 | `pierce` | Holes, dents, slivers along the grain of wood, torn metal, cracks in glass and craters that a fast body leaves; which parts still hang together; how much of a path runs through a solid | bullets, meteorites, shrapnel, laser | yes |
+| `timber` | Wood that bends between its supports and breaks along the grain into long jagged ends and loose splinters | floors, masts, crates, trees, furniture | yes |
 | `blast` | Pressure wave, dents in thin metal and fragment speed of an explosion, from the weight of explosive and shell | mines, engines that blow up, meteorites | yes |
-| `flame` | Fire that spreads by heat only, climbs, burns things away and feeds `haze` with smoke | ships, forests, engines, furnaces | yes |
-| `haze` | Smoke, dust, steam and heat that hang in the air, rise, drift with the wind and pass through real openings | fires, engine rooms, sand storms, gas | yes |
+| `flame` | Fire that spreads by heat only, climbs, burns things away, feeds `haze` with smoke and is blown out by quick air | ships, forests, engines, furnaces | yes |
+| `haze` | Smoke, dust, steam and heat that hang in the air, rise, drift with the wind, pass through real openings and are pushed away by blasts. Each kind can be switched off | fires, engine rooms, sand storms, gas | yes |
 | `cloth` | Cloth that hangs, swings, is pulled by moving air, gets holes, tears and burns; rests when nothing happens | curtains, clothes, flags, sails, truck covers | yes |
 | `flood` | Thin liquid that runs downhill, fills hollows, joins and leaves a film | rain, leaking trucks, flooded decks, lava | yes |
 | `skin` | The outside of a solid that has been cut, without gaps or hidden seams | everything that is drawn | yes |
@@ -36,6 +37,9 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `walker` | A person on foot who cannot walk through things | every game with people | yes |
 | `chance` | Chance that repeats: same seed, same numbers | everything | yes |
 | `shell` | Thin plates that bend, stay bent, crumple and split along seams, thousands at once. Each material has its own stiffness; brittle ones shatter into splinters | ship hulls, containers, cans, aircraft, car bodies | yes |
+| `control` | Computers with racks and a battery, orders that wait their turn, doors and valves that need time and power to move | ship computers, bases, factories, smart houses | yes |
+| `evacuate` | The quickest way out of every room round fire and vacuum, and pods that leave when full or in danger | escape pods, lifeboats, burning buildings, mines | yes |
+| `strike` | Shells, rail shots, splinters and rocks that hit thin metal: they go through or stay, leave holes, explode behind a wall, and rocks break up | battles, meteorites, accidents, blasting | yes |
 | `stowed` | Solid objects that do not bend: stand on a floor, break loose from a knock, are dragged along and out by escaping air, bump into walls, and burst if they are sealed and the air around them is gone | cargo, furniture, machines, supply crates | yes |
 | `touch` | Two thin-walled things that press into each other, with friction | docking, trucks, wrecks | yes |
 | `deckplan` | Builds decks, walls, rooms and doors from a drawing made of letters in a text file | stations, bunkers, flats | yes |

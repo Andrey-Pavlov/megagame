@@ -3,7 +3,7 @@
 
 use crate::{drapes::Drape, hold::distance, scene::SolidId, world::World};
 use mechanics::{
-    carve::cuboid, chance::Chance, flame::{Flames, Fuel, Patch}, pierce, space::{v3, V3, ZERO},
+    carve::cuboid, chance::Chance, flame::{Flames, Fuel, Patch, BLOWS_OUT}, pierce, space::{v3, V3, ZERO},
 };
 use std::collections::VecDeque;
 
@@ -33,6 +33,8 @@ pub struct Fire {
     /// Burned parts to take away, and solids still to divide.
     ashes: VecDeque<usize>,
     waiting: VecDeque<SolidId>,
+    /// Nothing can catch fire.
+    pub off: bool,
     seen: std::collections::HashSet<[i32; 3]>,
 }
 
@@ -97,8 +99,46 @@ impl World {
         near.into_iter().map(|n| SolidId(n as usize)).filter(|n| self.fire.known.get(n.0) != Some(&true)).collect()
     }
 
+    pub(crate) fn allow_fire(&mut self, on: bool) {
+        self.fire.off = !on;
+        if !on {
+            let f = &mut self.fire;
+            f.flames.patches.iter_mut().for_each(|p| (p.lit, p.heat) = (false, 293.0));
+            for i in std::mem::take(&mut f.pools) {
+                f.lit[i as usize] = false;
+            }
+            self.drapes.iter_mut().for_each(|d| d.fire.iter_mut().for_each(|f| f.0 = 293.0));
+        }
+    }
+
+    /// A blast tears flames off, from the ground as well.
+    pub(crate) fn blow_fire_out(&mut self) {
+        let haze = &self.air.haze;
+        let quick = |p: [f64; 3]| haze.gust(p).iter().map(|v| v * v).sum::<f64>().sqrt();
+        self.fire.flames.blow_out(quick);
+        let (f, flood) = (&mut self.fire, &self.flood);
+        let (nx, h) = (flood.size[0], flood.cell);
+        let lit = &mut f.lit;
+        f.pools.retain(|&i| {
+            let i = i as usize;
+            let on = quick([flood.low[0] + (i % nx) as f64 * h, 0.1, flood.low[1] + (i / nx) as f64 * h]) < BLOWS_OUT;
+            lit[i] &= on;
+            on
+        });
+        for d in &mut self.drapes {
+            for (i, f) in d.fire.iter_mut().enumerate() {
+                if quick(d.cloth.at[i].array()) > BLOWS_OUT {
+                    f.0 = f.0.min(COTTON.lights - 90.0);
+                }
+            }
+        }
+    }
+
     /// Something hot touches this place: joules per square metre at 0.3 m.
     pub fn scorch(&mut self, at: V3, joules: f64) {
+        if self.fire.off {
+            return;
+        }
         let reach = (joules / 2e4).sqrt().clamp(0.3, 1.5);
         for n in self.close_by(at, reach) {
             self.divide(n);
@@ -130,6 +170,9 @@ impl World {
     /// A beam warms the edges of everything it goes through: joules per square
     /// metre. A quick cut only chars wood; staying in one place lights it.
     pub(crate) fn heat_along(&mut self, from: V3, way: V3, touched: Vec<SolidId>, joules: f64) {
+        if self.fire.off {
+            return;
+        }
         for &id in &touched {
             self.divide(id);
         }
@@ -164,6 +207,9 @@ impl World {
 
     /// Petrol gives off gas that any flame or spark near it sets alight.
     pub fn light_petrol(&mut self, at: V3, reach: f64) {
+        if self.fire.off {
+            return;
+        }
         let f = &self.flood;
         self.fire.lit.resize(f.size[0] * f.size[1], false);
         let n = (reach / f.cell).ceil() as i64;

@@ -137,6 +137,33 @@ impl Thing {
         self.settle(shell);
     }
 
+    /// Gets hold of a floor again, as a person does who floats about.
+    pub fn stand(&mut self, floor: [u32; 4], shell: &mut Shell) {
+        if self.floor.is_some() || floor.iter().any(|c| shell.joints[*c as usize].plates == 0) {
+            return;
+        }
+        let part = self.mass / 4.0;
+        for c in floor {
+            let j = &mut shell.joints[c as usize];
+            j.speed = (j.speed * j.mass + self.speed * part) * (1.0 / (j.mass + part));
+            j.mass += part;
+        }
+        (self.floor, self.spin) = (Some(floor), ZERO);
+        self.settle(shell);
+    }
+
+    /// Is taken off its floor and put somewhere else, such as in a vehicle.
+    pub fn leave(&mut self, shell: &mut Shell, room: u32) {
+        if let Some(floor) = self.floor.take() {
+            for c in floor {
+                let j = &mut shell.joints[c as usize];
+                j.mass = (j.mass - self.mass / 4.0).max(0.5 * j.mass);
+            }
+        }
+        self.room = room;
+        self.spin = ZERO;
+    }
+
     /// True when it has just come loose. Its weight then leaves the floor.
     pub fn hold_on(&mut self, shell: &mut Shell, dt: f64) -> bool {
         let Some(floor) = self.floor else { return false };

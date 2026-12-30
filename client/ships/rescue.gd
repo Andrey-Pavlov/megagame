@@ -13,6 +13,12 @@ const REFUSED := Color("6b7680")
 var rooms := PackedFloat32Array()
 var bulkheads := PackedFloat32Array()
 var open_to_space := false
+## Per stretch both ends (squares, decks, share of the width) and what it does.
+var cables := PackedFloat32Array()
+## Per computer: room, works, seconds of battery.
+var computers := PackedFloat32Array()
+## Per suit locker: room, suits left.
+var lockers := PackedFloat32Array()
 var _over := Vector2(-1, -1)
 
 
@@ -21,6 +27,40 @@ func _init() -> void:
 	row = 10.0
 	custom_minimum_size = Vector2(60 * step + 8, 20 + 6 * (row * 3 + 3) + 22)
 	mouse_exited.connect(func(): _over = Vector2(-1, -1); queue_redraw())
+
+
+## Here it means: no computer reaches this room, or it has no electricity.
+func dark(r: int) -> bool:
+	return rooms.size() > r * 3 + 2 and not ship.tanks[r] and _flags(r) & 16 == 0
+
+
+func _spot(i: int) -> Vector2:
+	var deck := minf(floorf(cables[i + 1] + 0.01), 5.0)
+	return Vector2(cables[i] * step, 20 + (5.0 - deck) * (row * 3 + 3) + clampf(cables[i + 2], 0.0, 1.0) * row * 3)
+
+
+func _draw_cables() -> void:
+	var good := PackedVector2Array()
+	var idle := PackedVector2Array()
+	for i in range(0, cables.size(), 7):
+		var a := _spot(i)
+		var b := _spot(i + 3)
+		if cables[i + 6] < 0.5:
+			var m := (a + b) * 0.5
+			draw_line(m - Vector2(2, 2), m + Vector2(2, 2), Color("ff3030"), 1.5)
+			draw_line(m - Vector2(2, -2), m + Vector2(2, -2), Color("ff3030"), 1.5)
+		elif a.distance_squared_to(b) > 0.5:
+			(good if cables[i + 6] < 1.5 else idle).append_array([a, b])
+	if not good.is_empty():
+		draw_multiline(good, Color(0.1, 0.2, 0.75, 0.9), 1)
+	if not idle.is_empty():
+		draw_multiline(idle, Color(0.1, 0.12, 0.15, 0.8), 1)
+
+
+func _mark(r: int, text: String, paint: Color) -> void:
+	var at := place(r).get_center()
+	draw_rect(Rect2(at - Vector2(7, 7), Vector2(14, 14)), Color(0, 0, 0, 0.85))
+	draw_string(get_theme_default_font(), at + Vector2(-5, 5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, paint)
 
 
 func _flags(r: int) -> int:
@@ -67,7 +107,7 @@ func _draw() -> void:
 		var flags := _flags(r)
 		draw_rect(box, colour(r))
 		if flags & 1:
-			draw_rect(box.grow(-1), Color.WHITE, false, 2)
+			draw_rect(box.grow(-1), Color(1, 1, 1, 0.45) if flags & 32 else Color.WHITE, false, 2)
 		if flags & 2:
 			draw_rect(box.grow(-1), Color("ff4fd8"), false, 2)
 		if dark(r):
@@ -79,12 +119,21 @@ func _draw() -> void:
 				var dot := Vector2(box.position.x + 7 + (n % int(maxf(1, (box.size.x - 8) / 8))) * 8, box.position.y + row * 0.5 + floorf(n / maxf(1, floorf((box.size.x - 8) / 8))) * 8)
 				draw_circle(dot, 3.2, Color.BLACK)
 				draw_circle(dot, 2.4, Color("ffe14a") if n < rooms[r * 3] else Color("ff3b3b"))
+	_draw_cables()
+	for r in ship.boxes:
+		if ship.kinds[r] == "pods":
+			_mark(r, "P", Color("ff9a50"))
+	for n in lockers.size() / 2:
+		if lockers[n * 2 + 1] > 0.0:
+			_mark(int(lockers[n * 2]), "S", Color.WHITE)
+	for n in computers.size() / 3:
+		_mark(int(computers[n * 3]), "C", Color("4dffb0") if computers[n * 3 + 1] > 0.5 else Color("ff3030"))
 	for n in bulkheads.size() / 3:
 		var x := bulkheads[n * 3] * step - 0.5
-		var shut := bulkheads[n * 3 + 1] > 0.5
+		var shut := bulkheads[n * 3 + 1] > 0.2
 		var obeys := bulkheads[n * 3 + 2] > 0.5
 		var paint := Color.WHITE if shut else (Color("ffb347") if obeys else REFUSED)
-		draw_line(Vector2(x, 14), Vector2(x, size.y - 22), paint, 4.0 if shut else 1.5)
+		draw_line(Vector2(x, 14), Vector2(x, size.y - 22), paint, 4.0 if bulkheads[n * 3 + 1] > 0.7 else (2.5 if shut else 1.5))
 		draw_colored_polygon(PackedVector2Array([Vector2(x - 6, 5), Vector2(x + 6, 5), Vector2(x, 14)]), paint)
 	draw_string(font, Vector2(0, size.y - 4), _hint(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("dfe8ee"))
 
@@ -95,9 +144,9 @@ func _hint() -> String:
 		return "Yellow dot: person with air. Red dot: without. Click a bulkhead line or a room."
 	if t[0] == BULKHEAD:
 		var n: int = t[1] * 3
-		if bulkheads[n + 2] < 0.5 and bulkheads[n + 1] < 0.5:
+		if bulkheads[n + 2] < 0.5 and bulkheads[n + 1] < 0.2:
 			return "Bulkhead: does not answer now"
-		return "Bulkhead: click to %s all its doors" % ("open" if bulkheads[n + 1] > 0.5 else "shut")
+		return "Bulkhead: click to %s all its doors" % ("open" if bulkheads[n + 1] > 0.2 else "shut")
 	var r: int = t[1]
 	var flags := _flags(r)
 	var text: String = ship.names[r]
@@ -106,7 +155,7 @@ func _hint() -> String:
 	if rooms.size() > r * 3 + 1:
 		text += "   people %d" % int(rooms[r * 3] + rooms[r * 3 + 1])
 	if dark(r):
-		return text + "   no power: does not answer"
+		return text + "   no cable or no power: does not answer"
 	if t[0] == HATCH:
 		return text + ("   click to %s its hatch to space" % ("shut" if flags & 2 else "open") if flags & 10 else "   no hatch can open now")
 	return text + ("   click to %s its doors" % ("open" if flags & 1 else "shut") if flags & 5 else "   no doors can shut now")

@@ -34,6 +34,10 @@ pub struct Stuff {
     pub splinters: usize,
     /// It tears along its longest side, like wood.
     pub grain: bool,
+    /// Things with a grain bend: how stiff they are, in pascal, and the stretch
+    /// at which the fibres tear.
+    pub stiff: f64,
+    pub tears: f64,
     /// How much of a hole stays open: rubber and foam spring back.
     pub closes: f64,
     /// How it burns, if it does.
@@ -63,6 +67,8 @@ pub fn read_stuff(text: &str) -> Result<Vec<Stuff>, String> {
                 splinter: if e.text("splinter").is_ok() { e.curve("splinter")? } else { vec![] },
                 splinters: or_zero("splinters")? as usize,
                 grain: e.text("grain") == Ok("yes"),
+                stiff: or_zero("stiff")?,
+                tears: or_zero("tears")?,
                 lands: or_zero("lands")?,
                 closes: if e.text("closes").is_ok() { e.above_zero("closes")? } else { 1.0 },
                 fuel: if e.text("lights").is_ok() {

@@ -73,6 +73,25 @@ pub fn angle_of(sin: f64, cos: f64) -> f64 {
     8.0 * t * sum
 }
 
+/// Third root of a number above zero, equal on every PC.
+pub fn cube_root(x: f64) -> f64 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let (mut x, mut scale) = (x, 1.0);
+    while x > 8.0 {
+        (x, scale) = (x / 8.0, scale * 2.0);
+    }
+    while x < 1.0 {
+        (x, scale) = (x * 8.0, scale / 2.0);
+    }
+    let mut y = 0.5 + 0.5 * x.sqrt();
+    for _ in 0..6 {
+        y = (2.0 * y + x / (y * y)) / 3.0;
+    }
+    y * scale
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

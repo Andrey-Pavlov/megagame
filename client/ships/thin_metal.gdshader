@@ -16,6 +16,13 @@ uniform float cut_side = 1000.0;
 uniform bool show_air = false;
 uniform bool can = false;
 uniform float clock = 0.0;
+// Four holes per plate: place on the plate, radius in metres, time.
+uniform sampler2D holes : filter_nearest, repeat_disable;
+uniform bool pierced = false;
+uniform float at_time = 0.0;
+
+varying flat ivec2 shot;  // plate, has holes
+varying flat vec2 measure;
 
 varying flat vec4 seen;   // pressure, oxygen, kelvin, fire of the room we look at
 varying flat vec4 seen2;  // smoke, lit, filled, squeezed
@@ -36,6 +43,10 @@ void vertex() {
 	int corner = int(UV.y + 0.5);
 	ivec4 four = ivec4(texelFetch(corners, ivec2(plate & 255, plate >> 8), 0));
 	home = VERTEX;
+	shot = ivec2(plate, 0);
+	if (pierced) {
+		shot.y = texelFetch(holes, ivec2((plate & 63) * 4, plate >> 6), 0).z > 0.0 ? 1 : 0;
+	}
 	patch = UV2;
 	if (four.x < 0) {
 		VERTEX = vec3(0.0);
@@ -46,6 +57,7 @@ void vertex() {
 		vec3 across = p[2] - p[0];
 		vec3 other = p[3] - p[1];
 		NORMAL = normalize(cross(across, other) + vec3(0.0, 1e-9, 0.0));
+		measure = vec2(distance(p[0], p[1]), distance(p[0], p[3]));
 		float bent = max(abs(length(across) / CUSTOM1.x - 1.0), abs(length(other) / CUSTOM1.y - 1.0));
 		bool front = dot(NORMAL, CAMERA_POSITION_WORLD - (p[0] + p[2]) * 0.5) > 0.0;
 		int room = int(front ? CUSTOM0.z : CUSTOM0.w);
@@ -81,6 +93,24 @@ void fragment() {
 	vec2 edge = abs(patch - 0.5) * 2.0;
 	float seam = smoothstep(0.93, 0.99, max(edge.x, edge.y));
 	METALLIC = 0.35;
+	float scorch = 0.0;
+	float rim = 0.0;
+	if (shot.y > 0) {
+		for (int n = 0; n < 4; n++) {
+			vec4 h = texelFetch(holes, ivec2((shot.x & 63) * 4 + n, shot.x >> 6), 0);
+			if (h.z <= 0.0) {
+				break;
+			}
+			vec2 off = (patch - h.xy) * measure;
+			float a = atan(off.y, off.x);
+			float far = length(off) / (h.z * (1.0 + 0.18 * sin(a * 5.0 + h.x * 40.0) + 0.1 * sin(a * 9.0 + h.y * 70.0)));
+			if (far < 1.0) {
+				discard;
+			}
+			scorch = max(scorch, 1.0 - smoothstep(1.2, 4.0, far));
+			rim = max(rim, (1.0 - smoothstep(1.0, 2.2, far)) * exp(-max(at_time - h.w, 0.0) * 1.3));
+		}
+	}
 	ROUGHNESS = 0.55;
 	float flicker = 0.75 + 0.25 * sin(clock * 9.0 + home.x * 0.7 + home.z);
 	if (can) {
@@ -135,4 +165,6 @@ void fragment() {
 		ALBEDO = wall * 0.45;
 		EMISSION = wall * light * soot + fire;
 	}
+	ALBEDO *= 1.0 - 0.75 * scorch;
+	EMISSION = EMISSION * (1.0 - 0.6 * scorch) + vec3(1.0, 0.42, 0.1) * rim * 2.5;
 }

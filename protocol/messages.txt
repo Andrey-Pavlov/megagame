@@ -65,6 +65,11 @@ up teleport metres_from_car
 up gun number
 up load number
 up throw
+# A grenade that goes off at this place at once. For pictures and tests.
+up wreck x y z
+# May things burn; may smoke, dust and steam hang in the air. 1 or 0.
+up fire on
+up fog on
 up slow times_slower
 up reset
 # From now on time only passes by this much for each such line. For recording films.
@@ -126,15 +131,15 @@ down cloth id across down width height squares stuff
 down drape id packed
 down tear id square ...
 down hole id square u v radius
-# Every flame: its place and its power in kilowatts. None: the fire is out.
+# Every flame: its place, its power in kilowatts, and how far the wind bends it. None: the fire is out.
 # char: how black a solid has become, 0 to 4.
-down fires x y z kilowatts ...
+down fires x y z kilowatts lean_x lean_z ...
 down char solid amount
 down flood x0 z0 nx nz packed
 down tank id name full pressure
 
 # ---- Space ships ("ship-sim <port> <content> ships") ----
-# Lists are packed 4-byte numbers written as base64. Ships are number 0 and 1.
+# Lists are packed 4-byte numbers written as base64. Ships are number 0 and 1; under attack there is only 0.
 # In its own space a ship has x to the bow, y up. "home" is where a corner was when built.
 
 # aim: where on the second ship, -1 stern to 1 bow. fine: 1 or 2, how finely metal is split.
@@ -147,8 +152,16 @@ up pause on
 up orders doors_shut valves_shut engines_on
 # The game: the player is the computer of ship 1. Same numbers as "ships".
 up save_ship speed other_speed angle aim height fine
+# Something else than a ship hits. which: 0 meteor, 1 shells, 2 rail shots, 3 explosive shells
+# (content/ships.txt). level: 0 to 2. game 1: the player is the computer of the ship, number 0.
+up attack which level other_speed angle aim height fine game
 # what: 0 bulkhead, 1 doors of a room, 2 hatch to space of a room, 3 fuel valve. The same order again undoes it.
+# 4 sounds the alarm: everybody to the escape pods.
 up order what which
+# Less slow motion in the game.
+up hurry on
+# The alarm on all ships, outside the game.
+up abandon
 # The built-in computer plays, as an example.
 up adviser on
 up tick seconds
@@ -177,13 +190,29 @@ down things ship values
 down streams ship values
 # per spot where metal rubs: x y z, speed x y z, watt
 down sparks values
+# What flies at the ship. rocks: x y z, radius, speed x y z, turning x y z.
+# shots: x y z, width, speed x y z, 0 solid 1 explosive 2 splinter.
+down rocks values
+down shots values
+# New holes: plate, place along its sides (0 to 1), radius in metres, seconds since the start.
+down holes ship values
+# Control cables of the ship that is hit, sent when something changes. Per stretch both ends in squares
+# from the stern, decks from below and share of the width; then 0 cut, 1 reached by a computer, 2 not reached.
+down cables ship values
+# Escape pods of all ships: x y z, direction x y z, speed x y z, 0 docked 1 away 2 lost, people, seats.
+down pods values
+# New explosions: x y z, kilograms of explosive.
+down bursts values
 down tell ship what room time value
 down ship ship air fuel water reactor_kelvin reactor_on engine_on pieces speed overboard
-# The game. rooms: per room people with air, people without, and 1 sealed + 2 hatch open + 4 doors obey + 8 hatch obeys.
-# bulkheads: per bulkhead square from the stern, shut, obeys.
-down controls ship orders seconds_left with_air lost people valve_shut rooms bulkheads
+# The game. rooms: per room people with air, people without, and 1 sealed + 2 hatch open + 4 doors obey + 8 hatch obeys
+# + 16 a computer reaches it + 32 its doors are moving. waiting: orders the computer is still working on.
+# outside: people in spacesuits outside. lockers: per suit locker its room and the suits left.
+# escaped: left in pods. aboard: sit in pods, gone or not. computers: per computer its room, works, seconds of battery.
+# bulkheads: per bulkhead square from the stern, shut (0.5 while moving), obeys.
+down controls ship waiting seconds_left with_air lost people valve_shut escaped aboard alarm outside lockers computers rooms bulkheads
 # who: 0 the player, 1 the same crash without help. score is out of 100.
-down ending who people with_air lost air engine score
+down ending who people with_air lost air engine score escaped
 # pace: game seconds per real second. limited: 1 when the PC decides the pace. cost: milliseconds per step.
 down tempo time pace limited cost touching
 

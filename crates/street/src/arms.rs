@@ -236,6 +236,7 @@ impl World {
         self.events.push(Event { what: Happening::Blast, at, way: v3(0.0, 1.0, 0.0), size: charge * 1e3, stuff: self.soil, solid: None });
         self.pressure(at, charge);
         self.blast_smoke(at, charge);
+        self.blow_fire_out();
         // It shoves the thrower as well.
         let from = self.player.body.feet + v3(0.0, 1.0, 0.0) - at;
         let push = blast::shove(charge, from.length()) * 0.6 / 85.0;
@@ -258,6 +259,18 @@ impl World {
                 turn: turn * 8000.0,
             };
             self.launch(self.grenade.fragment, t, true);
+        }
+    }
+
+    /// Things that the pressure wave reaches now. A few at a time.
+    pub(crate) fn follow_waves(&mut self) {
+        const MOST: usize = 14;
+        for _ in 0..MOST {
+            if self.waves.last().map_or(true, |w| w.0 > self.time) {
+                break;
+            }
+            let Some((_, blow)) = self.waves.pop() else { break };
+            self.blows.push(blow);
         }
     }
 
@@ -326,8 +339,11 @@ impl World {
                 }
             }
             let shatter = pane && push / mass.max(0.01) > 0.5;
-            self.blows.push(Blow { solid: id, at: close - o, push: way * push, shatter });
+            // The wave needs time to get there.
+            let comes = self.time + (far / 0.40) as u64 * TICK;
+            self.waves.push((comes, Blow { solid: id, at: close - o, push: way * push, shatter }));
         }
+        self.waves.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.solid.cmp(&a.1.solid)));
         for i in 0..self.loose.bodies.len() {
             let b = &self.loose.bodies[i];
             let far = (b.at - at).length();
