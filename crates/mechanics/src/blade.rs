@@ -3,7 +3,7 @@
 //! resists with its own toughness over the area that is cut, and the flat of
 //! the blade pushes sideways. Swords, axes, propellers, wires, plasma cutters.
 
-use crate::lattice::{shares, Lattice, Slit, Spot};
+use crate::lattice::{shares, Crease, Lattice, Slit, Spot};
 use crate::space::{V3, ZERO};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -310,9 +310,10 @@ impl Blade {
 /// One clean stroke through everything between two lines of sight: from `eye`
 /// past `a` to past `b`, as far as `reach`. A box is cut when the stroke goes
 /// through its middle part. The stroke wedges the sides apart at `parting` m/s
-/// without giving the whole any push. Returns the boxes that were divided;
+/// without giving the whole any push. `dull` as in `Blade::dull`. Returns the boxes that were divided;
 /// the caller has to `join`, and then to `wedge`.
-pub fn slash(l: &mut Lattice, eye: V3, a: V3, b: V3, reach: f64, thick: f64) -> Vec<(u32, u32)> {
+pub fn slash(l: &mut Lattice, eye: V3, a: V3, b: V3, reach: f64, thick: f64, dull: f64) -> Vec<(u32, u32)> {
+    let along = b - a;
     let (a, b) = ((a - eye).unit(), (b - eye).unit());
     let n = a.cross(b).unit();
     let mut divided = vec![];
@@ -354,8 +355,12 @@ pub fn slash(l: &mut Lattice, eye: V3, a: V3, b: V3, reach: f64, thick: f64) -> 
             divided.push((cell, other));
             parts.push(other);
         }
+        // The edge drags material along the stroke before it gives way.
+        let way = by_part(table.undo().of(along), l.cells[cell as usize].size).unit();
+        let crease = Crease { n: local, limit, way, dull, deepest: 1.0, from: -1e3, to: 1e3 };
         for p in parts {
             if l.cells[p as usize].alive {
+                l.cells[p as usize].creases.push(crease);
                 divided.push((p, l.divide(p, local, limit, thick)));
             }
         }
@@ -363,8 +368,9 @@ pub fn slash(l: &mut Lattice, eye: V3, a: V3, b: V3, reach: f64, thick: f64) -> 
     divided
 }
 
-/// Drives the two sides of a stroke apart, each as much as its weight allows.
-pub fn wedge(l: &mut Lattice, divided: &[(u32, u32)], parting: f64) {
+/// Drives the two sides of a stroke apart, each as much as its weight allows,
+/// and drags the cut boxes along with the blade by `drag` (metres per second).
+pub fn wedge(l: &mut Lattice, divided: &[(u32, u32)], parting: f64, drag: V3) {
     let mut pushed = BTreeSet::new();
     for (low, high) in divided {
         let (Some(a), Some(b)) = (l.cells.get(*low as usize), l.cells.get(*high as usize)) else { continue };
@@ -378,7 +384,7 @@ pub fn wedge(l: &mut Lattice, divided: &[(u32, u32)], parting: f64) {
         for (cell, way) in [(*low, out * (parting * b.mass / all)), (*high, out * (-parting * a.mass / all))] {
             for j in l.cells[cell as usize].joints {
                 if pushed.insert(j) {
-                    l.frame.joints[j as usize].speed += way;
+                    l.frame.joints[j as usize].speed += way + drag;
                 }
             }
         }

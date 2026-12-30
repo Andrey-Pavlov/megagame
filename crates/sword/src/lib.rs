@@ -2,7 +2,7 @@
 //! start is chosen; the cut and everything after it follow from `mechanics`.
 
 use mechanics::{
-    axle::{level, lowest, Tie}, carve::Shape, chance::Chance, leak::Tank, bend::BarKind, blade::{self, Blade, Matter, Work}, bump::{self, Touch}, datafile::{self, Entry},
+    axle::{beam, level, lowest, Tie}, carve::Shape, chance::Chance, leak::Tank, bend::BarKind, blade::{self, Blade, Matter, Work}, bump::{self, Touch}, datafile::{self, Entry},
     fingerprint::Fingerprint, lattice::{shares, Lattice, Scrap, Spot}, math::{exp, ln, sin_cos, PI}, space::{v3, Turn, V3, ZERO}, spill::{Drop, Spill},
 };
 use street::scene::Stuff;
@@ -61,6 +61,7 @@ pub struct Content {
     tyre_grip: f64,
     metal_grip: f64,
     parting: f64,
+    drag: f64,
     matter: Vec<Matter>,
     /// How far each material lets a blade drag it along, for the screen.
     pub gives: Vec<f64>,
@@ -185,7 +186,7 @@ impl Content {
         Ok(Content {
             names: scene.solids.iter().map(|s| s.name.clone()).collect(), gives, matter, wet, from: V3::from_array(from),
             tanks: scene.vessels.iter().map(|v| (v.tank.clone(), v.liquid.0 as u32)).collect(), stuffs: scene.stuff, car: l, ties, tyre_grip: e.above_zero("tyre_grip")?, metal_grip: e.above_zero("metal_grip")?,
-            parting: s.number("parting")?,
+            parting: s.number("parting")?, drag: s.number("drag")?,
             body_blocks: 1,
             sword: Sword {
                 height: s.above_zero("height")?, width: s.above_zero("width")?, thick: s.above_zero("thickness")?,
@@ -556,7 +557,7 @@ impl World {
     /// A stroke by the player's own sword, from the eye between two directions.
     /// It cuts anything. Returns how many boxes it went through.
     pub fn slash(&mut self, eye: V3, a: V3, b: V3) -> usize {
-        let divided = blade::slash(&mut self.car, eye, a, b, SLASH_REACH, SLASH_THICK);
+        let divided = blade::slash(&mut self.car, eye, a, b, SLASH_REACH, SLASH_THICK, self.blade.dull());
         if divided.is_empty() {
             return 0;
         }
@@ -570,7 +571,7 @@ impl World {
             t.torn |= n.dot(p) * n.dot(q) < 0.0 && a_between(m, a - eye, b - eye);
         }
         self.rejoin();
-        blade::wedge(&mut self.car, &divided, self.content.parting);
+        blade::wedge(&mut self.car, &divided, self.content.parting, (b - a).unit() * (self.content.drag * self.blade.dull()));
         let shattered: Vec<u32> = divided.iter().flat_map(|d| [d.0, d.1]).flat_map(|c| &self.car.cells[c as usize].scraps)
             .filter(|s| s.shape.faces.iter().any(|f| f.raw)).map(|s| s.part).collect();
         self.drop_glass(&shattered);
@@ -622,8 +623,13 @@ impl World {
                 t.pull(&mut self.car, dt);
                 torn |= t.torn != was;
             }
-            for pair in self.ties.chunks(2) {
-                level(&mut self.car, &pair[0], &pair[1], dt);
+            for t in self.ties.iter().step_by(2) {
+                level(&mut self.car, t, dt);
+            }
+            for axle in self.ties.chunks(4) {
+                if self.car.body[axle[0].holder.cell as usize] == self.car.body[axle[2].holder.cell as usize] {
+                    beam(&mut self.car, &axle[0], &axle[2], dt);
+                }
             }
             let divided = self.blade.work(&mut self.car, &near, &self.content.matter, dt, &mut self.work);
             self.open_tanks(&divided, self.blade.thick);

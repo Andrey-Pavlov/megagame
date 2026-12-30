@@ -84,8 +84,8 @@ fn a_miss_changes_nothing() {
 /// end up in different places.
 #[test]
 fn halves_live_on_by_themselves() {
-    let w = world(Start { offset: 0.35, ..Start::default() }, 6.0);
-    let p = w.pieces();
+    let w = world(Start { angle: std::f64::consts::FRAC_PI_2, ..Start::default() }, 6.0);
+    let p = big(&w);
     assert!(p.len() >= 2);
     assert!((p[0].1 - p[1].1).length() > 1.5, "{p:?}");
     for j in w.car.cells.iter().enumerate().filter(|(_, c)| c.alive) {
@@ -198,4 +198,14 @@ fn cut_tanks_leak() {
     assert!(w.liquid_left() < 0.7 * full, "{} {full}", w.liquid_left());
     assert!((w.liquid_left() + w.spill.volume() + w.unshed() - full).abs() < 1e-6 * full);
     assert!(w.spill.puddles.len() > 3);
+}
+
+/// The wheels of a parked car stand upright, within three degrees.
+#[test]
+fn wheels_stand_straight() {
+    let w = world(Start { speed: 0.0, ..Start::default() }, 1.0);
+    for (i, _) in w.car.cells.iter().enumerate().filter(|(_, c)| c.block > 0) {
+        let axle = w.car.stretch(i as u32).1.flipped().0[2].unit();
+        assert!(axle.y.abs() < 0.05, "{axle:?}");
+    }
 }

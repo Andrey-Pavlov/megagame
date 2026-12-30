@@ -36,6 +36,7 @@ wheel_weight = 0.4
 #          Together with grip that is the friction along the blade (estimate).
 # crush    push of crumpling car against the flat of the blade, pascal (estimate)
 # parting  how fast a stroke in blade mode wedges both sides apart, m/s (chosen)
+# drag     how fast a stroke with a normal edge drags what it cuts along, m/s (chosen)
 [sword]
 height = 3.2
 width = 0.16
@@ -45,7 +46,8 @@ bite = 3
 clamp = 0.002
 crush = 400000
 grip = 0.25
-parting = 2
+parting = 3
+drag = 0.8
 
 # How far a material is dragged along before a normal edge breaks through it, in
 # metres. That is the dent before the cut and the bent lips beside it. Materials
