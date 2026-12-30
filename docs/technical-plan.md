@@ -74,6 +74,14 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Slow motion only changes how fast you watch. It never changes the result.
 - Not included in the street scene yet: walls that collapse (the crash scene has that), tyres that go flat, fire.
 
+## Thin metal and rooms (space ships)
+
+- A ship is a few thousand steel plates between joints. Plates bend, stay bent, crumple, split along seams and tear off. Where a ship breaks is never written down anywhere.
+- Steel in the simulation is about eleven times springier than real steel, so that steps can be longer. The force and energy needed to wreck a plate stay real.
+- Each room is one mixture of gas and liquid. Air, fuel and water stream through doors, cracks and holes. Fire needs fuel and oxygen, and dies in a vacuum. Explosions follow from the heat.
+- Cables and pipes run through the metal and break with it.
+- Ships are drawn with letters in `content/ships.txt`.
+
 ## Reusable mechanics
 
 - General rules live in their own library, `crates/mechanics`, which knows nothing about a particular game.
@@ -99,7 +107,11 @@ Cut in this order:
 
 Limit how many steps may be caught up per frame, and drop the rest.
 
-Collision slow motion is set by design and is the same for every player. It does not depend on PC speed.
+Collision slow motion works in two layers:
+- **By design:** a collision can be slowed on purpose, the same for every player.
+- **Automatic:** when a PC cannot keep up, game time runs slower still and the picture stays smooth. The simulation measures how long a step takes and runs only as many as fit in a frame. The result of the crash never changes.
+
+Open: in multiplayer the shared server sets the pace, so one slow player's PC must not slow the others.
 
 ## Speed test
 

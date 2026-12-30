@@ -3,6 +3,7 @@ extends Control
 
 const SCENES := {
 	"Car crash": "res://crash.tscn",
+	"Space ships collide": "res://ships/ships.tscn",
 	"Sword slices a car": "res://sword/slice.tscn",
 	"AK shooting demo": "res://street/street.tscn",
 	"Gel test": "res://main.tscn",
@@ -15,6 +16,9 @@ func _ready() -> void:
 	var options := OS.get_cmdline_user_args()
 	if "--crash" in options:
 		_open.call_deferred(SCENES["Car crash"])
+		return
+	if "--ships" in options:
+		_open.call_deferred(SCENES["Space ships collide"])
 		return
 	if "--slice" in options:
 		_open.call_deferred(SCENES["Sword slices a car"])
@@ -41,6 +45,6 @@ func _ready() -> void:
 
 
 func _open(path: String) -> void:
-	# The shooting demo reacts to the mouse in every frame.
-	OS.low_processor_usage_mode = not path.contains("street")
+	# The shooting demo and the ships draw every frame anew.
+	OS.low_processor_usage_mode = not (path.contains("street") or path.contains("ships"))
 	get_tree().change_scene_to_file(path)

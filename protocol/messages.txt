@@ -110,6 +110,44 @@ down leak id stuff x y z wx wy wz speed flow free
 down puddle id stuff x z radius
 down tank id name full pressure
 
+# ---- Space ships ("ship-sim <port> <content> ships") ----
+# Lists are packed 4-byte numbers written as base64. Ships are number 0 and 1.
+# In its own space a ship has x to the bow, y up. "home" is where a corner was when built.
+
+# aim: where on the second ship, -1 stern to 1 bow. fine: 1 or 2, how finely metal is split.
+up ships speed other_speed angle aim height fine
+# A drink can with a firecracker of this many grams.
+up can grams
+# At least this many times slower. The simulation slows down more by itself when the PC needs it.
+up pace times_slower
+up pause on
+up orders doors_shut valves_shut engines_on
+up tick seconds
+
+# what: ships or can
+down begin what ships seconds_per_step
+# x y z and size count squares and decks, not metres
+down room ship id name kind tank x y z size_x size_y size_z
+# plates: four corner numbers each. looks: metal, part (0 hull 1 floor 2 wall), front room, back room (65535 is space)
+down hull ship plates looks homes
+down built
+# x y z per corner, filled up with zeros to a multiple of 256; count is how many are real
+down joints ship count points
+# plates that split get other corners: plate and its four corners
+down corners ship plates
+# plates that tore off: plate, seconds, 4 corners x y z, speed x y z, spin x y z
+down torn ship plates
+# per room: pressure (1 is normal), oxygen share, kelvin, fire in megawatt, smoke, lit, share filled, share not crushed
+down rooms ship values
+# per stream: x y z, direction x y z, kg per second, what (0 air 1 fuel 2 water 3 burning)
+down streams ship values
+# per spot where metal rubs: x y z, speed x y z, watt
+down sparks values
+down tell ship what room time value
+down ship ship air fuel water reactor_kelvin reactor_on engine_on pieces speed
+# pace: game seconds per real second. limited: 1 when the PC decides the pace. cost: milliseconds per step.
+down tempo time pace limited cost touching
+
 # ---- Sword scene ("ship-sim <port> <content> slice") ----
 # "pace", "pause" and "tick" of the crash scene work here too. "packed" is a
 # list of 4-byte numbers written as base64.

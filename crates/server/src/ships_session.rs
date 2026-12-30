@@ -1,0 +1,263 @@
+//! The space ships and the can for the screen. The messages are listed in
+//! protocol/messages.txt.
+
+use crate::wire::{floats, ids};
+use mechanics::compartments::NORMAL;
+use mechanics::governor::Governor;
+use ships::{Content, Kind, Start, World};
+use std::fmt::Write;
+use std::time::Instant;
+
+/// Share of the time that this program may calculate. The rest is for sending.
+const SHARE: f64 = 0.7;
+/// The screen gets a new picture this often and slides in between.
+const PICTURE: f64 = 0.03;
+/// A can bursts in a thousandth of a second, so its normal pace is this slow.
+const CAN_PACE: f64 = 1.0 / 2500.0;
+
+pub struct ShipsSession {
+    content: Content,
+    pub world: Option<World>,
+    governor: Governor,
+    normal: f64,
+    slower: f64,
+    paused: bool,
+    ticks: Option<f64>,
+    since_picture: f64,
+    sent_torn: Vec<usize>,
+    sent_events: usize,
+}
+
+fn word(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Hit => "hit",
+        Kind::Breached => "loses_air",
+        Kind::NoAir => "no_air_left",
+        Kind::Fire => "fire",
+        Kind::FireOut => "fire_out",
+        Kind::Blast => "explosion",
+        Kind::Crushed => "crushed",
+        Kind::Split => "breaks_apart",
+        Kind::PowerCut => "cable_cut",
+        Kind::NoPower => "no_power",
+        Kind::FuelLeak => "fuel_pipe_cut",
+        Kind::EngineStopped => "engine_stops",
+        Kind::ReactorHot => "reactor_loses_cooling",
+        Kind::ReactorOff => "reactor_shuts_down",
+        Kind::TankTorn => "tank_torn_open",
+        Kind::DoorsClosed => "doors_closed",
+        Kind::DoorsOpened => "doors_opened",
+    }
+}
+
+impl ShipsSession {
+    pub fn new(content: Content) -> ShipsSession {
+        ShipsSession {
+            content, world: None, governor: Governor::new(0.001, SHARE), normal: 1.0, slower: 1.0, paused: false,
+            ticks: None, since_picture: 0.0, sent_torn: vec![], sent_events: 0,
+        }
+    }
+
+    fn begin(&mut self, world: Result<World, String>, what: &str, normal: f64, out: &mut String) {
+        let world = match world {
+            Ok(w) => w,
+            Err(problem) => {
+                let _ = writeln!(out, "problem {}", problem.replace(' ', "_"));
+                return;
+            }
+        };
+        self.governor = Governor::new(world.dt, SHARE);
+        self.normal = normal;
+        self.paused = false;
+        self.sent_events = 0;
+        self.sent_torn = vec![0; world.ships.len()];
+        let _ = writeln!(out, "begin {what} {} {}", world.ships.len(), world.dt);
+        for (i, s) in world.ships.iter().enumerate() {
+            let b = &s.built;
+            for (r, (space, kind)) in b.spaces.iter().zip(&s.kinds).enumerate() {
+                let list = &space.squares;
+                let (mut low, mut high) = ([usize::MAX; 3], [0; 3]);
+                for q in list {
+                    for a in 0..3 {
+                        low[a] = low[a].min(q[a]);
+                        high[a] = high[a].max(q[a] + 1);
+                    }
+                }
+                if list.is_empty() {
+                    (low, high) = ([0; 3], [1; 3]);
+                }
+                let mid = |a: usize| (low[a] + high[a]) as f64 / 2.0;
+                let long = |a: usize| (high[a] - low[a]) as f64;
+                let _ = writeln!(out, "room {i} {r} {} {} {} {} {} {} {} {} {}", kind.name.replace(' ', "_"), kind.kind,
+                    kind.is_tank() as u8, mid(0), mid(1), mid(2), long(0), long(1), long(2));
+            }
+            let plates = ids(b.shell.plates.iter().flat_map(|p| p.corners));
+            let looks = ids(b.shell.plates.iter().enumerate().flat_map(|(n, p)| {
+                [p.metal as u32, b.parts[n] as u32, b.sides[n][0].min(65535), b.sides[n][1].min(65535)]
+            }));
+            let homes = floats(s.homes.iter().flat_map(|h| h.array()));
+            let _ = writeln!(out, "hull {i} {plates} {looks} {homes}");
+        }
+        *out += "built\n";
+        self.world = Some(world);
+        self.report(out);
+    }
+
+    pub fn advance(&mut self, seconds: f64, out: &mut String) {
+        let Some(world) = &mut self.world else { return };
+        if self.paused {
+            return;
+        }
+        let wanted = self.normal / self.slower;
+        let steps = match &mut self.ticks {
+            Some(t) => (std::mem::take(t) * wanted / world.dt).round() as usize,
+            None => self.governor.steps(seconds, wanted),
+        };
+        let begin = Instant::now();
+        let most = 1.5 * SHARE * seconds.clamp(0.01, 0.05);
+        let mut done = 0;
+        for _ in 0..steps {
+            world.step();
+            done += 1;
+            if self.ticks.is_none() && begin.elapsed().as_secs_f64() > most {
+                self.governor.drop_rest();
+                break;
+            }
+        }
+        self.governor.took(done, begin.elapsed().as_secs_f64());
+        self.since_picture += seconds;
+        if (self.ticks.is_none() && self.since_picture >= PICTURE) || (self.ticks.is_some() && done > 0) {
+            self.since_picture = 0.0;
+            self.report(out);
+        }
+    }
+
+    fn report(&mut self, out: &mut String) {
+        let Some(world) = &mut self.world else { return };
+        for (i, s) in world.ships.iter_mut().enumerate() {
+            let shell = &mut s.built.shell;
+            if !shell.changed.is_empty() {
+                let mut list = std::mem::take(&mut shell.changed);
+                list.sort_unstable();
+                list.dedup();
+                let _ = writeln!(out, "corners {i} {}", ids(list.iter().flat_map(|p| {
+                    let c = shell.plates[*p as usize].corners;
+                    [*p, c[0], c[1], c[2], c[3]]
+                })));
+            }
+            let torn = &shell.torn[self.sent_torn[i]..];
+            if !torn.is_empty() {
+                let _ = writeln!(out, "torn {i} {}", floats(torn.iter().flat_map(|t| {
+                    [t.plate as f64, t.time].into_iter().chain(t.corners.into_iter().flat_map(|c| c.array()))
+                        .chain(t.speed.array()).chain(t.spin.array())
+                })));
+                self.sent_torn[i] = shell.torn.len();
+            }
+            let count = shell.joints.len();
+            let empty = (256 - count % 256) % 256 * 3;
+            let _ = writeln!(out, "joints {i} {count} {}", floats(shell.joints.iter().flat_map(|j| j.at.array()).chain((0..empty).map(|_| 0.0))));
+            let _ = writeln!(out, "rooms {i} {}", floats(s.rooms.rooms.iter().enumerate().flat_map(|(r, m)| {
+                [m.pressure() / NORMAL, m.oxygen_share(), m.heat, m.fire / 1e6, m.smoke / m.free(), s.powered[r] as u8 as f64, m.filled(), m.volume / m.built]
+            })));
+            let _ = writeln!(out, "streams {i} {}", floats(s.jets.iter().flat_map(|j| {
+                [j.at.x, j.at.y, j.at.z, j.way.x, j.way.y, j.way.z, j.flow, j.what as f64]
+            })));
+            let _ = writeln!(out, "ship {i} {:.3} {:.3} {:.3} {:.0} {} {} {} {:.1}", s.air(), s.tank("fuel"), s.tank("water"),
+                s.reactor_heat, s.reactor_on as u8, s.engine_runs as u8, s.pieces.iter().filter(|p| **p > 0.08).count(), s.velocity().length());
+        }
+        let hot = &mut world.touch.hot;
+        hot.sort_by(|a, b| b.2.total_cmp(&a.2));
+        let _ = writeln!(out, "sparks {}", floats(hot.iter().take(16).flat_map(|(at, v, w)| [at.x, at.y, at.z, v.x, v.y, v.z, *w])));
+        for e in &world.events[self.sent_events..] {
+            let _ = writeln!(out, "tell {} {} {} {:.6} {:.2}", e.ship, word(e.kind), e.room.map_or(-1, |r| r as i64), e.time, e.value);
+        }
+        self.sent_events = world.events.len();
+        let limited = self.ticks.is_none() && self.governor.pace() < 0.9 * self.normal / self.slower;
+        let pace = if self.ticks.is_some() { 1.0 / self.slower } else { self.governor.pace() / self.normal };
+        let _ = writeln!(out, "tempo {:.6} {pace:.4} {} {:.4} {}", world.time(), limited as u8, self.governor.cost(), world.touch.contacts);
+    }
+}
+
+impl crate::Scene for ShipsSession {
+    fn receive(&mut self, line: &str, out: &mut String) {
+        let mut words = line.split_whitespace();
+        let name = words.next().unwrap_or("");
+        let numbers: Option<Vec<f64>> = words.map(|w| w.parse::<f64>().ok().filter(|v| v.is_finite())).collect();
+        match (name, numbers.as_deref()) {
+            ("ships", Some(&[speed, other_speed, angle, aim, height, fine])) => {
+                let start = Start { speed, other_speed, angle: angle.clamp(-7.0, 7.0), aim, height, fine: fine as usize };
+                let world = World::new(&self.content, start);
+                self.begin(world, "ships", 1.0, out);
+            }
+            ("can", Some(&[grams])) => {
+                let world = World::can(&self.content, grams);
+                self.begin(world, "can", CAN_PACE, out);
+            }
+            ("pace", Some(&[slower])) => self.slower = slower.clamp(1.0, 1000.0),
+            ("pause", Some(&[on])) => self.paused = on != 0.0,
+            ("tick", Some(&[seconds])) => self.ticks = Some(self.ticks.unwrap_or(0.0) + seconds.clamp(0.0, 1.0)),
+            ("orders", Some(&[doors, valves, engines])) => {
+                for s in self.world.iter_mut().flat_map(|w| &mut w.ships) {
+                    s.order(doors != 0.0, valves != 0.0, engines != 0.0);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn advance(&mut self, seconds: f64, out: &mut String) {
+        ShipsSession::advance(self, seconds, out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Scene;
+    use ships::START;
+
+    fn session() -> ShipsSession {
+        ShipsSession::new(Content::load(include_str!("../../../content/ships.txt")).unwrap())
+    }
+
+    /// Every line sent to the screen is in the message list and has the right length.
+    #[test]
+    fn messages_match_the_list() {
+        let list = include_str!("../../../protocol/messages.txt").split("# ---- Space ships").nth(1).unwrap();
+        let list = list.split("\n# ----").next().unwrap();
+        let sizes: Vec<Vec<&str>> = list.lines().filter_map(|l| l.strip_prefix("down ")).map(|l| l.split(' ').collect()).collect();
+        let (mut s, mut out) = (session(), String::new());
+        for line in ["nonsense", "ships NaN 1 1 1 1 1", "ships 80 10 1.57 -0.4 1 1", "tick 0"] {
+            s.receive(line, &mut out);
+        }
+        for _ in 0..70 {
+            s.receive("tick 0.03", &mut out);
+            s.advance(0.03, &mut out);
+        }
+        for line in out.lines() {
+            let words: Vec<&str> = line.split(' ').collect();
+            let size = sizes.iter().find(|w| w[0] == words[0]).expect(words[0]);
+            assert_eq!(words.len(), size.len(), "{}", words[0]);
+        }
+        for w in &sizes {
+            assert!(out.lines().any(|l| l.split(' ').next() == Some(w[0])), "never sent {}", w[0]);
+        }
+    }
+
+    /// A fast and a slow PC, with or without slow motion, get exactly the same crash.
+    #[test]
+    fn the_speed_of_the_pc_does_not_change_the_result() {
+        let play = |frame: f64, slower: f64| {
+            let (mut s, mut out) = (session(), String::new());
+            s.receive(&format!("pace {slower}"), &mut out);
+            s.receive(&format!("ships {} 10 1.57 -0.4 1 1", START.speed), &mut out);
+            while s.world.as_ref().unwrap().steps < 1900 {
+                s.receive(&format!("tick {frame}"), &mut out);
+                s.advance(frame, &mut out);
+            }
+            let w = s.world.unwrap();
+            (w.steps, w.fingerprint())
+        };
+        assert_eq!(play(0.1, 1.0), play(0.05, 2.0));
+    }
+}

@@ -31,6 +31,12 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `recoil` | A kick that moves a tool, the arms and the body | any weapon, drills, fire hoses | yes |
 | `walker` | A person on foot who cannot walk through things | every game with people | yes |
 | `chance` | Chance that repeats: same seed, same numbers | everything | yes |
+| `shell` | Thin metal that bends, stays bent, crumples and splits along seams, thousands of plates at once | ship hulls, containers, cans, aircraft, car bodies | yes |
+| `touch` | Two thin-walled things that press into each other, with friction | docking, trucks, wrecks | yes |
+| `deckplan` | Builds decks, walls, rooms and doors from a drawing made of letters in a text file | stations, bunkers, flats | yes |
+| `compartments` | Air, oxygen, smoke, fuel, water, fire and explosions per room; vacuum outside | submarines, tunnels, houses, engines | yes |
+| `network` | Cables and pipes; what lies behind a cut goes without | power grid, plumbing, truck brakes | yes |
+| `governor` | Slows game time by itself, so that the picture stays smooth on a slow PC | every demo and game | yes |
 | `lattice` | A thing made of real parts that bends as a whole and can be cut into pieces that live on by themselves | trucks, ship hulls, trees, furniture | yes |
 | `blade` | An unbreakable sharp edge: how far it cuts follows from the material in its way | swords, axes, propellers, cables, laser cutters | yes |
 | `bump` | Pieces of a `lattice` lie on the ground and bump into each other | wrecks, cargo, debris | yes |
@@ -66,6 +72,16 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `effects.gd` | Dust, splinters, steam, smoke, streams, puddles | yes |
 | `lines.gd` | Debug lines of bullet paths | yes |
 | `sounds.gd` | Sounds made from noise, without sound files | yes |
+
+## Space ships (`crates/ships`, `client/ships`)
+
+`crates/ships` puts the parts together: two ships with rooms, tanks, cables and pipes, and a drink can. Ships, rooms and metals are in `content/ships.txt`; the ship is drawn there with letters.
+
+| Part | What it does | Used now |
+|---|---|---|
+| `vessel.gd`, `thin_metal.gdshader` | Draws thousands of bending plates on the graphics card, with room light, fire and an air view | yes |
+| `dust.gd`, `dust.gdshader` | Thousands of specks in a vacuum: air, drops, sparks, burning gas | yes |
+| `room_map.gd` | Map of all rooms with their state | yes |
 
 ## Sword scene (`crates/sword`, `client/sword`)
 
