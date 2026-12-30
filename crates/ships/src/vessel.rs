@@ -479,6 +479,11 @@ impl Vessel {
             j.at = v3(j.at.x * c - j.at.z * s, j.at.y, j.at.x * s + j.at.z * c) + at;
             j.speed = speed;
         }
+        self.ride();
+    }
+
+    /// Solid objects go along with the floor they stand on.
+    pub fn ride(&mut self) {
         for t in &mut self.things {
             t.settle(&self.built.shell);
         }

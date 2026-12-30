@@ -102,3 +102,20 @@ fn loose_things_are_sucked_out() {
     let w = play(Start { speed: 2.0, other_speed: 0.0, ..START }, 5.0, None);
     assert!(w.ships.iter().all(|s| s.things.iter().all(|t| t.floor.is_some() || (t.mass < 100.0 && t.room != u32::MAX))));
 }
+
+/// On the way to the crash, everything on board travels along with its ship.
+#[test]
+fn cargo_travels_along() {
+    let mut w = World::new(&content(), START).unwrap();
+    let apart = |w: &World| -> Vec<f64> {
+        w.ships.iter().flat_map(|s| s.things.iter().map(|t| (t.at - s.built.shell.joints[t.floor.unwrap()[0] as usize].at).length())).collect()
+    };
+    let before = apart(&w);
+    while w.cruising && w.time() < 1.0 {
+        w.step();
+    }
+    assert!(w.time() > 0.5);
+    for (a, b) in before.iter().zip(apart(&w)) {
+        assert!((a - b).abs() < 0.2, "{a} became {b}");
+    }
+}

@@ -100,6 +100,9 @@ impl World {
                 ship.push(dt);
             }
             ship.built.shell.go(dt);
+            if cruising && steps % each == 0 {
+                ship.ride();
+            }
         };
         // Between contacts a ship needs nothing of the other one, so each gets its
         // own processor core. The order of the work cannot change the result.
