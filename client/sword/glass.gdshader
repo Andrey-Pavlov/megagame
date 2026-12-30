@@ -9,13 +9,13 @@ varying vec3 home;
 // Cracks: the borders between cells around points that are spread at random.
 // The pattern repeats after one box, so that it runs on from box to box.
 vec3 spot(vec3 cell) {
-	cell = mod(cell, 7.0);
+	cell = mod(cell, 4.0);
 	vec3 p = vec3(dot(cell, vec3(127.1, 311.7, 74.7)), dot(cell, vec3(269.5, 183.3, 246.1)), dot(cell, vec3(113.5, 271.9, 124.6)));
 	return fract(sin(p) * 437.585);
 }
 
 float cracks(vec3 p) {
-	p *= 7.0;
+	p *= 4.0;
 	vec3 base = floor(p);
 	float first = 9.0;
 	float second = 9.0;
@@ -31,7 +31,7 @@ float cracks(vec3 p) {
 		}
 	}
 	float gap = sqrt(second) - sqrt(first);
-	return 1.0 - smoothstep(0.0, 0.05 + 2.0 * fwidth(gap), gap);
+	return 1.0 - smoothstep(0.0, 0.012 + 1.2 * fwidth(gap), gap);
 }
 
 void vertex() {
@@ -50,9 +50,9 @@ void fragment() {
 	ALPHA = clamp(look.a + mirror * 0.8, 0.0, 0.95);
 	if (broken > 0.5) {
 		float line = cracks(home);
-		ALBEDO = mix(ALBEDO, vec3(0.92, 0.97, 0.96), line);
+		ALBEDO = mix(ALBEDO, vec3(0.85, 0.93, 0.92), line * 0.8);
 		ROUGHNESS = mix(0.15, 0.7, line);
-		ALPHA = max(ALPHA + 0.08, line * 0.85);
+		ALPHA = max(ALPHA + 0.08, line * 0.6);
 	}
 	NORMAL = n;
 }

@@ -2,7 +2,7 @@
 //! start is chosen; the cut and everything after it follow from `mechanics`.
 
 use mechanics::{
-    axle::{beam, level, lowest, Tie}, carve::Shape, chance::Chance, leak::Tank, bend::BarKind, blade::{self, Blade, Matter, Work}, bump::{self, Touch}, datafile::{self, Entry},
+    axle::{beam, level, lowest, Tie}, carve::Shape, chance::Chance, grains::{Grain, Grains}, leak::Tank, bend::BarKind, blade::{self, Blade, Matter, Work}, bump::{self, Touch}, datafile::{self, Entry},
     fingerprint::Fingerprint, lattice::{shares, Lattice, Scrap, Spot}, math::{exp, ln, sin_cos, PI}, space::{v3, Turn, V3, ZERO}, spill::{Drop, Spill},
 };
 use street::scene::Stuff;
@@ -19,8 +19,15 @@ const LONGEST: f64 = 25.0;
 /// How far a stroke of the player reaches, and how wide a gap it leaves, in metres.
 const SLASH_REACH: f64 = 40.0;
 const SLASH_THICK: f64 = 0.004;
-/// Glass breaks when its surroundings bend more than this share.
-const GLASS_BENDS: f64 = 0.05;
+/// A pane lies loose in rubber, so it bends far less than the car around it:
+/// one part in twenty (estimate). It breaks at strength / stiffness.
+const PANE_FEELS: f64 = 1.0 / 20.0;
+/// After so many looks in the same place a piece counts as lying still.
+const RESTS: u32 = 30;
+/// Edge of a glass crumb in metres, and how many there are at most. Each one
+/// stands for a clump of real ones.
+const CRUMB_SIZE: f64 = 0.009;
+const MOST_CRUMBS: usize = 1500;
 /// The street car needs a house in its file; this one has nothing in it.
 const NO_HOUSE: &str = "[layers]\nbrick = 0.2,0.06,0.1\njoint = 0.01\ncavity = 0.05\nlintel = 0.1\nouter = red brick\ninner = silicate brick\n";
 
@@ -59,7 +66,8 @@ pub struct Content {
     pub sword: Sword,
     from: V3,
     tyre_grip: f64,
-    metal_grip: f64,
+    /// Each material from the handbook, in the order of `stuffs`.
+    pub real: Vec<Real>,
     parting: f64,
     drag: f64,
     matter: Vec<Matter>,
@@ -71,15 +79,54 @@ pub struct Content {
     pub names: Vec<String>,
 }
 
+/// Measured properties of a material, from handbook.txt, which explains them.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Real {
+    pub density: f64,
+    pub strength: f64,
+    pub stretch: f64,
+    pub stiff: f64,
+    pub tears: f64,
+    pub friction: f64,
+    pub rough: f64,
+    pub bare: [f64; 3],
+    pub metal: bool,
+    pub shiny: bool,
+    /// Glass with foil inside: it cracks but holds.
+    pub foil: bool,
+}
+
+impl Real {
+    fn read(e: &Entry) -> Result<Real, String> {
+        let yes = |k: &str| e.text(k) == Ok("yes");
+        Ok(Real {
+            density: e.above_zero("density")?, strength: e.above_zero("strength")?, stretch: e.number("stretch")?,
+            stiff: e.above_zero("stiff")?, tears: e.above_zero("tears")?, friction: e.above_zero("friction")?,
+            rough: e.number("rough")?, bare: if e.text("bare").is_ok() { numbers(e, "bare")? } else { [0.8; 3] },
+            metal: yes("metal"), shiny: yes("shiny"), foil: yes("foil"),
+        })
+    }
+
+    /// How far a blade drags it along before it breaks: what stretches further
+    /// makes a deeper dent. Beyond 40 percent the blade slips past.
+    fn gives(&self) -> f64 {
+        0.22 * self.stretch.min(0.4)
+    }
+
+    /// Glass does not stretch at all: it cracks or shatters.
+    pub fn brittle(&self) -> bool {
+        self.stretch == 0.0 && self.stiff > 0.0
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Sword {
     pub height: f64,
     pub width: f64,
     pub thick: f64,
-    /// Share of the toughness that the sharpest and the dullest edge meet.
-    blunt: [f64; 2],
+    /// Width of the sharpest and of the dullest edge, metres.
+    edge: [f64; 2],
     crush: f64,
-    grip: f64,
     bite: f64,
     clamp: f64,
 }
@@ -98,12 +145,24 @@ fn kind(e: &Entry, key: &str) -> Result<BarKind, String> {
 }
 
 impl Content {
-    pub fn load(materials: &str, car: &str, slicing: &str) -> Result<Content, String> {
+    pub fn load(materials: &str, car: &str, slicing: &str, handbook: &str) -> Result<Content, String> {
         let scene = street::build::street(materials, car, NO_HOUSE)?;
         let entries = datafile::read(slicing)?;
         let find = |name: &str| entries.iter().find(|e| e.name == name).ok_or(format!("there is no [{name}]"));
         let (e, s) = (find("car")?, find("sword")?);
-        let mut l = Lattice { density: scene.stuff.iter().map(|s| s.density).collect(), ..Lattice::default() };
+        let book = datafile::read(handbook)?;
+        let mut real = vec![];
+        for (n, stuff) in scene.stuff.iter().enumerate() {
+            let used = scene.solids.iter().any(|s| s.liquid_of.is_none() && scene.forms[s.form.0].stuff.0 == n);
+            real.push(match book.iter().find(|e| e.name == stuff.name) {
+                Some(e) => Real::read(e)?,
+                None if used => return Err(format!("handbook.txt does not know '{}'", stuff.name)),
+                None => Real { density: stuff.density, ..Real::default() },
+            });
+        }
+        let mut l = Lattice {
+            density: real.iter().map(|r| r.density).collect(), friction: real.iter().map(|r| r.friction).collect(), ..Lattice::default()
+        };
         let axles: [f64; 2] = numbers(e, "axles")?;
         let (radius, width, middle) = (e.above_zero("wheel_radius")?, e.above_zero("wheel_width")?, e.above_zero("wheel_middle")?);
         let mut body = vec![];
@@ -180,17 +239,16 @@ impl Content {
                 });
             }
         }
-        let g = find("gives")?;
-        let gives: Vec<f64> = scene.stuff.iter().map(|s| g.number(&s.name).unwrap_or(0.0)).collect();
-        let matter = scene.stuff.iter().zip(&gives).map(|(s, g)| Matter { toughness: s.toughness, gives: *g }).collect();
+        let gives: Vec<f64> = real.iter().map(|r| r.gives()).collect();
+        let matter = real.iter().map(|r| Matter { tears: r.tears, strength: r.strength, friction: r.friction, gives: r.gives() }).collect();
         Ok(Content {
             names: scene.solids.iter().map(|s| s.name.clone()).collect(), gives, matter, wet, from: V3::from_array(from),
-            tanks: scene.vessels.iter().map(|v| (v.tank.clone(), v.liquid.0 as u32)).collect(), stuffs: scene.stuff, car: l, ties, tyre_grip: e.above_zero("tyre_grip")?, metal_grip: e.above_zero("metal_grip")?,
+            tanks: scene.vessels.iter().map(|v| (v.tank.clone(), v.liquid.0 as u32)).collect(), stuffs: scene.stuff, car: l, ties, tyre_grip: e.above_zero("tyre_grip")?, real,
             parting: s.number("parting")?, drag: s.number("drag")?,
             body_blocks: 1,
             sword: Sword {
                 height: s.above_zero("height")?, width: s.above_zero("width")?, thick: s.above_zero("thickness")?,
-                blunt: numbers(s, "blunt")?, crush: s.above_zero("crush")?, grip: s.above_zero("grip")?,
+                edge: numbers(s, "edge")?, crush: s.above_zero("crush")?,
                 bite: s.above_zero("bite")?, clamp: s.number("clamp")?,
             },
         })
@@ -227,6 +285,7 @@ pub enum EventKind {
     Touched,
     Divided,
     Glass,
+    Cracked,
     WheelOff,
     Stuck,
     AllStill,
@@ -273,6 +332,13 @@ pub struct World {
     leaks: Vec<Leak>,
     pub spill: Spill,
     chance: Chance,
+    /// Crumbs of broken glass.
+    pub crumbs: Grains,
+    /// Panes that are cracked but held together by their foil.
+    pub cracked: Vec<u32>,
+    /// For each separate piece: how long it has been lying still, in looks.
+    calm: Vec<u32>,
+    places: Vec<(V3, V3)>,
 }
 
 /// Pieces lighter than this are crumbs, not worth counting (kg).
@@ -287,15 +353,19 @@ impl World {
             car: content.car.clone(), ties: vec![], tie_at: vec![], start: Start::default(),
             blade: Blade {
                 low: ZERO, high: v3(0.0, sword.height, 0.0), front: v3(-1.0, 0.0, 0.0), width: sword.width,
-                thick: sword.thick, blunt: sword.blunt[0], crush: sword.crush, grip: sword.grip,
+                thick: sword.thick, edge: sword.edge[0], crush: sword.crush,
                 bite: sword.bite, clamp: sword.clamp,
             },
             steps: 0, events: vec![], work: Work::default(), power: 0.0, since_cut: 100_000, glass_lost: 0.0, touches: vec![],
             quiet: 0, asleep: false, until: LONGEST, slashes: 0, tanks: vec![], leaks: vec![], spill: Spill::default(),
-            chance: Chance::new(7), content,
+            chance: Chance::new(7), crumbs: Grains { list: vec![], bounce: 0.25, friction: 0.5 }, cracked: vec![], calm: vec![], places: vec![], content,
         };
         w.begin(Start::default());
         w
+    }
+
+    pub fn real(&self) -> &[Real] {
+        &self.content.real
     }
 
     pub fn gives(&self) -> &[f64] {
@@ -331,14 +401,17 @@ impl World {
         (self.until, self.slashes) = (LONGEST, 0);
         self.tanks = self.content.tanks.iter().map(|t| t.0.clone()).collect();
         self.leaks.clear();
+        self.crumbs.list.clear();
+        self.cracked.clear();
+        self.calm.clear();
         self.spill = Spill::default();
         self.chance = Chance::new(7);
         self.events.clear();
         self.touches.clear();
         self.work = Work::default();
-        let [sharpest, dullest] = self.content.sword.blunt;
+        let [sharpest, dullest] = self.content.sword.edge;
         // Each step on the slider makes it duller by the same factor.
-        self.blade.blunt = sharpest * exp((1.0 - start.sharp) * ln(dullest / sharpest));
+        self.blade.edge = sharpest * exp((1.0 - start.sharp) * ln(dullest / sharpest));
         let (s, c) = sin_cos(start.lean);
         // Reaches a little into the ground, so nothing slips under it.
         let up = v3(0.0, c, s);
@@ -380,7 +453,7 @@ impl World {
 
     /// Is liquid still running or falling? It goes on after the metal lies still.
     fn dripping(&self) -> bool {
-        !self.spill.drops.is_empty() || self.tanks.iter().flat_map(|t| &t.holes).map(|h| h.flow).sum::<f64>() > 0.05 * DROP * STEP
+        !self.spill.drops.is_empty() || self.crumbs.moving() || self.tanks.iter().flat_map(|t| &t.holes).map(|h| h.flow).sum::<f64>() > 0.05 * DROP * STEP
     }
 
     pub fn cutting(&self) -> bool {
@@ -490,6 +563,7 @@ impl World {
             }
         }
         self.spill.step(STEP);
+        self.crumbs.step(STEP);
     }
 
     /// Cubic metres still in the tanks, and on their way out but less than a drop.
@@ -518,13 +592,65 @@ impl World {
         }
     }
 
+    fn foil(&self, part: u32) -> bool {
+        self.car.cells.iter().flat_map(|c| &c.scraps).find(|s| s.part == part).is_some_and(|s| self.content.real[s.stuff as usize].foil)
+    }
+
+    /// Tempered glass falls into crumbs, spread over the pane as it was.
+    fn crumble(&mut self, glass: &[u32]) {
+        for (i, c) in self.car.cells.iter().enumerate().filter(|(_, c)| c.alive) {
+            let metres = |p: V3| v3(p.x * c.size.x, p.y * c.size.y, p.z * c.size.z);
+            for s in c.scraps.iter().filter(|s| glass.contains(&s.part)) {
+                let area = |f: &mechanics::carve::Face| (1..f.corners.len() - 1).map(|k| {
+                    metres(f.corners[k] - f.corners[0]).cross(metres(f.corners[k + 1] - f.corners[0])).length() / 2.0
+                }).collect::<Vec<f64>>();
+                let Some((face, areas)) = s.shape.faces.iter().map(|f| (f, area(f)))
+                    .max_by(|a, b| a.1.iter().sum::<f64>().total_cmp(&b.1.iter().sum::<f64>())) else { continue };
+                let all: f64 = areas.iter().sum();
+                for _ in 0..(all * 420.0).ceil() as usize {
+                    if self.crumbs.list.len() >= MOST_CRUMBS {
+                        return;
+                    }
+                    let mut pick = self.chance.next() * all;
+                    let k = areas.iter().position(|a| { pick -= a; pick <= 0.0 }).unwrap_or(areas.len() - 1);
+                    let (mut u, mut v) = (self.chance.next(), self.chance.next());
+                    if u + v > 1.0 {
+                        (u, v) = (1.0 - u, 1.0 - v);
+                    }
+                    let p = face.corners[0] + (face.corners[k + 1] - face.corners[0]) * u + (face.corners[k + 2] - face.corners[0]) * v;
+                    let spot = Spot { cell: i as u32, share: shares(p) };
+                    // The tension inside the glass lets go with a small burst.
+                    let burst = v3(self.chance.bell(), self.chance.bell(), self.chance.bell()) * 0.6;
+                    self.crumbs.list.push(Grain {
+                        at: self.car.place(&spot), speed: self.car.speed(&spot) + burst,
+                        size: CRUMB_SIZE * (0.6 + 0.8 * self.chance.next()), still: false,
+                    });
+                }
+            }
+        }
+    }
+
     fn drop_glass(&mut self, parts: &[u32]) {
         let glass: Vec<u32> = self.car.cells.iter().filter(|c| c.alive).flat_map(|c| &c.scraps)
-            .filter(|s| parts.contains(&s.part) && self.content.stuffs[s.stuff as usize].shatters)
+            .filter(|s| parts.contains(&s.part) && self.content.real[s.stuff as usize].brittle())
             .map(|s| s.part).collect();
+        let (held, glass): (Vec<u32>, Vec<u32>) = glass.into_iter().partition(|p| self.foil(*p));
+        let mut news = false;
+        for p in held {
+            if !self.cracked.contains(&p) {
+                self.cracked.push(p);
+                news = true;
+                // It looks different now.
+                self.car.cells.iter_mut().filter(|c| c.scraps.iter().any(|s| s.part == p)).for_each(|c| c.version += 1);
+            }
+        }
+        if news {
+            self.note(EventKind::Cracked, vec![]);
+        }
         if glass.is_empty() {
             return;
         }
+        self.crumble(&glass);
         let (weight, places) = self.car.drop_parts(&glass);
         self.glass_lost += weight;
         self.note(EventKind::Glass, places);
@@ -535,6 +661,9 @@ impl World {
     fn low_points(&self) -> Vec<(Spot, f64)> {
         let mut list = vec![];
         for (i, c) in self.car.cells.iter().enumerate().filter(|(_, c)| c.alive) {
+            if self.car.frame.joints[c.joints[0] as usize].held {
+                continue;
+            }
             let low = c.joints.iter().map(|j| self.car.frame.joints[*j as usize].at.y).fold(f64::MAX, f64::min);
             if low > 0.5 {
                 continue;
@@ -543,10 +672,13 @@ impl World {
             if wheel && c.sides.is_empty() {
                 continue;
             }
-            let grip = if wheel { self.content.tyre_grip } else { self.content.metal_grip };
+            let mut grip = 0.0;
             for p in &c.touch {
                 let s = Spot { cell: i as u32, share: shares(*p) };
                 if self.car.place(&s).y < 0.02 + self.car.speed(&s).y.abs() * STEP {
+                    if grip == 0.0 {
+                        grip = if wheel { self.content.tyre_grip } else { self.car.grip(i as u32) };
+                    }
                     list.push((s, grip));
                 }
             }
@@ -571,6 +703,7 @@ impl World {
             t.torn |= n.dot(p) * n.dot(q) < 0.0 && a_between(m, a - eye, b - eye);
         }
         self.rejoin();
+        self.calm.clear();
         blade::wedge(&mut self.car, &divided, self.content.parting, (b - a).unit() * (self.content.drag * self.blade.dull()));
         let shattered: Vec<u32> = divided.iter().flat_map(|d| [d.0, d.1]).flat_map(|c| &self.car.cells[c as usize].scraps)
             .filter(|s| s.shape.faces.iter().any(|f| f.raw)).map(|s| s.part).collect();
@@ -599,7 +732,7 @@ impl World {
         let mut low = self.low_points();
         let round: Vec<u32> = (0..self.car.cells.len() as u32).filter(|i| {
             let c = &self.car.cells[*i as usize];
-            c.alive && c.block >= self.content.body_blocks && c.sides.is_empty()
+            c.alive && c.block >= self.content.body_blocks && c.sides.is_empty() && !self.car.frame.joints[c.joints[0] as usize].held
         }).collect();
         let before = self.work.energy;
         self.work.cutting = 0;
@@ -613,9 +746,12 @@ impl World {
             for (s, grip) in &low {
                 bump::ground(&mut self.car, s, *grip, dt);
             }
-            bump::press(&mut self.car, &self.touches, 0.3, dt);
+            bump::press(&mut self.car, &self.touches, dt);
             let mut torn = false;
             for t in &mut self.ties {
+                if self.car.frame.joints[self.car.cells[t.wheel.cell as usize].joints[0] as usize].held {
+                    continue;
+                }
                 let was = t.torn;
                 // An axle is cut like everything else.
                 let hub = self.car.stretch(t.wheel.cell).0;
@@ -658,13 +794,88 @@ impl World {
         self.steps += 1;
     }
 
+    /// Pieces that have been lying still for a while stop costing time, until
+    /// something that moves touches them or they are cut again.
+    fn rest(&mut self) {
+        let pieces = self.car.pieces();
+        if self.calm.len() != pieces.len() {
+            self.calm = vec![0; pieces.len()];
+            self.places = vec![(ZERO, ZERO); pieces.len()];
+        }
+        // Wreckage that lies against something and hardly moves loses its last
+        // movement quickly: torn metal grips and rubs everywhere.
+        let mut leans = vec![false; pieces.len()];
+        for t in &self.touches {
+            leans[self.car.body[t.point.cell as usize] as usize] = true;
+            leans[self.car.body[t.face.cell as usize] as usize] = true;
+        }
+        let mut rubbed = vec![false; self.car.frame.joints.len()];
+        for (c, b) in self.car.cells.iter().zip(&self.car.body).filter(|(c, _)| c.alive) {
+            let slow = pieces[*b as usize].2;
+            if !leans[*b as usize] || slow.length() > 0.7 {
+                continue;
+            }
+            for j in c.joints {
+                if !std::mem::replace(&mut rubbed[j as usize], true) {
+                    // Shaking dies out faster than movement as a whole.
+                    let v = &mut self.car.frame.joints[j as usize].speed;
+                    *v = slow * 0.94 + (*v - slow) * 0.7;
+                }
+            }
+        }
+        let mut cutting = vec![false; pieces.len()];
+        self.car.cells.iter().zip(&self.car.body).filter(|(c, _)| c.alive && c.slit.is_some()).for_each(|(_, b)| cutting[*b as usize] = true);
+        // Where the middle and one corner of each piece are now and then: what
+        // only trembles in its place may as well lie still.
+        let mut places: Vec<(V3, V3)> = pieces.iter().map(|p| (p.1, ZERO)).collect();
+        for (c, b) in self.car.cells.iter().zip(&self.car.body).filter(|(c, _)| c.alive) {
+            places[*b as usize].1 = self.car.frame.joints[c.joints[0] as usize].at;
+        }
+        for (n, calm) in self.calm.iter_mut().enumerate() {
+            *calm = if cutting[n] || *calm == 0 {
+                self.places[n] = places[n];
+                (!cutting[n]) as u32
+            } else if *calm > RESTS {
+                *calm
+            } else if (places[n].0 - self.places[n].0).length() < 0.008 && (places[n].1 - self.places[n].1).length() < 0.02 {
+                *calm + 1
+            } else {
+                0
+            };
+        }
+        let body = |s: &Spot| self.car.body[s.cell as usize] as usize;
+        for t in &self.touches {
+            let (a, b) = (body(&t.point), body(&t.face));
+            for (one, other) in [(a, b), (b, a)] {
+                // Hit by something that really moves.
+                if self.calm[one] > 0 && pieces[other].2.length() > 0.8 && pieces[other].0 > 0.02 * pieces[one].0 {
+                    self.calm[one] = 0;
+                }
+            }
+        }
+        for (i, c) in self.car.cells.iter().enumerate().filter(|(_, c)| c.alive) {
+            let held = self.calm[self.car.body[i] as usize] > RESTS;
+            for j in c.joints {
+                let j = &mut self.car.frame.joints[j as usize];
+                j.held = held;
+                if held {
+                    j.speed = ZERO;
+                }
+            }
+        }
+        for t in &mut self.touches {
+            t.idle = self.calm[self.car.body[t.point.cell as usize] as usize] > RESTS && self.calm[self.car.body[t.face.cell as usize] as usize] > RESTS;
+        }
+    }
+
     fn look(&mut self) {
         let mut broken = vec![];
         for c in self.car.cells.iter().filter(|c| c.alive) {
             let worst = c.bars.iter().map(|b| self.car.frame.bars[*b as usize].bent()).fold(0.0, f64::max);
-            if worst > GLASS_BENDS {
-                broken.extend(c.scraps.iter().filter(|s| self.content.stuffs[s.stuff as usize].shatters).map(|s| s.part));
-            }
+            broken.extend(c.scraps.iter().filter(|s| {
+                let r = &self.content.real[s.stuff as usize];
+                r.brittle() && worst * PANE_FEELS > r.strength / r.stiff
+            }).map(|s| s.part));
         }
         self.drop_glass(&broken);
         let torn = self.car.tear();
@@ -673,6 +884,7 @@ impl World {
             self.car.mend(&torn);
         }
         self.touches = bump::find(&self.car);
+        self.rest();
         // Bent metal rubs against itself: what hardly moves comes to rest.
         if self.car.pieces().iter().all(|p| p.0 < CRUMB || p.2.length() < 0.25) {
             self.car.frame.joints.iter_mut().for_each(|j| j.speed = j.speed * 0.97);

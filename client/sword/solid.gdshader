@@ -11,7 +11,7 @@ void vertex() {
 void fragment() {
 	ALBEDO = look.rgb;
 	// Above one: bare metal.
-	METALLIC = step(1.0, look.a);
+	METALLIC = 0.55 * step(1.0, look.a);
 	ROUGHNESS = fract(look.a) ;
 	SPECULAR = 0.5;
 	NORMAL = facing(VERTEX, VIEW);

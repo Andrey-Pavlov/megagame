@@ -8,16 +8,21 @@ use crate::space::{v3, V3};
 /// something, and a point may be this far through before it is let go (metres).
 const SKIN: f64 = 0.012;
 const THROUGH: f64 = 0.05;
+/// Deeper than this they do not part any faster (metres).
+const EASE: f64 = 0.012;
 
 /// A point of one piece that is close to a surface of another.
 #[derive(Clone, Copy, Debug)]
 pub struct Touch {
-    point: Spot,
-    face: Spot,
+    pub point: Spot,
+    pub face: Spot,
     /// Out of the surface, in the world.
     out: V3,
     /// Several touches on one light thing share the work, or it would be flung away.
     part: f64,
+    grip: f64,
+    /// Between two things that lie still: nothing to do.
+    pub idle: bool,
 }
 
 /// Pushes against the ground at height 0, with grip.
@@ -60,6 +65,7 @@ pub fn find(l: &Lattice) -> Vec<Touch> {
             }
         }
     }
+    let grips: Vec<f64> = alive.iter().zip(&pairs).map(|(a, p)| if p.is_empty() { 0.0 } else { l.grip(*a) }).collect();
     let mut ways: Vec<(V3, f64)> = vec![];
     for (i, &b) in alive.iter().enumerate() {
         if pairs[i].is_empty() {
@@ -87,6 +93,7 @@ pub fn find(l: &Lattice) -> Vec<Touch> {
                 }
                 let q = local(at);
                 let mut best = (THROUGH + SKIN, None);
+                let mut stuff = 0;
                 for (s, (low, high)) in cell.scraps.iter().zip(&cell.boxes) {
                     if q.x < low.x - near.x || q.y < low.y - near.y || q.z < low.z - near.z || q.x > high.x + near.x || q.y > high.y + near.y || q.z > high.z + near.z {
                         continue;
@@ -109,11 +116,12 @@ pub fn find(l: &Lattice) -> Vec<Touch> {
                         if holds {
                             let up = f.limit - f.normal.dot(q);
                             best = (deep, Some((*out, q + f.normal * up)));
+                            stuff = s.stuff;
                         }
                     }
                 }
                 if let Some((out, on)) = best.1 {
-                    found.push(Touch { point, face: Spot { cell: b, share: shares(on) }, out, part: 1.0 });
+                    found.push(Touch { point, face: Spot { cell: b, share: shares(on) }, out, part: 1.0, grip: (l.friction.get(stuff as usize).copied().unwrap_or(0.3) + grips[k]) / 2.0, idle: false });
                 }
             }
         }
@@ -129,9 +137,9 @@ pub fn find(l: &Lattice) -> Vec<Touch> {
     found
 }
 
-pub fn press(l: &mut Lattice, touches: &[Touch], grip: f64, dt: f64) {
+pub fn press(l: &mut Lattice, touches: &[Touch], dt: f64) {
     for t in touches {
-        if !l.cells[t.point.cell as usize].alive || !l.cells[t.face.cell as usize].alive {
+        if t.idle || !l.cells[t.point.cell as usize].alive || !l.cells[t.face.cell as usize].alive {
             continue;
         }
         let deep = (l.place(&t.face) - l.place(&t.point)).dot(t.out) + SKIN;
@@ -140,9 +148,10 @@ pub fn press(l: &mut Lattice, touches: &[Touch], grip: f64, dt: f64) {
         }
         let speed = l.speed(&t.point) - l.speed(&t.face);
         let light = l.lightness(&t.point) + l.lightness(&t.face);
-        let push = contact(deep, speed.dot(t.out), light, dt) * t.part;
+        // Things that lie on each other are eased apart, never popped.
+        let push = contact(deep.min(EASE), speed.dot(t.out), light, dt) * t.part;
         let slide = speed - t.out * speed.dot(t.out);
-        let rub = (grip * push).min(0.2 * t.part * slide.length() / (light * dt));
+        let rub = (t.grip * push).min(0.2 * t.part * slide.length() / (light * dt));
         let force = t.out * push - slide.unit() * rub;
         l.push(&t.point, force);
         l.push(&t.face, -force);

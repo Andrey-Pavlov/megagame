@@ -1,7 +1,7 @@
 //! The sliced car for the screen. The messages are listed in protocol/messages.txt.
 
 use crate::{wire::{floats, ids}, Scene};
-use mechanics::{governor::Governor, lattice::Cell, space::{v3, V3, ZERO}};
+use mechanics::{governor::Governor, lattice::Cell, space::{v3, Turn, V3, ZERO}};
 use sword::{Content, EventKind, Start, World, STEP};
 
 /// Never catch up more than this. The rest is dropped: slower, not bigger steps.
@@ -29,6 +29,9 @@ pub struct SliceSession {
     groups: usize,
     wet: bool,
     reports: u32,
+    /// Were glass crumbs moving, and how many were there?
+    crumbs: bool,
+    crumbled: usize,
     puddled: f64,
 }
 
@@ -72,7 +75,7 @@ impl SliceSession {
         SliceSession {
             world: World::new(content), times_slower: 8.0, paused: false, waiting: true, aiming: false, owed: 0.0, ticks: None,
             governor: Governor::new(STEP, 0.7),
-            said_hello: false, sent_events: 0, drawn: vec![], groups: 0, wet: true, reports: 0, puddled: -1.0,
+            said_hello: false, sent_events: 0, drawn: vec![], groups: 0, wet: true, reports: 0, crumbs: false, crumbled: 0, puddled: -1.0,
         }
     }
 
@@ -93,7 +96,7 @@ impl SliceSession {
                 let (mut points, mut codes, mut corners) = (vec![], vec![], vec![]);
                 for (row, c) in car.cells.iter().enumerate().filter(|(_, c)| c.alive && group(c) == g) {
                     let metres = |p: V3| v3(p.x * c.size.x, p.y * c.size.y, p.z * c.size.z);
-                    let mut add = |shape: &mechanics::carve::Shape, stuff: u32, bent: bool| {
+                    let mut add = |shape: &mechanics::carve::Shape, stuff: u32, part: u32, bent: bool| {
                         let mut thin: Option<V3> = None;
                         for f in &shape.faces {
                             // Seams between boxes are inside the part, not on it.
@@ -112,7 +115,7 @@ impl SliceSession {
                                     thin = Some(f.normal);
                                 }
                             }
-                            let code = [row as f64, (stuff * 2 + f.raw as u32) as f64];
+                            let code = [row as f64, (stuff * 2 + if clear { self.world.cracked.contains(&part) } else { f.raw } as u32) as f64];
                             let first = points.len() / 3;
                             let mut known: Vec<V3> = vec![];
                             for i in 1..f.corners.len() - 1 {
@@ -130,9 +133,9 @@ impl SliceSession {
                     };
                     let see_through = |stuff: u32| self.world.stuffs()[stuff as usize].look[3] < 1.0;
                     if c.slit.is_some() || !c.creases.is_empty() {
-                        c.shown(self.world.blade.thick, self.world.gives()).iter().filter(|s| see_through(s.0.stuff) == clear).for_each(|s| add(&s.0.shape, s.0.stuff, s.1));
+                        c.shown(self.world.blade.thick, self.world.gives()).iter().filter(|s| see_through(s.0.stuff) == clear).for_each(|s| add(&s.0.shape, s.0.stuff, s.0.part, s.1));
                     } else {
-                        c.scraps.iter().filter(|s| see_through(s.stuff) == clear).for_each(|s| add(&s.shape, s.stuff, false));
+                        c.scraps.iter().filter(|s| see_through(s.stuff) == clear).for_each(|s| add(&s.shape, s.stuff, s.part, false));
                     }
                 }
                 *out += &format!("slice_shape {g} {} {} {} {}\n", clear as u8, floats(points), floats(codes), ids(corners));
@@ -168,6 +171,7 @@ impl SliceSession {
                 EventKind::Touched => "touched",
                 EventKind::Divided => "divided",
                 EventKind::Glass => "glass",
+                EventKind::Cracked => "cracked",
                 EventKind::WheelOff => "axle",
                 EventKind::Stuck => "stuck",
                 EventKind::AllStill => "still",
@@ -189,6 +193,19 @@ impl SliceSession {
                 *out += &format!("slice_puddles {}\n", floats(w.spill.puddles.iter().flat_map(|p| [p.x, p.z, p.radius(), p.stuff as f64])));
             }
         }
+        // Every crumb as the first three rows of its place in the world. They are
+        // sent as long as they move, and once more when the last lies still.
+        let flying = w.crumbs.moving();
+        if flying || self.crumbs || w.crumbs.list.len() != self.crumbled {
+            let places = w.crumbs.list.iter().enumerate().flat_map(|(i, g)| {
+                let turn = Turn::about(v3(0.3, 1.0, 0.2).unit(), i as f64 * 2.4).table();
+                let (x, y, z) = (turn.of(V3::axis(0)) * g.size, turn.of(V3::axis(1)) * (g.size * 0.6), turn.of(V3::axis(2)) * g.size);
+                let at = if g.still { g.at } else { g.at + g.speed * ahead };
+                [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z]
+            });
+            *out += &format!("slice_crumbs {} {}\n", w.crumbs.list.len(), floats(places));
+        }
+        (self.crumbs, self.crumbled) = (flying, w.crumbs.list.len());
         self.reports += 1;
         self.wet = wet;
         let pieces = w.pieces();
@@ -211,7 +228,9 @@ impl Scene for SliceSession {
                     self.said_hello = true;
                     for (i, s) in self.world.stuffs().iter().enumerate() {
                         let [r, g, b, a] = s.look;
-                        *out += &format!("slice_stuff {i} {} {r} {g} {b} {a}\n", s.name.replace(' ', "_"));
+                        let m = self.world.real()[i];
+                        let [br, bg, bb] = m.bare;
+                        *out += &format!("slice_stuff {i} {} {r} {g} {b} {a} {} {} {} {br} {bg} {bb}\n", s.name.replace(' ', "_"), m.rough, m.shiny as u8, m.metal as u8);
                     }
                 }
                 self.world.begin(Start { speed, angle, offset, lean, upright: lying == 0.0, height, sharp });
@@ -295,6 +314,7 @@ mod tests {
             include_str!("../../../content/materials.txt"),
             include_str!("../../../content/slicing_car.txt"),
             include_str!("../../../content/slicing.txt"),
+            include_str!("../../../content/handbook.txt"),
         );
         let (mut s, mut out) = (SliceSession::new(content.unwrap()), String::new());
         for line in ["nonsense", "slice_ready NaN 0 0 0 0 0 1", "pace 1", "slice_ready 28 0 0 0 0 0.7 0.8", "slice_go"] {

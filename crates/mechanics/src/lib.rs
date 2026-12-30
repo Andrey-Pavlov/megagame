@@ -20,6 +20,7 @@ pub mod fingerprint;
 pub mod deckplan;
 pub mod flight;
 pub mod governor;
+pub mod grains;
 pub mod hull;
 pub mod lattice;
 pub mod leak;

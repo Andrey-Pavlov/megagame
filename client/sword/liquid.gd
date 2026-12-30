@@ -1,11 +1,12 @@
 extends Node3D
-## Draws flying drops and puddles exactly where the simulation has them.
+## Draws flying drops, puddles and crumbs of glass exactly where the simulation has them.
 
 const MOST_DROPS := 1500
 const MOST_PUDDLES := 400
 
 var _drops := MultiMesh.new()
 var _puddles := MultiMesh.new()
+var _crumbs := MultiMesh.new()
 var _colours := {}
 
 
@@ -39,6 +40,26 @@ func _init() -> void:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.custom_aabb = AABB(Vector3(-500, -50, -500), Vector3(1000, 200, 1000))
 		add_child(node)
+
+	var crumb := BoxMesh.new()
+	_crumbs.transform_format = MultiMesh.TRANSFORM_3D
+	_crumbs.mesh = crumb
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.72, 0.88, 0.86)
+	glass.roughness = 0.05
+	var bits := MultiMeshInstance3D.new()
+	bits.multimesh = _crumbs
+	bits.material_override = glass
+	bits.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bits.custom_aabb = AABB(Vector3(-500, -50, -500), Vector3(1000, 200, 1000))
+	add_child(bits)
+
+
+func show_crumbs(count: int, places: PackedFloat32Array) -> void:
+	if _crumbs.instance_count != count:
+		_crumbs.instance_count = count
+	if count > 0:
+		_crumbs.buffer = places
 
 
 func name_stuff(id: int, colour: Color) -> void:
