@@ -461,6 +461,12 @@ func _costs() -> void:
 			info.call(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), info.call(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
 		parts[k].call(true)
 		s.smoke.scale = size
+	for level in [0, 5, 4, 5, 3, 2, 1, 5]:
+		s.quality(level)
+		await _frames(2)
+		var begun := Time.get_ticks_usec()
+		await _frames(5)
+		print("COST at picture level %-9s %6.1f ms" % [s.LEVEL_NAMES[level], (Time.get_ticks_usec() - begun) / 5000.0])
 	print("flames ", s.fire._places.size(), " smoke ", s.smoke.scale)
 	_end("costs done", 0)
 
