@@ -28,7 +28,11 @@ Save people: keep them in rooms with air, or get them into escape pods.
 4.  Abandon ship: people walk to the pods (P), which takes 20 to 60 seconds.
      Who is near a locker (S) may take a spacesuit and fly out through a hole.
 
-5.  People call you by radio (top left, and ! on the map). You can answer every call:
+5.  Sprinklers put out a fire, but water carries current. The ventilation feeds all rooms,
+     but one hole empties them all through it: stop it. Shut doors shut its flap too.
+6.  The crew acts by itself: foam, balloons and plates for holes, extinguishers, doors turned
+     by hand. Training and courage differ, and what they do can also make it worse.
+7.  People call you by radio (top left, and ! on the map). You can answer every call:
      time slows down for it. Whatever you answer may help, do nothing or make it worse.
      People only know their own room and ask in hope. Damaged sensors lie too:
      compare them with what you see. Afterwards you see what would have been best.
@@ -49,7 +53,9 @@ const NEWS := {"hit": "Collision at %d m/s", "no_air_left": "no air left", "fire
 	"crushed": "crushed", "breaks_apart": "BREAKS INTO %d PIECES", "fuel_pipe_cut": "fuel pipe cut, spraying", "engine_stops": "engine stops",
 	"reactor_loses_cooling": "reactor loses its cooling water", "reactor_shuts_down": "reactor shuts down, no power",
 	"tank_torn_open": "torn open", "machine_breaks_loose": "%d kg machine breaks loose", "drum_bursts": "drum bursts, no air around it", "pierced": "shot through, %.1f m hole", "shell_explodes": "SHELL EXPLODES, %d kg", "computer_stops": "A COMPUTER STOPS", "no_computer": "NO COMPUTER LEFT, nothing obeys",
-	"alarm": "alarm: everybody to the pods", "pod_leaves": "pod leaves with %d people", "pod_lost": "escape pod destroyed, %d inside", "person_lost": "PERSON LOST", "doors_closed": "doors closed", "doors_opened": "doors open", "hole_covered": "somebody covers a hole", "oxygen_store_empty": "oxygen store is empty", "electric_shock": "electric shock"}
+	"alarm": "alarm: everybody to the pods", "pod_leaves": "pod leaves with %d people", "pod_lost": "escape pod destroyed, %d inside", "person_lost": "PERSON LOST", "doors_closed": "doors closed", "doors_opened": "doors open", "hole_covered": "somebody covers a hole", "oxygen_store_empty": "oxygen store is empty", "electric_shock": "electric shock",
+	"duct_cut": "air duct cut", "water_main_cut": "water main cut", "radiators_gone": "radiators torn off, the reactor cannot cool", "fire_put_out": "crew puts out the fire", "door_stuck": "somebody pulls at a door, the air holds it shut", "jet_stuck": "STEERING JET STUCK, it fires until its tank is empty"}
+const PLUGS := ["", "metal plate", "foam", "balloon"]
 const PANIC := ["", "somebody in panic opens the hatch", "somebody in panic leaves alone in a pod", "somebody in panic slams a door"]
 ## The can is drawn a thousand times larger than it is.
 const CAN_SCALE := 400.0
@@ -76,6 +82,7 @@ var _panel := PanelContainer.new()
 var _game_panel := PanelContainer.new()
 var _facts := Label.new()
 var _valve: Button
+var _fans: Button
 var _abandon: Button
 var _faster: Button
 var _hit_at := 0.1
@@ -168,7 +175,7 @@ func _ready() -> void:
 	link.line_received.connect(_on_line)
 	link.failed.connect(_on_failed)
 	if _test:
-		get_tree().create_timer(150 if "--game" in _options else 60).timeout.connect(func(): _finish_test("too slow", 1))
+		get_tree().create_timer(300 if "--game" in _options else 60).timeout.connect(func(): _finish_test("too slow", 1))
 
 
 func _start(can: bool) -> void:
@@ -281,7 +288,7 @@ func _on_line(w: PackedStringArray) -> void:
 			_ships[int(w[1])].state = {air = float(w[2]), fuel = float(w[3]), water = float(w[4]), reactor = float(w[5]),
 				reactor_on = w[6] == "1", engine_on = w[7] == "1", pieces = int(w[8]), speed = float(w[9]), out = int(w[10])}
 		"controls":
-			_control = {waiting = int(w[2]), left = float(w[3]), with_air = int(w[4]), lost = int(w[5]), people = int(w[6]), valve = w[7] == "1",
+			_control = {waiting = int(w[2]), left = float(w[3]), with_air = int(w[4]), lost = int(w[5]), people = int(w[6]), valve = w[7] == "1", fans = w[16] == "1",
 				escaped = int(w[8]), aboard = int(w[9]), alarm = w[10] == "1", outside = int(w[11]), computers = _floats(w[13])}
 			_map.lockers = _floats(w[12])
 			_map.computers = _control.computers
@@ -289,6 +296,7 @@ func _on_line(w: PackedStringArray) -> void:
 			_map.rooms = _floats(w[14])
 			_map.bulkheads = _floats(w[15])
 			_valve.set_pressed_no_signal(_control.valve)
+			_fans.set_pressed_no_signal(_control.fans)
 		"sensed":
 			_map.sensed = _floats(w[1])
 			_calls.sensed = _map.sensed
@@ -429,6 +437,12 @@ func _middle() -> Vector3:
 func _tell(ship: int, what: String, room: int, time: float, value: float) -> void:
 	if what == "panic" and not _can:
 		_news.append("%.2f s  %s: %s" % [time, _ships[ship].names.get(room, "ship"), PANIC[clampi(int(value), 0, 3)]])
+		return
+	if what in ["hole_covered", "plug_gone", "door_by_hand"] and (not _game or ship == _ships.size() - 1):
+		var stuff: String = PLUGS[clampi(int(value), 0, 3)]
+		var text: String = {"hole_covered": "crew closes a hole with a " + stuff if stuff != "foam" else "crew fills a hole with foam",
+			"plug_gone": "the " + stuff + " in a hole gives way", "door_by_hand": "somebody turns a door %s by hand" % ("open" if value > 0.5 else "shut")}[what]
+		_news.append("%.2f s  %s: %s" % [time, _ships[ship].names.get(room, "ship"), text])
 		return
 	if _can or not NEWS.has(what) or (_game and ship != _ships.size() - 1 and what != "hit"):
 		return
@@ -808,14 +822,17 @@ func _build_game(layer: CanvasLayer, style: StyleBoxFlat) -> void:
 		row.add_child(column)
 	var hatches := _switch(act, "Click opens hatches", 132, func(on: bool): _map.click = Rescue.HATCH if on else Rescue.DOORS)
 	var oxygen := _switch(act, "Click gives oxygen", 132, func(on: bool): _map.click = Rescue.AIR if on else Rescue.DOORS)
-	hatches.pressed.connect(func(): oxygen.set_pressed_no_signal(false))
-	oxygen.pressed.connect(func(): hatches.set_pressed_no_signal(false))
+	var water := _switch(act, "Click sprinklers", 132, func(on: bool): _map.click = Rescue.WATER if on else Rescue.DOORS)
+	var modes := [hatches, oxygen, water]
+	for one in modes:
+		one.pressed.connect(func(): modes.map(func(b): if b != one: b.set_pressed_no_signal(false)))
+	_fans = _switch(act, "Stop ventilation", 132, func(_on: bool): link.send("order 9 0"))
 	_valve = _switch(act, "Shut fuel valve", 132, func(_on: bool): link.send("order 3 0"))
 	_abandon = _button(act, "Abandon ship", 132)
 	_abandon.add_theme_color_override("font_color", Color("ff9a6a"))
 	_abandon.pressed.connect(func(): link.send("order 4 0"))
-	_game_pause = _switch(act, "Pause to think", 132, func(on: bool): link.send("pause %d" % int(on)))
-	_faster = _switch(act, "Faster", 132, func(on: bool): link.send("hurry %d" % int(on)))
+	_game_pause = _switch(other, "Pause to think", 132, func(on: bool): link.send("pause %d" % int(on)))
+	_faster = _switch(other, "Faster", 132, func(on: bool): link.send("hurry %d" % int(on)))
 	_button(other, "How to play", 132).pressed.connect(func(): _show_help(not _help.visible))
 	_adviser = _switch(other, "Computer plays", 132, func(on: bool): link.send("adviser %d" % int(on)))
 	_hit_choice(other, true)

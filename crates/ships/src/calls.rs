@@ -115,7 +115,7 @@ fn look(s: &Vessel) -> Vec<Found> {
         if room.burning && room.fire > 1e6 && alive[i] >= 1 && obeys(r) && s.hatch_of(r).is_some() && !s.hatches[i] {
             let many = sum(&alive, &joined(s, r, None)) - alive[i];
             if many > alive[i] {
-                found.push((Ask::Vent, r, r, alive[i], many, vec![(Order::Hatch(r), true), (Order::Doors(r), true)]));
+                found.push((Ask::Vent, r, r, alive[i], many, vec![(Order::Hatch(r), true), (Order::Water(r), true), (Order::Doors(r), true)]));
             }
         }
         if s.alarm && s.kinds[i].kind == "pods" && !s.holding[i] && obeys(r) && safe[i] < SAFE {

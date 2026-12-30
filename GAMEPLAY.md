@@ -49,6 +49,24 @@ An automatic test fails when a command from the player is missing from this list
 | See the path of a bullet | Switches lines on | Learn why a shot missed | AK | |
 | Fire and smoke on or off | Decides whether things may burn and smoke may hang | Difficulty, slow PCs | AK | `fire`, `fog` |
 
+## In a battle
+
+Works in the city battle, 10 against 10. Everything here also happens to the others.
+
+| Mechanic | What the player does | Why it is fun, where else it fits | Works in | Command |
+|---|---|---|---|---|
+| Danger sense | Time slows before a bullet or fragment arrives, and marks show where it comes from. Only for some seconds in a row | A chance to dodge, and still not always | battle | `sense` |
+| Dodge | Jumps aside | Quick reactions count | battle | `dodge` |
+| Slide into cover | One key goes to the nearest cover; aiming leans out, letting go pulls back | Feels safe and dangerous at once | battle | `cover` |
+| Lie down | Crouching and lying take real time | Choosing the moment | battle | `prone` |
+| Magazines, heat and jams | Reloads, clears a jam, lets the barrel cool | Counting rounds, tension | battle | `reload` |
+| Second weapon, and weapons of others | Changes to the pistol, or takes what lies on the ground | Never quite without a chance | battle | `swap`, `take` |
+| Damaged weapons | A hit can jam or break the weapon in the hands | Surprise, improvising | battle | |
+| Fight on while wounded | Arms, legs, eyes, ears, breath and blood each fail in their own way | Every wound tells another story | battle | |
+| First aid | Holds a key to stop bleeding, for oneself or a friend. Not for bones or bleeding inside | Risking yourself for somebody | battle | `aid` |
+| Bodies as cover | Hides behind whoever fell | War is hell | battle | |
+| Craters | Explosions leave holes to look at and walk through | The place remembers the fight | AK, battle | |
+
 ## Save the ship
 
 The player is the computer that runs a damaged ship.
@@ -58,9 +76,12 @@ The player is the computer that runs a damaged ship.
 | Orders on a map | Clicks a bulkhead, a room or a hatch; doors need time to move | Command games, stations, submarines | ships | `save_ship`, `order` |
 | Seal or let out the air | Shuts doors to keep air in, or opens a hatch so that a fire dies, with everyone in that room | Hard choices | ships | `order` |
 | Cut off the fuel | Shuts the valve: less fire, but no engine | Hard choices | ships | `order`, `orders` |
+| Sprinklers | Puts out a fire with water, which then carries current from cut cables | Hard choices; fire fighting in any building | ships | `order` |
+| Ventilation | Stops the fans, so that one hole does not empty every room and smoke stays where it is | A system that helps until the ship is damaged | ships | `order` |
 | Losing control | Rooms stop obeying when their cable or power is gone | Damage changes what you can do | ships | |
 | Radio calls | Answers people who ask for something that puts others at risk | A real dilemma, not a written story: people on both sides | ships | `answer` |
 | Instruments that lie | Decides on readings that may be missing, old or wrong | Doubt; comparing one room with the next | ships | |
+| A crew that acts by itself | Reckons with people who fill holes with foam, balloons or plates, fight fires and turn doors by hand, each with their own training, experience and courage; it can also make things worse | Rescue games, sieges, colony games | ships | |
 | Frightened and helpful crew | Reckons with people who freeze, follow others, do stupid things or save someone | Every crew plays differently | ships | |
 | Pods and oxygen | Lets the pods of one bay wait until full, or feeds oxygen to a room | Hard choices | ships | `order` |
 | Report that replays every decision | Sees afterwards how the same game would have ended with other orders | Learning from mistakes, one more try | ships | |
@@ -74,6 +95,4 @@ The player is the computer that runs a damaged ship.
 
 ## Asked for, not built yet
 
-- **City battle, 10 against 10**: enemies think, take cover and work together.
-- **Warning sense**: time slows before a bullet or fragment hits the player, and dangerous objects light up, so there is a chance to dodge. Some hits stay impossible to avoid.
-- **Fighting on while wounded**: a weapon in one hand, armour, bleeding, lost limbs.
+Nothing at the moment. An idea of Claude's: dragging wounded friends and bodies to another place in the battle.

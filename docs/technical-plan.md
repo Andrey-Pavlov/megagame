@@ -109,7 +109,22 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Everyone in the crew has a character and nerves. Fright adds up from fire, bad air, bangs and deaths; calm people nearby bring it down. Too much of it and people freeze, follow others or do something stupid.
 - Radio calls are never written beforehand. Ten times per second the simulation looks for people who want something that puts others at risk.
 - The computer sees rooms only through sensors. Heat, blasts and holes break them. A broken one goes silent, sticks at an old value or drifts off. The built-in AI reads the same sensors as the player.
+- Air ducts join all rooms, so one hole can empty them all. The water main feeds the sprinklers; water takes heat out of a fire and carries current. Radiators cool the reactor. Steering jets brake a spin, and one whose cable is cut fires until its tank is empty.
+- Solar wings (brittle), radiators (metal) and covers (cloth) are plates of the same kind as the hull with other numbers in the content file. No separate rules for soft and fragile things.
+- A fire starts on 2 percent of the spilled fuel and grows. In the first seconds one or two people can put it out.
+- Crew: job, training per kind of work, experience and courage decide who dares what. Whether foam, a balloon or a plate holds follows from the size of the hole, the pressure, the heat and the care.
+- A whole ship must be still: no spin and nobody falls over (test).
+- Libraries, looked at on 2026-12-30: Rapier is ready-made and repeatable for hard objects, and worth trying for debris that hits things. For metal that tears we keep our own code: the ready-made soft-body libraries found are very young.
 - The report is not a guess. The whole ship is copied at every decision. After the game each decision is played again with other orders, everything else unchanged. "Best" means the best of what was tried, up to 3 other choices per decision.
+
+## People in a battle
+
+- A person is eleven loose bodies made of the same solids as everything else: flesh, bone and armour. A bullet cuts them the way it cuts a wall. What the hole went through decides which organs, nerves, bones and vessels are hurt.
+- People walk and aim by rules; as soon as they faint or are thrown over, the same bodies fall by physics.
+- Enemies think one at a time, every fifth of a second, with a plan of actions. They only know what somebody on their side saw or heard.
+- Danger slows time on the screen only. The simulation keeps its steps, so the same battle always ends the same way.
+- The screen gets one packed line per picture for all people, and the graphics card puts the parts in place.
+- Path finding, planning and body joints are our own code: a library would bring its own solids next to ours, and wounds, cuts and exact repeats have to work with ours.
 
 ## Reusable mechanics
 

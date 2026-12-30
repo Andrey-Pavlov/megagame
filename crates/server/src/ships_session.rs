@@ -86,6 +86,14 @@ fn word(kind: Kind) -> &'static str {
         Kind::Patched => "hole_covered",
         Kind::AirOn => "oxygen_flows",
         Kind::AirOff => "oxygen_store_empty",
+        Kind::DuctCut => "duct_cut",
+        Kind::WaterMainCut => "water_main_cut",
+        Kind::RadiatorsGone => "radiators_gone",
+        Kind::JetStuck => "jet_stuck",
+        Kind::PlugGone => "plug_gone",
+        Kind::DoorByHand => "door_by_hand",
+        Kind::DoorStuck => "door_stuck",
+        Kind::Doused => "fire_put_out",
         Kind::Panic => "panic",
         Kind::Shock => "electric_shock",
     }
@@ -132,6 +140,8 @@ fn code((order, on): &Wish) -> [f64; 3] {
         Order::Door(d) => (5, d),
         Order::Hold(r) => (6, r),
         Order::Air(r) => (7, r),
+        Order::Water(r) => (8, r),
+        Order::Fans => (9, 0),
     };
     [what as f64, which as f64, *on as u8 as f64]
 }
@@ -294,8 +304,8 @@ impl ShipsSession {
             let s = &world.ships[game.ship];
             let died = |c: Cause| s.crew.iter().filter(|b| b.state == State::Lost(c)).count();
             let d = s.deeds;
-            let _ = writeln!(out, "crew_story {} {} {} {} {} {} {} {} {} {} {} {} {}", died(Cause::NoAir), died(Cause::Blast), died(Cause::Burnt), died(Cause::Crushed),
-                died(Cause::SuckedOut), died(Cause::Hit), died(Cause::Drowned), died(Cause::Shocked), d.shaken, d.crazy, d.patched, d.doused, d.carried);
+            let _ = writeln!(out, "crew_story {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}", died(Cause::NoAir), died(Cause::Blast), died(Cause::Burnt), died(Cause::Crushed),
+                died(Cause::SuckedOut), died(Cause::Hit), died(Cause::Drowned), died(Cause::Shocked), d.shaken, d.crazy, d.patched, d.doused, d.carried, d.blown, d.cranked, d.failed, d.brave_lost);
             if let Some(review) = &self.review {
                 for (n, m) in review.log.moments.iter().enumerate() {
                     let call = m.question.map(|q| &game.calls[q as usize]);
@@ -331,18 +341,18 @@ impl ShipsSession {
         let s = &world.ships[game.ship];
         let rooms = floats((0..s.kinds.len() as u32).flat_map(|r| {
             let flags = s.sealed(r) as u8 + 2 * s.hatches[r as usize] as u8 + 4 * game.can(world, Order::Doors(r)) as u8 + 8 * game.can(world, Order::Hatch(r)) as u8 + 16 * s.obeys[r as usize] as u8
-                + 32 * s.moving(s.doors_of(r).map(|d| d.0)) as u8 + 64 * s.airing[r as usize] as u8;
+                + 32 * s.moving(s.doors_of(r).map(|d| d.0)) as u8 + 64 * s.airing[r as usize] as u8 + 128 * s.sprinklers[r as usize] as u8;
             let seen = &s.sensors[r as usize].shown;
             [seen[3].round(), seen[4].round(), flags as f64]
         }));
         let _ = writeln!(out, "sensed {}", floats(s.sensors.iter().flat_map(|q| q.shown.into_iter().chain([if q.silent() { 1.0 } else { 0.0 }]))));
         let walls = floats(s.walls.iter().enumerate().flat_map(|(n, x)| [*x as f64, s.parted(n) as u8 as f64 * if s.moving(s.through(n)) { 0.5 } else { 1.0 }, game.can(world, Order::Bulkhead(n as u32)) as u8 as f64]));
         let o = game.outcome(world);
-        let _ = writeln!(out, "controls {} {} {:.2} {} {} {} {} {} {} {} {} {} {} {rooms} {walls}", game.ship, game.waiting.len(), game.left(world), o.with_air, o.lost, o.people, s.valves_shut as u8,
+        let _ = writeln!(out, "controls {} {} {:.2} {} {} {} {} {} {} {} {} {} {} {rooms} {walls} {}", game.ship, game.waiting.len(), game.left(world), o.with_air, o.lost, o.people, s.valves_shut as u8,
             o.escaped, s.crew.iter().filter(|b| b.pod.is_some() && b.state == State::Well).count(), s.alarm as u8,
             s.crew.iter().filter(|b| b.pod.is_none() && !b.lost() && s.things[b.thing as usize].room == mechanics::compartments::OUTSIDE).count(),
             floats(s.lockers.iter().flat_map(|l| [s.things[l.0 as usize].room as f64, l.1 as f64])),
-            floats(s.computers.iter().flat_map(|c| [c.room as f64, c.works as u8 as f64, c.battery])));
+            floats(s.computers.iter().flat_map(|c| [c.room as f64, c.works as u8 as f64, c.battery])), !s.fans as u8);
     }
 
     /// Radio calls that are new or have changed.
@@ -483,7 +493,9 @@ impl crate::Scene for ShipsSession {
                     4 => Order::Abandon,
                     5 => Order::Door(which),
                     6 => Order::Hold(which),
-                    _ => Order::Air(which),
+                    7 => Order::Air(which),
+                    8 => Order::Water(which),
+                    _ => Order::Fans,
                 };
                 self.give(order, out);
             }
@@ -545,7 +557,7 @@ mod tests {
             s.advance(0.03, &mut out);
         }
         // The game, with the built-in adviser as the player.
-        for line in ["adviser 1", "save_ship 60 15 1.57 0.6 1.5 1", "attack 4 0 0 1.57 0.1 0 1 1", "order 1 9", "order 3 0"] {
+        for line in ["adviser 1", "save_ship 60 15 1.57 0.6 1.5 1", "attack 3 0 0 1.57 -0.45 0 1 1", "order 1 9", "order 3 0"] {
             s.receive(line, &mut out);
         }
         for _ in 0..30000 {

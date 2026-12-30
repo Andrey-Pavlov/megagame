@@ -8,10 +8,13 @@
 //! An object only knows the room it is in, so a thousand objects cost little.
 //! For things that fall and pile up among scenery that stands still, see `loose`.
 
+use crate::steady::twist;
 use crate::shell::Shell;
 use crate::space::{v3, Turn, M3, V3, ZERO};
 
 pub const OUTSIDE: u32 = u32::MAX;
+/// Metres per second at which a wall that comes closer to a machine is a blow.
+const BLOW: f64 = 1.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Thing {
@@ -330,13 +333,13 @@ impl Thing {
     }
 
     /// A solid object does not let metal through: corners of a structure that
-    /// end up inside are pushed out. Gives false when none did.
-    pub fn block(&mut self, shell: &mut Shell, near: &[u32], own: bool) -> bool {
+    /// end up inside are pushed out. Gives how hard that turns the object about its middle, if any did.
+    pub fn block(&mut self, shell: &mut Shell, near: &[u32], own: bool) -> Option<V3> {
         let table = self.turn.table();
         let back = table.flipped();
         let round = self.half.length();
         let fixed = self.floor;
-        let mut any = false;
+        let (mut any, mut turning) = (false, ZERO);
         for &i in near {
             let i = i as usize;
             if shell.joints[i].plates == 0 {
@@ -356,24 +359,36 @@ impl Thing {
             let way = table.of(V3::axis(axis) * p.array()[axis].signum());
             let light = 1.0 / shell.joints[i].mass + 1.0 / self.mass;
             let into = (self.speed - shell.joints[i].speed).dot(way);
-            let hit = (into.max(0.0) + (deep * 10.0).min(5.0) * (into > -1.0) as u8 as f64) / light;
+            // A machine that is still bolted down may touch the walls of its own
+            // room a little, as built. Only a blow counts then, or it would shake the whole ship.
+            let push = if own && fixed.is_some() { 0.0 } else { (deep * 10.0).min(5.0) * (into > -1.0) as u8 as f64 };
+            let into = if own && fixed.is_some() && into < BLOW { 0.0 } else { into.max(0.0) };
+            let hit = (into + push) / light;
+            if hit <= 0.0 {
+                continue;
+            }
             let j = &mut shell.joints[i];
             j.speed += way * (hit / j.mass);
             self.speed -= way * (hit / self.mass);
+            turning -= from.cross(way * hit);
             any |= hit > 0.0;
         }
-        any
+        any.then_some(turning)
     }
 
-    /// Hands a change of speed, since it was `before`, on to the floor it is fixed to.
-    pub fn lean(&self, before: V3, shell: &mut Shell) {
+    /// Hands a change of speed, since it was `before`, and what turns it, on to the floor it is fixed to.
+    pub fn lean(&self, before: V3, turning: V3, shell: &mut Shell) {
         let Some(floor) = self.floor else { return };
         let there = |c: &&u32| shell.joints[**c as usize].plates > 0;
         let heavy: f64 = floor.iter().filter(there).map(|c| shell.joints[*c as usize].mass).sum();
         let blow = (self.speed - before) * self.mass;
+        let points: Vec<(V3, f64)> = floor.iter().filter(there).map(|c| (shell.joints[*c as usize].at, shell.joints[*c as usize].mass)).collect();
+        let middle = points.iter().fold(ZERO, |s, p| s + p.0 * (p.1 / heavy));
+        let (_, turn) = twist(&points, turning + (self.at - middle).cross(blow));
         for c in floor {
-            if shell.joints[c as usize].plates > 0 {
-                shell.joints[c as usize].speed += blow * (1.0 / heavy);
+            let j = &mut shell.joints[c as usize];
+            if j.plates > 0 {
+                j.speed += blow * (1.0 / heavy) + turn.cross(j.at - middle);
             }
         }
     }

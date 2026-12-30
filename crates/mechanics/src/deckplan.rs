@@ -15,6 +15,8 @@ pub enum Part {
     Hull,
     Floor,
     Wall,
+    /// Sticks out of the hull: solar wings, radiators, covers. Space on both sides.
+    Wing,
 }
 
 #[derive(Clone, Debug)]
@@ -207,7 +209,7 @@ pub fn build(e: &Entry, rules: &Rules, metals: Vec<Metal>, fine: usize, dt: f64)
                         Part::Hull if axis != 1 && is(&rules.windows, inner) => window,
                         Part::Hull => hull,
                         Part::Floor => floor,
-                        Part::Wall => wall,
+                        Part::Wall | Part::Wing => wall,
                     };
                     if kind != Part::Hull {
                         // The strongest wall that either room asks for.
@@ -264,6 +266,36 @@ pub fn build(e: &Entry, rules: &Rules, metals: Vec<Metal>, fine: usize, dt: f64)
                         doors.push(Door { plate: first.unwrap(), a: front, b: back });
                     }
                 }
+            }
+        }
+    }
+    // Wings: "solar cell 0.004 2 10 4 5" is metal (words), thickness, from and to
+    // square, height in decks, and how many squares it sticks out on both sides.
+    for text in e.all("wing") {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let bad = || format!("[{}] wing '{text}'", e.name);
+        let (name, rest) = words.split_at(words.len().saturating_sub(5));
+        let numbers: Vec<f64> = rest.iter().filter_map(|w| w.parse().ok()).collect();
+        let (metal, &[thick, from, to, deck, long]) = (shell.metals.iter().position(|m| m.name == name.join(" ")).ok_or_else(bad)?, &numbers[..]) else { return Err(bad()) };
+        let (from, to, k) = (from as usize * fine, to as usize * fine, deck as usize * fine);
+        for low in [true, false] {
+            // The outermost joint at every place along the ship.
+            let edge = |i: usize| {
+                let all = (0..=nz * fine).filter(|j| joints.contains_key(&[i, k, *j]));
+                if low { all.min() } else { all.max() }.map(|j| joints[&[i, k, j]])
+            };
+            let mut row: Vec<u32> = (from..=to).map(|i| edge(i).ok_or_else(bad)).collect::<Result<_, _>>()?;
+            for _ in 0..long as usize * fine {
+                let out: Vec<u32> = row.iter().map(|j| {
+                    let at = shell.joints[*j as usize].at + v3(0.0, 0.0, if low { -cell } else { cell } / f);
+                    shell.add_joint(at)
+                }).collect();
+                for n in 0..row.len() - 1 {
+                    shell.add_plate([row[n], row[n + 1], out[n + 1], out[n]], metal as u8, thick);
+                    sides.push([OUTSIDE, OUTSIDE]);
+                    parts.push(Part::Wing);
+                }
+                row = out;
             }
         }
     }

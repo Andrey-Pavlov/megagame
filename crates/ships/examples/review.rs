@@ -1,5 +1,5 @@
 //! Plays an attack with the built-in computer or nobody, prints the radio calls
-//! and the report: "review which level aim [play 1]"
+//! and the report: "review which level aim [play 1] [no report 1]"
 use mechanics::hindsight::study;
 use ships::review::Review;
 use ships::rescue::Rescue;
@@ -9,6 +9,7 @@ fn main() {
     let content = Content::load(include_str!("../../../content/ships.txt")).unwrap();
     let start = if n[0] < 0.0 { Start { speed: n[1], aim: n[2], ..START } } else { Start { attack: Some((n[0] as usize, n[1] as usize)), aim: n[2], height: 0.0, ..START } };
     let mut w = World::new(&content, start).unwrap();
+    w.ships[0].fans = std::env::var("NOFANS").is_err();
     let mut game = Rescue::new(w.target());
     let mut review = Review::new(&w);
     let begin = std::time::Instant::now();
@@ -30,7 +31,10 @@ fn main() {
     let mut why = std::collections::BTreeMap::new();
     for b in s.crew.iter().filter(|b| b.lost()) { *why.entry(format!("{:?}", b.state)).or_insert(0) += 1; }
     println!("real: {:?} {:?} {why:?} in {:.1} s", game.outcome(&w), s.deeds, begin.elapsed().as_secs_f64());
-    for e in w.events.iter().filter(|e| matches!(e.kind, Kind::Panic | Kind::Shock)) { println!("  {:.2} {:?} {:?} {}", e.time - w.first_hit, e.kind, e.room.map(|r| &s.kinds[r as usize].name), e.value); }
+    for e in w.events.iter().filter(|e| matches!(e.kind, Kind::Panic | Kind::Shock | Kind::Patched | Kind::PlugGone | Kind::DoorByHand | Kind::DoorStuck | Kind::Doused)) { println!("  {:.2} {:?} {:?} {}", e.time - w.first_hit, e.kind, e.room.map(|r| &s.kinds[r as usize].name), e.value); }
+    if n.get(4) == Some(&1.0) {
+        return;
+    }
     let begin = std::time::Instant::now();
     let jobs = review.log.jobs();
     println!("{} jobs", jobs.len());
