@@ -167,8 +167,8 @@ impl World {
         for (owner, n, i, near) in &self.close {
             let mut t = self.ships[*owner].things[*n];
             let before = t.speed;
-            if t.block(&mut self.ships[*i].built.shell, near, i == owner) {
-                t.lean(before, &mut self.ships[*owner].built.shell);
+            if let Some(turning) = t.block(&mut self.ships[*i].built.shell, near, i == owner) {
+                t.lean(before, turning, &mut self.ships[*owner].built.shell);
                 self.ships[*owner].things[*n] = t;
             }
         }

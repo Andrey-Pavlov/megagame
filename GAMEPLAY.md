@@ -57,9 +57,12 @@ The player is the computer that runs a damaged ship.
 | Orders on a map | Clicks a bulkhead, a room or a hatch; doors need time to move | Command games, stations, submarines | ships | `save_ship`, `order` |
 | Seal or let out the air | Shuts doors to keep air in, or opens a hatch so that a fire dies, with everyone in that room | Hard choices | ships | `order` |
 | Cut off the fuel | Shuts the valve: less fire, but no engine | Hard choices | ships | `order`, `orders` |
+| Sprinklers | Puts out a fire with water, which then carries current from cut cables | Hard choices; fire fighting in any building | ships | `order` |
+| Ventilation | Stops the fans, so that one hole does not empty every room and smoke stays where it is | A system that helps until the ship is damaged | ships | `order` |
 | Losing control | Rooms stop obeying when their cable or power is gone | Damage changes what you can do | ships | |
 | Radio calls | Answers people who ask for something that puts others at risk | A real dilemma, not a written story: people on both sides | ships | `answer` |
 | Instruments that lie | Decides on readings that may be missing, old or wrong | Doubt; comparing one room with the next | ships | |
+| A crew that acts by itself | Reckons with people who fill holes with foam, balloons or plates, fight fires and turn doors by hand, each with their own training, experience and courage; it can also make things worse | Rescue games, sieges, colony games | ships | |
 | Frightened and helpful crew | Reckons with people who freeze, follow others, do stupid things or save someone | Every crew plays differently | ships | |
 | Pods and oxygen | Lets the pods of one bay wait until full, or feeds oxygen to a room | Hard choices | ships | `order` |
 | Report that replays every decision | Sees afterwards how the same game would have ended with other orders | Learning from mistakes, one more try | ships | |

@@ -56,7 +56,7 @@ func crew(w: PackedStringArray) -> void:
 		if int(w[i + 1]) > 0:
 			died.append("%s %s" % [w[i + 1], how[i]])
 	var did: Array[String] = []
-	var things := ["lost their head", "stupid things done in panic", "holes covered by the crew", "fires put out by the crew", "people carried to safety"]
+	var things := ["lost their head", "stupid things done in panic", "holes covered by the crew", "fires put out by the crew", "people carried to safety", "plugs and plates blown off again", "doors turned by hand", "attempts that failed", "died while trying to help"]
 	for i in things.size():
 		if int(w[i + 9]) > 0:
 			did.append("%s %s" % [w[i + 9], things[i]])

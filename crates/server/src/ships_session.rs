@@ -90,6 +90,10 @@ fn word(kind: Kind) -> &'static str {
         Kind::WaterMainCut => "water_main_cut",
         Kind::RadiatorsGone => "radiators_gone",
         Kind::JetStuck => "jet_stuck",
+        Kind::PlugGone => "plug_gone",
+        Kind::DoorByHand => "door_by_hand",
+        Kind::DoorStuck => "door_stuck",
+        Kind::Doused => "fire_put_out",
         Kind::Panic => "panic",
         Kind::Shock => "electric_shock",
     }
@@ -300,8 +304,8 @@ impl ShipsSession {
             let s = &world.ships[game.ship];
             let died = |c: Cause| s.crew.iter().filter(|b| b.state == State::Lost(c)).count();
             let d = s.deeds;
-            let _ = writeln!(out, "crew_story {} {} {} {} {} {} {} {} {} {} {} {} {}", died(Cause::NoAir), died(Cause::Blast), died(Cause::Burnt), died(Cause::Crushed),
-                died(Cause::SuckedOut), died(Cause::Hit), died(Cause::Drowned), died(Cause::Shocked), d.shaken, d.crazy, d.patched, d.doused, d.carried);
+            let _ = writeln!(out, "crew_story {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}", died(Cause::NoAir), died(Cause::Blast), died(Cause::Burnt), died(Cause::Crushed),
+                died(Cause::SuckedOut), died(Cause::Hit), died(Cause::Drowned), died(Cause::Shocked), d.shaken, d.crazy, d.patched, d.doused, d.carried, d.blown, d.cranked, d.failed, d.brave_lost);
             if let Some(review) = &self.review {
                 for (n, m) in review.log.moments.iter().enumerate() {
                     let call = m.question.map(|q| &game.calls[q as usize]);
@@ -344,11 +348,11 @@ impl ShipsSession {
         let _ = writeln!(out, "sensed {}", floats(s.sensors.iter().flat_map(|q| q.shown.into_iter().chain([if q.silent() { 1.0 } else { 0.0 }]))));
         let walls = floats(s.walls.iter().enumerate().flat_map(|(n, x)| [*x as f64, s.parted(n) as u8 as f64 * if s.moving(s.through(n)) { 0.5 } else { 1.0 }, game.can(world, Order::Bulkhead(n as u32)) as u8 as f64]));
         let o = game.outcome(world);
-        let _ = writeln!(out, "controls {} {} {:.2} {} {} {} {} {} {} {} {} {} {} {rooms} {walls}", game.ship, game.waiting.len(), game.left(world), o.with_air, o.lost, o.people, s.valves_shut as u8,
+        let _ = writeln!(out, "controls {} {} {:.2} {} {} {} {} {} {} {} {} {} {} {rooms} {walls} {}", game.ship, game.waiting.len(), game.left(world), o.with_air, o.lost, o.people, s.valves_shut as u8,
             o.escaped, s.crew.iter().filter(|b| b.pod.is_some() && b.state == State::Well).count(), s.alarm as u8,
             s.crew.iter().filter(|b| b.pod.is_none() && !b.lost() && s.things[b.thing as usize].room == mechanics::compartments::OUTSIDE).count(),
             floats(s.lockers.iter().flat_map(|l| [s.things[l.0 as usize].room as f64, l.1 as f64])),
-            floats(s.computers.iter().flat_map(|c| [c.room as f64, c.works as u8 as f64, c.battery])));
+            floats(s.computers.iter().flat_map(|c| [c.room as f64, c.works as u8 as f64, c.battery])), !s.fans as u8);
     }
 
     /// Radio calls that are new or have changed.

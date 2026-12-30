@@ -313,10 +313,12 @@ fn rail_shots_go_right_through() {
     assert_eq!(w.fingerprint(), attacked(2, 0, 4.0).fingerprint());
 }
 
-/// Explosive shells go off inside the ship and cost more people than solid ones.
+/// Away from the fuel, explosive shells go off inside the ship and cost more
+/// people than solid ones. (Near the fuel either kind can burn everybody.)
 #[test]
 fn explosive_shells_burst_inside() {
-    let (solid, explosive) = (attacked(1, 0, 6.0), attacked(3, 0, 6.0));
+    let at_the_bow = |which| play(Start { attack: Some((which, 0)), aim: -0.3, height: 0.0, ..START }, 6.0, None);
+    let (solid, explosive) = (at_the_bow(1), at_the_bow(3));
     let bursts = &explosive.ships[0].strike.bursts;
     assert!(bursts.len() == 3 && bursts.iter().any(|b| b.room != u32::MAX), "{bursts:?}");
     let lost = |w: &World| w.ships[0].outcome().lost;

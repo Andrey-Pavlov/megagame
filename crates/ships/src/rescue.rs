@@ -228,6 +228,7 @@ impl Rescue {
             let options = [
                 (bad * next * (1.0 - 0.08 * crew).max(0.1), Order::Doors(r), !s.sealed(r)),
                 (if burning && seen(r as usize)[0] > 1.3 && crew < 2.0 { 900.0 } else { 0.0 }, Order::Hatch(r), !s.hatches[r as usize]),
+                (if burning { 700.0 } else { 0.0 }, Order::Water(r), !s.sprinklers[r as usize]),
             ];
             for (worth, order, new) in options {
                 if new && worth > best.map_or(1.0, |b| b.0) && self.can(world, order) {

@@ -13,7 +13,9 @@ use mechanics::chance::Chance;
 use mechanics::minds::Mind;
 use mechanics::control::{turn, Computer};
 use mechanics::ducts::share;
-use mechanics::steady::{brakes, spin};
+use mechanics::plug::Plug;
+use mechanics::trained::{Job, Trained};
+use mechanics::steady::{brakes, spin, twist};
 use mechanics::evacuate::{ways_out, Berth, Passage, Pod, BOARDING};
 use mechanics::sensors::Sensor;
 use mechanics::strike::{Rock, Shot, Strike};
@@ -59,6 +61,10 @@ pub enum Kind {
     WaterMainCut,
     RadiatorsGone,
     JetStuck,
+    PlugGone,
+    DoorByHand,
+    DoorStuck,
+    Doused,
     /// Somebody in panic: 1 opens a hatch, 2 leaves in a pod alone, 3 slams a door.
     Panic,
     Shock,
@@ -113,6 +119,7 @@ pub struct Content {
     ship: Entry,
     can: Entry,
     pub attacks: Vec<Attack>,
+    pub jobs: Vec<Job>,
 }
 
 /// Something that comes flying at a ship.
@@ -142,7 +149,7 @@ impl RoomType {
 
 impl Content {
     pub fn read(entries: Vec<Entry>) -> Result<Content, String> {
-        let (mut metals, mut types, mut items, mut attacks, mut ship, mut can) = (vec![], vec![], vec![], vec![], None, None);
+        let (mut metals, mut types, mut items, mut attacks, mut jobs, mut ship, mut can) = (vec![], vec![], vec![], vec![], vec![], None, None);
         for e in entries {
             let or = |key: &str, other: f64| if e.text(key).is_ok() { e.number(key) } else { Ok(other) };
             match e.name.split_once(' ') {
@@ -198,13 +205,20 @@ impl Content {
                     over: or("over", 0.0)?,
                     spread: or("spread", 0.0)?,
                 }),
+                Some(("job", name)) => jobs.push(Job {
+                    name: name.into(),
+                    knows: e.text("knows")?.split_whitespace().filter_map(|w| w.parse().ok()).collect::<Vec<f64>>().try_into()
+                        .map_err(|_| format!("[{}] 'knows' must be four numbers", e.name))?,
+                    share: e.above_zero("share")?,
+                    rooms: e.text("rooms").unwrap_or("").split_whitespace().map(str::to_string).collect(),
+                }),
                 Some(("ship", _)) => ship = Some(e),
                 Some(("can", _)) => can = Some(e),
-                _ => return Err(format!("[{}] is not a metal, room, item, attack, ship or can", e.name)),
+                _ => return Err(format!("[{}] is not a metal, room, item, attack, job, ship or can", e.name)),
             }
         }
         let (Some(ship), Some(can)) = (ship, can) else { return Err("ships.txt needs a ship and a can".into()) };
-        Ok(Content { metals, items, types, ship, can, attacks })
+        Ok(Content { metals, items, types, ship, can, attacks, jobs })
     }
 
     fn flagged(&self, flag: &str) -> String {
@@ -323,7 +337,13 @@ pub struct Vessel {
     /// Per room the pressure and the dead of a moment ago.
     was_like: Vec<(f64, usize)>,
     /// Holes that somebody has covered.
-    pub patched: BTreeSet<u32>,
+    pub patched: BTreeMap<u32, Plug>,
+    /// What everybody has learned. Doors that somebody has already tried by hand.
+    pub skills: Vec<Trained>,
+    futile: BTreeSet<(u32, u32)>,
+    /// Per room: cans of foam and balloons, and seconds left in the extinguisher.
+    pub kits: Vec<[u8; 2]>,
+    pub agent: Vec<f64>,
     pub deeds: Deeds,
     /// Rooms that get gas from the oxygen store, and bays whose pods wait until they are full.
     /// One per room: pressure (1 is normal), kelvin, fire in megawatt, people with
@@ -396,6 +416,8 @@ pub struct Vessel {
 pub const ROOM_STEP: f64 = 0.004;
 /// Heat of a kilogram of explosive, in joule.
 const EXPLODES: f64 = 4.2e6;
+/// Seconds that an extinguisher lasts (WPI and EKU study).
+const EMPTIES: f64 = 13.4;
 /// Joule that a kilogram of sprayed water takes out of a fire: most of it turns to steam.
 const STEAM: f64 = 1.4e6;
 /// Chance that a hole in a wall of a room breaks the sensors there.
@@ -568,7 +590,7 @@ impl Vessel {
             mass: built.shell.joints.iter().map(|j| j.mass).sum(),
             homes: built.shell.joints.iter().map(|j| j.at).collect(),
             built, kinds, rooms, carries, ways: BTreeMap::new(), gaps: vec![], loads: vec![], kicks: vec![], holds: vec![], jets: vec![],
-            things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], minds: vec![], helping: vec![], followed: vec![None; n], was_like: vec![(1.0, 0); n], patched: BTreeSet::new(), deeds: Deeds::default(), sensors: (0..n as u64).map(Sensor::new).collect(), live: vec![], airing: vec![false; n], holding: vec![false; n], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, ducts: None, main: None, fans: true, sprinklers: vec![false; n], radiators: vec![], cooled: true, steering: vec![], spin: ZERO, powered: vec![true; n],
+            things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], minds: vec![], helping: vec![], followed: vec![None; n], was_like: vec![(1.0, 0); n], patched: BTreeMap::new(), skills: vec![], futile: BTreeSet::new(), kits: vec![[2, 1]; n], agent: vec![EMPTIES; n], deeds: Deeds::default(), sensors: (0..n as u64).map(Sensor::new).collect(), live: vec![], airing: vec![false; n], holding: vec![false; n], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, ducts: None, main: None, fans: true, sprinklers: vec![false; n], radiators: vec![], cooled: true, steering: vec![], spin: ZERO, powered: vec![true; n],
             obeys: vec![true; n], computers: vec![], data: None, battery_power: vec![true; n], batteries: usize::MAX, ajar: vec![], hatch_ajar: vec![0.0; n], valve_open: 1.0,
             timing: Timing::default(), alarm: false, pods: vec![], lockers: vec![], suit_kind: 0, flown: 0, recoils: vec![], passages: vec![], doors_shut: false, valves_shut: false,
             engines: true, engine_runs: true, reactor_heat: 600.0, reactor_on: true, engine_push: 0.0,
@@ -634,6 +656,9 @@ impl Vessel {
             }
         }
         self.minds = (0..self.crew.len() as u64).map(Mind::new).collect();
+        self.skills = self.crew.iter().zip(&self.minds).enumerate().map(|(n, (b, m))| {
+            Trained::new(n as u64, m.nature, &content.jobs, &self.kinds[self.things[b.thing as usize].room as usize].kind)
+        }).collect();
         self.helping = vec![None; self.crew.len()];
         self.thing_homes = self.things.iter().map(|t| t.at).collect();
         self.plates_of_room = vec![vec![]; self.kinds.len()];
@@ -1243,7 +1268,7 @@ impl Vessel {
             let h = self.strike.holes[n];
             let plate = self.built.shell.plates[h.plate as usize];
             let [front, back] = self.built.sides[h.plate as usize];
-            if !plate.alive || front == back || self.patched.contains(&(n as u32)) {
+            if !plate.alive || front == back || self.patched.contains_key(&(n as u32)) {
                 continue;
             }
             let i = self.way(front, back);
@@ -1437,7 +1462,7 @@ impl Vessel {
             return;
         }
         let of = |r: u32| if r == OUTSIDE { 0.0 } else { pressure[r as usize] };
-        let mut sums: BTreeMap<u32, V3> = BTreeMap::new();
+        let mut sums: BTreeMap<u32, (V3, V3)> = BTreeMap::new();
         for (i, [front, back]) in self.built.sides.iter().enumerate() {
             let more = of(*back) - of(*front);
             let extra = more - self.carries[i];
@@ -1445,7 +1470,9 @@ impl Vessel {
                 let load = extra - UNNOTICED.copysign(extra);
                 self.loads.push((i as u32, load));
                 let normal = self.built.shell.normal(&self.built.shell.plates[i]);
-                *sums.entry(if more > 0.0 { *back } else { *front }).or_insert(ZERO) += normal * load;
+                let sum = sums.entry(if more > 0.0 { *back } else { *front }).or_insert((ZERO, ZERO));
+                sum.0 += normal * load;
+                sum.1 += self.built.shell.middle(&self.built.shell.plates[i]).cross(normal * load);
             }
         }
         if self.kinds[0].kind == "can" {
@@ -1455,13 +1482,21 @@ impl Vessel {
         // share without notice are left out above, so the room holds the rest;
         // else pressure alone would move the ship. Only what streams out may do that.
         let shell = &self.built.shell;
-        for (room, sum) in sums {
+        for (room, (sum, turning)) in sums {
             let list = || self.plates_of_room.get(room as usize).into_iter().flatten().filter(|p| shell.plates[**p as usize].alive);
             let area: f64 = list().map(|p| shell.plates[*p as usize].size).sum();
+            // Nor does it turn it.
+            let points: Vec<(V3, f64)> = list().flat_map(|p| {
+                let plate = &shell.plates[*p as usize];
+                plate.corners.map(|c| (shell.joints[c as usize].at, 0.25 * plate.size))
+            }).collect();
+            let middle = points.iter().fold(ZERO, |s, p| s + p.0 * (p.1 / area.max(1e-9)));
+            let (_, turn) = twist(&points, middle.cross(sum) - turning);
             for p in list() {
                 let plate = &shell.plates[*p as usize];
                 for c in plate.corners {
-                    self.holds.push((c, sum * (-0.25 * plate.size / area)));
+                    let at = shell.joints[c as usize].at;
+                    self.holds.push((c, sum * (-0.25 * plate.size / area) + turn.cross(at - middle) * (0.25 * plate.size)));
                 }
             }
         }

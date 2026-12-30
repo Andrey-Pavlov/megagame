@@ -327,6 +327,35 @@ rooms = -
 share = 0
 colour = 1.0 1.0 1.0
 
+# What people have learned: fighting fire, closing holes, doors and machines,
+# first aid, 0 to 1. share: of everybody. rooms: where most of them work.
+[job deckhand]
+knows = 0.35 0.3 0.3 0.2
+share = 5
+
+[job engineer]
+knows = 0.5 0.8 0.9 0.2
+share = 2
+rooms = engine reactor computer plain
+
+[job damage control]
+knows = 0.95 0.95 0.8 0.5
+share = 2
+rooms = hall
+
+[job gunner]
+knows = 0.6 0.4 0.4 0.3
+share = 1
+rooms = guns
+
+[job medic]
+knows = 0.3 0.1 0.1 1.0
+share = 1
+
+[job new recruit]
+knows = 0.05 0.05 0.05 0.1
+share = 2
+
 # The crew. Where they are at the start stands with the rooms ("crew").
 [item person]
 size = 0.5 1.8 0.35
