@@ -1,0 +1,42 @@
+extends Control
+## Start menu: one button for each test scene.
+
+const SCENES := {
+	"Car crash": "res://crash.tscn",
+	"AK shooting demo": "res://street/street.tscn",
+	"Gel test": "res://main.tscn",
+}
+
+
+func _ready() -> void:
+	RenderingServer.set_default_clear_color(Color("233038"))
+	# Start options for tests and recordings.
+	var options := OS.get_cmdline_user_args()
+	if "--crash" in options:
+		_open.call_deferred(SCENES["Car crash"])
+		return
+	if not options.is_empty():
+		_open.call_deferred(SCENES["Gel test"])
+		return
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	add_child(box)
+	var title := Label.new()
+	title.text = "Engine tests"
+	title.add_theme_font_size_override("font_size", 34)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	for scene in SCENES:
+		var b := Button.new()
+		b.text = scene
+		b.custom_minimum_size = Vector2(320, 64)
+		b.add_theme_font_size_override("font_size", 22)
+		b.pressed.connect(_open.bind(SCENES[scene]))
+		box.add_child(b)
+	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+
+
+func _open(path: String) -> void:
+	# The shooting demo reacts to the mouse in every frame.
+	OS.low_processor_usage_mode = not path.contains("street")
+	get_tree().change_scene_to_file(path)

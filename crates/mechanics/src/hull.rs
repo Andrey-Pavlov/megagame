@@ -15,6 +15,8 @@ pub const SPRING: u8 = 2;
 #[derive(Clone, Debug)]
 pub struct Cell {
     pub joints: [u32; 8],
+    /// Part of the cabin, not of the lower body.
+    pub cabin: bool,
     bars: Vec<u32>,
 }
 
@@ -167,7 +169,7 @@ impl Hull {
                 let glass = *y >= ny && n != 3;
                 faces.entry(key).or_insert((0, corners, glass)).0 += 1;
             }
-            hull.cells.push(Cell { joints: *joints, bars: mine });
+            hull.cells.push(Cell { joints: *joints, cabin: *y >= ny, bars: mine });
         }
         for (_, corners, glass) in faces.into_values().filter(|f| f.0 == 1) {
             let mut mine = vec![];
@@ -243,6 +245,39 @@ impl Hull {
         self.held(&w.bars, 1.0)
     }
 
+    /// Two tight solids around the hull as it is bent now: lower body with its
+    /// wheels, and cabin. `along` is how far it will move in the next step, so
+    /// that a row of cuts leaves a smooth edge.
+    pub fn outline(&self, along: impl Fn(V3) -> V3) -> Vec<crate::carve::Tool> {
+        let [ahead, up, right] = self.directions();
+        let mut found = vec![];
+        for cabin in [false, true] {
+            let mut points = vec![];
+            for c in self.cells.iter().filter(|c| c.cabin == cabin && self.cell_whole(c)) {
+                points.extend(c.joints.iter().map(|j| self.frame.joints[*j as usize].at));
+            }
+            if !cabin {
+                for w in self.wheels.iter().filter(|w| self.wheel_attached(w)) {
+                    let at = self.frame.joints[w.joint as usize].at;
+                    points.extend([at - up * w.radius, at + right * (w.width / 2.0), at - right * (w.width / 2.0)]);
+                }
+            }
+            if points.is_empty() {
+                continue;
+            }
+            let moved: Vec<V3> = points.iter().map(|p| along(*p)).collect();
+            points.extend(moved);
+            let mut ways = vec![ahead, -ahead, up, -up, right, -right];
+            let slopes: &[(f64, f64)] = if cabin { &[(1.0, 1.0), (-1.0, 1.0)] } else { &[(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] };
+            ways.extend(slopes.iter().map(|(a, u)| ahead * *a + up * *u));
+            if cabin {
+                ways.extend([up * 0.4 + right, up * 0.4 - right]);
+            }
+            found.push(crate::carve::wrap(&points, &ways));
+        }
+        found
+    }
+
     /// Share of body bars that are bent or snapped.
     pub fn damage(&self) -> f64 {
         let body = self.frame.bars.iter().filter(|b| b.kind == BODY);
@@ -252,5 +287,40 @@ impl Hull {
             bad += (b.snapped || b.bent() > 0.02) as usize;
         }
         bad as f64 / all as f64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CAR: &str = include_str!("../../../content/vehicles.txt");
+
+    /// The car from the content file has its full weight, four wheels, and a symmetric body.
+    #[test]
+    fn car_is_built_from_its_outline() {
+        let e = &crate::datafile::read(CAR).unwrap()[0];
+        let h = Hull::read(e).unwrap();
+        let mut mass = e.number("body_mass").unwrap() + 4.0 * e.number("wheel_mass").unwrap();
+        mass += e.all("heavy").map(|h| h.split(' ').next().unwrap().parse::<f64>().unwrap()).sum::<f64>();
+        assert!((h.frame.mass() - mass).abs() < 1e-6);
+        assert_eq!(h.wheels.len(), 4);
+        let (middle, _, _) = h.frame.motion();
+        assert!(middle.z.abs() < 1e-9 && middle.y > 0.4 && middle.y < 0.75, "{middle:?}");
+        let [ahead, up, right] = h.directions();
+        assert!(ahead.x > 0.99 && up.y > 0.99 && right.z > 0.99);
+    }
+
+    /// The solid used for cutting fits around every joint of the car.
+    #[test]
+    fn outline_wraps_the_car() {
+        let h = Hull::read(&crate::datafile::read(CAR).unwrap()[0]).unwrap();
+        let tools = h.outline(|p| p);
+        for c in &h.cells {
+            for j in c.joints {
+                let p = h.frame.joints[j as usize].at;
+                assert!(tools[c.cabin as usize].iter().all(|(n, l)| n.dot(p) <= l + 1e-9));
+            }
+        }
     }
 }

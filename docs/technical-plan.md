@@ -37,6 +37,8 @@ Rust server, no graphics
 | Bullet close to or inside a target | 1,000,000 per second, only for those few thousandths of a second |
 | Bullet flying far from its target | 1,000 per second |
 | Vehicle and ship movement | 60 to 120 per second |
+| Falling rubble, cutting | 120 per second |
+| Bending of a crashing car | 3,840 per second, only while it moves |
 | People, combat | 20 per second |
 | Air, bleeding, heat, fire | 1 per second, faster if needed for stability |
 | Rust, healing, wear | Every few minutes, or when looked at |
@@ -52,6 +54,15 @@ Clients slide objects between the last two known positions, so movement looks sm
 - The energy a bullet loses is always the energy the material receives.
 - Bullets, weapons and materials are described in the `content` text files.
 
+## Cutting and breaking
+
+- Objects are true solids, not cells. Any solid shape can be cut out of them in real time, with smooth faces. Car, laser and bullet use the same cut.
+- A solid object is a set of simple solids joined face to face. The engine works out the load on each joint and breaks those that are too weak.
+- What is no longer held falls, and can break again when it lands.
+- Vehicles are a frame of joints and bars that bend, stay bent and snap.
+- In the crash scene the car erases what it touches of the house. That is a design choice; a button lets the house slow the car.
+- Never script an outcome. Choose only how things start.
+
 ## Solids, holes and leaks
 
 - Cars, walls and furniture are made of solids with exact flat faces. Each brick and each car part is one solid with its own material.
@@ -61,7 +72,7 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Equal bricks share one shape. A brick only gets its own shape once it is damaged.
 - Tanks leak through the real holes, down to the height of the hole. Coolant on hot parts makes steam. An engine without coolant slowly overheats, smokes and stops.
 - Slow motion only changes how fast you watch. It never changes the result.
-- Not included yet: walls that collapse, tyres that go flat, fire.
+- Not included in the street scene yet: walls that collapse (the crash scene has that), tyres that go flat, fire.
 
 ## Reusable mechanics
 

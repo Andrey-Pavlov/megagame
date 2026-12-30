@@ -21,6 +21,34 @@ down slice block index centre radius cut widest energy
 down event kind block time depth speed energy
 down problem text
 
+# The crash scene. "packed" is a list of 4-byte numbers written as base64.
+
+# From the screen to the simulation. "pace" and "pause" work here too.
+# skid 0 is nose first, resistance 0 to 1 is how much the house slows the car
+up crash speed skid spin resistance
+# for tests and recordings: from now on time only passes when told so
+up tick seconds
+
+# From the simulation to the screen
+# piece faces: for each face the count of corners, 1 if it is a cut face, then x y z per corner
+down stuff id name
+down piece id body stuff faces_packed
+# joints: x y z each. panels: four joint numbers and 1 for glass. wheels: joint radius width.
+down car_shape joints_packed panels_packed wheels_packed
+down ready
+# back to the pieces that were sent before "ready"
+down restart
+down gone pieces_packed
+# these pieces broke off together
+down body id pieces_packed
+# body, x y z, turn x y z w
+down places packed
+# joints x y z, then for each wheel the axle x y z and how far it has rolled
+down car joints_packed wheels_packed
+down panel_lost id
+down crash_event kind time speed
+down crash_clock time awake slow_motion speed turns car_damage house_erased house_standing
+
 # ---- Street scene ("ship-sim <port> <content> street") ----
 # Names use _ for spaces. Directions have length one. "..." repeats.
 

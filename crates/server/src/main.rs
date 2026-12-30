@@ -1,10 +1,14 @@
 //! The invisible simulation server. It listens only on this PC.
 //!   ship-sim <port> <content folder> [scene]
+//! Scenes: gel (the default), crash and street.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod crash_session;
 mod session;
+mod wire;
 mod street_session;
 
+use crash_session::CrashSession;
 use session::Session;
 use sim::content::Content;
 use std::io::{ErrorKind, Read, Write};
@@ -15,7 +19,7 @@ const FRAME: Duration = Duration::from_millis(16);
 const WAIT_FOR_CLIENT: Duration = Duration::from_secs(30);
 const LONGEST_LINE: usize = 1000;
 
-/// A scene that can be played: takes commands, and reports what changed.
+/// One demo or game: takes lines from the screen, and tells it what changed.
 pub trait Scene {
     fn receive(&mut self, line: &str, out: &mut String);
     fn advance(&mut self, seconds: f64, out: &mut String);
@@ -30,18 +34,32 @@ impl Scene for Session {
     }
 }
 
+impl Scene for CrashSession {
+    fn receive(&mut self, line: &str, out: &mut String) {
+        CrashSession::receive(self, line, out)
+    }
+    fn advance(&mut self, seconds: f64, out: &mut String) {
+        CrashSession::advance(self, seconds, out)
+    }
+}
+
 fn load(folder: &str, scene: &str) -> Result<Box<dyn Scene>, String> {
     let file = |n: &str| {
         let path = format!("{folder}/{n}.txt");
         std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))
     };
-    if scene == "street" {
-        let names = street_session::FILES;
-        let texts = names.iter().map(|n| file(n)).collect::<Result<Vec<_>, _>>()?;
-        return Ok(Box::new(street_session::StreetSession::new(texts)?));
+    match scene {
+        "" | "gel" => Ok(Box::new(Session::new(Content::load(&file("materials")?, &file("ammo")?, &file("weapons")?)?)?)),
+        "street" => {
+            let texts = street_session::FILES.iter().map(|n| file(n)).collect::<Result<Vec<_>, _>>()?;
+            Ok(Box::new(street_session::StreetSession::new(texts)?))
+        }
+        "crash" => {
+            let content = crash::Content::load(&file("solids")?, &file("structures")?, &file("vehicles")?)?;
+            Ok(Box::new(CrashSession::new(&content)))
+        }
+        _ => Err(format!("there is no scene called {scene}")),
     }
-    let content = Content::load(&file("materials")?, &file("ammo")?, &file("weapons")?)?;
-    Ok(Box::new(Session::new(content)?))
 }
 
 fn main() -> std::io::Result<()> {

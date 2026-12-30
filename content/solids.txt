@@ -1,0 +1,62 @@
+# Materials of buildings and roads. Units: metres, kilograms, pascal.
+#
+# density         kg per cubic metre
+# stiffness       how little it gives under load
+# pull_strength   breaks when pulled or bent more than this
+# crush_strength  breaks when pressed more than this
+# shear_strength  breaks when pushed sideways more than this
+# grip            friction
+#
+# Rounded, typical values from general knowledge. No source checked yet.
+# "concrete" counts its steel bars in pull_strength.
+
+# Bricks with mortar. The mortar is what gives way when it is pulled.
+[brick]
+density = 1800
+stiffness = 5e9
+pull_strength = 0.3e6
+crush_strength = 10e6
+shear_strength = 0.3e6
+grip = 0.7
+
+[concrete]
+density = 2400
+stiffness = 30e9
+pull_strength = 4e6
+crush_strength = 30e6
+shear_strength = 3e6
+grip = 0.7
+
+# Curb stones: no steel inside, and set in mortar.
+[curbstone]
+density = 2300
+stiffness = 25e9
+pull_strength = 2.5e6
+crush_strength = 25e6
+shear_strength = 2.5e6
+grip = 0.7
+
+[timber]
+density = 500
+stiffness = 10e9
+pull_strength = 15e6
+crush_strength = 20e6
+shear_strength = 3e6
+grip = 0.5
+
+# A roof of tiles on laths and rafters, taken together as one weak material.
+[tiles]
+density = 400
+stiffness = 3e9
+pull_strength = 1e6
+crush_strength = 10e6
+shear_strength = 0.5e6
+grip = 0.5
+
+[glass]
+density = 2500
+stiffness = 1e9
+pull_strength = 5e6
+crush_strength = 50e6
+shear_strength = 5e6
+grip = 0.4
