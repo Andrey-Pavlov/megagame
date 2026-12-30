@@ -97,3 +97,30 @@ fn same_start_same_wreck() {
     let s = Start { speed: 25.0, angle: 0.6, offset: 0.2, lean: 0.3, ..Start::default() };
     assert_eq!(world(s, 1.2).fingerprint(), world(s, 1.2).fingerprint());
 }
+
+/// Nothing is ever drawn out into spikes: in ten different crashes no bar of the
+/// wreck is longer than two and a half times what it was made.
+#[test]
+fn no_part_is_stretched_into_a_spike() {
+    let runs: Vec<_> = (0..10).map(|n| {
+        std::thread::spawn(move || {
+            let n = n as f64;
+            let s = Start { speed: 14.0 + 3.0 * n, angle: 0.63 * n, offset: 0.12 * n - 0.5, lean: 0.08 * n - 0.4,
+                upright: n as u32 % 2 == 0, height: 0.4 + 0.1 * n };
+            let mut w = world(s, 0.0);
+            let mut worst: f64 = 0.0;
+            while w.awake() && w.time() < 3.0 {
+                w.step();
+                if w.steps % 24 == 1 {
+                    for b in &w.car.frame.bars {
+                        let long = (w.car.frame.joints[b.a as usize].at - w.car.frame.joints[b.b as usize].at).length();
+                        worst = worst.max(long / b.made);
+                    }
+                }
+            }
+            (n, worst)
+        })
+    }).collect();
+    let all: Vec<_> = runs.into_iter().map(|r| r.join().unwrap()).collect();
+    assert!(all.iter().all(|r| r.1 < 2.5), "{all:?}");
+}

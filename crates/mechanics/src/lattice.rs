@@ -9,12 +9,15 @@
 
 use crate::bend::{Bar, BarKind, Frame, Joint};
 use crate::carve::Shape;
-use crate::space::{v3, M3, V3, ZERO};
+use crate::space::{side, v3, M3, V3, ZERO};
 use std::collections::BTreeMap;
 
 /// Bars never swing faster than this (radians per second), so that light
 /// corners stay calm in the fixed time step. Light areas are softer for it.
 const FASTEST: f64 = 1400.0;
+
+/// A box is out of shape when a bar is this many times too long or too short.
+const STRETCHED: f64 = 1.8;
 
 /// One solid part, or the bit of it that lies in one box. Measured in box
 /// lengths: 0 to 1 is inside.
@@ -456,12 +459,6 @@ impl Lattice {
                         let mut bar = was.copied().unwrap_or(Bar {
                             a, b, kind: c.block as u8, made, rest: made, force_per_metre: 0.0, damp: 0.0, snapped: false,
                         });
-                        if c.loose && bar.snapped {
-                            // A torn-out lump keeps the shape it has now.
-                            bar.rest = (p.at - q.at).length().clamp(0.3 * made, 2.0 * made);
-                            bar.made = bar.rest;
-                            bar.snapped = false;
-                        }
                         let both = p.mass * q.mass / (p.mass + q.mass);
                         (bar.a, bar.b) = (a, b);
                         bar.force_per_metre = (kind.stiffness / made).min(both * FASTEST * FASTEST);
@@ -539,13 +536,76 @@ impl Lattice {
         (weight, places)
     }
 
-    /// Boxes with most of their bars snapped are torn out. True if there were any.
-    pub fn tear(&mut self) -> bool {
-        let mut any = false;
-        for c in self.cells.iter_mut().filter(|c| c.alive && !c.loose) {
-            let snapped = c.bars.iter().filter(|b| self.frame.bars[**b as usize].snapped).count();
-            if snapped * 2 > c.bars.len() {
+    /// Boxes with most of their bars snapped, or pulled far out of shape, are
+    /// torn out: they become lumps of their own. Call `join` and then `mend`
+    /// with the list that comes back.
+    pub fn tear(&mut self) -> Vec<u32> {
+        let mut torn = vec![];
+        for (i, c) in self.cells.iter_mut().enumerate().filter(|(_, c)| c.alive) {
+            let mut bad = 0;
+            for b in &c.bars {
+                let b = &self.frame.bars[*b as usize];
+                let long = (self.frame.joints[b.a as usize].at - self.frame.joints[b.b as usize].at).length();
+                bad += (b.snapped as usize) * 2 + (long > b.made * STRETCHED || long < b.made / STRETCHED) as usize * 5;
+            }
+            if bad > c.bars.len() {
                 c.loose = true;
+                torn.push(i as u32);
+            }
+        }
+        torn
+    }
+
+    /// Gives torn-out lumps their box shape back, where they are and with the
+    /// speed they have, so that they fly on as solid bits.
+    pub fn mend(&mut self, torn: &[u32]) {
+        for &i in torn {
+            let c = &self.cells[i as usize];
+            if !c.alive || !c.loose {
+                continue;
+            }
+            let (_, table) = self.stretch(i);
+            let axes = table.flipped().0;
+            let x = if axes[0].length() > 1e-6 { axes[0].unit() } else { V3::axis(0) };
+            let y = axes[1] - x * axes[1].dot(x);
+            let y = if y.length() > 1e-6 { y.unit() } else { side(x) };
+            let z = x.cross(y);
+            let joint = |n: usize| self.frame.joints[c.joints[n] as usize];
+            let all: f64 = (0..8).map(|n| joint(n).mass).sum();
+            let (mut at, mut speed, mut middle) = (ZERO, ZERO, ZERO);
+            let home = |n: usize| by_part(c.size, v3((n & 1) as f64, (n >> 1 & 1) as f64, (n >> 2) as f64));
+            for n in 0..8 {
+                let share = joint(n).mass / all;
+                at += joint(n).at * share;
+                speed += joint(n).speed * share;
+                middle += home(n) * share;
+            }
+            for n in 0..8 {
+                let r = home(n) - middle;
+                let j = &mut self.frame.joints[c.joints[n] as usize];
+                j.at = at + x * r.x + y * r.y + z * r.z;
+                j.speed = speed;
+            }
+            for b in &c.bars {
+                let b = &mut self.frame.bars[*b as usize];
+                (b.rest, b.snapped) = (b.made, false);
+            }
+        }
+    }
+
+    /// Takes away separate pieces lighter than this. True if there were any.
+    pub fn sweep(&mut self, lighter: f64) -> bool {
+        let mut weight = vec![0.0; self.bodies];
+        for (c, b) in self.cells.iter().zip(&self.body).filter(|(c, _)| c.alive) {
+            weight[*b as usize] += c.mass;
+        }
+        let mut any = false;
+        for (c, b) in self.cells.iter_mut().zip(&self.body) {
+            if c.alive && weight[*b as usize] < lighter {
+                self.chips += c.mass;
+                (c.alive, c.mass) = (false, 0.0);
+                c.scraps.clear();
+                c.version += 1;
                 any = true;
             }
         }

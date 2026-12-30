@@ -199,6 +199,8 @@ pub struct World {
 
 /// Pieces lighter than this are crumbs, not worth counting (kg).
 const CRUMB: f64 = 2.0;
+/// Separate bits lighter than this are swept up with the chips (kg).
+const SPECK: f64 = 0.2;
 
 impl World {
     pub fn new(content: Content) -> World {
@@ -312,6 +314,10 @@ impl World {
         self.car.join();
         let ties: Vec<(u32, u32)> = self.ties.iter().filter(|t| !t.torn).map(|t| (t.wheel.cell, t.holder.cell)).collect();
         self.car.name_bodies(&ties);
+        if self.car.sweep(SPECK) {
+            self.car.join();
+            self.car.name_bodies(&ties);
+        }
         if self.car.bodies as u32 > before && self.pieces().len() > self.events.iter().map(|e| e.pieces).max().unwrap_or(1) {
             self.note(EventKind::Divided, vec![]);
         }
@@ -427,8 +433,10 @@ impl World {
             }
         }
         self.drop_glass(&broken);
-        if self.car.tear() {
+        let torn = self.car.tear();
+        if !torn.is_empty() {
             self.rejoin();
+            self.car.mend(&torn);
         }
         self.touches = bump::find(&self.car);
         let calm = self.car.pieces().iter().all(|p| p.0 < CRUMB || p.2.length() < 0.06)
