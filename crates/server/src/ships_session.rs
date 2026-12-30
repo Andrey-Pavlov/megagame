@@ -224,6 +224,7 @@ mod tests {
     #[test]
     fn messages_match_the_list() {
         let list = include_str!("../../../protocol/messages.txt").split("# ---- Space ships").nth(1).unwrap();
+        let list = list.split("\n# ----").next().unwrap();
         let sizes: Vec<Vec<&str>> = list.lines().filter_map(|l| l.strip_prefix("down ")).map(|l| l.split(' ').collect()).collect();
         let (mut s, mut out) = (session(), String::new());
         for line in ["nonsense", "ships NaN 1 1 1 1 1", "ships 80 10 1.57 -0.4 1 1", "tick 0"] {

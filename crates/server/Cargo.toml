@@ -8,4 +8,5 @@ sim = { path = "../sim" }
 crash = { path = "../crash" }
 ships = { path = "../ships" }
 street = { path = "../street" }
+sword = { path = "../sword" }
 mechanics = { path = "../mechanics" }

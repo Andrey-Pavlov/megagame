@@ -111,9 +111,15 @@ plate = 0.0008 -0.88,1.42,-0.60 0.27,1.42,-0.60 0.27,1.42,0.60 -0.88,1.42,0.60
 [roof lining]
 material = light plastic
 plate = 0.003 -0.85,1.39,-0.58 0.22,1.39,-0.58 0.22,1.39,0.58 -0.85,1.39,0.58
-[windscreen]
-material = window glass
-plate = 0.006 0.88,0.945,-0.73 0.88,0.945,0.73 0.275,1.41,0.59 0.275,1.41,-0.59
+[windscreen outside]
+material = layered glass
+plate = 0.0024 0.88098,0.94627,-0.73 0.88098,0.94627,0.73 0.27598,1.41127,0.59 0.27598,1.41127,-0.59
+[windscreen foil]
+material = clear foil
+plate = 0.0008 0.88000,0.94500,-0.73 0.88000,0.94500,0.73 0.27500,1.41000,0.59 0.27500,1.41000,-0.59
+[windscreen inside]
+material = layered glass
+plate = 0.0024 0.87902,0.94373,-0.73 0.87902,0.94373,0.73 0.27402,1.40873,0.59 0.27402,1.40873,-0.59
 [rear window]
 material = hardened glass
 plate = 0.004 -1.43,0.945,-0.72 -1.43,0.945,0.72 -0.89,1.41,0.59 -0.89,1.41,-0.59
@@ -173,6 +179,9 @@ hollow = 0.004
 material = plastic
 box = 0.44,0.70,-0.55 0.465,1.04,-0.21
 ring = 0.145
+[steering spokes]
+material = plastic
+box = 0.446,0.72,-0.40 0.462,1.02,-0.36
 [steering column]
 material = dark steel
 box = 0.45,0.85,-0.40 0.62,0.89,-0.36
@@ -192,6 +201,14 @@ mirror = yes
 material = dark steel
 box = -0.40,0.31,0.18 0.08,0.325,0.60
 mirror = yes
+[seat rail]
+material = dark steel
+box = -0.38,0.2606,0.20 0.06,0.309,0.23
+mirror = yes
+[seat rail b]
+material = dark steel
+box = -0.38,0.2606,0.55 0.06,0.309,0.58
+mirror = yes
 [rear seat]
 material = seat foam
 box = -1.02,0.36,-0.66 -0.62,0.50,0.66
@@ -202,6 +219,44 @@ box = -1.12,0.46,-0.66 -1.00,1.00,0.66
 material = aluminium
 box = 0.62,0.29,-0.13 1.12,0.52,0.13
 hollow = 0.008
+
+# What carries it all: without these the parts would have nothing to rest on.
+[front rail]
+material = dark steel
+box = 0.90,0.40,0.40 2.05,0.48,0.46
+hollow = 0.002
+mirror = yes
+[front arm]
+material = dark steel
+box = 1.255,0.29,0.41 1.305,0.40,0.69
+hollow = 0.003
+mirror = yes
+[rear arm]
+material = dark steel
+box = -1.305,0.273,0.40 -1.255,0.33,0.69
+hollow = 0.003
+mirror = yes
+[engine mount]
+material = dark steel
+box = 1.34,0.41,0.221 1.42,0.46,0.399
+hollow = 0.004
+mirror = yes
+[hub]
+material = cast iron
+drum = 1.28,0.31,0.75 0.06 0.08 0.012
+mirror = yes
+[rear hub]
+material = cast iron
+drum = -1.28,0.31,0.75 0.06 0.08 0.012
+mirror = yes
+
+[radiator frame]
+material = dark steel
+box = 1.925,0.33,-0.46 1.975,0.358,0.46
+[battery tray]
+material = dark steel
+box = 1.67,0.485,-0.67 1.89,0.558,-0.41
+hollow = 0.0015
 
 [engine block]
 material = cast iron

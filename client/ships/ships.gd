@@ -69,8 +69,6 @@ var _frame_times: Array[float] = []
 
 func _ready() -> void:
 	OS.low_processor_usage_mode = false
-	_build_space()
-	_build_controls()
 	for option in _options:
 		if option.begins_with("--view="):
 			_view = option.trim_prefix("--view=")
@@ -78,6 +76,11 @@ func _ready() -> void:
 			_pace = int(option.trim_prefix("--pace="))
 		if option.begins_with("--aim="):
 			_aim = option.trim_prefix("--aim=")
+		if option == "--fine":
+			_fine = 2
+	_build_space()
+	_build_controls()
+	for option in _options:
 		if option.begins_with("--cut="):
 			_buttons[option.trim_prefix("--cut=")].button_pressed = true
 	_choose_view(_view)
@@ -301,7 +304,8 @@ func _process(delta: float) -> void:
 			var torn := 0
 			for s in _ships:
 				torn += s.torn_count()
-			_finish_test("%d frames, %d plates torn off, %d lines of news" % [_frame_times.size(), torn, _news.size()], 0 if torn > 0 else 1)
+			_finish_test("%d frames, longest %d ms, %.1f times slower, %d plates torn off, %d lines of news" % [_frame_times.size(),
+				roundi(_frame_times.slice(5).max() * 1000), 1.0 / _clock.pace, torn, _news.size()], 0 if torn > 0 else 1)
 
 
 ## Light from the strongest fires falls on the metal around them.
@@ -329,7 +333,7 @@ func _write() -> void:
 	else:
 		var slower: float = 1.0 / maxf(_clock.pace, 1e-3)
 		t = "%.2f s     %s" % [_shown_time, "real time" if slower < 1.1 else "%.1f× slow motion%s" % [slower, ", set by this PC" if _clock.limited else ""]]
-	_tempo.text = "%s\n%d pictures per second" % [t, Engine.get_frames_per_second()]
+	_tempo.text = t if _step else "%s\n%d pictures per second" % [t, Engine.get_frames_per_second()]
 	_story.text = "\n".join(_news.slice(-9))
 	for i in mini(_ships.size(), _maps.size()):
 		var s: Dictionary = _ships[i].state

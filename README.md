@@ -20,3 +20,6 @@ Check without a player: add `-- --selftest`. Film: `-- --film`. Pictures: `-- --
 
 Space ships: open `client/ships/ships.tscn` in Godot, or add `-- --ships`. Text window: `cargo run --release --bin ships`, or `ships 80 90 6` (m/s, degrees, seconds), `ships can 0.14` (grams).
 Speed test: `ships speed`. Windows zip: `./package_ships.sh`. Recording: `--ships --step --aim=Fuel --view=Both --cut=top`. Self-test: `--ships --selftest`.
+
+Sword that slices a car, in a text window: `cargo run --release --bin slice`, or `slice 100 90 0.3 0 0` (km/h, car angle, car position, blade tilt, blade height with 0 = upright). It ends with the speed test.
+In Godot without the menu: `-- --slice`. Recording: `--step --view=Blade --pace=10 --speed=100 --angle=90 --lying`. Self-test: `--selftest --step`.

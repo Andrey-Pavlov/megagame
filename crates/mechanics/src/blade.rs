@@ -1,0 +1,323 @@
+//! A rigid blade with two sharp edges that cuts through anything built with
+//! `lattice`. How far it gets follows from the material in its way: every part
+//! resists with its own toughness over the area that is cut, and the flat of
+//! the blade pushes sideways. Swords, axes, propellers, wires, plasma cutters.
+
+use crate::lattice::{shares, Lattice, Slit, Spot};
+use crate::space::{V3, ZERO};
+
+#[derive(Clone, Copy, Debug)]
+pub struct Blade {
+    /// Both ends of its middle line.
+    pub low: V3,
+    pub high: V3,
+    /// Which way the front edge faces, at right angles to the middle line.
+    pub front: V3,
+    pub width: f64,
+    pub thick: f64,
+    /// Share of a material's toughness that the edge still has to overcome.
+    pub blunt: f64,
+    /// Push of crumpling material against the flat, pascal.
+    pub crush: f64,
+    pub grip: f64,
+}
+
+/// What the blade did in one step.
+#[derive(Clone, Debug, Default)]
+pub struct Work {
+    /// Boxes cut through.
+    pub cut: usize,
+    /// Boxes being cut right now.
+    pub cutting: usize,
+    /// Joule taken by cutting.
+    pub energy: f64,
+    /// Where most of it happened.
+    pub at: V3,
+    /// Parts the edge has reached.
+    pub parts: Vec<u32>,
+}
+
+const DEPTHS: usize = 32;
+
+/// A soft but firm contact: works towards parting at a calm speed, never
+/// throws things away. Newton to push with along the direction of the contact.
+/// `parting` is the speed at which it opens, `lightness` 1 / kg.
+pub fn contact(deep: f64, parting: f64, lightness: f64, dt: f64) -> f64 {
+    let wanted = (deep * 30.0).min(1.0);
+    (0.2 * (wanted - parting) / (lightness * dt)).max(0.0)
+}
+
+impl Blade {
+    fn side(&self) -> V3 {
+        (self.high - self.low).unit().cross(self.front)
+    }
+
+    /// Boxes close enough to look at in the next step of `dt`.
+    pub fn near(&self, l: &Lattice, dt: f64) -> Vec<u32> {
+        let up = (self.high - self.low).unit();
+        let long = (self.high - self.low).length();
+        (0..l.cells.len() as u32).filter(|i| {
+            // A quick look first: most boxes are nowhere near.
+            let c = &l.cells[*i as usize];
+            let j = &l.frame.joints[c.joints[0] as usize];
+            let r = j.at - self.low;
+            let along = r.dot(up).clamp(0.0, long);
+            let far = 3.0 * c.size.length() + 0.5 + self.width + j.speed.length() * dt;
+            c.alive && (r - up * along).dot(r - up * along) < far * far
+        }).filter(|i| {
+            let (a, b) = l.bounds(*i);
+            let (a, b) = (a.min(l.stretch(*i).0), b.max(l.stretch(*i).0));
+            let middle = (a + b) * 0.5;
+            let j = l.cells[*i as usize].joints[0];
+            let reach = (b - a).length() / 2.0 + 0.3 + self.width + l.frame.joints[j as usize].speed.length() * dt;
+            let along = (middle - self.low).dot(up);
+            let off = middle - self.low - up * along;
+            off.dot(off) < reach * reach && along > -reach && along < long + reach
+        }).collect()
+    }
+
+    /// Does the straight line from p to q run through the blade?
+    pub fn between(&self, p: V3, q: V3) -> bool {
+        let up = (self.high - self.low).unit();
+        let side = self.side();
+        let (a, b) = (side.dot(p - self.low), side.dot(q - self.low));
+        if a * b > 0.0 || a == b {
+            return false;
+        }
+        let m = p + (q - p) * (a / (a - b)) - self.low;
+        m.dot(self.front).abs() < self.width / 2.0 && m.dot(up) > 0.0 && m.dot(up) < (self.high - self.low).length()
+    }
+
+    /// Pushes and cuts for one small step. Boxes that are cut through are
+    /// divided; the caller then has to `join` and to look for `near` ones again.
+    pub fn work(&self, l: &mut Lattice, near: &[u32], toughness: &[f64], dt: f64, done: &mut Work) -> Vec<(u32, u32)> {
+        let mut divided = vec![];
+        let side = self.side();
+        let mut most = 0.0;
+        for &cell in near {
+            if !l.cells[cell as usize].alive {
+                continue;
+            }
+            let local = l.local(cell);
+            for (by, way) in [(0u8, self.front), (1, -self.front)] {
+                let shift = way * (self.width / 2.0);
+                let (a, b) = (local(self.low + shift), local(self.high + shift));
+                let c = &l.cells[cell as usize];
+                if c.slit.as_ref().is_some_and(|s| s.by != by) {
+                    continue;
+                }
+                let Some((from, to)) = c.crossing(a, b) else {
+                    let Some(s) = &c.slit else { continue };
+                    // The edge has left this box. Out at the far side, or drawn back?
+                    let here = Spot { cell, share: shares(s.now) };
+                    let deep = (s.now - s.from).length();
+                    if deep > 0.02 && (l.speed(&here).dot(way) < 0.0 || deep > 0.8) {
+                        let (n, limit) = c.slit_plane().unwrap_or((V3::axis(2), 9.0));
+                        divided.push((cell, l.divide(cell, n, limit, self.thick)));
+                        done.cut += 1;
+                    }
+                    break;
+                };
+                let middle = a + (b - a) * ((from + to) / 2.0);
+                let spot = Spot { cell, share: shares(middle) };
+                let speed = l.speed(&spot);
+                let (ahead, across) = (-speed.dot(way), speed.dot(side));
+                let light = l.lightness(&spot);
+                let long = (to - from) * (self.high - self.low).length();
+                // The flat holds back anything that slides sideways.
+                let hold = (self.crush * long * self.width).min(0.2 * across.abs() / (light * dt));
+                let mut push = side * -hold.copysign(across);
+                if c.slit.is_none() {
+                    // Skimming along an earlier cut is not a new one.
+                    let skims = c.sides.iter().any(|(n, limit)| (limit - n.dot(middle)) * c.metres(*n) < 0.03);
+                    if ahead > 0.0 && ahead > 0.3 * across.abs() && !skims {
+                        self.enter(l, cell, by, middle, (b - a).unit(), &spot, toughness, done);
+                    }
+                }
+                if let Some(s) = &mut l.cells[cell as usize].slit {
+                    s.now = middle;
+                    let size = l.cells[cell as usize].size;
+                    let s = l.cells[cell as usize].slit.as_ref().unwrap();
+                    let d = s.now - s.from;
+                    let deep = V3 { x: d.x * size.x, y: d.y * size.y, z: d.z * size.z }.length();
+                    if ahead > 0.0 {
+                        let need = s.force.get((deep / s.part) as usize).copied().unwrap_or(0.0);
+                        let force = need.min(0.5 * ahead / (light * dt));
+                        push += way * force;
+                        done.energy += force * ahead * dt;
+                        done.cutting += 1;
+                        if force > most {
+                            most = force;
+                            done.at = l.place(&spot);
+                        }
+                    }
+                }
+                l.push(&spot, push);
+                break;
+            }
+            self.part(l, cell, side, dt);
+        }
+        divided
+    }
+
+    /// The first touch: which materials lie in the way, and how deep.
+    fn enter(&self, l: &mut Lattice, cell: u32, by: u8, from: V3, edge: V3, spot: &Spot, toughness: &[f64], done: &mut Work) {
+        let speed = l.speed(spot);
+        let back = l.stretch(cell).1.undo();
+        let way = -back.of(speed);
+        let c = &mut l.cells[cell as usize];
+        let n = edge.cross(way).unit();
+        if n == ZERO {
+            return;
+        }
+        let limit = n.dot(from);
+        let metres = |p: V3| V3 { x: p.x * c.size.x, y: p.y * c.size.y, z: p.z * c.size.z };
+        let up = metres(edge).unit();
+        let ahead = metres(way);
+        let ahead = (ahead - up * ahead.dot(up)).unit();
+        let part = c.size.length() * 1.2 / DEPTHS as f64;
+        let mut force = vec![0.0; DEPTHS];
+        for s in &c.scraps {
+            let (Some(below), Some(_)) = s.shape.split(n, limit, true) else { continue };
+            let Some(cap) = below.faces.last() else { continue };
+            // The cut face as (depth, height), and its area up to each depth.
+            let flat: Vec<(f64, f64)> = cap.corners.iter().map(|p| {
+                let r = metres(*p - from);
+                (r.dot(ahead), r.dot(up))
+            }).collect();
+            let mut before = area_up_to(&flat, 0.0);
+            if area_up_to(&flat, 1e3) - before > 1e-9 && !done.parts.contains(&s.part) {
+                done.parts.push(s.part);
+            }
+            for (i, f) in force.iter_mut().enumerate() {
+                let now = area_up_to(&flat, (i + 1) as f64 * part);
+                *f += (now - before) / part * self.thick * toughness[s.stuff as usize] * self.blunt;
+                before = now;
+            }
+        }
+        c.slit = Some(Slit { from, now: from, edge, by, force, part });
+    }
+
+    /// Keeps the cut faces on both sides of the flat.
+    fn part(&self, l: &mut Lattice, cell: u32, side: V3, dt: f64) {
+        if l.cells[cell as usize].sides.is_empty() {
+            return;
+        }
+        let (middle, table) = l.stretch(cell);
+        let back = table.undo();
+        let local = |p: V3| back.of(p - middle) + V3 { x: 0.5, y: 0.5, z: 0.5 };
+        let (a, b) = (local(self.low), local(self.high));
+        for i in 0..l.cells[cell as usize].sides.len() {
+            let c = &l.cells[cell as usize];
+            let (n, limit) = c.sides[i];
+            // The way out of this half, in the world.
+            let out = back.flipped().of(n);
+            let steep = out.length();
+            let out = out * (1.0 / steep);
+            if out.dot(side).abs() < 0.5 {
+                continue;
+            }
+            let (mut from, mut to) = (0.0f64, 1.0f64);
+            for axis in 0..3 {
+                let (p, q) = (a.array()[axis], b.array()[axis]);
+                // Nothing outside its own parts can touch the blade.
+                if n.array()[axis].abs() > 0.9 {
+                    continue;
+                }
+                let (u, v) = (c.low.array()[axis], c.high.array()[axis]);
+                for (dp, dq) in [(u - p, u - q), (p - v, q - v)] {
+                    if dp > 0.0 && dq > 0.0 {
+                        from = 2.0;
+                    } else if dp > 0.0 {
+                        from = from.max(dp / (dp - dq));
+                    } else if dq > 0.0 {
+                        to = to.min(dp / (dp - dq));
+                    }
+                }
+            }
+            if from >= to {
+                continue;
+            }
+            let p = a + (b - a) * ((from + to) / 2.0);
+            // The cut face already leaves room for half the blade.
+            let deep = (limit - n.dot(p)) / steep + self.thick / 2.0;
+            if deep <= 0.0 || deep > 0.12 {
+                continue;
+            }
+            let spot = Spot { cell, share: shares(p) };
+            let speed = l.speed(&spot);
+            let push = contact(deep, -speed.dot(out), l.lightness(&spot), dt);
+            let slide = speed - out * speed.dot(out);
+            let rub = (self.grip * push).min(0.2 * slide.length() / (l.lightness(&spot) * dt));
+            l.push(&spot, out * -push - slide.unit() * rub);
+        }
+    }
+}
+
+/// Area of a flat convex shape on the near side of a line at depth `d`.
+fn area_up_to(p: &[(f64, f64)], d: f64) -> f64 {
+    let mut kept: Vec<(f64, f64)> = vec![];
+    for i in 0..p.len() {
+        let (a, b) = (p[i], p[(i + 1) % p.len()]);
+        if a.0 <= d {
+            kept.push(a);
+        }
+        if (a.0 < d) != (b.0 < d) && a.0 != b.0 {
+            kept.push((d, a.1 + (b.1 - a.1) * (d - a.0) / (b.0 - a.0)));
+        }
+    }
+    let n = kept.len();
+    (0..n).map(|i| {
+        let (a, b) = (kept[i], kept[(i + 1) % n]);
+        a.0 * b.1 - b.0 * a.1
+    }).sum::<f64>().abs() / 2.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{bend::BarKind, carve::Shape, lattice::Scrap, space::v3};
+
+    fn throw(speed: f64, toughness: f64) -> (Lattice, Work) {
+        let mut l = Lattice { density: vec![500.0], ..Lattice::default() };
+        let kind = BarKind { stiffness: 2e6, damping: 0.3, springs_back: 0.05, snaps: 0.5, hardens: 1.0 };
+        l.fill(0, v3(-2.0, 1.0, -0.3), v3(0.35, 0.3, 0.2), [4, 2, 3], &[Scrap { shape: Shape::cuboid(v3(-2.0, 1.0, -0.3), v3(-0.6, 1.6, 0.3)), stuff: 0, part: 0 }], (1.0, 0.0), kind);
+        l.join();
+        l.frame.joints.iter_mut().for_each(|j| j.speed = v3(speed, 0.0, 0.0));
+        let blade = Blade { low: ZERO, high: v3(0.0, 3.0, 0.0), front: v3(-1.0, 0.0, 0.0), width: 0.12, thick: 0.01, blunt: 0.1, crush: 4e5, grip: 0.15 };
+        let mut w = Work::default();
+        let dt = 1.0 / 4000.0;
+        for _ in 0..1600 {
+            l.frame.pull();
+            let near = blade.near(&l, dt);
+            if !blade.work(&mut l, &near, &[toughness], dt, &mut w).is_empty() {
+                l.join();
+            }
+            l.frame.go(0.0, dt);
+        }
+        (l, w)
+    }
+
+    /// A fast block is cut in two and flies on. The speed it loses is the
+    /// energy the cut took.
+    #[test]
+    fn a_fast_block_is_sliced() {
+        let (l, w) = throw(20.0, 5e7);
+        assert_eq!((l.bodies, w.cut), (2, 8));
+        // Area 1.4 x 0.6 m, 1 cm wide, a tenth of the toughness.
+        let expected = 1.4 * 0.6 * 0.01 * 5e6;
+        assert!((w.energy / expected - 1.0).abs() < 0.1, "{} {expected}", w.energy);
+        let left = l.frame.energy();
+        let started = 0.5 * 252.0 * 400.0;
+        assert!(started - left > 0.85 * w.energy && started - left < 1.6 * w.energy, "{started} {left} {}", w.energy);
+    }
+
+    /// Too slow or too tough: the block gets stuck on the blade in one piece.
+    #[test]
+    fn a_tough_block_gets_stuck() {
+        let (l, _) = throw(8.0, 3e8);
+        assert_eq!(l.bodies, 1);
+        assert!(l.pieces()[0].2.length() < 0.5, "{:?} {:?}", l.pieces(), l.bent());
+        assert!(l.cells.iter().any(|c| c.slit.is_some()));
+    }
+}

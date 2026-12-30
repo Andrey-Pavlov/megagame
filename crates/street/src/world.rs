@@ -2,21 +2,26 @@
 //! heat. Everything a bullet does follows from its shape, its speed and the
 //! materials in its way.
 
-use crate::scene::{BulletId, Scene, SolidId, StuffId, TankId};
+use crate::fall::Blow;
+use crate::scene::{BulletId, RoundId, Scene, SolidId, StuffId, TankId};
 use mechanics::{
-    chance::Chance, datafile::read, fingerprint::Fingerprint, flight,
-    math::{sin_cos, PI}, pierce, recoil::{Hold, Recoil},
+    chance::Chance, datafile::{read, Entry}, fingerprint::Fingerprint, flight::{self, Flyer}, loose::Loose,
+    math::{sin_cos, PI}, pierce, recoil::{Hold, Recoil}, solid::Body,
     space::{v3, V3, ZERO}, tumble::Tumbler, walker::{Legs, Walker},
 };
-use sim::content::{Ammo, Content};
+use sim::content::Content;
+use std::time::Instant;
 
-/// Time runs in whole microseconds. A flying bullet moves every 10, a bullet in
-/// or near something solid every 1, people and rifles every 1000.
+/// Time runs in whole microseconds. A flying bullet moves every 10, a fast bullet
+/// in or near something solid every 1, people and rifles every 1000.
 pub const FLY: u64 = 10;
 pub const TICK: u64 = 1000;
 const LIQUID_TICK: u64 = 20_000;
-const FINE: f64 = 1e-6;
 const FEET_TICK: u64 = 5_000;
+/// Loose things move this often.
+const FALL_TICK: u64 = 4_000;
+/// The list of loose things near a bullet is made afresh this often.
+const LOOK_AROUND: u64 = 100;
 
 const LEGS: Legs = Legs { grip: 18.0, jump: 3.0 };
 const BODY_RADIUS: f64 = 0.28;
@@ -29,10 +34,18 @@ const LONGEST_FLIGHT: u64 = 3_000_000;
 const LEFT_BEHIND: f64 = 0.002;
 /// A tunnel is cut again after this much further way.
 const CUT_EVERY: f64 = 0.04;
-/// A brittle block that lost this share of itself falls out of the wall.
-const FALLS_OUT: f64 = 0.55;
-/// Half-sizes of a crater compared to its depth: brittle cones open wide.
+/// Half-sizes of a crater compared to its depth. Where a bullet comes out it
+/// pushes a cone loose; where it goes in, shallow flakes come off.
 const CONE: f64 = 1.25;
+const FLAKE: f64 = 2.2;
+/// Share of the closing speed that is left when a surface throws a bullet back.
+const SPRING_BACK: f64 = 0.35;
+/// Sheets thinner than this dent and tear open like petals.
+const SHEET: f64 = 0.0032;
+/// A solid with more pieces than this only gets plain holes.
+const MANY_PIECES: usize = 420;
+/// Tissue, for a bullet that comes back.
+const FLESH: (f64, f64) = (1040.0, 400e3);
 /// Bits of brick smaller than this fall to dust (a cube of 2 mm).
 const CRUMBS: f64 = 8e-9;
 const OLD_BULLETS: usize = 60;
@@ -57,20 +70,44 @@ pub enum Command {
     Automatic(bool),
     /// Metres from the car.
     Teleport(f64),
+    /// Another gun, and which of its rounds.
+    Gun(usize),
+    Load(usize),
+}
+
+/// A kind of bullet. Soft ones flatten: then the later bodies count.
+pub struct Round {
+    pub name: String,
+    pub bodies: Vec<Body>,
+    air_drag: Vec<(f64, f64)>,
+    /// Pressure at the tip that starts to flatten it, and joules per stage.
+    opens: f64,
+    opening: f64,
+    pub muzzle_speed: f64,
+    /// Upward angle of the barrel above the line of sight.
+    pub rise: f64,
+}
+
+impl Round {
+    fn flyer(&self) -> Flyer<'_> {
+        Flyer { drag: &self.air_drag, radius: self.bodies[0].radius, mass: self.bodies[0].mass }
+    }
 }
 
 pub struct Rifle {
-    pub ammo: usize,
-    pub muzzle_speed: f64,
+    pub name: String,
+    pub rounds: Vec<RoundId>,
+    /// Which of the rounds is loaded.
+    pub loaded: usize,
     pub hold: Hold,
+    /// From the shoulder to the muzzle.
+    pub reach: f64,
     cycle: u64,
     gas_push: f64,
     bolt_push: f64,
     bolt_back: u64,
     scatter: f64,
     speed_scatter: f64,
-    /// Upward angle of the barrel above the line of sight.
-    pub rise: f64,
 }
 
 pub struct Player {
@@ -123,10 +160,26 @@ struct Contact {
     seen: bool,
     /// Way travelled since it last touched this solid.
     away: f64,
+    /// Newton seconds given to it so far.
+    push: V3,
+    /// Speed straight at the surface when it arrived, and depth of material there.
+    closing: f64,
+    thick: f64,
 }
 
 pub struct Bullet {
+    pub round: RoundId,
     pub t: Tumbler,
+    /// How far it has flattened: which body of its round counts now.
+    pub stage: usize,
+    dented: f64,
+    /// Loose bodies it could meet soon.
+    around: Vec<usize>,
+    /// Where it went into the ground.
+    under: Option<V3>,
+    struck: bool,
+    /// Speed straight down when it hit the ground.
+    dug: f64,
     pub fate: Fate,
     pub born: u64,
     /// It has touched something, so spin no longer holds it straight.
@@ -159,6 +212,10 @@ pub enum Happening {
     /// A whole block or pane came down.
     Broke,
     Ground,
+    /// A bullet came back and hit the player. Size: joules.
+    Struck,
+    /// Something heavy landed. Size: kilograms.
+    Landed,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -178,6 +235,8 @@ pub struct Leak {
     pub way: V3,
     /// How far it can spray before something is in the way.
     pub free: f64,
+    /// The solid with the hole, which may have come loose.
+    pub solid: SolidId,
 }
 
 pub struct Puddle {
@@ -203,8 +262,15 @@ pub struct Engine {
 
 pub struct World {
     pub scene: Scene,
-    pub rifle: Rifle,
-    pub ammo: Vec<Ammo>,
+    pub guns: Vec<Rifle>,
+    pub gun: usize,
+    pub rounds: Vec<Round>,
+    /// Everything that has come loose.
+    pub loose: Loose,
+    pub(crate) blows: Vec<Blow>,
+    pub(crate) liquids: Vec<SolidId>,
+    /// Solids that joined a loose body since the screen last looked.
+    pub moved_to: Vec<(usize, SolidId)>,
     pub player: Player,
     pub bullets: Vec<Bullet>,
     live: Vec<usize>,
@@ -219,50 +285,92 @@ pub struct World {
     pub time: u64,
     air: f64,
     soil: StuffId,
+    /// Seconds of work: bullets, damage, falling, rest. Only for looking.
+    pub spent: [f64; 4],
 }
 
-fn read_rifle(holds: &str, content: &Content) -> Result<Rifle, String> {
-    let id = content.weapon_id("ak-103")?;
-    let w = &content.weapons[id.0];
-    let all = read(holds)?;
-    let e = all.iter().find(|e| e.name == "ak-103").ok_or("holds has no [ak-103]")?;
-    let ammo = &content.ammo[w.ammo.0];
-    let air = content.materials[content.material_id("air")?.0].density;
-    let bolt = e.number("bolt_mass")? * e.number("bolt_speed")?;
-    let gas = e.number("gas_mass")? * e.number("gas_speed")? * (1.0 - e.number("brake")?.min(1.0));
-    Ok(Rifle {
-        ammo: w.ammo.0,
-        muzzle_speed: w.muzzle_speed,
-        hold: Hold {
-            mass: e.above_zero("mass")? + e.number("arms_mass")?,
-            inertia: e.above_zero("turning_weight")?,
-            above: e.number("above")?,
-            beside: e.number("beside")?,
-            arms: 11.0,
-            body: 3.5,
-            body_inertia: 6.0,
-        },
-        cycle: (60e6 / e.above_zero("rounds_per_minute")? / TICK as f64).round() as u64 * TICK,
-        gas_push: gas,
-        bolt_push: bolt,
-        bolt_back: (e.number("bolt_back")? * 1e6 / TICK as f64).round() as u64 * TICK,
-        scatter: e.number("scatter")?,
-        speed_scatter: e.number("speed_scatter")?,
-        rise: flight::aim(&ammo.flyer(), air, w.muzzle_speed, e.above_zero("sights")?, 1e-4),
+fn read_round(e: &Entry, name: &str, muzzle_speed: f64) -> Result<Round, String> {
+    let (outline, mass) = (e.curve("outline")?, e.above_zero("mass")?);
+    let soft = e.text("opens_to").is_ok();
+    let open = if soft { e.curve("opens_to")? } else { outline.clone() };
+    if open.len() != outline.len() {
+        return Err(format!("[{name}] 'opens_to' needs as many points as 'outline'"));
+    }
+    let stages = if soft { 5 } else { 1 };
+    let between = |k: usize| {
+        let t = k as f64 / (stages - 1).max(1) as f64;
+        outline.iter().zip(&open).map(|(a, b)| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)).collect::<Vec<_>>()
+    };
+    Ok(Round {
+        name: name.to_string(),
+        bodies: (0..stages).map(|k| Body::new(&between(k), mass)).collect(),
+        air_drag: e.curve("air_drag")?,
+        opens: if soft { e.above_zero("opens_at")? } else { f64::INFINITY },
+        opening: if soft { e.above_zero("opening")? / (stages - 1) as f64 } else { 1.0 },
+        muzzle_speed,
+        rise: 0.0,
     })
+}
+
+fn read_guns(holds: &str, ammo: &str, air: f64) -> Result<(Vec<Rifle>, Vec<Round>), String> {
+    let (mut guns, mut rounds) = (vec![], vec![]);
+    let kinds = read(ammo)?;
+    for e in read(holds)? {
+        let bolt = e.number("bolt_mass")? * e.number("bolt_speed")?;
+        let gas = e.number("gas_mass")? * e.number("gas_speed")? * (1.0 - e.number("brake")?.min(1.0));
+        let mut loads = vec![];
+        for l in e.text("rounds")?.split(',') {
+            let (name, speed) = l.rsplit_once(':').ok_or(format!("[{}] rounds need name:speed", e.name))?;
+            let kind = kinds.iter().find(|k| k.name == name.trim()).ok_or(format!("unknown round '{name}'"))?;
+            let speed: f64 = speed.trim().parse().map_err(|_| format!("[{}] bad speed", e.name))?;
+            let mut r = read_round(kind, name.trim(), speed)?;
+            r.rise = flight::aim(&r.flyer(), air, speed, e.above_zero("sights")?, 1e-4);
+            loads.push(RoundId(rounds.len()));
+            rounds.push(r);
+        }
+        guns.push(Rifle {
+            name: e.name.clone(),
+            rounds: loads,
+            loaded: 0,
+            reach: e.above_zero("reach")?,
+            hold: Hold {
+                mass: e.above_zero("mass")? + e.number("arms_mass")?,
+                inertia: e.above_zero("turning_weight")?,
+                above: e.number("above")?,
+                beside: e.number("beside")?,
+                arms: 11.0,
+                body: 3.5,
+                body_inertia: 6.0,
+            },
+            cycle: (60e6 / e.above_zero("rounds_per_minute")? / TICK as f64).round() as u64 * TICK,
+            gas_push: gas,
+            bolt_push: bolt,
+            bolt_back: (e.number("bolt_back")? * 1e6 / TICK as f64).round() as u64 * TICK,
+            scatter: e.number("scatter")?,
+            speed_scatter: e.number("speed_scatter")?,
+        });
+    }
+    Ok((guns, rounds))
 }
 
 impl World {
     pub fn new(materials: &str, ammo: &str, weapons: &str, holds: &str, car: &str, house: &str) -> Result<World, String> {
         let content = Content::load(materials, ammo, weapons)?;
-        let rifle = read_rifle(holds, &content)?;
+        let air = content.materials[content.material_id("air")?.0].density;
+        let (guns, rounds) = read_guns(holds, ammo, air)?;
         let scene = crate::build::street(materials, car, house)?;
         let mut w = World {
-            air: content.materials[content.material_id("air")?.0].density,
+            air,
             soil: scene.stuff_id("soil")?,
+            guns,
+            gun: 0,
+            rounds,
+            loose: Loose::default(),
+            blows: vec![],
+            spent: [0.0; 4],
+            liquids: (0..scene.solids.len()).map(SolidId).filter(|s| scene.solids[s.0].liquid_of.is_some()).collect(),
+            moved_to: vec![],
             scene,
-            rifle,
-            ammo: content.ammo,
             player: Player {
                 body: Walker { grounded: true, ..Default::default() },
                 yaw: 0.0, pitch: 0.0, ahead: 0.0, side: 0.0,
@@ -280,6 +388,7 @@ impl World {
             changed: vec![],
             time: 0,
         };
+        w.place_items();
         w.command(Command::Teleport(12.0));
         Ok(w)
     }
@@ -303,6 +412,15 @@ impl World {
                 p.trigger = on;
             }
             Command::Automatic(on) => p.automatic = on,
+            Command::Gun(n) if n < self.guns.len() => {
+                self.gun = n;
+                p.ready_at = p.ready_at.max(self.time + 300 * TICK);
+            }
+            Command::Load(n) if n < self.guns[self.gun].rounds.len() => {
+                self.guns[self.gun].loaded = n;
+                p.ready_at = p.ready_at.max(self.time + 300 * TICK);
+            }
+            Command::Gun(_) | Command::Load(_) => {}
             Command::Teleport(d) => {
                 p.body = Walker { feet: v3(0.0, 0.0, ok(d).clamp(3.0, 400.0)), speed: ZERO, grounded: true };
                 (p.yaw, p.pitch) = (0.0, 0.0);
@@ -325,19 +443,42 @@ impl World {
         })
     }
 
+    pub fn rifle(&self) -> &Rifle {
+        &self.guns[self.gun]
+    }
+
+    pub fn round(&self) -> &Round {
+        let g = self.rifle();
+        &self.rounds[g.rounds[g.loaded].0]
+    }
+
     pub fn next_step(&self) -> u64 {
         if self.live.is_empty() { TICK - self.time % TICK } else { FLY }
     }
 
     pub fn step(&mut self) {
         self.time += self.next_step();
-        let mut near = vec![];
-        for n in 0..self.live.len() {
-            self.move_bullet(BulletId(self.live[n]), &mut near);
+        if !self.live.is_empty() {
+            let begun = Instant::now();
+            let mut near = vec![];
+            for n in 0..self.live.len() {
+                self.move_bullet(BulletId(self.live[n]), &mut near);
+            }
+            self.live.retain(|&i| self.bullets[i].fate == Fate::Flying);
+            self.spent[0] += begun.elapsed().as_secs_f64();
         }
-        self.live.retain(|&i| self.bullets[i].fate == Fate::Flying);
         if self.time % TICK == 0 {
+            let begun = Instant::now();
+            self.settle_damage();
+            let settled = Instant::now();
             self.move_player();
+            let walked = Instant::now();
+            if self.time % FALL_TICK == 0 {
+                self.move_loose(FALL_TICK as f64 * 1e-6);
+            }
+            self.spent[1] += (settled - begun).as_secs_f64();
+            self.spent[2] += walked.elapsed().as_secs_f64();
+            self.spent[3] += (walked - settled).as_secs_f64();
             if self.time % LIQUID_TICK == 0 {
                 self.move_liquids(LIQUID_TICK as f64 * 1e-6);
             }
@@ -364,7 +505,7 @@ impl World {
         let steady = way(p.yaw, p.pitch);
         // What the player looks at, but nothing behind or beside the rifle.
         let skip = back + 1.4;
-        let far = self.scene.look(camera + steady * skip, steady, 400.0).map_or(400.0, |l| l.0);
+        let far = self.look(camera + steady * skip, steady, 400.0).map_or(400.0, |l| l.0);
         let ground = if steady.y < -1e-4 { (camera.y / -steady.y - skip).max(0.0) } else { 400.0 };
         let target = camera + steady * (skip + far.min(ground));
 
@@ -374,8 +515,8 @@ impl World {
         let line = (target - shoulder).unit();
         let level = line.cross(v3(0.0, 1.0, 0.0)).unit();
         let above = level.cross(line);
-        let barrel = (line + above * (self.rifle.rise + up + sway_up) + level * (side + sway_side)).unit();
-        let muzzle = shoulder + barrel * (0.86 - back);
+        let barrel = (line + above * (self.round().rise + up + sway_up) + level * (side + sway_side)).unit();
+        let muzzle = shoulder + barrel * (self.rifle().reach - back);
         View { camera, look, shoulder, muzzle, barrel, reach: (target - muzzle).length() }
     }
 
@@ -417,31 +558,39 @@ impl World {
                 }
             }
         }
+        if self.time % FEET_TICK == 0 {
+            let feet = p.body.feet;
+            for b in self.loose.bodies.iter().filter(|b| b.alive && b.mass > 12.0 && b.high.y > feet.y + 0.3 && b.low.y < feet.y + 1.7) {
+                p.body.keep_out(b.low, b.high, BODY_RADIUS);
+            }
+        }
         // Recoil: every push that is due, then the arms and the body answer.
         let firm = 1.0 + 0.25 * p.low + if p.aim { 0.1 } else { 0.0 };
         let now = self.time;
         for k in p.kicks.iter().filter(|k| k.0 <= now) {
-            p.recoil.kick(&self.rifle.hold, k.1);
+            p.recoil.kick(&self.guns[self.gun].hold, k.1);
         }
         p.kicks.retain(|k| k.0 > now);
-        p.recoil.step(&self.rifle.hold, firm, dt);
+        p.recoil.step(&self.guns[self.gun].hold, firm, dt);
         let wants = if p.automatic { p.trigger || p.fresh } else { p.fresh };
         if wants && now >= p.ready_at {
             p.fresh = false;
-            p.ready_at = now + self.rifle.cycle;
+            p.ready_at = now + self.guns[self.gun].cycle;
             self.fire();
         }
     }
 
     fn fire(&mut self) {
         let v = self.view();
-        let r = &self.rifle;
+        let r = self.rifle();
+        let id = r.rounds[r.loaded];
+        let round = self.round();
         let mut luck = Chance::new(self.bullets.len() as u64 + 1);
         let side = mechanics::space::side(v.barrel);
         let up = side.cross(v.barrel);
         let way = (v.barrel + side * (r.scatter * luck.bell()) + up * (r.scatter * luck.bell())).unit();
-        let speed = r.muzzle_speed + r.speed_scatter * luck.bell();
-        let body = &self.ammo[r.ammo].body;
+        let speed = round.muzzle_speed + r.speed_scatter * luck.bell();
+        let body = &round.bodies[0];
         // A real bullet never leaves perfectly straight: up to about a degree.
         let (s, c) = sin_cos(2.0 * PI * luck.next());
         let axis = (way + (side * s + up * c) * (0.004 + 0.012 * luck.next())).unit();
@@ -449,12 +598,18 @@ impl World {
         // The gas throws the bolt back; it hits the rear, then slams shut.
         let now = self.time;
         let shut = r.cycle - 15 * TICK;
-        self.player.kicks.push((now, push - r.bolt_push));
-        self.player.kicks.push((now + r.bolt_back, r.bolt_push * 1.5));
-        self.player.kicks.push((now + shut, -r.bolt_push * 0.5));
+        let kicks = [(now, push - r.bolt_push), (now + r.bolt_back, r.bolt_push * 1.5), (now + shut, -r.bolt_push * 0.5)];
+        self.player.kicks.extend(kicks);
         self.events.push(Event { what: Happening::Shot, at: v.muzzle, way, size: 0.0, stuff: self.soil, solid: None });
         self.live.push(self.bullets.len());
         self.bullets.push(Bullet {
+            round: id,
+            stage: 0,
+            dented: 0.0,
+            around: vec![],
+            under: None,
+            struck: false,
+            dug: 0.0,
             t: Tumbler { at: v.muzzle, speed: way * speed, axis, turn: ZERO },
             fate: Fate::Flying,
             born: now,
@@ -474,126 +629,216 @@ impl World {
 
     // ---- bullets ----
 
+    fn body_of(&self, b: &Bullet) -> &Body {
+        &self.rounds[b.round.0].bodies[b.stage]
+    }
+
+    /// Joules a bullet carries.
+    pub fn energy(&self, b: &Bullet) -> f64 {
+        b.t.energy(self.body_of(b))
+    }
+
     fn move_bullet(&mut self, id: BulletId, near: &mut Vec<SolidId>) {
         let dt = FLY as f64 * 1e-6;
-        let ammo = &self.ammo[self.rifle.ammo];
         let b = &mut self.bullets[id.0];
+        let round = &self.rounds[b.round.0];
         let way = b.t.speed * dt;
-        self.scene.near(b.t.at - way.unit() * 0.014, b.t.at + way + way.unit() * 0.014, 0.015, near);
-        if near.is_empty() && b.contacts.is_empty() {
+        let (from, to) = (b.t.at - way.unit() * 0.014, b.t.at + way + way.unit() * 0.014);
+        self.scene.near(from, to, 0.015, near);
+        if self.time % LOOK_AROUND == 0 || b.trail.len() < 2 {
+            let ahead = b.t.speed * (LOOK_AROUND as f64 * 2e-6);
+            let e = v3(0.04, 0.04, 0.04);
+            let (low, high) = (b.t.at.min(b.t.at + ahead) - e, b.t.at.max(b.t.at + ahead) + e);
+            b.around = self.loose.near(low, high);
+        }
+        for &n in &b.around {
+            let body = &self.loose.bodies[n];
+            if !body.alive {
+                continue;
+            }
+            let (from, to) = (body.to_built(from), body.to_built(to));
+            let e = v3(0.015, 0.015, 0.015);
+            let (low, high) = (from.min(to) - e, from.max(to) + e);
+            for &p in &body.parts {
+                let s = &self.scene.solids[p as usize];
+                let apart = s.low.x > high.x || s.low.y > high.y || s.low.z > high.z
+                    || s.high.x < low.x || s.high.y < low.y || s.high.z < low.z;
+                if !apart && !s.gone {
+                    near.push(SolidId(p as usize));
+                }
+            }
+        }
+        let ground = b.under.is_some() || to.y < 0.01;
+        if near.is_empty() && b.contacts.is_empty() && !ground {
             if b.upset {
-                b.t.push(&ammo.body, self.air, 0.0, 1.0, dt);
+                b.t.push(&round.bodies[b.stage], self.air, 0.0, 1.0, dt);
                 b.t.drift(dt);
             } else {
-                b.t.fly_straight(&ammo.flyer(), self.air, dt);
+                b.t.fly_straight(&round.flyer(), self.air, dt);
             }
         } else {
-            for _ in 0..FLY {
-                self.bullet_in_solids(id, near);
+            // Never further than about 0.7 mm at once, so slow ones need fewer steps.
+            let steps = (b.t.speed.length() * dt / 0.00072).ceil().clamp(1.0, FLY as f64);
+            for _ in 0..steps as u64 {
+                self.bullet_in_solids(id, near, dt / steps);
                 if self.bullets[id.0].fate != Fate::Flying {
                     break;
                 }
             }
         }
+        if self.bullets[id.0].upset {
+            self.bullet_in_player(id, dt);
+        }
         let b = &mut self.bullets[id.0];
         if self.time % TICK == 0 && b.fate == Fate::Flying {
             b.trail.push((b.t.at, b.t.speed.length()));
         }
-        if b.t.at.y < 0.0 && b.fate == Fate::Flying {
-            self.hit_ground(id);
-        }
-        let b = &mut self.bullets[id.0];
         let far = b.t.at.x.abs().max(b.t.at.z.abs()).max(b.t.at.y);
-        if b.fate == Fate::Flying && (far > TOO_FAR || self.time - b.born > LONGEST_FLIGHT) {
+        if b.fate == Fate::Flying && (far > TOO_FAR || b.t.at.y < -3.0 || self.time - b.born > LONGEST_FLIGHT) {
             b.trail.push((b.t.at, b.t.speed.length()));
             b.fate = Fate::Gone;
         }
     }
 
-    fn hit_ground(&mut self, id: BulletId) {
+    /// A bullet that bounced or tumbled can hit the shooter as well.
+    fn bullet_in_player(&mut self, id: BulletId, dt: f64) {
+        let feet = self.player.body.feet;
         let b = &mut self.bullets[id.0];
-        let speed = b.t.speed.length();
-        let energy = b.t.energy(&self.ammo[self.rifle.ammo].body);
-        b.t.at.y = 0.0;
-        b.trail.push((b.t.at, speed));
-        b.fate = Fate::Stuck;
-        for i in 0..b.contacts.len() {
-            b.contacts[i].seen = false;
+        let d = b.t.at - feet;
+        let tall = 1.78 - 0.5 * self.player.low;
+        if d.x * d.x + d.z * d.z > 0.19 * 0.19 || d.y < 0.0 || d.y > tall || b.fate != Fate::Flying {
+            return;
         }
-        // The soil gives way until the energy is used up.
-        let size = energy / self.scene.stuff[self.soil.0].toughness * 1e6;
-        self.events.push(Event {
-            what: Happening::Ground, at: b.t.at, way: v3(0.0, 1.0, 0.0), size, stuff: self.soil, solid: None,
-        });
-        self.close_contacts(id);
+        let body = &self.rounds[b.round.0].bodies[b.stage];
+        if !std::mem::replace(&mut b.struck, true) {
+            self.events.push(Event {
+                what: Happening::Struck, at: b.t.at, way: -b.t.speed.unit(), size: b.t.energy(body), stuff: self.soil, solid: None,
+            });
+        }
+        if b.t.push(body, FLESH.0, FLESH.1, 1.0, dt) || b.t.speed.length() < STUCK {
+            b.fate = Fate::Gone;
+            b.trail.push((b.t.at, 0.0));
+        }
     }
 
-    /// One microsecond near or in something solid.
-    fn bullet_in_solids(&mut self, id: BulletId, near: &[SolidId]) {
-        let body = &self.ammo[self.rifle.ammo].body;
+    /// A moment near or in something solid: a microsecond for a fast bullet.
+    fn bullet_in_solids(&mut self, id: BulletId, near: &[SolidId], fine: f64) {
         let b = &mut self.bullets[id.0];
+        let round = &self.rounds[b.round.0];
+        let body = &round.bodies[b.stage];
         let way = b.t.speed.unit();
         let c = b.t.axis.dot(way).abs();
         // The foremost point of the bullet, along the way it goes.
         let front = body.length * 0.5 * c + body.radius * (1.0 - c * c).max(0.0).sqrt();
         let lead = b.t.at + way * front;
-        let next = lead + b.t.speed * FINE;
+        let next = lead + b.t.speed * fine;
         let (mut stopped, mut touched) = (false, false);
+        let mut squeeze = 0.0f64;
         for &solid in near {
             let s = &self.scene.solids[solid.0];
-            let share = pierce::share(self.scene.pieces(solid), lead - s.at, next - s.at);
+            let loose = s.body.map(|n| &self.loose.bodies[n]);
+            let built = |p: V3| loose.map_or(p, |l| l.to_built(p)) - s.at;
+            let pieces = self.scene.pieces(solid);
+            let share = pierce::share(pieces, built(lead), built(next));
             if share <= 0.0 {
                 continue;
             }
             let m = self.scene.stuff_of(solid);
+            let mut known = None;
             if let Some(t) = s.liquid_of {
-                if lead.y > self.scene.vessels[t.0].tank.level {
+                if built(lead).y > self.scene.vessels[t.0].tank.level {
                     continue;
                 }
-            } else if let Some(k) = b.contacts.iter_mut().find(|k| k.solid == solid) {
-                k.seen = true;
-                k.last = next;
+            } else if let Some(k) = b.contacts.iter().position(|k| k.solid == solid) {
+                b.contacts[k].seen = true;
+                b.contacts[k].last = next;
+                known = Some(k);
             } else {
                 let energy = b.t.energy(body);
                 b.trail.push((lead, b.t.speed.length()));
-                let facing = pierce::facing(self.scene.pieces(solid), lead - s.at, way);
+                let inward = loose.map_or(way, |l| l.way_to_built(way));
+                let flat = pierce::facing(pieces, built(lead), inward);
+                let deep = 0.03 * pierce::share(pieces, built(lead) + flat * 1e-4, built(lead) - flat * 0.03);
+                let facing = loose.map_or(flat, |l| l.table.of(flat));
+                known = Some(b.contacts.len());
                 b.contacts.push(Contact {
                     solid, facing, entry: lead, last: next, cut_to: lead, energy, front_done: false, seen: true, away: 0.0,
+                    push: ZERO, closing: -b.t.speed.dot(facing), thick: deep,
                 });
             }
             touched = true;
             b.upset = true;
-            stopped |= b.t.push(body, m.density, m.toughness, share, FINE);
+            let before = b.t.speed;
+            stopped |= b.t.push(body, m.density, m.toughness, share, fine);
+            if let Some(k) = known {
+                let k = &mut b.contacts[k];
+                if !stopped && m.toughness > 0.0 {
+                    b.t.throw_back(body, m.toughness, k.facing, (k.entry - lead).dot(k.facing), k.thick, SPRING_BACK * k.closing, share, fine);
+                }
+                k.push += (before - b.t.speed) * body.mass;
+            }
+            squeeze = squeeze.max(m.toughness + 0.5 * m.density * b.t.speed.dot(b.t.speed));
             stopped |= m.toughness > 0.0 && b.t.speed.length() < STUCK;
+        }
+        // The ground is a solid too, and a shallow bullet leaves it again.
+        if next.y < 0.0 && !touched {
+            let m = &self.scene.stuff[self.soil.0];
+            if b.under.is_none() {
+                b.under = Some(lead);
+                let energy = b.t.energy(body);
+                b.trail.push((lead, b.t.speed.length()));
+                self.events.push(Event {
+                    what: Happening::Ground, at: v3(lead.x, 0.0, lead.z), way: v3(way.x * 0.5, 1.0, way.z * 0.5).unit(),
+                    size: energy * -way.y / m.toughness * 1e6, stuff: self.soil, solid: None,
+                });
+                b.dug = -b.t.speed.y;
+            }
+            touched = true;
+            b.upset = true;
+            stopped |= b.t.push(body, m.density, m.toughness, 1.0, fine);
+            if !stopped {
+                b.t.throw_back(body, m.toughness, v3(0.0, 1.0, 0.0), -lead.y, 1.0, SPRING_BACK * b.dug, 1.0, fine);
+            }
+            stopped |= b.t.speed.length() < STUCK;
+        } else if b.under.is_some() && next.y > 0.002 {
+            b.under = None;
+            b.trail.push((lead, b.t.speed.length()));
         }
         if !touched {
             if b.upset {
-                b.t.push(body, self.air, 0.0, 1.0, FINE);
-                b.t.drift(FINE);
+                b.t.push(body, self.air, 0.0, 1.0, fine);
+                b.t.drift(fine);
             } else {
-                b.t.fly_straight(&self.ammo[self.rifle.ammo].flyer(), self.air, FINE);
+                b.t.fly_straight(&round.flyer(), self.air, fine);
             }
         } else if !stopped {
-            b.t.drift(FINE);
+            b.t.drift(fine);
+        }
+        // Soft bullets flatten while the pressure at the tip is high enough.
+        if squeeze > round.opens && b.stage + 1 < round.bodies.len() {
+            b.dented += (squeeze - round.opens) * PI * body.radius * body.radius * b.t.speed.length() * fine;
+            if b.dented > round.opening * (b.stage + 1) as f64 {
+                b.stage += 1;
+            }
         }
         if stopped {
             b.fate = Fate::Stuck;
             b.trail.push((b.t.at, 0.0));
         }
         if !b.contacts.is_empty() {
-            self.close_contacts(id);
+            self.close_contacts(id, fine);
         }
     }
 
     /// Cut the holes behind the bullet, and finish solids that it has left.
-    fn close_contacts(&mut self, id: BulletId) {
+    fn close_contacts(&mut self, id: BulletId, fine: f64) {
         let mut i = 0;
         while i < self.bullets[id.0].contacts.len() {
             let b = &mut self.bullets[id.0];
             let stuck = b.fate == Fate::Stuck;
             let k = &mut b.contacts[i];
             let seen = std::mem::take(&mut k.seen);
-            k.away = if seen { 0.0 } else { k.away + b.t.speed.length() * FINE };
+            k.away = if seen { 0.0 } else { k.away + b.t.speed.length() * fine };
             let left = k.away > LEFT_BEHIND || (stuck && !seen);
             let done = left || stuck;
             if done || (k.last - k.cut_to).length() > CUT_EVERY {
@@ -608,90 +853,131 @@ impl World {
     }
 
     fn bore(&mut self, id: BulletId, n: usize, done: bool, left: bool) {
-        let body = &self.ammo[self.rifle.ammo].body;
         let b = &mut self.bullets[id.0];
+        let body = &self.rounds[b.round.0].bodies[b.stage];
         let (wide, narrow, along) = b.t.opening(body);
         let after = b.t.energy(body);
+        let pace = b.t.speed.length();
         let k = &mut b.contacts[n];
         let solid = k.solid;
         let (from, to, entry, before, facing) = (k.cut_to, k.last, k.entry, k.energy, k.facing);
+        let (push, thick) = (k.push, k.thick);
         let first = !std::mem::replace(&mut k.front_done, true);
         k.cut_to = to;
         let deep = (to - entry).length();
         if deep <= 0.0 {
             return;
         }
-        let way = (to - entry).unit();
-        let o = self.scene.solids[solid.0].at;
+        // From here on everything is measured where the solid was built.
+        let s = &self.scene.solids[solid.0];
+        let loose = s.body.map(|n| &self.loose.bodies[n]);
+        let built = |p: V3| loose.map_or(p, |l| l.to_built(p)) - s.at;
+        let turned = |w: V3| loose.map_or(w, |l| l.way_to_built(w));
+        let (a, z, c) = (built(from), built(to), built(entry));
+        let way = (z - c).unit();
+        let flat = turned(facing);
+        let along = turned(along);
         let m = self.scene.stuff_of(solid).clone();
-        let stuff = self.scene.forms[self.scene.solids[solid.0].form.0].stuff;
+        let stuff = self.scene.forms[s.form.0].stuff;
         let force = (before - after).max(0.0) / deep;
         let mut luck = Chance::new((id.0 as u64) << 24 ^ (solid.0 as u64) << 4 ^ first as u64);
-
         // The tunnel reaches past the surface, so slanted surfaces open fully.
-        let start = from - way * if first { 0.012 } else { 0.0005 };
+        let start = a - way * if first { 0.012 } else { 0.0005 };
         // But not into more of the same solid behind a crack.
-        let clear = left && pierce::share(self.scene.pieces(solid), to + way * 0.001 - o, to + way * 0.012 - o) == 0.0;
-        let end = if clear { to + way * 0.012 } else { to };
-        let mut tools = vec![pierce::tunnel(start - o, end - o, wide, narrow, along, 8)];
-        let mut craters = vec![];
-        if m.tension > 0.0 {
+        let push = turned(push);
+        let clear = left && pierce::share(self.scene.pieces(solid), z + way * 0.001, z + way * 0.012) == 0.0;
+        let end = if clear { z + way * 0.012 } else { z };
+
+        let mut pieces = self.scene.pieces(solid).to_vec();
+        let old: f64 = pieces.iter().map(|p| p.shape.volume()).sum();
+        // Brittle materials crumble at the edges, metal does not.
+        let brittle = m.tension > 0.0;
+        let dust = if brittle { CRUMBS } else { pierce::DUST };
+        let mut chips: Vec<(Vec<pierce::Piece>, V3)> = vec![];
+        let ductile = !brittle && m.toughness > 1e9;
+        // Thin metal dents, and tears open into petals where something came out.
+        let mut shaped = false;
+        if ductile && first && done && thick < SHEET && pieces.len() < MANY_PIECES && way.dot(flat) < -0.35 {
+            let slow = 1.0 - (pace / 700.0).min(1.0);
+            let shape = pierce::Punch {
+                at: c, way, facing: flat, along, wide, narrow, thick,
+                dent: 0.007 + 0.022 * slow * slow, open: left,
+            };
+            shaped = pierce::punch(&mut pieces, &shape);
+        }
+        if !shaped {
+            pierce::cut(&mut pieces, &pierce::tunnel(start, end, wide, narrow, along, 8), dust);
+        }
+        if brittle {
             let depth = |share: f64| pierce::breakout_depth(force * share, m.tension).min(deep * 0.8);
+            let mut craters = vec![];
             if first {
-                craters.push((entry, -way, depth(m.front)));
+                let d = depth(m.front) * 0.75;
+                craters.push((c, flat, d, d * FLAKE, 9));
             }
             if clear {
-                craters.push((to, way, depth(1.0)));
+                let d = depth(1.0);
+                craters.push((z, way, d, d * CONE, 8));
+            }
+            for (mouth, out, d, r, sides) in craters {
+                if d > 0.001 {
+                    let mut bits = vec![];
+                    pierce::cut_out(&mut pieces, &pierce::crater(mouth, out, d, r, sides, &mut luck), dust, &mut bits);
+                    chips.push((bits, out));
+                }
             }
         }
-        for (mouth, out, d) in &craters {
-            if *d > 0.001 {
-                tools.push(pierce::crater(*mouth - o, *out, *d, *d * CONE, 7, &mut luck));
-            }
-        }
-        let form = self.scene.solids[solid.0].form;
-        let mut pieces = match self.scene.solids[solid.0].own.take() {
-            Some(p) => p,
-            None => self.scene.forms[form.0].pieces.clone(),
-        };
-        // Brittle materials crumble at the edges, metal does not.
-        let dust = if m.tension > 0.0 { CRUMBS } else { pierce::DUST };
-        let gone: f64 = tools.iter().filter_map(|t| pierce::cut(&mut pieces, t, dust)).sum();
-        self.scene.solids[solid.0].own = Some(pieces);
-        if !self.changed.contains(&solid) {
-            self.changed.push(solid);
-        }
+        let gone = (old - pieces.iter().map(|p| p.shape.volume()).sum::<f64>()).max(0.0);
         let mut say = |what, at, way, size| {
             self.events.push(Event { what, at, way, size, stuff, solid: Some(solid) });
         };
         if gone > 0.0 {
             if first {
-                say(Happening::Chips, entry, -way, gone * 0.4e6);
+                say(Happening::Chips, entry, (facing - (to - entry).unit() * 0.4).unit(), gone * 0.4e6);
             }
             if left {
-                say(Happening::Chips, to, way, gone * 0.6e6);
+                say(Happening::Chips, to, (to - entry).unit(), gone * 0.6e6);
             }
         }
-        if m.tension > 0.0 && (m.shatters || self.scene.left(solid) < FALLS_OUT) {
-            let (l, h) = self.scene.bounds(solid);
-            let volume = self.scene.forms[form.0].volume * 1e6;
-            say(Happening::Broke, (l + h) * 0.5, way, volume);
-            self.scene.solids[solid.0].gone = true;
+        // Brittle things crack: thin panes in a star, blocks right through.
+        let mut shatter = false;
+        if brittle && done {
+            let s = &mut self.scene.solids[solid.0];
+            s.worn += (before - after).max(0.0);
+            let size = s.high - s.low;
+            shatter = m.shatters;
+            if thick < 0.012 && m.cracks > 0 && !shatter {
+                shatter = pieces.len() > MANY_PIECES;
+                if !shatter {
+                    pierce::crack_star(&mut pieces, c, flat, m.cracks, 0.02 + 0.0007 * pace.min(60.0), &mut luck);
+                }
+            } else if m.cracks > 0 && s.cracked < 6 && s.worn > 500.0 * (1.0 + s.cracked as f64) {
+                s.cracked += 1;
+                let across = if size.x > size.y.max(size.z) { v3(1.0, 0.0, 0.0) } else if size.z > size.y { v3(0.0, 0.0, 1.0) } else { v3(0.0, 1.0, 0.0) };
+                let lean = v3(luck.next() - 0.5, luck.next() - 0.5, luck.next() - 0.5);
+                pierce::crack_through(&mut pieces, (c + z) * 0.5, (across + lean * 0.9).unit());
+            }
+        }
+        self.scene.reshape(solid, pieces);
+        self.touch_up(solid);
+        for (bits, out) in chips {
+            self.throw_chips(solid, bits, out, (before - after).max(0.0), &mut luck);
         }
         if !done {
             return;
         }
+        self.blows.push(Blow { solid, at: (c + z) * 0.5, push, shatter });
         self.hits.push(Hit { bullet: id, solid, entry, exit: to, facing, before, after, stuck: !left });
         if left {
             let b = &mut self.bullets[id.0];
             b.trail.push((to, b.t.speed.length()));
             if let Some(t) = self.scene.solids[solid.0].wall_of {
                 let v = &mut self.scene.vessels[t.0];
-                let at = (entry + to) * 0.5;
+                let at = (c + z) * 0.5;
                 let (l, h) = (v.tank.floor, v.tank.ceiling);
                 if at.y > l && at.y < h {
                     let out = if (at - v.middle).dot(way) > 0.0 { way } else { -way };
-                    self.leaks.push(Leak { tank: t, hole: v.tank.holes.len(), at, way: out, free: SPRAY });
+                    self.leaks.push(Leak { tank: t, hole: v.tank.holes.len(), at, way: out, free: SPRAY, solid });
                     v.tank.pierce(at.y, PI * wide * narrow);
                 }
             }
@@ -714,9 +1000,11 @@ impl World {
         }
         // Holes can open or lose their way, so look again every second.
         if self.time % 1_000_000 < LIQUID_TICK || self.leaks.iter().any(|l| l.free == SPRAY) {
-            for l in &mut self.leaks {
-                let seen = self.scene.look(l.at + l.way * 0.012, l.way, SPRAY);
-                l.free = seen.map_or(SPRAY - 0.01, |s| s.0 + 0.012);
+            for i in 0..self.leaks.len() {
+                let l = &self.leaks[i];
+                let (at, way) = self.now_at(l.solid, l.at, l.way);
+                let seen = self.look(at + way * 0.012, way, SPRAY);
+                self.leaks[i].free = seen.map_or(SPRAY - 0.01, |s| s.0 + 0.012);
             }
         }
         let e = &mut self.engine;
@@ -737,13 +1025,15 @@ impl World {
                 if oily { e.smoke += boiled } else { e.steam += boiled }
             }
             // The rest falls in an arc to the ground.
-            let out = l.way * h.speed;
-            let fall = (out.y + (out.y * out.y + 2.0 * flight::GRAVITY * l.at.y).sqrt()) / flight::GRAVITY;
+            let body = self.scene.solids[l.solid.0].body.map(|b| &self.loose.bodies[b]);
+            let (at, way) = body.map_or((l.at, l.way), |b| (b.to_world(l.at), b.table.of(l.way)));
+            let out = way * h.speed;
+            let fall = (out.y + (out.y * out.y + 2.0 * flight::GRAVITY * at.y.max(0.0)).sqrt()) / flight::GRAVITY;
             // Sprays break up in the air and do not go further than this.
             let reach = v3(out.x, 0.0, out.z) * fall;
             let reach = reach * (1.0 / (1.0 + 0.45 * reach.length()));
-            let reach = if l.free < 2.0 { v3(l.way.x, 0.0, l.way.z) * l.free } else { reach };
-            wet.push((v.liquid, v3(l.at.x + reach.x, 0.0, l.at.z + reach.z), h.flow * dt * (1.0 - v.splash)));
+            let reach = if l.free < 2.0 { v3(way.x, 0.0, way.z) * l.free } else { reach };
+            wet.push((v.liquid, v3(at.x + reach.x, 0.0, at.z + reach.z), h.flow * dt * (1.0 - v.splash)));
         }
         for (liquid, at, volume) in wet {
             let same = |p: &&mut Puddle| p.liquid == liquid && (p.at - at).length() < 0.35 + 0.5 * p.radius();
@@ -781,6 +1071,10 @@ impl World {
         }
         for h in &self.hits {
             f.add(&[h.solid.0 as f64, h.before, h.after]);
+        }
+        for b in &self.loose.bodies {
+            f.add(&b.at.array());
+            f.add(&b.speed.array());
         }
         for v in &self.scene.vessels {
             f.add(&[v.tank.level, v.tank.pressure]);

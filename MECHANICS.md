@@ -23,8 +23,9 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `fingerprint` | One number that shows two runs are identical | multiplayer checks, replays | yes |
 | `math` | Sine, angle and logarithm that are equal on every PC | everything | yes |
 | `carve` | Cuts any solid with any flat-sided tool, exactly (made by the car crash work) | laser, drill, explosions | yes |
-| `pierce` | Holes and craters that a fast body leaves, and how much of a path runs through a solid | bullets, meteorites, shrapnel, laser | yes |
+| `pierce` | Holes, dents, torn metal, cracks in glass and craters that a fast body leaves; which parts still hang together; how much of a path runs through a solid | bullets, meteorites, shrapnel, laser | yes |
 | `skin` | The outside of a solid that has been cut, without gaps or hidden seams | everything that is drawn | yes |
+| `loose` | Loose solid objects that fall, turn, hit things, slide, pile up and come to rest | cargo, furniture, wreckage, thrown items | yes |
 | `tumble` | A round body that flies, slows, turns over and gets stuck in 3D | shells, debris, thrown tools | yes |
 | `leak` | A tank that leaks through real holes, by weight and pressure | fuel lines, air out of a hull breach, water | yes |
 | `recoil` | A kick that moves a tool, the arms and the body | any weapon, drills, fire hoses | yes |
@@ -36,6 +37,10 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `compartments` | Air, oxygen, smoke, fuel, water, fire and explosions per room; vacuum outside | submarines, tunnels, houses, engines | yes |
 | `network` | Cables and pipes; what lies behind a cut goes without | power grid, plumbing, truck brakes | yes |
 | `governor` | Slows game time by itself, so that the picture stays smooth on a slow PC | every demo and game | yes |
+| `lattice` | A thing made of real parts that bends as a whole and can be cut into pieces that live on by themselves | trucks, ship hulls, trees, furniture | yes |
+| `blade` | An unbreakable sharp edge: how far it cuts follows from the material in its way | swords, axes, propellers, cables, laser cutters | yes |
+| `bump` | Pieces of a `lattice` lie on the ground and bump into each other | wrecks, cargo, debris | yes |
+| `axle` | Wheels on springs that roll by grip, and tear or are cut off | trucks, landing gear, doors on hinges, propellers | yes |
 
 `crates/server/src/session.rs` holds automatic slow motion and "fewer steps when the PC is slow".
 
@@ -61,6 +66,8 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | Part | What it does | Used now |
 |---|---|---|
 | `solids.gd` | Draws any world of solids quickly, and swaps in damaged shapes | yes |
+| `hold.rs` | What holds what: mortar, glue and bolts, the way down to the ground, and balance | yes |
+| `fall.rs` | After a hit: solids split, joints give way, and what is not held falls | yes |
 | `person.gd` | Low-poly person with moving arms and legs | yes |
 | `effects.gd` | Dust, splinters, steam, smoke, streams, puddles | yes |
 | `lines.gd` | Debug lines of bullet paths | yes |
@@ -75,3 +82,12 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `vessel.gd`, `thin_metal.gdshader` | Draws thousands of bending plates on the graphics card, with room light, fire and an air view | yes |
 | `dust.gd`, `dust.gdshader` | Thousands of specks in a vacuum: air, drops, sparks, burning gas | yes |
 | `room_map.gd` | Map of all rooms with their state | yes |
+
+## Sword scene (`crates/sword`, `client/sword`)
+
+`crates/sword` puts `lattice`, `blade`, `bump` and `axle` together with the car from `content/street_car.txt`. The blade and how the car bends are in `content/slicing.txt`.
+
+| Part | What it does | Used now |
+|---|---|---|
+| `sliced.gd`, `bend.gdshaderinc` | Draws anything built with `lattice`; the graphics card does the bending | yes |
+| `sword.gd` | Draws the blade exactly where the simulation cuts | yes |

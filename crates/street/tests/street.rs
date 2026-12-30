@@ -1,5 +1,5 @@
 use mechanics::space::{v3, V3};
-use street::{world::Hit, Command, World};
+use street::{scene::SolidId, world::Hit, Command, World};
 
 fn world() -> World {
     World::new(
@@ -166,13 +166,17 @@ fn a_shot_engine_steams_overheats_and_stops() {
     assert!(!w.engine.running && w.engine.heat > 100.0);
 }
 
-/// Hardened side windows fall apart after one hit; the windscreen only gets a hole.
+/// Hardened side windows fall apart after one hit; the shards fall down.
 #[test]
 fn side_windows_fall_apart() {
     let mut w = world();
     let h = shoot(&mut w, v3(0.3, 1.1, 0.73));
     assert_eq!(stuff(&w, &h[0]), "hardened glass");
-    assert!(w.scene.solids[h[0].solid.0].gone);
+    // Nothing of it is left in the frame, and the shards lie on the ground.
+    wait(&mut w, 4.0);
+    assert!(!w.scene.solids.iter().any(|s| s.name == "front side window" && !s.gone && s.body.is_none() && s.low.z > 0.0));
+    let shards: Vec<_> = w.loose.bodies.iter().filter(|b| b.alive && w.scene.solids[b.parts[0] as usize].name == "front side window").collect();
+    assert!(shards.len() > 10 && shards.iter().all(|b| b.at.y < 0.95), "{}", shards.len());
 }
 
 /// With the sights on 100 m, the bullet hits lower at 200 m than at 100 m.
@@ -239,4 +243,90 @@ fn same_commands_same_result() {
         w.fingerprint()
     };
     assert_eq!(run(), run());
+}
+
+fn solid(w: &World, name: &str) -> SolidId {
+    SolidId(w.scene.solids.iter().position(|s| s.name == name).unwrap())
+}
+
+/// Shoot the legs from under the table and the table top falls to the floor.
+#[test]
+fn a_table_without_legs_falls() {
+    let mut w = world();
+    let top = solid(&w, "table top");
+    for leg in ["table leg a", "table leg b", "table leg c", "table leg d"] {
+        let id = solid(&w, leg);
+        let s = &w.scene.solids[id.0];
+        let middle = (s.low + s.high) * 0.5;
+        w.cut(id, &mechanics::carve::beam(middle - v3(1.0, 0.0, 0.0), middle + v3(1.0, 0.0, 0.0), 0.06, 8));
+    }
+    wait(&mut w, 3.0);
+    let b = &w.loose.bodies[w.scene.solids[top.0].body.expect("still up")];
+    assert!(b.at.y < 0.7 && b.asleep, "{:?}", b.at);
+}
+
+/// With only two legs on one side left, the table tips over instead of hanging
+/// in the air.
+#[test]
+fn a_table_on_two_legs_tips_over() {
+    let mut w = world();
+    let top = solid(&w, "table top");
+    for leg in ["table leg a", "table leg b"] {
+        let id = solid(&w, leg);
+        let s = &w.scene.solids[id.0];
+        let middle = (s.low + s.high) * 0.5;
+        w.cut(id, &mechanics::carve::beam(middle - v3(1.0, 0.0, 0.0), middle + v3(1.0, 0.0, 0.0), 0.06, 8));
+    }
+    wait(&mut w, 3.0);
+    let b = w.scene.solids[top.0].body.expect("still up");
+    assert!(w.loose.bodies[b].table.of(v3(0.0, 1.0, 0.0)).y < 0.95);
+}
+
+/// A shot at the road from far away at a flat angle bounces off and flies on.
+/// Straight down it stays in the ground.
+#[test]
+fn flat_shots_bounce_off_the_ground() {
+    let fly = |pitch: f64| {
+        let mut w = world();
+        w.command(Command::Teleport(30.0));
+        // Turned away from the car and the house.
+        w.command(Command::Look { yaw: 1.57, pitch });
+        w.command(Command::Automatic(false));
+        w.command(Command::Trigger(true));
+        w.command(Command::Trigger(false));
+        while !w.shooting() {
+            w.step();
+        }
+        let mut lowest = 9.0f64;
+        let mut after = 0.0f64;
+        while w.shooting() {
+            w.step();
+            let b = &w.bullets[0];
+            lowest = lowest.min(b.t.at.y);
+            if lowest < 0.0 {
+                after = after.max(b.t.at.y);
+            }
+        }
+        after
+    };
+    assert!(fly(-0.05) > 0.5, "{}", fly(-0.05));
+    assert!(fly(-1.0) < 0.01);
+}
+
+/// Damage only moves weight around: what falls out and what stays together never
+/// weigh more than the undamaged scene, and little of it is lost as dust.
+#[test]
+fn weight_is_not_made_from_nothing() {
+    let mut w = world();
+    let weigh = |w: &World| -> f64 {
+        (0..w.scene.solids.len()).map(SolidId).filter(|&i| w.scene.solids[i.0].liquid_of.is_none())
+            .map(|i| w.scene.pieces(i).iter().map(|p| p.shape.volume()).sum::<f64>() * w.scene.stuff_of(i).density).sum()
+    };
+    let before = weigh(&w);
+    for i in 0..12 {
+        shoot(&mut w, v3(3.8 + 0.01 * i as f64, 1.2 + 0.02 * i as f64, -3.4));
+    }
+    let after = weigh(&w);
+    assert!(after < before && after > before - 3.0, "{}", before - after);
+    assert!(w.loose.bodies.len() > 10);
 }
