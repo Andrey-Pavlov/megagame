@@ -21,8 +21,8 @@ func _init() -> void:
 
 
 func name_stuff(id: int, title: String, colour: Color) -> void:
-	var metal := title in ["body_steel", "dark_steel", "cast_iron", "aluminium"]
-	var fresh := Color(0.80, 0.82, 0.84) if metal else colour.lerp(Color(1, 0.95, 0.88), 0.25)
+	var metal := title in ["body_steel", "dark_steel", "cast_iron", "aluminium", "copper_wire"]
+	var fresh := Color(0.85, 0.45, 0.25) if title == "copper_wire" else Color(0.80, 0.82, 0.84) if metal else colour.lerp(Color(1, 0.95, 0.88), 0.25)
 	var rough := 0.32 if title == "body_steel" else (0.5 if metal or "plastic" in title else 0.9)
 	# Seen by the shader as plain numbers, so turn them into light first.
 	var worn := colour.srgb_to_linear()

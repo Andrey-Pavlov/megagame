@@ -2,8 +2,8 @@
 //! start is chosen; the cut and everything after it follow from `mechanics`.
 
 use mechanics::{
-    axle::{lowest, Tie}, bend::BarKind, blade::{Blade, Work}, bump::{self, Touch}, datafile::{self, Entry},
-    fingerprint::Fingerprint, lattice::{shares, Lattice, Scrap, Spot}, math::{sin_cos, PI}, space::{v3, Turn, V3, ZERO},
+    axle::{beam, level, lowest, Tie}, carve::Shape, chance::Chance, leak::Tank, bend::BarKind, blade::{self, Blade, Matter, Work}, bump::{self, Touch}, datafile::{self, Entry},
+    fingerprint::Fingerprint, lattice::{shares, Lattice, Scrap, Spot}, math::{exp, ln, sin_cos, PI}, space::{v3, Turn, V3, ZERO}, spill::{Drop, Spill},
 };
 use street::scene::Stuff;
 
@@ -16,21 +16,59 @@ const LOOK: u64 = 8;
 /// Where the middle of the car starts. The sword stands at 0.
 pub const START_X: f64 = -7.0;
 const LONGEST: f64 = 25.0;
+/// How far a stroke of the player reaches, and how wide a gap it leaves, in metres.
+const SLASH_REACH: f64 = 40.0;
+const SLASH_THICK: f64 = 0.004;
 /// Glass breaks when its surroundings bend more than this share.
 const GLASS_BENDS: f64 = 0.05;
 /// The street car needs a house in its file; this one has nothing in it.
 const NO_HOUSE: &str = "[layers]\nbrick = 0.2,0.06,0.1\njoint = 0.01\ncavity = 0.05\nlintel = 0.1\nouter = red brick\ninner = silicate brick\n";
 
+/// The liquid of one tank that is in one box of the lattice.
+#[derive(Clone)]
+struct Wet {
+    spot: [i32; 3],
+    shape: Shape,
+    tank: usize,
+}
+
+/// A cut through a tank or a hose.
+#[derive(Clone)]
+struct Leak {
+    /// The same place on both sides of the cut.
+    sides: [Spot; 2],
+    tank: usize,
+    hole: usize,
+    /// Out of the first side, in box lengths.
+    out: V3,
+    /// Cubic metres that ran out but did not make a whole drop yet.
+    owed: f64,
+}
+
+/// Size of a drop, in cubic metres. Bigger than real ones: a splash each.
+const DROP: f64 = 4e-5;
+
 #[derive(Clone)]
 pub struct Content {
+    wet: Vec<Wet>,
+    /// Each tank and which liquid is in it.
+    tanks: Vec<(Tank, u32)>,
     pub stuffs: Vec<Stuff>,
     car: Lattice,
     ties: Vec<Tie>,
     pub sword: Sword,
+    from: V3,
     tyre_grip: f64,
     metal_grip: f64,
+    parting: f64,
+    drag: f64,
+    matter: Vec<Matter>,
+    /// How far each material lets a blade drag it along, for the screen.
+    pub gives: Vec<f64>,
     /// Part numbers from here on belong to wheels.
     pub body_blocks: u32,
+    /// What each part is called.
+    pub names: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -38,9 +76,12 @@ pub struct Sword {
     pub height: f64,
     pub width: f64,
     pub thick: f64,
-    blunt: f64,
+    /// Share of the toughness that the sharpest and the dullest edge meet.
+    blunt: [f64; 2],
     crush: f64,
     grip: f64,
+    bite: f64,
+    clamp: f64,
 }
 
 fn numbers<const N: usize>(e: &Entry, key: &str) -> Result<[f64; N], String> {
@@ -87,6 +128,19 @@ impl Content {
         let size = V3::from_array(std::array::from_fn(|i| (to[i] - from[i]) / counts[i] as f64));
         l.fill(0, V3::from_array(from), size, counts, &body, (e.above_zero("body_weight")?, e.number("box_weight")?), kind(e, "body")?);
         let body_cells = l.cells.len();
+        // The liquids are divided over the same boxes.
+        let mut pool = Lattice { density: l.density.clone(), ..Lattice::default() };
+        let mut liquids = vec![];
+        for solid in &scene.solids {
+            let Some(t) = solid.liquid_of else { continue };
+            let form = &scene.forms[solid.form.0];
+            liquids.extend(form.pieces.iter().map(|p| Scrap { shape: p.shape.clone(), stuff: form.stuff.0 as u32, part: t.0 as u32 }));
+        }
+        pool.fill(0, V3::from_array(from), size, counts, &liquids, (1.0, 0.0), kind(e, "body")?);
+        let wet = pool.cells.into_iter().flat_map(|c| {
+            let spot = c.spot;
+            c.scraps.into_iter().map(move |s| Wet { spot, shape: s.shape, tank: s.part as usize })
+        }).collect();
         for (n, parts) in wheels.iter().enumerate() {
             let at = v3(axles[n / 2], radius, if n % 2 == 1 { middle } else { -middle });
             let half = v3(radius, radius, width / 2.0);
@@ -95,7 +149,11 @@ impl Content {
         if l.cells.len() != body_cells + 4 {
             return Err("[car] needs four wheels".into());
         }
+        l.weld();
         l.join();
+        if l.cells.len() != body_cells + 4 {
+            return Err("[car] has parts that nothing holds".into());
+        }
         let mut ties = vec![];
         let sprung: f64 = l.cells[..body_cells].iter().map(|c| c.mass).sum();
         let balance = l.cells[..body_cells].iter().enumerate()
@@ -122,12 +180,18 @@ impl Content {
                 });
             }
         }
+        let g = find("gives")?;
+        let gives: Vec<f64> = scene.stuff.iter().map(|s| g.number(&s.name).unwrap_or(0.0)).collect();
+        let matter = scene.stuff.iter().zip(&gives).map(|(s, g)| Matter { toughness: s.toughness, gives: *g }).collect();
         Ok(Content {
-            stuffs: scene.stuff, car: l, ties, tyre_grip: e.above_zero("tyre_grip")?, metal_grip: e.above_zero("metal_grip")?,
+            names: scene.solids.iter().map(|s| s.name.clone()).collect(), gives, matter, wet, from: V3::from_array(from),
+            tanks: scene.vessels.iter().map(|v| (v.tank.clone(), v.liquid.0 as u32)).collect(), stuffs: scene.stuff, car: l, ties, tyre_grip: e.above_zero("tyre_grip")?, metal_grip: e.above_zero("metal_grip")?,
+            parting: s.number("parting")?, drag: s.number("drag")?,
             body_blocks: 1,
             sword: Sword {
                 height: s.above_zero("height")?, width: s.above_zero("width")?, thick: s.above_zero("thickness")?,
-                blunt: s.above_zero("blunt")?, crush: s.above_zero("crush")?, grip: s.above_zero("grip")?,
+                blunt: numbers(s, "blunt")?, crush: s.above_zero("crush")?, grip: s.above_zero("grip")?,
+                bite: s.above_zero("bite")?, clamp: s.number("clamp")?,
             },
         })
     }
@@ -148,11 +212,13 @@ pub struct Start {
     pub upright: bool,
     /// Height of a blade that lies across the road, in metres.
     pub height: f64,
+    /// 1 = razor, 0 = about as sharp as a steel bar.
+    pub sharp: f64,
 }
 
 impl Default for Start {
     fn default() -> Start {
-        Start { speed: 100.0 / 3.6, angle: 0.0, offset: 0.0, lean: 0.0, upright: true, height: 0.75 }
+        Start { speed: 100.0 / 3.6, angle: 0.0, offset: 0.0, lean: 0.0, upright: true, height: 0.75, sharp: 0.85 }
     }
 }
 
@@ -176,6 +242,12 @@ pub struct Event {
     pub places: Vec<V3>,
 }
 
+/// Is this direction between the two others?
+fn a_between(m: V3, a: V3, b: V3) -> bool {
+    let n = a.cross(b);
+    a.cross(m).dot(n) > 0.0 && m.cross(b).dot(n) > 0.0
+}
+
 pub struct World {
     content: Content,
     pub car: Lattice,
@@ -184,7 +256,6 @@ pub struct World {
     tie_at: Vec<(V3, V3)>,
     pub start: Start,
     pub blade: Blade,
-    toughness: Vec<f64>,
     pub steps: u64,
     pub events: Vec<Event>,
     pub work: Work,
@@ -195,6 +266,13 @@ pub struct World {
     touches: Vec<Touch>,
     quiet: u32,
     pub asleep: bool,
+    /// When it stops at the latest.
+    until: f64,
+    pub slashes: u32,
+    tanks: Vec<Tank>,
+    leaks: Vec<Leak>,
+    pub spill: Spill,
+    chance: Chance,
 }
 
 /// Pieces lighter than this are crumbs, not worth counting (kg).
@@ -209,14 +287,19 @@ impl World {
             car: content.car.clone(), ties: vec![], tie_at: vec![], start: Start::default(),
             blade: Blade {
                 low: ZERO, high: v3(0.0, sword.height, 0.0), front: v3(-1.0, 0.0, 0.0), width: sword.width,
-                thick: sword.thick, blunt: sword.blunt, crush: sword.crush, grip: sword.grip,
+                thick: sword.thick, blunt: sword.blunt[0], crush: sword.crush, grip: sword.grip,
+                bite: sword.bite, clamp: sword.clamp,
             },
-            toughness: content.stuffs.iter().map(|s| s.toughness).collect(),
             steps: 0, events: vec![], work: Work::default(), power: 0.0, since_cut: 100_000, glass_lost: 0.0, touches: vec![],
-            quiet: 0, asleep: false, content,
+            quiet: 0, asleep: false, until: LONGEST, slashes: 0, tanks: vec![], leaks: vec![], spill: Spill::default(),
+            chance: Chance::new(7), content,
         };
         w.begin(Start::default());
         w
+    }
+
+    pub fn gives(&self) -> &[f64] {
+        &self.content.gives
     }
 
     pub fn stuffs(&self) -> &[Stuff] {
@@ -232,7 +315,7 @@ impl World {
         let start = Start {
             speed: start.speed.clamp(0.0, 70.0), angle: start.angle.clamp(-PI, PI),
             offset: start.offset.clamp(-3.0, 3.0), lean: start.lean.clamp(-1.0, 1.0),
-            upright: start.upright, height: start.height.clamp(0.1, 2.0),
+            upright: start.upright, height: start.height.clamp(0.1, 2.0), sharp: start.sharp.clamp(0.0, 1.0),
         };
         self.start = start;
         self.car = self.content.car.clone();
@@ -245,9 +328,17 @@ impl World {
             (at(&t.wheel), at(&t.holder))
         }).collect();
         (self.steps, self.power, self.since_cut, self.glass_lost, self.quiet, self.asleep) = (0, 0.0, 100_000, 0.0, 0, false);
+        (self.until, self.slashes) = (LONGEST, 0);
+        self.tanks = self.content.tanks.iter().map(|t| t.0.clone()).collect();
+        self.leaks.clear();
+        self.spill = Spill::default();
+        self.chance = Chance::new(7);
         self.events.clear();
         self.touches.clear();
         self.work = Work::default();
+        let [sharpest, dullest] = self.content.sword.blunt;
+        // Each step on the slider makes it duller by the same factor.
+        self.blade.blunt = sharpest * exp((1.0 - start.sharp) * ln(dullest / sharpest));
         let (s, c) = sin_cos(start.lean);
         // Reaches a little into the ground, so nothing slips under it.
         let up = v3(0.0, c, s);
@@ -284,7 +375,12 @@ impl World {
     }
 
     pub fn awake(&self) -> bool {
-        !self.asleep && self.time() < LONGEST
+        (!self.asleep || self.dripping()) && self.time() < self.until
+    }
+
+    /// Is liquid still running or falling? It goes on after the metal lies still.
+    fn dripping(&self) -> bool {
+        !self.spill.drops.is_empty() || self.tanks.iter().flat_map(|t| &t.holes).map(|h| h.flow).sum::<f64>() > 0.05 * DROP * STEP
     }
 
     pub fn cutting(&self) -> bool {
@@ -302,20 +398,119 @@ impl World {
         all
     }
 
+    pub fn name(&self, part: u32) -> &str {
+        &self.content.names[part as usize]
+    }
+
+    /// What a separate piece is made of: weight and the names of its parts, heaviest first.
+    pub fn made_of(&self) -> Vec<(f64, Vec<String>)> {
+        let mut all = vec![(0.0, vec![]); self.car.bodies];
+        for (c, b) in self.car.cells.iter().zip(&self.car.body).filter(|(c, _)| c.alive) {
+            let (weight, names): &mut (f64, Vec<String>) = &mut all[*b as usize];
+            *weight += c.mass;
+            for s in &c.scraps {
+                let name = &self.content.names[s.part as usize];
+                if !names.contains(name) {
+                    names.push(name.clone());
+                }
+            }
+        }
+        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        all
+    }
+
     fn note(&mut self, kind: EventKind, places: Vec<V3>) {
         let pieces = self.pieces();
         let speed = pieces.first().map_or(0.0, |p| p.2.length());
         self.events.push(Event { kind, time: self.time(), speed, pieces: pieces.len(), places });
     }
 
+    /// Boxes were divided: which half does each axle hang on now?
+    fn move_ties(&mut self, divided: &[(u32, u32)]) {
+        for (a, b) in divided {
+            for (t, at) in self.ties.iter_mut().zip(&self.tie_at) {
+                t.divided(&self.car, *a, *b, at.0, at.1);
+            }
+        }
+    }
+
+    /// Where a cut went through a tank or a hose, the liquid can get out.
+    fn open_tanks(&mut self, divided: &[(u32, u32)], thick: f64) {
+        for (a, b) in divided {
+            let c = &self.car.cells[*a as usize];
+            let Some((n, limit)) = c.sides.last().copied().filter(|_| c.block == 0) else { continue };
+            let metres = |p: V3| v3(p.x * c.size.x, p.y * c.size.y, p.z * c.size.z);
+            for w in self.content.wet.iter().filter(|w| w.spot == c.spot) {
+                let (Some(half), Some(_)) = w.shape.split(n, limit, true) else { continue };
+                let Some(cap) = half.faces.last() else { continue };
+                let middle = cap.corners.iter().fold(ZERO, |s, p| s + *p) * (1.0 / cap.corners.len() as f64);
+                // The way out is a gap as wide as the blade, all along the cut.
+                let long = cap.corners.iter().map(|p| metres(*p - middle).length()).fold(0.0, f64::max) * 2.0;
+                let tank = &mut self.tanks[w.tank];
+                let low = cap.corners.iter().map(|p| p.y).fold(f64::MAX, f64::min);
+                tank.pierce(self.content.from.y + (c.spot[1] as f64 + low) * c.size.y, long * thick);
+                let share = shares(middle);
+                self.leaks.push(Leak {
+                    sides: [Spot { cell: *a, share }, Spot { cell: *b, share }], tank: w.tank, hole: tank.holes.len() - 1, out: n, owed: 0.0,
+                });
+            }
+        }
+    }
+
+    fn pour(&mut self) {
+        let mut open: Vec<bool> = vec![false; self.tanks.len()];
+        self.leaks.iter().for_each(|l| open[l.tank] = true);
+        for (t, _) in self.tanks.iter_mut().zip(&open).filter(|t| *t.1) {
+            let before = t.volume();
+            t.step(STEP);
+            // What the tank lost, shared by how much runs out of each hole.
+            let all: f64 = t.holes.iter().map(|h| h.flow).sum();
+            let lost = before - t.volume();
+            t.holes.iter_mut().for_each(|h| h.flow = if all > 0.0 { h.flow / all * lost } else { 0.0 });
+        }
+        for l in &mut self.leaks {
+            let hole = &self.tanks[l.tank].holes[l.hole];
+            l.owed += hole.flow;
+            while l.owed >= DROP {
+                l.owed -= DROP;
+                let side = (self.chance.next() < 0.5) as usize;
+                let side = if self.car.cells[l.sides[side].cell as usize].alive { side } else { 1 - side };
+                let spot = l.sides[side];
+                if !self.car.cells[spot.cell as usize].alive {
+                    // Nothing left to run out of: it falls where the car was cut.
+                    self.spill.drops.push(Drop { at: self.work.at, speed: ZERO, volume: DROP, stuff: self.content.tanks[l.tank].1 });
+                    continue;
+                }
+                let out = self.car.stretch(spot.cell).1.undo().flipped().of(l.out).unit() * if side == 0 { 1.0 } else { -1.0 };
+                let mut wild = || v3(self.chance.bell(), self.chance.bell(), self.chance.bell());
+                let jet = out * hole.speed.min(5.0) * 0.6 + wild() * (0.15 * hole.speed.min(5.0) + 0.1);
+                let mut at = self.car.place(&spot) + wild() * 0.03;
+                at.y = at.y.max(0.01);
+                self.spill.drops.push(Drop { at, speed: self.car.speed(&spot) + jet, volume: DROP, stuff: self.content.tanks[l.tank].1 });
+            }
+        }
+        self.spill.step(STEP);
+    }
+
+    /// Cubic metres still in the tanks, and on their way out but less than a drop.
+    pub fn liquid_left(&self) -> f64 {
+        self.tanks.iter().map(|t| t.volume()).sum()
+    }
+
+    pub fn unshed(&self) -> f64 {
+        self.leaks.iter().map(|l| l.owed).sum()
+    }
+
     /// After cuts and tears: what hangs together now?
     fn rejoin(&mut self) {
         let before = self.car.body.iter().filter(|b| **b != u32::MAX).max().map_or(0, |b| b + 1);
-        self.car.join();
+        let shared_out = self.car.join();
+        self.move_ties(&shared_out);
         let ties: Vec<(u32, u32)> = self.ties.iter().filter(|t| !t.torn).map(|t| (t.wheel.cell, t.holder.cell)).collect();
         self.car.name_bodies(&ties);
         if self.car.sweep(SPECK) {
-            self.car.join();
+            let shared_out = self.car.join();
+            self.move_ties(&shared_out);
             self.car.name_bodies(&ties);
         }
         if self.car.bodies as u32 > before && self.pieces().len() > self.events.iter().map(|e| e.pieces).max().unwrap_or(1) {
@@ -359,8 +554,41 @@ impl World {
         list
     }
 
+    /// A stroke by the player's own sword, from the eye between two directions.
+    /// It cuts anything. Returns how many boxes it went through.
+    pub fn slash(&mut self, eye: V3, a: V3, b: V3) -> usize {
+        let divided = blade::slash(&mut self.car, eye, a, b, SLASH_REACH, SLASH_THICK, self.blade.dull());
+        if divided.is_empty() {
+            return 0;
+        }
+        self.open_tanks(&divided, SLASH_THICK);
+        self.move_ties(&divided);
+        let n = (a - eye).cross(b - eye);
+        for t in &mut self.ties {
+            // An axle with its ends on different sides of the stroke is cut too.
+            let (p, q) = (self.car.stretch(t.wheel.cell).0 - eye, self.car.place(&t.holder) - eye);
+            let m = p + (q - p) * (n.dot(p) / (n.dot(p) - n.dot(q)));
+            t.torn |= n.dot(p) * n.dot(q) < 0.0 && a_between(m, a - eye, b - eye);
+        }
+        self.rejoin();
+        blade::wedge(&mut self.car, &divided, self.content.parting, (b - a).unit() * (self.content.drag * self.blade.dull()));
+        let shattered: Vec<u32> = divided.iter().flat_map(|d| [d.0, d.1]).flat_map(|c| &self.car.cells[c as usize].scraps)
+            .filter(|s| s.shape.faces.iter().any(|f| f.raw)).map(|s| s.part).collect();
+        self.drop_glass(&shattered);
+        self.touches = bump::find(&self.car);
+        (self.asleep, self.quiet) = (false, 0);
+        self.until = self.time() + LONGEST;
+        self.slashes += 1;
+        divided.len()
+    }
+
     pub fn step(&mut self) {
         if !self.awake() {
+            return;
+        }
+        if self.asleep {
+            self.pour();
+            self.steps += 1;
             return;
         }
         if self.steps % LOOK == 0 {
@@ -395,17 +623,22 @@ impl World {
                 t.pull(&mut self.car, dt);
                 torn |= t.torn != was;
             }
-            let divided = self.blade.work(&mut self.car, &near, &self.toughness, dt, &mut self.work);
-            for (a, b) in &divided {
-                for (t, at) in self.ties.iter_mut().zip(&self.tie_at) {
-                    t.divided(&self.car, *a, *b, at.0, at.1);
+            for t in self.ties.iter().step_by(2) {
+                level(&mut self.car, t, dt);
+            }
+            for axle in self.ties.chunks(4) {
+                if self.car.body[axle[0].holder.cell as usize] == self.car.body[axle[2].holder.cell as usize] {
+                    beam(&mut self.car, &axle[0], &axle[2], dt);
                 }
             }
+            let divided = self.blade.work(&mut self.car, &near, &self.content.matter, dt, &mut self.work);
+            self.open_tanks(&divided, self.blade.thick);
+            self.move_ties(&divided);
             if !divided.is_empty() || torn {
+                self.rejoin();
                 if torn {
                     self.note(EventKind::WheelOff, vec![]);
                 }
-                self.rejoin();
                 near = self.blade.near(&self.car, STEP);
                 low = self.low_points();
                 self.touches = bump::find(&self.car);
@@ -421,6 +654,7 @@ impl World {
         }
         self.power = (self.work.energy - before) / STEP;
         self.since_cut = if self.power > 1000.0 { 0 } else { self.since_cut.saturating_add(1) };
+        self.pour();
         self.steps += 1;
     }
 
@@ -439,6 +673,10 @@ impl World {
             self.car.mend(&torn);
         }
         self.touches = bump::find(&self.car);
+        // Bent metal rubs against itself: what hardly moves comes to rest.
+        if self.car.pieces().iter().all(|p| p.0 < CRUMB || p.2.length() < 0.25) {
+            self.car.frame.joints.iter_mut().for_each(|j| j.speed = j.speed * 0.97);
+        }
         let calm = self.car.pieces().iter().all(|p| p.0 < CRUMB || p.2.length() < 0.06)
             && self.car.frame.energy() < 0.006 * self.car.frame.mass();
         self.quiet = if calm { self.quiet + 1 } else { 0 };
@@ -464,7 +702,7 @@ impl World {
         for j in &self.car.frame.joints {
             f.add(&j.at.array());
         }
-        f.add(&[self.car.mass(), self.work.energy, self.car.bodies as f64]);
+        f.add(&[self.car.mass(), self.work.energy, self.car.bodies as f64, self.spill.volume()]);
         f.number()
     }
 }

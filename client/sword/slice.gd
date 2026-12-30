@@ -4,6 +4,7 @@ extends Node3D
 
 const Sliced := preload("res://sword/sliced.gd")
 const Sword := preload("res://sword/sword.gd")
+const Liquid := preload("res://sword/liquid.gd")
 const Models := preload("res://models.gd")
 const PACES := [1, 4, 10, 30]
 const VIEWS := {
@@ -20,6 +21,7 @@ const EVENTS := {touched = "the edge touches the car", divided = "cut apart: %d 
 
 var _car: Node3D = Sliced.new()
 var _sword: Node3D = Sword.new()
+var _liquid: Node3D = Liquid.new()
 var _camera := Camera3D.new()
 var _sun := DirectionalLight3D.new()
 var _sparks := CPUParticles3D.new()
@@ -38,11 +40,21 @@ var _pieces := PackedFloat32Array()
 var _story: Array[String] = []
 var _status := Label.new()
 var _events := Label.new()
+var _back := ColorRect.new()
 var _sliders := {}
 var _lying := false
 var _go: Button
 var _pause: Button
-var _slow_until := 0
+var _aim: Button
+var _hint := Label.new()
+## The stroke being drawn, on the screen.
+var _stroke := Line2D.new()
+var _drawing := false
+var _flash := MeshInstance3D.new()
+var _flash_left := 0.0
+## For recordings: strokes at fixed moments, as frame, then two screen points.
+var _script := []
+var _frame := 0
 ## Recording: every drawn frame waits for the simulation.
 var _step := "--step" in OS.get_cmdline_user_args()
 var _asked := false
@@ -53,6 +65,7 @@ func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color("b9cbd6"))
 	add_child(_car)
 	add_child(_sword)
+	add_child(_liquid)
 	_build_world()
 	_build_controls()
 	_choose_view(_view)
@@ -66,7 +79,9 @@ func _ready() -> void:
 		elif pair[0] == "lying":
 			_lying = true
 		elif pair.size() == 2 and _sliders.has(pair[0]):
-			_sliders[pair[0]].set_value_no_signal(float(pair[1]))
+			_sliders[pair[0]].value = float(pair[1])
+	if "--strokes" in OS.get_cmdline_user_args():
+		_script = [[42, 0.58, 0.12, 0.46, 0.80], [66, 0.25, 0.36, 0.80, 0.52], [90, 0.30, 0.75, 0.70, 0.20], [114, 0.34, 0.15, 0.43, 0.80], [138, 0.25, 0.52, 0.80, 0.68]]
 	link.connected.connect(_place)
 	link.line_received.connect(_on_line)
 	link.failed.connect(_on_failed)
@@ -81,9 +96,10 @@ func _place() -> void:
 	_pause.button_pressed = false
 	_story.clear()
 	_shards.emitting = false
+	_aim.button_pressed = false
 	link.send("pace %d" % _pace)
-	link.send("slice_ready %.3f %.4f %.3f %.4f %d %.3f" % [_sliders.speed.value / 3.6, deg_to_rad(_sliders.angle.value),
-		_sliders.position.value, deg_to_rad(_sliders.tilt.value), int(_lying), _sliders.height.value])
+	link.send("slice_ready %.3f %.4f %.3f %.4f %d %.3f %.2f" % [_sliders.speed.value / 3.6, deg_to_rad(_sliders.angle.value),
+		_sliders.position.value, deg_to_rad(_sliders.tilt.value), int(_lying), _sliders.height.value, _sliders.sharp.value / 100.0])
 	_guide.visible = not _lying
 	if _view == "Follow":
 		_look = Vector3(-6, 0.6, 0)
@@ -103,6 +119,38 @@ func _let_go() -> void:
 	link.send("slice_go")
 
 
+func _set_aim(on: bool) -> void:
+	link.send("slice_aim %d" % int(on))
+	_hint.visible = on
+	_drawing = false
+	_stroke.clear_points()
+
+
+## Turns a line on the screen into a stroke through the world.
+func _slash(from: Vector2, to: Vector2) -> void:
+	if from.distance_to(to) < 12.0:
+		return
+	var eye := _camera.global_position
+	var a := eye + _camera.project_ray_normal(from) * 10.0
+	var b := eye + _camera.project_ray_normal(to) * 10.0
+	link.send("slice_slash %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f" % [eye.x, eye.y, eye.z, a.x, a.y, a.z, b.x, b.y, b.z])
+	_gone = true
+	_go.text = "Again"
+	_guide.visible = false
+	# A short glint where the stroke went.
+	var way := (a - b).normalized() * 0.02
+	var up := (a - eye).cross(b - eye).normalized() * 0.012
+	var near_a := eye.lerp(a, 0.35)
+	var near_b := eye.lerp(b, 0.35)
+	var data := []
+	data.resize(Mesh.ARRAY_MAX)
+	data[Mesh.ARRAY_VERTEX] = PackedVector3Array([near_a + way, near_a.lerp(near_b, 0.5) + up, near_b - way, near_a + way, near_b - way, near_a.lerp(near_b, 0.5) - up])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
+	_flash.mesh = mesh
+	_flash_left = 0.22
+
+
 func _on_failed(reason: String) -> void:
 	_status.text = reason
 	if _test:
@@ -117,6 +165,9 @@ func _on_line(w: PackedStringArray) -> void:
 	match w[0]:
 		"slice_stuff":
 			_car.name_stuff(int(w[1]), w[2], Color(float(w[3]), float(w[4]), float(w[5]), float(w[6])))
+			_liquid.name_stuff(int(w[1]), Color(float(w[3]), float(w[4]), float(w[5]), float(w[6])))
+		"slice_liquid":
+			_liquid.show_all(_raw(w[1]).to_float32_array(), _raw(w[2]).to_float32_array())
 		"slice_clear":
 			_car.clear()
 		"slice_blade":
@@ -172,6 +223,24 @@ func _middle() -> Vector3:
 
 
 func _process(delta: float) -> void:
+	_frame += 1
+	for s in _script:
+		var size := get_viewport().get_visible_rect().size
+		if s[0] - 12 == _frame:
+			_aim.button_pressed = true
+			_stroke.points = PackedVector2Array([Vector2(s[1], s[2]) * size, Vector2(s[1], s[2]) * size])
+		elif _frame > s[0] - 12 and _frame < s[0]:
+			_stroke.set_point_position(1, (Vector2(s[1], s[2]) * size).lerp(Vector2(s[3], s[4]) * size, (_frame - s[0] + 12) / 12.0))
+		elif s[0] == _frame:
+			_stroke.clear_points()
+			_slash(Vector2(s[1], s[2]) * size, Vector2(s[3], s[4]) * size)
+		if s == _script.back() and _frame == s[0] + 30:
+			_aim.button_pressed = false
+	if _flash_left > 0.0:
+		_flash_left -= delta
+		(_flash.material_override as StandardMaterial3D).albedo_color.a = clampf(_flash_left / 0.22, 0.0, 1.0)
+		if _flash_left <= 0.0:
+			_flash.mesh = null
 	if _step and _gone and not _clock.is_empty() and _clock.running:
 		_asked = true
 		link.send("tick 0.0333333")
@@ -181,9 +250,14 @@ func _process(delta: float) -> void:
 	if _stale and not _clock.is_empty():
 		_stale = false
 		var lines := "%.2f s%s\ncutting took %d kJ" % [_clock.time, "     slow motion" if _clock.slow else "", roundi(_clock.energy / 1000)]
-		for i in range(0, mini(_pieces.size(), 25), 5):
+		var count := _pieces.size() / 5
+		for i in range(0, mini(_pieces.size(), 20 if count > 5 else 25), 5):
 			lines += "\n%4d kg    %3d km/h" % [roundi(_pieces[i]), roundi(_pieces[i + 4] * 3.6)]
+		if count > 5:
+			lines += "\nand %d smaller pieces" % (count - 4)
 		_status.text = lines
+		_events.position.y = _status.position.y + _status.get_combined_minimum_size().y + 8
+		_back.size.y = maxf(_events.position.y + _events.get_combined_minimum_size().y + 8, 200)
 		_events.text = "\n".join(_story.slice(-6))
 		_sparks.emitting = _clock.running and _clock.power > 40000.0
 		_sparks.position = _clock.at
@@ -214,8 +288,23 @@ func _place_camera() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _aim.button_pressed and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_drawing = true
+			_stroke.points = PackedVector2Array([event.position, event.position])
+		elif _drawing:
+			_drawing = false
+			_slash(_stroke.points[0], event.position)
+			_stroke.clear_points()
+		return
 	if event is InputEventMouseMotion:
-		if event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		if _aim.button_pressed:
+			if _drawing:
+				_stroke.set_point_position(1, event.position)
+			elif event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+				_turn -= event.relative.x * 0.3
+				_tilt = clampf(_tilt + event.relative.y * 0.3, -5, 88)
+		elif event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			_turn -= event.relative.x * 0.3
 			_tilt = clampf(_tilt + event.relative.y * 0.3, -5, 88)
 		elif event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
@@ -231,6 +320,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.keycode:
 			KEY_SPACE:
 				_let_go()
+			KEY_B:
+				_aim.button_pressed = not _aim.button_pressed
 			KEY_R:
 				_place()
 			KEY_P:
@@ -270,6 +361,14 @@ func _build_world() -> void:
 		for z in [-4.2, 4.2]:
 			_ground(Vector3(3, 0.02, 0.12), Vector3(x, -0.008, z), Color("dcdcd4"))
 	_guide = _ground(Vector3(9.5, 0.02, 0.03), Vector3(-4.8, -0.004, 0), Color("ffcf3a"))
+	var glint := StandardMaterial3D.new()
+	glint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	glint.no_depth_test = true
+	glint.albedo_color = Color(0.75, 0.95, 1.0)
+	_flash.material_override = glint
+	add_child(_flash)
 	_particles(_sparks, 90, 0.5, Color("ffd27a"), Vector3(0.05, 0.008, 0.008))
 	_sparks.direction = Vector3(-0.6, 0.6, 0)
 	_sparks.spread = 60
@@ -319,18 +418,28 @@ func _ground(size: Vector3, at: Vector3, colour: Color) -> MeshInstance3D:
 func _build_controls() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	var back := ColorRect.new()
+	var back := _back
 	back.color = Color(0.93, 0.96, 0.97, 0.72)
-	back.size = Vector2(330, 262)
+	back.size = Vector2(330, 284)
 	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(back)
-	for item in [[_status, Vector2(14, 8), 16], [_events, Vector2(14, 150), 13]]:
+	for item in [[_status, Vector2(14, 8), 16], [_events, Vector2(14, 172), 13]]:
 		var label: Label = item[0]
 		label.position = item[1]
 		label.add_theme_font_size_override("font_size", item[2])
 		label.add_theme_color_override("font_color", Color("16212a"))
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		layer.add_child(label)
+	_stroke.width = 3.0
+	_stroke.default_color = Color(0.55, 0.92, 1.0, 0.95)
+	layer.add_child(_stroke)
+	_hint.text = "BLADE MODE   left mouse button: drag a stroke across the car   right button: look around   B: back to normal time"
+	_hint.visible = false
+	_hint.add_theme_font_size_override("font_size", 16)
+	_hint.add_theme_color_override("font_color", Color("0d3a52"))
+	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_hint)
+	_hint.position = Vector2(350, 10)
 	var panel := PanelContainer.new()
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color("233038")
@@ -352,10 +461,15 @@ func _build_controls() -> void:
 	_go = _button("Go", 84)
 	_go.pressed.connect(_let_go)
 	row.add_child(_go)
-	_slider(row, "speed", "Speed", 10, 200, 5, 100, "%d km/h")
+	_aim = _button("Blade mode", 118)
+	_aim.toggle_mode = true
+	_aim.toggled.connect(_set_aim)
+	row.add_child(_aim)
+	_slider(row, "speed", "Speed", 0, 200, 5, 100, "%d km/h")
 	_slider(row, "angle", "Car angle", -180, 180, 5, 0, "%d°")
 	_slider(row, "position", "Car position", -1.2, 1.2, 0.05, 0.0, "%.2f m")
 	_slider(row, "tilt", "Blade tilt", -45, 45, 5, 0, "%d°")
+	_slider(row, "sharp", "Sharpness", 0, 100, 5, 85, "%d%%")
 	_pause = _button("Pause", 84)
 	_pause.toggle_mode = true
 	_pause.toggled.connect(func(on: bool): link.send("pause %d" % int(on)))

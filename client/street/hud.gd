@@ -3,6 +3,8 @@ extends Control
 
 const HELP := """W A S D  walk      Shift  run      C  crouch      Space  jump
 Left mouse  fire      Right mouse  aim      X  automatic / single shots
+4  AK-103      5  KRISS Vector      6  endless laser      G  throw a grenade
+B  change bullets: hard / soft hollow point
 Q  slow motion on / off      Mouse wheel  how slow
 F  debug lines      V  bullet camera
 1  nearby (12 m)      2  100 m      3  200 m

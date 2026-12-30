@@ -62,6 +62,37 @@ func _check() -> void:
 		return _end("only %d damaged solids drawn" % s.solids.damaged, 1)
 	if s.effects._streams.is_empty():
 		return _end("no leak drawn", 1)
+	# The other weapons.
+	s.gun(1)
+	await _frames(30)
+	s.load_other()
+	await get_tree().create_timer(0.6).timeout
+	await _tap(Vector3(0.4, 0.7, 0.83))
+	if s._holds.round != ".45 hollow point" or s._bullets.size() != 5:
+		return _end("the other weapon did not fire", 1)
+	s.gun(2)
+	await _frames(30)
+	var solid_count: int = s.solids.solids.size()
+	s.trigger(true)
+	for i in 300:
+		await get_tree().process_frame
+		if s._holds.beam:
+			break
+	if not s._holds.beam:
+		return _end("no beam", 1)
+	await _aim(Vector3(1.9, 0.7, 0.83), 60, 0.05)
+	s.trigger(false)
+	await _frames(20)
+	if s.solids.solids.size() < solid_count + 5:
+		return _end("the beam cut nothing", 1)
+	s.link.send("throw")
+	var until := Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+		if s.effects.shake > 0.0:
+			break
+	if s.effects.shake <= 0.0:
+		return _end("no blast", 1)
 	s.teleport(2)
 	await _frames(20)
 	if absf(s._me.feet.z - 200.0) > 0.1:
@@ -70,7 +101,7 @@ func _check() -> void:
 	await _frames(60)
 	if s.solids.damaged != 0 or s.solids.solids.size() < 10000:
 		return _end("repair failed", 1)
-	_end("shot, damaged, leaked, teleported and repaired", 0)
+	_end("shot, cut, blown up, leaked, teleported and repaired", 0)
 
 
 func _play_film() -> void:
@@ -131,6 +162,9 @@ func _still(title: String, eye := Vector3.ZERO, at := Vector3.ZERO) -> void:
 
 
 func _stills() -> void:
+	if OS.get_environment("SET") == "arms":
+		await _arms()
+		return _end("stills done", 0)
 	Engine.max_fps = 60
 	s.hud.show_help = false
 	RenderingServer.render_loop_enabled = false
@@ -152,6 +186,54 @@ func _stills() -> void:
 	await _still("6 window", Vector3(-2.4, 1.6, -2.2), Vector3(-2.7, 1.5, -3.4))
 	await _still("7 between", Vector3(-0.5, 1.6, -2.6), Vector3(0.6, 0.0, -1.4))
 	_end("stills done", 0)
+
+
+func _arms() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	s.automatic(false)
+	s._script = {stance = [0, 0, 1]}
+	s.load_other()
+	await _frames(30)
+	for i in 4:
+		await _pop(Vector3(-0.35 + 0.16 * i, 0.62, 0.83))
+	s.gun(1)
+	await _frames(30)
+	await _still("1 vector", Vector3(1.6, 1.6, 10.6), Vector3(0.2, 1.3, 12.0))
+	await _still("2 soft", Vector3(-0.3, 0.75, 1.25), Vector3(-0.1, 0.62, 0.84))
+	s.gun(2)
+	await _frames(30)
+	await _aim(Vector3(-5.5, 0.2, -3.4), 30)
+	s.trigger(true)
+	for i in 200:
+		var d: Vector3 = (Vector3(-5.5 + 0.03 * i, 0.2 + 0.036 * i, -3.4) - s._me.camera).normalized()
+		s.turn(atan2(-d.x, -d.z) - s._yaw, asin(d.y) - s._pitch)
+		await get_tree().process_frame
+		if i == 90:
+			await _still("3 beam")
+	s.trigger(false)
+	await _frames(200)
+	await _still("4 slid", Vector3(-1.0, 3.0, 9.0), Vector3(0.0, 2.5, -4))
+	s._script = {}
+	await _aim(Vector3(0.6, 2.2, 0.8), 30)
+	s.link.send("throw")
+	var until := Time.get_ticks_msec() + 9000
+	while Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+		if s.effects.shake > 0.0:
+			break
+	s.lines.show_lines(true)
+	await _still("5 blast")
+	await _frames(100)
+	s.lines.show_lines(false)
+	s.gun(0)
+	await _frames(40)
+	for i in 5:
+		await _pop(Vector3(3.44, 1.0 + 0.16 * i, -4.0))
+	await _frames(40)
+	await _still("7 wood", Vector3(3.0, 1.35, -3.2), Vector3(3.44, 1.3, -3.95))
+	await _still("6 after", Vector3(3.2, 2.2, 5.0), Vector3(0.5, 0.8, -1))
 
 
 func _pop(target: Vector3) -> void:

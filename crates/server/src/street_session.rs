@@ -11,8 +11,10 @@ pub const FILES: [&str; 6] = ["materials", "ammo", "weapons", "holds", "street_c
 /// Never catch up more than this. The rest is dropped: slower, not bigger steps.
 const MOST_SECONDS: f64 = 0.05;
 /// New shapes per picture: at most this many, and only as long as they are small.
-const SHAPES_PER_PICTURE: usize = 10;
-const PIECES_PER_PICTURE: usize = 300;
+const SHAPES_PER_PICTURE: usize = 20;
+const PIECES_PER_PICTURE: usize = 400;
+/// Seconds of work per picture before the picture goes first.
+const MOST_WORK: f64 = 0.012;
 const MOST_STEPS: u32 = 5_000;
 const BETWEEN: f64 = 15.0;
 /// Leaks and tanks are reported this often, in microseconds of the scene.
@@ -30,6 +32,8 @@ pub struct StreetSession {
     hits: usize,
     events: usize,
     trails: Vec<usize>,
+    /// Bullets whose end the screen knows.
+    ended: Vec<bool>,
     /// Bullets that may still have news.
     first: usize,
     /// Solids and loose bodies the screen has heard of.
@@ -40,6 +44,7 @@ pub struct StreetSession {
     tanks: Vec<String>,
     reported: u64,
     me: String,
+    holds: String,
 }
 
 /// What the screen knows about a loose body.
@@ -66,8 +71,8 @@ impl StreetSession {
     pub fn new(texts: Vec<String>) -> Result<StreetSession, String> {
         let world = build(&texts)?;
         Ok(StreetSession {
-            texts, world, slower: 1.0, owed: 0.0, started: false, film: false, film_time: 0.0, hits: 0, events: 0, trails: vec![],
-            first: 0, solids: 0, bodies: vec![], leaks: vec![], puddles: vec![], tanks: vec![], reported: 0, me: String::new(),
+            texts, world, slower: 1.0, owed: 0.0, started: false, film: false, film_time: 0.0, hits: 0, events: 0, trails: vec![], ended: vec![],
+            first: 0, solids: 0, bodies: vec![], leaks: vec![], puddles: vec![], tanks: vec![], reported: 0, me: String::new(), holds: String::new(),
         })
     }
 
@@ -97,6 +102,15 @@ impl StreetSession {
                 let _ = writeln!(out, "solid {i} {} {} {}", o.form.0, o.name.replace(' ', "_"), P(o.at));
             }
         }
+        for r in self.world.rounds.iter().filter(|r| r.muzzle_speed > 0.0) {
+            for (k, line) in r.outlines.iter().enumerate() {
+                let _ = write!(out, "shape {} {k}", r.name.replace(' ', "_"));
+                for (x, w) in line {
+                    let _ = write!(out, " {x:.5}:{w:.5}");
+                }
+                out.push('\n');
+            }
+        }
         out.push_str("ready\n");
         self.solids = s.solids.len();
     }
@@ -107,15 +121,26 @@ impl StreetSession {
             let _ = writeln!(out, "solid {i} {} {} {}", o.form.0, o.name.replace(' ', "_"), P(o.at));
         }
         self.solids = self.world.scene.solids.len();
+        let mut last = None;
         for (body, solid) in std::mem::take(&mut self.world.moved_to) {
+            if self.bodies.len() <= body && last.take().is_some() {
+                out.push('\n');
+            }
             while self.bodies.len() <= body {
                 let b = &self.world.loose.bodies[self.bodies.len()];
                 let _ = writeln!(out, "loose {} {}", self.bodies.len(), P(b.middle));
                 self.bodies.push(Told::Moving);
             }
             if self.world.scene.solids[solid.0].liquid_of.is_none() {
-                let _ = writeln!(out, "join {body} {}", solid.0);
+                if last != Some(body) {
+                    let _ = write!(out, "{}join {body}", if last.is_some() { "\n" } else { "" });
+                    last = Some(body);
+                }
+                let _ = write!(out, " {}", solid.0);
             }
+        }
+        if last.is_some() {
+            out.push('\n');
         }
         for (i, told) in self.bodies.iter_mut().enumerate() {
             let b = &self.world.loose.bodies[i];
@@ -156,6 +181,12 @@ impl StreetSession {
         let (v, r) = (w.view(), w.player.recoil.body());
         let me = format!("me {} {:.3} {:.3} {} {} {} {} {:.3} {:.5} {:.5}\n", P(w.player.body.feet), w.player.low,
             w.player.body.speed.length(), P(v.camera), P(v.shoulder), P(v.barrel), P(v.muzzle), v.reach, r.0 * 0.5, r.1 * 0.5);
+        let holds = format!("holds {} {} {} {}\n", w.gun, w.rifle().name.replace(' ', "_"),
+            w.round().map_or("beam".into(), |r| r.name.replace(' ', "_")), w.beam.is_some() as u8);
+        if holds != self.holds {
+            *out += &holds;
+            self.holds = holds;
+        }
         if me != self.me {
             *out += &me;
             self.me = me;
@@ -164,11 +195,19 @@ impl StreetSession {
         let _ = writeln!(out, "now {:.6} {} {} {} {:.1} {:.7} {:.7}", w.time as f64 * 1e-6, self.pace(),
             w.shooting() as u8, e.running as u8, e.heat, e.steam, e.smoke);
         self.trails.resize(w.bullets.len(), 0);
+        self.ended.resize(w.bullets.len(), false);
         for i in self.first..w.bullets.len() {
             let b = &w.bullets[i];
+            if b.fate != Fate::Flying && std::mem::replace(&mut self.ended[i], true) {
+                continue;
+            }
             let fate = match b.fate { Fate::Flying => "flying", Fate::Stuck => "stuck", Fate::Gone => "gone" };
-            let _ = writeln!(out, "round {i} {} {} {:.1} {:.1} {fate}", P(b.t.at), P(b.t.axis),
-                b.t.speed.length(), w.energy(b));
+            // Pieces of a grenade are too quick to see: only where each one ends.
+            let kind = &w.rounds[b.round.0];
+            if kind.muzzle_speed > 0.0 || b.fate != Fate::Flying {
+                let _ = writeln!(out, "round {i} {} {} {:.1} {:.1} {fate} {} {}", P(b.t.at), P(b.t.axis),
+                    b.t.speed.length(), w.energy(b), kind.name.replace(' ', "_"), b.stage);
+            }
             for (at, speed) in &b.trail[self.trails[i].min(b.trail.len())..] {
                 let _ = writeln!(out, "trail {i} {} {speed:.1}", P(*at));
             }
@@ -190,6 +229,8 @@ impl StreetSession {
                 Happening::Ground => "ground",
                 Happening::Struck => "struck",
                 Happening::Landed => "landed",
+                Happening::Burned => "burned",
+                Happening::Blast => "blast",
             };
             let _ = writeln!(out, "spot {what} {} {} {} {} {:.3}", e.stuff.0, e.solid.map_or(-1, |s| s.0 as i64),
                 P(e.at), P(e.way), e.size);
@@ -239,6 +280,9 @@ impl Scene for StreetSession {
             ("jump", []) => Command::Jump,
             ("trigger", &[on]) => Command::Trigger(on != 0.0),
             ("automatic", &[on]) => Command::Automatic(on != 0.0),
+            ("gun", &[n]) => Command::Gun(n.max(0.0) as usize),
+            ("load", &[n]) => Command::Load(n.max(0.0) as usize),
+            ("throw", []) => Command::Throw,
             ("teleport", &[d]) => Command::Teleport(d),
             ("slow", &[n]) => {
                 self.slower = n.clamp(1.0, 10_000.0);
@@ -251,11 +295,14 @@ impl Scene for StreetSession {
             }
             ("reset", []) => {
                 let feet = self.world.player.body.feet;
+                let (gun, load) = (self.world.gun, self.world.rifle().loaded);
                 if let Ok(fresh) = StreetSession::new(std::mem::take(&mut self.texts)) {
                     let (slower, film) = (self.slower, self.film);
                     *self = fresh;
                     (self.slower, self.film) = (slower, film);
                     self.world.player.body.feet = feet;
+                    self.world.command(Command::Gun(gun));
+                    self.world.command(Command::Load(load));
                 }
                 *out += "clear\n";
                 return;
@@ -273,6 +320,7 @@ impl Scene for StreetSession {
         let seconds = if self.film { std::mem::take(&mut self.film_time) } else { seconds };
         self.owed = (self.owed + seconds).min(MOST_SECONDS);
         let mut left = MOST_STEPS;
+        let begun = std::time::Instant::now();
         loop {
             let cost = self.world.next_step() as f64 * 1e-6 * self.pace();
             if cost > self.owed {
@@ -280,6 +328,11 @@ impl Scene for StreetSession {
             }
             if left == 0 {
                 self.owed = 0.0;
+                break;
+            }
+            // When a lot breaks at once, time passes a bit slower for a moment. The
+            // steps stay the same, so the result does too.
+            if !self.film && begun.elapsed().as_secs_f64() > MOST_WORK {
                 break;
             }
             left -= 1;
@@ -308,7 +361,7 @@ mod tests {
         }
         for _ in 0..4000 {
             s.advance(1.0 / 60.0, &mut out);
-            if s.world.bullets.len() >= 4 {
+            if (0..s.world.bullets.len()).filter(|&i| !s.world.is_splinter(street::scene::BulletId(i))).count() >= 4 {
                 s.receive("trigger 0", &mut out);
                 if !s.world.shooting() {
                     break;
@@ -328,7 +381,8 @@ mod tests {
         for line in out.lines() {
             let words = line.split(' ').count();
             let k = known.iter().find(|k| line.split(' ').next() == Some(k[0])).expect(line);
-            let ok = if k.last() == Some(&"...") { words >= k.len() - 1 && (words + 1 - k.len()) % 3 == 0 } else { words == k.len() };
+            let any = k.last().is_some_and(|l| l.len() > 3 && l.ends_with("..."));
+            let ok = any && words >= k.len() || if k.last() == Some(&"...") { words >= k.len() - 1 && (words + 1 - k.len()) % 3 == 0 } else { words == k.len() };
             assert!(ok, "{line}");
         }
         for name in ["solid", "ready", "mesh", "me", "now", "round", "trail", "hit", "spot", "tank"] {

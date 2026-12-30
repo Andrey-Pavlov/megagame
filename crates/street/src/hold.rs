@@ -4,14 +4,14 @@
 
 use crate::scene::{Link, Scene, SolidId};
 use mechanics::{loose::Weight, pierce::{contact, Piece}, space::{v3, V3, ZERO}};
-use std::collections::{BinaryHeap, BTreeSet};
+use std::collections::BinaryHeap;
 
 /// Mortar and glue bridge a gap of this size; bolts and brackets this much.
 const JOINT_GAP: f64 = 0.0025;
 const BOLT_GAP: f64 = 0.045;
 const MOST_BOLTS: usize = 6;
 /// A bolt holds as long as there is material this close to it.
-const AROUND_BOLT: f64 = 0.007;
+const AROUND_BOLT: f64 = 0.002;
 /// Looking further than this many solids for balance makes no sense: a house.
 const MOST_IN_BALANCE: usize = 400;
 
@@ -183,6 +183,31 @@ impl Scene {
         }
     }
 
+    /// Bolts and brackets that bridge a gap can be cut there too. The tool is
+    /// placed where things were built. True: something was cut.
+    pub fn sever(&mut self, id: SolidId, tool: &mechanics::carve::Tool) -> bool {
+        let through = |l: &Link| {
+            let (mut from, mut to) = (0.0f64, 1.0f64);
+            for (n, limit) in tool {
+                let (a, b) = (n.dot(l.here) - limit, n.dot(l.there) - limit);
+                match (a > 0.0, b > 0.0) {
+                    (true, true) => return false,
+                    (true, false) => from = from.max(a / (a - b)),
+                    (false, true) => to = to.min(a / (a - b)),
+                    _ => {}
+                }
+            }
+            from <= to
+        };
+        let links = std::mem::take(&mut self.solids[id.0].links);
+        let (cut, keep): (Vec<Link>, Vec<Link>) = links.into_iter().partition(|l| !l.glued && through(l));
+        self.solids[id.0].links = keep;
+        for l in &cut {
+            self.solids[l.to.0].links.retain(|b| b.to != id || b.glued || !(b.here == l.there && b.there == l.here));
+        }
+        !cut.is_empty()
+    }
+
     pub fn cut_loose(&mut self, id: SolidId) -> Vec<SolidId> {
         let links = std::mem::take(&mut self.solids[id.0].links);
         let mut others: Vec<SolidId> = links.iter().map(|l| l.to).collect();
@@ -207,7 +232,8 @@ impl Scene {
             if let Some(before) = of(true).next() {
                 for &n in now {
                     let mut fresh = self.joints(n, o, BOLT_GAP);
-                    // What was weakened stays weak.
+                    // What was glued does not get bolted; what was weakened stays weak.
+                    fresh.retain(|l| l.glued);
                     fresh.iter_mut().for_each(|l| l.strength = l.strength.min(before.strength));
                     self.join(n, fresh);
                 }
@@ -271,6 +297,31 @@ impl Scene {
         Some(seen)
     }
 
+    /// The chain of solids through which this one stands on the ground, to find
+    /// out why something does not fall. Empty when there is none.
+    pub fn chain(&self, start: SolidId) -> Vec<SolidId> {
+        let mut from = vec![usize::MAX; self.solids.len()];
+        from[start.0] = start.0;
+        let mut list = std::collections::VecDeque::from([start.0]);
+        while let Some(mut a) = list.pop_front() {
+            if self.solids[a].grounded {
+                let mut all = vec![SolidId(a)];
+                while from[a] != a {
+                    a = from[a];
+                    all.push(SolidId(a));
+                }
+                return all;
+            }
+            for l in &self.solids[a].links {
+                if from[l.to.0] == usize::MAX {
+                    from[l.to.0] = a;
+                    list.push_back(l.to.0);
+                }
+            }
+        }
+        vec![]
+    }
+
     /// Is the middle of its weight above the feet it stands on?
     fn balanced(&self, all: &[SolidId]) -> bool {
         let mut feet = vec![];
@@ -303,13 +354,25 @@ impl Scene {
 
     /// Parts of a loose body that still hang together.
     pub fn clumps(&self, parts: &[u32]) -> Vec<Vec<u32>> {
-        let mut left: BTreeSet<u32> = parts.iter().copied().filter(|p| self.solids[*p as usize].liquid_of.is_none()).collect();
+        let mut m = self.marks.borrow_mut();
+        m.0 += 2;
+        let (wanted, seen) = (m.0 - 1, m.0);
+        let marks = &mut m.1;
+        marks.resize(self.solids.len(), 0);
+        for &p in parts.iter().filter(|p| self.solids[**p as usize].liquid_of.is_none()) {
+            marks[p as usize] = wanted;
+        }
         let mut all = vec![];
-        while let Some(first) = left.pop_first() {
+        for &first in parts {
+            if marks[first as usize] != wanted {
+                continue;
+            }
+            marks[first as usize] = seen;
             let (mut clump, mut i) = (vec![first], 0);
             while i < clump.len() {
                 for l in &self.solids[clump[i] as usize].links {
-                    if left.remove(&(l.to.0 as u32)) {
+                    if marks[l.to.0] == wanted {
+                        marks[l.to.0] = seen;
                         clump.push(l.to.0 as u32);
                     }
                 }

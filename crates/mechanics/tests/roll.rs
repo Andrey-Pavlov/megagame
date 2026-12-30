@@ -13,7 +13,7 @@ fn a_wheel_keeps_rolling() {
         j.speed = v3(20.0, 0.0, 0.0) + v3(0.0, 0.0, -20.0 / r).cross(j.at - v3(0.0, r, 0.0));
     }
     let dt = 1.0 / 3840.0;
-    for i in 0..3840 {
+    for _ in 0..3840 {
         l.frame.pull();
         for s in lowest(&l, 0) {
             ground(&mut l, &s, 0.9, dt);

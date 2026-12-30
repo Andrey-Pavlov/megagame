@@ -92,13 +92,25 @@ impl World {
         }
         self.steps += 1;
         let time = self.time();
-        for (i, ship) in self.ships.iter_mut().enumerate() {
-            if !self.cruising {
+        let (steps, dt, cruising) = (self.steps, self.dt, self.cruising);
+        let work = |ship: &mut Vessel| {
+            if !cruising {
                 ship.built.shell.pull();
-                ship.systems(self.steps, self.dt);
-                ship.push(self.dt);
+                ship.systems(steps, dt);
+                ship.push(dt);
             }
-            ship.built.shell.go(self.dt);
+            ship.built.shell.go(dt);
+        };
+        // Between contacts a ship needs nothing of the other one, so each gets its
+        // own processor core. The order of the work cannot change the result.
+        match &mut self.ships[..] {
+            [a, b] if !cruising => std::thread::scope(|s| {
+                s.spawn(|| work(b));
+                work(a);
+            }),
+            all => all.iter_mut().for_each(work),
+        }
+        for (i, ship) in self.ships.iter_mut().enumerate() {
             for mut e in ship.events.drain(..) {
                 (e.ship, e.time) = (i, time);
                 self.events.push(e);

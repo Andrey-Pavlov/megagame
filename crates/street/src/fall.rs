@@ -3,7 +3,7 @@
 
 use crate::{scene::{Solid, SolidId}, world::{Event, Happening, World}};
 use mechanics::{
-    chance::Chance, flight::GRAVITY, loose::{Body, Weight}, pierce::{self, Piece},
+    chance::Chance, flight::GRAVITY, loose::{Body, Weight, BIG}, pierce::{self, Piece},
     space::{v3, V3, ZERO},
 };
 
@@ -17,7 +17,7 @@ pub(crate) struct Blow {
 }
 
 /// How far a joint moves before it breaks: mortar and glue, bolts and clips.
-const GIVE: (f64, f64) = (0.00025, 0.003);
+pub(crate) const GIVE: (f64, f64) = (0.00025, 0.003);
 /// Nothing is thrown faster than this by a hit.
 const FASTEST: f64 = 28.0;
 /// Things lighter than this are dust and only drawn.
@@ -45,8 +45,8 @@ impl World {
         (s.body, s.cracked) = (body, 1);
         s.grounded &= grounded;
         s.item = item;
+        self.scene.into_grid(id);
         if body.is_none() {
-            self.scene.into_grid(id);
             self.loose.scenery_changed();
         }
         self.touch_up(id);
@@ -129,7 +129,7 @@ impl World {
         }
     }
 
-    fn vanish(&mut self, id: SolidId) {
+    pub(crate) fn vanish(&mut self, id: SolidId) {
         self.scene.cut_loose(id);
         self.scene.solids[id.0].gone = true;
         self.loose.scenery_changed();
@@ -267,8 +267,24 @@ impl World {
                 let parts: Vec<u32> = self.loose.bodies[b].parts.iter().copied()
                     .chain(look.iter().map(|l| l.0 as u32).filter(|l| self.scene.solids[*l as usize].body == Some(b)))
                     .filter(|p| !self.scene.solids[*p as usize].gone && self.scene.solids[*p as usize].body == Some(b)).collect();
-                self.loose.bodies[b].alive = false;
-                for clump in self.scene.clumps(&parts) {
+                let mut clumps = self.scene.clumps(&parts);
+                // A big thing that loses a little stays the same body.
+                let most = (0..clumps.len()).max_by_key(|&i| clumps[i].len());
+                if let Some(i) = most.filter(|&i| clumps[i].len() > BIG && clumps[i].len() * 20 > parts.len() * 19) {
+                    let rest = clumps.swap_remove(i);
+                    let mut old = std::mem::take(&mut self.loose.bodies[b].parts);
+                    old.sort();
+                    let new = rest.iter().filter(|p| old.binary_search(p).is_err());
+                    self.moved_to.extend(new.map(|&p| (b, SolidId(p as usize))));
+                    let mass = rest.iter().map(|&p| self.scene.weigh(SolidId(p as usize)).mass).sum();
+                    old.retain(|&p| self.scene.solids[p as usize].liquid_of.is_some());
+                    self.loose.bodies[b].mass = mass;
+                    self.loose.bodies[b].parts = rest;
+                    self.loose.bodies[b].parts.extend(old);
+                } else {
+                    self.loose.bodies[b].alive = false;
+                }
+                for clump in clumps {
                     self.come_loose(clump.into_iter().map(|p| SolidId(p as usize)).collect(), Some(b));
                 }
             }
@@ -280,6 +296,7 @@ impl World {
             return;
         }
         self.loose.step(&self.scene, GRAVITY, dt);
+        let mut shaken = vec![];
         for t in std::mem::take(&mut self.loose.thuds) {
             let b = &self.loose.bodies[t.body];
             if !b.alive || b.parts.is_empty() {
@@ -308,7 +325,8 @@ impl World {
             } else if t.speed > 1.2 && b.mass > 0.15 {
                 let (at, size) = (t.at, b.mass);
                 self.events.push(Event { what: Happening::Landed, at, way: v3(0.0, 1.0, 0.0), size, stuff: kind, solid: Some(id) });
-                if b.mass > HEAVY && b.parts.len() > 1 {
+                if b.mass > HEAVY && b.parts.len() > 1 && shaken.iter().filter(|s| **s == t.body).count() < 3 {
+                    shaken.push(t.body);
                     self.shake(t.body, t.at, t.speed);
                 }
             }
@@ -320,18 +338,29 @@ impl World {
     fn shake(&mut self, n: usize, at: V3, speed: f64) {
         let b = &self.loose.bodies[n];
         let spot = b.to_built(at);
-        let (mass, parts) = (b.mass, b.parts.clone());
+        let mass = b.mass;
+        const REACH: f64 = 1.3;
+        let mut parts = vec![];
+        if b.parts.len() > BIG {
+            let e = v3(REACH, REACH, REACH);
+            self.scene.in_box_of(spot - e, spot + e, Some(n), &mut parts);
+        } else {
+            parts = b.parts.clone();
+        }
         let mut broken = false;
         for p in parts {
             let id = SolidId(p as usize);
+            let own = self.scene.weigh(id).mass;
             let s: &Solid = &self.scene.solids[p as usize];
+            if s.links.is_empty() {
+                continue;
+            }
             let far = ((s.low + s.high) * 0.5 - spot).length() + 0.15;
             // The jolt spreads out from the spot.
             let give = if self.scene.stuff_of(id).tension > 0.0 { GIVE.0 } else { GIVE.1 } * 4.0;
-            let own = s.weight.map_or(1.0, |w| w.mass);
             let force = own.min(mass) * speed * speed / (2.0 * give) * (0.25 / far).min(1.0).powi(2);
             let holds: f64 = s.links.iter().map(|l| l.strength).sum();
-            if force > holds && holds > 0.0 {
+            if force > holds {
                 self.scene.cut_loose(id);
                 broken = true;
             }

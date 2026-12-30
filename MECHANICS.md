@@ -23,7 +23,8 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `fingerprint` | One number that shows two runs are identical | multiplayer checks, replays | yes |
 | `math` | Sine, angle and logarithm that are equal on every PC | everything | yes |
 | `carve` | Cuts any solid with any flat-sided tool, exactly (made by the car crash work) | laser, drill, explosions | yes |
-| `pierce` | Holes, dents, torn metal, cracks in glass and craters that a fast body leaves; which parts still hang together; how much of a path runs through a solid | bullets, meteorites, shrapnel, laser | yes |
+| `pierce` | Holes, dents, slivers along the grain of wood, torn metal, cracks in glass and craters that a fast body leaves; which parts still hang together; how much of a path runs through a solid | bullets, meteorites, shrapnel, laser | yes |
+| `blast` | Pressure wave and fragment speed of an explosion, from the weight of explosive and shell | mines, engines that blow up, meteorites | yes |
 | `skin` | The outside of a solid that has been cut, without gaps or hidden seams | everything that is drawn | yes |
 | `loose` | Loose solid objects that fall, turn, hit things, slide, pile up and come to rest | cargo, furniture, wreckage, thrown items | yes |
 | `tumble` | A round body that flies, slows, turns over and gets stuck in 3D | shells, debris, thrown tools | yes |
@@ -31,16 +32,18 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `recoil` | A kick that moves a tool, the arms and the body | any weapon, drills, fire hoses | yes |
 | `walker` | A person on foot who cannot walk through things | every game with people | yes |
 | `chance` | Chance that repeats: same seed, same numbers | everything | yes |
-| `shell` | Thin metal that bends, stays bent, crumples and splits along seams, thousands of plates at once | ship hulls, containers, cans, aircraft, car bodies | yes |
+| `shell` | Thin plates that bend, stay bent, crumple and split along seams, thousands at once. Each material has its own stiffness; brittle ones shatter into splinters | ship hulls, containers, cans, aircraft, car bodies | yes |
+| `stowed` | Solid objects that do not bend: stand on a floor, break loose from a knock, are dragged along and out by escaping air, bump into walls, and burst if they are sealed and the air around them is gone | cargo, furniture, machines, supply crates | yes |
 | `touch` | Two thin-walled things that press into each other, with friction | docking, trucks, wrecks | yes |
 | `deckplan` | Builds decks, walls, rooms and doors from a drawing made of letters in a text file | stations, bunkers, flats | yes |
 | `compartments` | Air, oxygen, smoke, fuel, water, fire and explosions per room; vacuum outside | submarines, tunnels, houses, engines | yes |
 | `network` | Cables and pipes; what lies behind a cut goes without | power grid, plumbing, truck brakes | yes |
 | `governor` | Slows game time by itself, so that the picture stays smooth on a slow PC | every demo and game | yes |
-| `lattice` | A thing made of real parts that bends as a whole and can be cut into pieces that live on by themselves | trucks, ship hulls, trees, furniture | yes |
-| `blade` | An unbreakable sharp edge: how far it cuts follows from the material in its way | swords, axes, propellers, cables, laser cutters | yes |
-| `bump` | Pieces of a `lattice` lie on the ground and bump into each other | wrecks, cargo, debris | yes |
-| `axle` | Wheels on springs that roll by grip, and tear or are cut off | trucks, landing gear, doors on hinges, propellers | yes |
+| `lattice` | A thing made of real parts that bends as a whole and can be cut; every part that nothing holds becomes an object of its own, and cut edges are bent and torn | trucks, ship hulls, trees, furniture | yes |
+| `blade` | An unbreakable edge, from razor to dull bar: it dents first, breaks through under pressure, rubs, and cuts as far as the material lets it. Also free strokes from the player's eye | swords, axes, propellers, cables, laser cutters | yes |
+| `bump` | Pieces of a `lattice` lie on the ground and bump into each other's real parts, also inside something hollow | wrecks, cargo, debris | yes |
+| `spill` | Liquid outside its tank: drops that fly and run together into puddles | rain, fuel, coolant, blood | yes |
+| `axle` | Wheels on springs that roll by grip and stay upright, and tear or are cut off | trucks, landing gear, doors on hinges, propellers | yes |
 
 `crates/server/src/session.rs` holds automatic slow motion and "fewer steps when the PC is slow".
 
@@ -81,13 +84,15 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 |---|---|---|
 | `vessel.gd`, `thin_metal.gdshader` | Draws thousands of bending plates on the graphics card, with room light, fire and an air view | yes |
 | `dust.gd`, `dust.gdshader` | Thousands of specks in a vacuum: air, drops, sparks, burning gas | yes |
+| `things.gd`, `things.gdshader`, `debris.gdshader` | Thousands of solid objects, torn plates and splinters, placed by the graphics card | yes |
 | `room_map.gd` | Map of all rooms with their state | yes |
 
 ## Sword scene (`crates/sword`, `client/sword`)
 
-`crates/sword` puts `lattice`, `blade`, `bump` and `axle` together with the car from `content/street_car.txt`. The blade and how the car bends are in `content/slicing.txt`.
+`crates/sword` puts `lattice`, `blade`, `bump` and `axle` together with `spill`, `leak` and the car from `content/slicing_car.txt`. The blade, how far each material gives before it is cut, and how the car bends are in `content/slicing.txt`.
 
 | Part | What it does | Used now |
 |---|---|---|
 | `sliced.gd`, `bend.gdshaderinc` | Draws anything built with `lattice`; the graphics card does the bending | yes |
+| `liquid.gd` | Draws drops and puddles | yes |
 | `sword.gd` | Draws the blade exactly where the simulation cuts | yes |
