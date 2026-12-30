@@ -201,6 +201,8 @@ func _on_line(w: PackedStringArray) -> void:
 					effects.chipped(h.exit, -at.call(9))
 			if int(w[1]) == _latest:
 				_last_hits.append(h)
+				# In real time a bullet can be done before the first picture of it.
+				_shot_energy = maxf(_shot_energy, h.before)
 		"spot": _on_spot(w, at.call(4), at.call(7))
 		"leak":
 			effects.stream(int(w[1]), solids.stuffs[int(w[2])].colour, at.call(3), at.call(6), float(w[9]), float(w[10]), float(w[11]))
@@ -421,7 +423,8 @@ func _write() -> void:
 		roundi(_me.feet.z), "automatic" if _automatic else "single shots", engine, roundi(_now.heat)]
 	for t in _tanks:
 		hud.info += "\n%s %d%%" % [{"fuel": "Petrol", "cooling": "Coolant", "oil": "Oil"}.get(t, t), roundi(_tanks[t] * 100)]
-	hud.info += "\n%d fps" % Engine.get_frames_per_second()
+	if not _film:
+		hud.info += "\n%d fps" % Engine.get_frames_per_second()
 	hud.banner = ""
 	if _slow:
 		hud.banner = "Slow motion %d×" % SLOWNESS[_pace]
