@@ -19,6 +19,7 @@ pub mod crew;
 pub mod datafile;
 pub mod fingerprint;
 pub mod deckplan;
+pub mod flame;
 pub mod flight;
 pub mod flood;
 pub mod governor;

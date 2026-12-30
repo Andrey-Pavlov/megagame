@@ -1,7 +1,7 @@
 //! Everything solid in the street, in lists, and a grid to find it quickly.
 
 use std::{cell::RefCell, collections::HashMap};
-use mechanics::{datafile::read, leak::Tank, loose::{Place, Weight}, pierce::Piece, space::{v3, V3}};
+use mechanics::{datafile::read, leak::Tank, loose::{Place, Weight}, pierce::Piece, space::{v3, V3, ZERO}};
 
 macro_rules! ids {
     ($($n:ident)*) => {$(
@@ -326,6 +326,29 @@ impl Scene {
             end = end.min(a.max(b));
         }
         (start < end).then_some((start, end))
+    }
+
+    /// A brick or its mortar with others all around: only its two big sides
+    /// can be seen.
+    pub fn walled_in(&self, id: SolidId) -> bool {
+        let s = &self.solids[id.0];
+        if s.name != "brick" && s.name != "mortar" {
+            return false;
+        }
+        let (d, m) = (s.high - s.low, (s.low + s.high) * 0.5);
+        let along = if d.x > d.z { v3(1.0, 0.0, 0.0) } else { v3(0.0, 0.0, 1.0) };
+        let up = v3(0.0, 1.0, 0.0);
+        let mut near = vec![];
+        [along, -along, up, -up].into_iter().all(|w| {
+            let reach = 0.5 * d.dot(w).abs() + 0.012;
+            // At both halves, because the rows lie half a brick apart.
+            [-0.35, 0.35].into_iter().all(|k| {
+                let p = m + w * reach + if w.y != 0.0 { along * (k * d.dot(along)) } else { ZERO };
+                near.clear();
+                self.in_box(p, p, &mut near);
+                p.y < 0.0 || near.iter().any(|&n| n as usize != id.0 && matches!(&self.solids[n as usize].name[..], "brick" | "mortar" | "lintel"))
+            })
+        })
     }
 
     pub fn covers(&self, p: V3) -> bool {

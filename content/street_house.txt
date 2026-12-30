@@ -95,13 +95,54 @@ box = -3.9,0,-9.1 3.9,0.02,-3.7
 [ceiling]
 material = wood
 box = -4.2,2.702,-9.4 4.2,2.73,-3.4
-[roof front]
+# The roof: rafters on the beams, battens across them, and single tiles on top.
+# copies   count:x,y,z   the same part again, each time moved by this much
+[rafter]
+material = wood
+plate = 0.1 -4.15,2.6329,-2.96 -4.1,2.6329,-2.96 -4.1,4.3404,-6.375 -4.15,4.3404,-6.375
+copies = 12:0.75:0:0
+[batten]
+material = wood
+plate = 0.025 -4.5,2.7133,-2.98 4.5,2.7133,-2.98 4.5,2.7313,-3.016 -4.5,2.7313,-3.016
+copies = 12:0:0.1503:-0.3005
+[roof tile]
 material = roof tile
-plate = 0.04 -4.5,2.62,-3.0 4.5,2.62,-3.0 4.5,4.32,-6.4 -4.5,4.32,-6.4
-[roof back]
+plate = 0.014 -4.52,2.7447,-2.9985 -4.187,2.7447,-2.9985 -4.187,2.894,-3.297 -4.52,2.894,-3.297
+copies = 27:0.335:0:0 11:0:0.1503:-0.3005
+[ridge tile]
 material = roof tile
-plate = 0.04 -4.5,2.62,-9.8 4.5,2.62,-9.8 4.5,4.32,-6.4 -4.5,4.32,-6.4
-# The gables and four beams along the house carry the roof.
+plate = 0.012 -4.52,4.3808,-6.24 -4.02,4.3808,-6.24 -4.02,4.4568,-6.392 -4.52,4.4568,-6.392
+copies = 18:0.502:0:0
+[rafter back]
+material = wood
+plate = 0.1 -4.15,2.6329,-9.84 -4.1,2.6329,-9.84 -4.1,4.3404,-6.425 -4.15,4.3404,-6.425
+copies = 12:0.75:0:0
+[batten back]
+material = wood
+plate = 0.025 -4.5,2.7133,-9.82 4.5,2.7133,-9.82 4.5,2.7313,-9.784 -4.5,2.7313,-9.784
+copies = 12:0:0.1503:0.3005
+[roof tile back]
+material = roof tile
+plate = 0.014 -4.52,2.7447,-9.8015 -4.187,2.7447,-9.8015 -4.187,2.894,-9.503 -4.52,2.894,-9.503
+copies = 27:0.335:0:0 11:0:0.1503:0.3005
+[ridge tile back]
+material = roof tile
+plate = 0.012 -4.52,4.3808,-6.56 -4.02,4.3808,-6.56 -4.02,4.4568,-6.408 -4.52,4.4568,-6.408
+copies = 18:0.502:0:0
+[eaves beam front]
+material = wood
+box = -4.05,2.731,-3.52 4.05,2.806,-3.42
+[eaves beam back]
+material = wood
+box = -4.05,2.731,-9.38 4.05,2.806,-9.28
+[collar beam]
+material = wood
+box = -3.349,3.7,-7.654 -3.319,3.80,-5.146
+copies = 10:0.75:0:0
+[ceiling joist]
+material = wood
+box = -3.77,2.731,-9.26 -3.73,2.85,-3.53
+copies = 11:0.75:0:0
 [gable]
 material = wood
 plate = 0.03 -4.10,2.731,-9.42 -4.10,2.731,-3.38 -4.10,2.785,-3.38 -4.10,4.29,-6.4 -4.10,2.785,-9.42

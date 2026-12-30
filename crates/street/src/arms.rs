@@ -264,6 +264,11 @@ impl World {
         self.scene.in_box(at - e, at + e, &mut near);
         near.sort();
         let breach = blast::breach(charge);
+        // Walls, floor and ceiling throw the pressure back into the room. In the
+        // open only the ground does, and that is in the numbers already.
+        let sides = [v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0), v3(0.0, 1.0, 0.0)];
+        let closed = sides.iter().filter(|w| self.scene.look(at + v3(0.0, 1.0, 0.0), **w, 5.0).is_some()).count();
+        let echo = 1.0 + 0.35 * closed.saturating_sub(1) as f64;
         let hole = ball(at, breach);
         for i in near {
             let id = SolidId(i as usize);
@@ -279,7 +284,7 @@ impl World {
             let face = size.y * size.z * way.x.abs() + size.x * size.z * way.y.abs() + size.x * size.y * way.z.abs();
             self.buckle(id, at, charge, way, far);
             let mass = self.scene.weigh(id).mass;
-            let mut push = blast::shove(charge, far.max(0.05)) * face.min(3.0);
+            let mut push = blast::shove(charge, far.max(0.05)) * echo * face.min(3.0);
             let brittle = self.scene.stuff_of(id).tension > 0.0;
             // Only what could break its joints, or break itself, matters.
             let give = if brittle { GIVE.0 } else { GIVE.1 };
@@ -321,7 +326,7 @@ impl World {
             }
             let way = (b.at - at).unit();
             let blocked = self.scene.look(at + way * 0.02, way, (far - b.reach).max(0.0)).is_some();
-            let push = blast::shove(charge, (far - b.reach).max(0.05)) * PI * 0.4 * b.reach * b.reach * if blocked { 0.15 } else { 1.0 };
+            let push = echo * blast::shove(charge, (far - b.reach).max(0.05)) * PI * 0.4 * b.reach * b.reach * if blocked { 0.15 } else { 1.0 };
             let push = push.min(b.mass * 26.0);
             if push / b.mass < 0.1 {
                 continue;

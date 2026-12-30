@@ -18,7 +18,7 @@ func space(w: PackedStringArray) -> void:
 	plane.size = Vector2(n) * cell
 	plane.material = _paint
 	mesh = plane
-	position = Vector3(float(w[1]) + plane.size.x * 0.5, 0.0135, float(w[2]) + plane.size.y * 0.5)
+	position = Vector3(float(w[1]) + plane.size.x * 0.5, 0.004, float(w[2]) + plane.size.y * 0.5)
 	_all = Image.create(n.x, n.y, false, Image.FORMAT_RGB8)
 	_picture = ImageTexture.create_from_image(_all)
 	_paint.set_shader_parameter("wet", _picture)

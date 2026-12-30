@@ -43,6 +43,10 @@ void fragment() {
 	for (int i = 0; i < steps; i++) {
 		vec3 p = eye + way * t;
 		t += part;
+		// Empty air is most of it, and costs only this one look.
+		if (dot(textureLod(air, ((p - low) / size).xzy, 0.0).rgb, vec3(1.0)) < 0.03) {
+			continue;
+		}
 		vec3 w = textureLod(whirls, p * 0.21 + vec3(drift * 0.35, -drift * 0.5, 0.0), 0.0).rgb;
 		vec3 q = p + (w - 0.5) * 0.55;
 		vec3 c = textureLod(air, ((q - low) / size).xzy, 0.0).rgb;

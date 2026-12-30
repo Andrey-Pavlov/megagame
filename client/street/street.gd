@@ -114,16 +114,25 @@ func _world() -> void:
 	_sun.shadow_bias = 0.04
 	add_child(_sun)
 	_camera.fov = 65.0
-	_camera.near = 0.03
-	_camera.far = 900.0
+	_camera.near = 0.08
+	_camera.far = 600.0
 	add_child(_camera)
 	_camera.make_current()
 
-	_slab(Vector3(0, -0.06, 0), Vector3(900, 0.1, 900), Color("5c6e45"))
-	_slab(Vector3(0, -0.045, 0.9), Vector3(900, 0.1, 6.4), Color("55575a"))
-	_slab(Vector3(0, -0.043, 1.2), Vector3(900, 0.1, 0.12), Color("d8d8d0"))
-	_slab(Vector3(2.92, -0.042, -2.7), Vector3(1.3, 0.1, 1.6), Color("a8a69c"))
-	_slab(Vector3(0, -0.044, 120), Vector3(3.0, 0.1, 232), Color("8f8872"))
+	# Every piece of ground has its own place, so nothing lies in the same plane.
+	var grass := Color("5c6e45")
+	var road := Color("55575a")
+	_ground(-450, -450, 450, -3.5, grass)
+	_ground(-450, -3.5, 2.27, -2.3, grass)
+	_ground(3.57, -3.5, 450, -2.3, grass)
+	_ground(2.27, -3.5, 3.57, -2.3, Color("a8a69c"))
+	_ground(-450, -2.3, 450, 1.14, road)
+	_ground(-450, 1.14, 450, 1.26, Color("d8d8d0"))
+	_ground(-450, 1.26, 450, 4.1, road)
+	_ground(-450, 4.1, -1.5, 450, grass)
+	_ground(1.5, 4.1, 450, 450, grass)
+	_ground(-1.5, 4.1, 1.5, 236, Color("8f8872"))
+	_ground(-1.5, 236, 1.5, 450, grass)
 	for z in [50, 100, 150, 200]:
 		_slab(Vector3(2.2, 0.6, z), Vector3(0.1, 1.2, 0.1), Color("f0f0ea"))
 		var l := Label3D.new()
@@ -162,6 +171,17 @@ func _world() -> void:
 			n.scale = Vector3.ONE * size
 			n.position = at + Vector3.UP * part[1] * size
 			add_child(n)
+
+
+func _ground(x0: float, z0: float, x1: float, z1: float, colour: Color) -> void:
+	var p := PlaneMesh.new()
+	p.size = Vector2(x1 - x0, z1 - z0)
+	p.material = Models.paint(colour, 0.95)
+	var n := MeshInstance3D.new()
+	n.mesh = p
+	n.position = Vector3((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5)
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(n)
 
 
 func _slab(at: Vector3, size: Vector3, colour: Color) -> void:
@@ -232,6 +252,8 @@ func _on_line(w: PackedStringArray) -> void:
 
 func _on_round(w: PackedStringArray, at: Vector3, axis: Vector3) -> void:
 	var id := int(w[1])
+	if id <= _latest and not _bullets.has(id):
+		return
 	if w[11] == "grenade_fragment" or w[11].ends_with("_splinter"):
 		return
 	if not _bullets.has(id):
@@ -257,7 +279,9 @@ func _on_round(w: PackedStringArray, at: Vector3, axis: Vector3) -> void:
 	var z := axis.cross(up).normalized()
 	b.node.basis = Basis(axis, z.cross(axis), z)
 	if b.fate != "flying":
-		b.node.position = at
+		if not b.get("rests"):
+			b.rests = true
+			b.node.position = at
 		b.node.visible = b.fate == "stuck"
 
 
@@ -346,7 +370,7 @@ func quality(level: int) -> void:
 	smoke.quality(level)
 	_sun.shadow_enabled = level == 0
 	get_viewport().msaa_3d = Viewport.MSAA_2X if level == 0 else Viewport.MSAA_DISABLED
-	get_viewport().scaling_3d_scale = 0.7 if level == 2 else 1.0
+	get_viewport().scaling_3d_scale = [1.0, 0.85, 0.65][level]
 
 
 ## A slow PC gets a simpler picture by itself. The simulation never gets simpler.
@@ -456,7 +480,7 @@ func _process(delta: float) -> void:
 	effects.beam(_holds.beam, _shown.muzzle, _shown.barrel.normalized())
 	for id in _bullets:
 		var b: Dictionary = _bullets[id]
-		if b.fate == "flying":
+		if b.fate != "gone":
 			b.node.position = b.node.position.lerp(b.at, 1.0 - exp(-45.0 * delta))
 	if not _script.has("eye"):
 		_place_camera(delta)
@@ -490,7 +514,8 @@ func _place_camera(delta: float) -> void:
 		_camera.near = 0.01
 	else:
 		_ride_hold = 0.0
-		_camera.near = 0.05
+		# The further the nearest thing, the finer the depth of everything else.
+		_camera.near = 0.08 if _shown.feet.z < 20.0 else 0.4
 		_camera.position = _shown.camera
 		_camera.rotation = Vector3(_pitch + _me.kick.x, _yaw - _me.kick.y, 0)
 	var zoom := 65.0

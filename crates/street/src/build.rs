@@ -118,6 +118,17 @@ fn add_parts(s: &mut Scene, entries: &[Entry]) -> Result<(), String> {
         for flip in sides {
             let (pieces, inside) = part(e, *flip)?;
             let form = s.add_form(stuff, pieces);
+            // The same part again and again, such as rafters and tiles.
+            let mut places = vec![ZERO];
+            if e.text("copies").is_ok() {
+                for c in list(e, "copies")? {
+                    let [many, x, y, z] = c[..] else { return Err(format!("[{}] cannot read 'copies'", e.name)) };
+                    places = (0..many as usize).flat_map(|k| places.iter().map(move |p| *p + v3(x, y, z * flip) * k as f64)).collect();
+                }
+            }
+            for p in &places[1..] {
+                s.add(&e.name, form, *p);
+            }
             let id = s.add(&e.name, form, ZERO);
             if let Ok(item) = e.text("item") {
                 let item = if *flip > 0.0 { item.to_string() } else { format!("{item} b") };

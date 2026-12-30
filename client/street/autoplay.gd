@@ -165,6 +165,9 @@ func _stills() -> void:
 	if OS.get_environment("SET") == "rooms":
 		await _rooms()
 		return _end("stills done", 0)
+	if OS.get_environment("SET") == "roof":
+		await _roof()
+		return _end("stills done", 0)
 	if OS.get_environment("SET") == "liquid":
 		await _liquid()
 		return _end("stills done", 0)
@@ -213,6 +216,24 @@ func _rooms() -> void:
 		await _pop(t)
 	await _frames(60)
 	await _still("6 shot", Vector3(-2.2, 1.7, -4.2), Vector3(-0.2, 0.7, -6.6))
+
+
+func _roof() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	s.automatic(false)
+	s._script = {stance = [0, 0, 1]}
+	await _frames(60)
+	await _still("1 outside", Vector3(3.5, 5.2, 3.5), Vector3(0.0, 2.6, -5.0))
+	await _still("2 far", Vector3(3, 2, 60), Vector3(0, 1.5, 0))
+	await _still("3 attic", Vector3(-3.6, 3.1, -6.0), Vector3(3.0, 3.6, -6.6))
+	await _still("4 glass", Vector3(-1.9, 1.5, 3.0), Vector3(0.2, 1.0, 0.0))
+	for t in [Vector3(0.6, 3.4, -4.3), Vector3(-0.6, 3.4, -4.3), Vector3(-0.4, 1.2, 0.7), Vector3(-2.4, 1.6, -3.45), Vector3(0.6, 1.25, 0.6)]:
+		await _pop(t)
+	await _frames(120)
+	await _still("5 shot", Vector3(3.5, 5.2, 3.5), Vector3(0.0, 2.6, -5.0))
+	await _still("6 glass shot", Vector3(-0.5, 1.7, 3.4), Vector3(0.0, 1.0, 0.0))
 
 
 func _liquid() -> void:
@@ -343,3 +364,5 @@ func _measure(title: String, frames: int, sweep: bool) -> void:
 		var list: Array = all[k]
 		text += "   %s %.2f / %.1f" % [k, list.reduce(func(a, b): return a + b, 0.0) / frames, list.max()]
 	print(text, "   (ms, average / worst)")
+	var info := func(k): return RenderingServer.get_rendering_info(k)
+	print("   %d things drawn, %d triangles" % [info.call(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), info.call(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])

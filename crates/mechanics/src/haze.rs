@@ -87,6 +87,21 @@ impl Haze {
         self.open[axis][i] = if share < 0.02 { 0.0 } else { share as f32 };
     }
 
+    pub fn is_open(&self, c: [usize; 3], axis: usize) -> f64 {
+        self.open[axis][self.index(c)] as f64
+    }
+
+    /// How fast the air moves here, in metres per second.
+    pub fn moves(&self, at: [f64; 3]) -> [f64; 3] {
+        match self.place(at) {
+            Some(c) => {
+                let (i, s) = (self.index(c), self.stride());
+                std::array::from_fn(|k| if c[k] > 0 { 0.5 * (self.flow[k][i] + self.flow[k][i - s[k]]) } else { self.flow[k][i] } as f64)
+            }
+            None => [self.wind[0] as f64, 0.0, self.wind[1] as f64],
+        }
+    }
+
     /// Lets the wind find its way around everything once. Closed rooms are calm.
     pub fn settle(&mut self) {
         let all = ([1, 0, 1], [self.size[0] - 1, self.size[1] - 1, self.size[2] - 1]);

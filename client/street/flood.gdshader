@@ -6,6 +6,11 @@ render_mode blend_mix, depth_draw_never, cull_back;
 uniform sampler2D wet : filter_linear, repeat_disable;
 uniform vec2 count;
 
+void vertex() {
+	// Drawn a hair closer, so that far away it never flickers with the road.
+	POSITION = PROJECTION_MATRIX * vec4((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz * 0.998, 1.0);
+}
+
 float deep(vec2 uv) {
 	vec3 v = texture(wet, uv).rgb;
 	return dot(v * v, vec3(1.0));

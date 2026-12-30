@@ -76,7 +76,8 @@ down stuff id name red green blue solidness
 # Triangles travel as packed numbers: how many corners belong to the old surface
 # and how many a hole has laid bare, then all points, then all directions.
 down form id stuff old fresh points directions
-down solid id form name x y z
+# hidden: 1 when others stand all around it, so only two sides can be seen.
+down solid id form name x y z hidden
 # How a kind of bullet looks at each stage of flattening: length:radius pairs.
 down shape kind stage outline...
 # The air is divided into boxes: lowest corner, size of a box, number of boxes.

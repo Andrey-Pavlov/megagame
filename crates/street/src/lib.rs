@@ -5,6 +5,7 @@ pub mod arms;
 pub mod build;
 pub mod fall;
 pub mod hold;
+mod rest;
 pub mod scene;
 pub mod world;
 
