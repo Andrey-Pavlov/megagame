@@ -12,6 +12,7 @@ An automatic test fails when a command from the player is missing from this list
 |---|---|---|---|---|
 | Slow motion by choice | Picks how much slower time runs | See what really happened; aiming | all demos | `pace`, `slow` |
 | Slow motion by itself | Nothing: time slows down when something hits or cuts | Big moments are never missed | gel, car crash, sword, AK | |
+| The scene waits for the picture | Nothing: a slow PC gets slow motion, not jerks | Works on every PC | AK | `beat` |
 | Time to think | Time slows most right after the hit, and less later on | Pressure without needing fast fingers | Save the ship | `hurry` for less of it |
 | Freeze and look around | Pauses, and turns the camera | Study the damage | gel, car crash, sword, ships | `pause` |
 | Do it again | Restarts with other settings, or repairs everything | "What if I hit it sideways?" | all demos | `reset`, `clear` |
