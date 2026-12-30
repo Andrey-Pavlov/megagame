@@ -27,6 +27,7 @@ pub mod fingerprint;
 pub mod flame;
 pub mod flight;
 pub mod flood;
+pub mod gang;
 pub mod governor;
 pub mod grains;
 pub mod haze;

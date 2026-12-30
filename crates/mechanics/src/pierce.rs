@@ -133,8 +133,17 @@ pub fn islands(pieces: &[Piece], welded: bool) -> Vec<Vec<usize>> {
         i
     }
     let edge = |a: &Piece, b: &Piece| a.shape.points().any(|p| b.shape.faces.iter().all(|f| f.normal.dot(p) <= f.limit + NEAR));
-    for i in 0..pieces.len() {
-        for j in 0..i {
+    // In order along the longest side, so that far ones are never compared.
+    let far = V3 { x: 1e9, y: 1e9, z: 1e9 };
+    let (low, high) = pieces.iter().fold((far, -far), |(l, h), p| (l.min(p.low), h.max(p.high)));
+    let size = (high - low).array();
+    let axis = (0..3).fold(0, |b, k| if size[k] > size[b] { k } else { b });
+    let span: Vec<(f64, f64)> = pieces.iter().map(|p| (p.low.array()[axis], p.high.array()[axis])).collect();
+    let mut order: Vec<usize> = (0..pieces.len()).collect();
+    order.sort_by(|&a, &b| span[a].0.total_cmp(&span[b].0).then(a.cmp(&b)));
+    for (n, &one) in order.iter().enumerate() {
+        for &two in order[n + 1..].iter().take_while(|&&t| span[t].0 <= span[one].1 + NEAR) {
+            let (i, j) = (one.max(two), one.min(two));
             let (a, b) = (&pieces[i], &pieces[j]);
             let gap = |l: f64, h: f64| l > h + NEAR;
             if gap(a.low.x, b.high.x) || gap(a.low.y, b.high.y) || gap(a.low.z, b.high.z)
@@ -219,6 +228,56 @@ pub fn cut_out(pieces: &mut Vec<Piece>, tool: &Tool, dust: f64, out: &mut Vec<Pi
     }
     *pieces = next;
     hit.then_some(gone.max(0.0))
+}
+
+/// Puts pieces around this box together again where that makes one convex piece,
+/// give or take `slack` metres. A cut that grows bit by bit would otherwise
+/// leave a new sliver at every step.
+pub fn fuse(pieces: &mut Vec<Piece>, low: V3, high: V3, slack: f64) {
+    let near = |p: &Piece, l: V3, h: V3| p.low.x <= h.x && p.low.y <= h.y && p.low.z <= h.z && p.high.x >= l.x && p.high.y >= l.y && p.high.z >= l.z;
+    let e = V3 { x: 1e-5, y: 1e-5, z: 1e-5 };
+    let mut i = 0;
+    while i < pieces.len() {
+        if near(&pieces[i], low - e, high + e) {
+            let (l, h) = (pieces[i].low - e, pieces[i].high + e);
+            let found = (0..pieces.len()).filter(|&j| j != i && near(&pieces[j], l, h)).find_map(|j| Some((j, one(&pieces[i], &pieces[j], slack)?)));
+            if let Some((j, p)) = found {
+                pieces[i.min(j)] = p;
+                pieces.remove(i.max(j));
+                i = i.min(j);
+                continue;
+            }
+        }
+        i += 1;
+    }
+}
+
+/// These two as one convex piece, if they share a whole side and that fits.
+fn one(a: &Piece, b: &Piece, slack: f64) -> Option<Piece> {
+    let seam = a.shape.faces.iter().enumerate().find_map(|(i, f)| {
+        let j = b.shape.faces.iter().position(|g| f.normal.dot(g.normal) < -0.999_999 && (f.limit + g.limit).abs() < 1e-5)?;
+        Some((i, j))
+    })?;
+    let mut sides: Vec<(V3, f64, bool)> = vec![];
+    for (from, to, skip) in [(a, b, seam.0), (b, a, seam.1)] {
+        for (_, f) in from.shape.faces.iter().enumerate().filter(|(k, _)| *k != skip) {
+            let most = to.shape.points().map(|p| f.normal.dot(p)).fold(f.limit, f64::max);
+            if most > f.limit + slack {
+                return None;
+            }
+            // The same side of both counts once.
+            if !sides.iter().any(|s| s.0.dot(f.normal) > 0.999_999 && (s.1 - most).abs() < slack) {
+                sides.push((f.normal, most, f.raw));
+            }
+        }
+    }
+    let e = V3 { x: 0.01, y: 0.01, z: 0.01 };
+    let mut shape = Shape::cuboid(a.low.min(b.low) - e, a.high.max(b.high) + e);
+    for (n, l, raw) in sides {
+        shape = shape.split(n, l, raw).0?;
+    }
+    let (was, now) = (a.shape.volume() + b.shape.volume(), shape.volume());
+    (now > was * 0.98 && now < was * 1.03).then(|| Piece::new(shape))
 }
 
 /// Is this side of a piece really on the outside, or does another piece touch it?

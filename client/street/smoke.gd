@@ -57,16 +57,25 @@ func space(w: PackedStringArray) -> void:
 	visible = false
 
 
-func fill(w: PackedStringArray) -> void:
-	var begun := Time.get_ticks_usec()
+## For a moment: a cloud from here to there, so that the graphics card has seen one.
+func sample(a: Vector3, b: Vector3) -> void:
+	position = (a + b) * 0.5
+	scale = b - a
+	_paint.set_shader_parameter("from", a)
+	_paint.set_shader_parameter("to", b)
+	visible = true
+
+
+## The slow part of `fill`. Runs next to the drawing, so it only reads things
+## that never change after `space`.
+func unpack(w: PackedStringArray) -> Array[Image]:
 	var a := Vector3i(int(w[1]), int(w[2]), int(w[3]))
 	var n := Vector3i(int(w[4]), int(w[5]), int(w[6]))
-	visible = n.x > 0
-	if not visible:
-		return
+	var layers: Array[Image] = []
+	if n.x <= 0:
+		return layers
 	var bytes := Marshalls.base64_to_raw(w[7])
 	var layer := n.x * n.z * 3
-	var layers: Array[Image] = []
 	for y in count.y:
 		if y < a.y or y >= a.y + n.y:
 			layers.append(_blank)
@@ -75,7 +84,17 @@ func fill(w: PackedStringArray) -> void:
 		var all: Image = _blank.duplicate()
 		all.blit_rect(part, Rect2i(0, 0, n.x, n.z), Vector2i(a.x, a.z))
 		layers.append(all)
-	_air.update(layers)
+	return layers
+
+
+func fill(w: PackedStringArray, unpacked: Variant = null) -> void:
+	var begun := Time.get_ticks_usec()
+	var a := Vector3i(int(w[1]), int(w[2]), int(w[3]))
+	var n := Vector3i(int(w[4]), int(w[5]), int(w[6]))
+	visible = n.x > 0
+	if not visible:
+		return
+	_air.update(unpacked if unpacked else unpack(w))
 	var from := low + Vector3(a) * cell
 	var size := Vector3(n) * cell
 	position = from + size * 0.5

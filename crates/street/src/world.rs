@@ -19,7 +19,10 @@ pub const FLY: u64 = 10;
 pub const TICK: u64 = 1000;
 /// Share of its strength that the thinnest metal sheet puts up against a bullet.
 const THIN: f64 = 0.2;
+/// From this many pieces on, holes get simpler shapes.
+const FULL: usize = 90;
 const LIQUID_TICK: u64 = 20_000;
+pub(crate) const CLOTH_LATER: u64 = 11_000;
 const FLOOD_TICK: u64 = 60_000;
 /// What can lie on the ground, and how thick it is (square metres per second).
 pub const SPILLS: [(&str, f64); 3] = [("petrol", 0.6e-6), ("coolant", 2.5e-6), ("oil", 1.0e-4)];
@@ -295,12 +298,13 @@ pub struct World {
     /// Everything that has come loose.
     pub loose: Loose,
     pub(crate) blows: Vec<Blow>,
+    pub(crate) unsettled: Vec<crate::fall::Unsettled>,
     /// Wood that breaks across: where, and how fast the ends are thrown.
     pub(crate) snaps: Vec<(SolidId, V3, V3)>,
     /// Wood that is bending right now.
     pub(crate) strained: Vec<crate::wood::Strain>,
-    /// Blows of a pressure wave that is still on its way, the last ones first.
-    pub(crate) waves: Vec<(u64, Blow)>,
+    /// Pressure waves that are still on their way.
+    pub(crate) waves: Vec<crate::arms::Wave>,
     /// Where the cutting beam was a moment ago. None: it is off.
     pub beam: Option<Beam>,
     pub grenade: Grenade,
@@ -478,6 +482,7 @@ impl World {
             rounds,
             loose: Loose::default(),
             blows: vec![],
+            unsettled: vec![],
             waves: vec![],
             strained: vec![],
             snaps: vec![],
@@ -635,7 +640,7 @@ impl World {
             }
             self.spent[1] += (settled - begun).as_secs_f64();
             self.spent[2] += walked.elapsed().as_secs_f64();
-            if self.time % crate::fire::FIRE_TICK == 0 {
+            if (self.time + crate::fire::FIRE_LATER) % crate::fire::FIRE_TICK == 0 {
                 let begun = Instant::now();
                 self.move_fire(crate::fire::FIRE_TICK as f64 * 1e-6);
                 self.spent[4] += begun.elapsed().as_secs_f64();
@@ -645,10 +650,19 @@ impl World {
                 self.move_air();
                 self.spent[4] += begun.elapsed().as_secs_f64();
             }
+            let begun = Instant::now();
+            let left = (crate::air::AIR_TICK - self.time % crate::air::AIR_TICK) / TICK;
+            self.air.slice(&self.scene, left as usize);
+            self.spent[4] += begun.elapsed().as_secs_f64();
             self.spent[3] += (walked - settled).as_secs_f64();
-            if self.time % LIQUID_TICK == 0 {
+            // Never all in the same millisecond.
+            if (self.time + TICK) % LIQUID_TICK == 0 {
                 self.move_liquids(LIQUID_TICK as f64 * 1e-6);
+            }
+            if self.time % LIQUID_TICK == 0 {
                 self.follow_bullets(LIQUID_TICK as f64 * 1e-6);
+            }
+            if (self.time + CLOTH_LATER) % LIQUID_TICK == 0 {
                 self.move_cloth(LIQUID_TICK as f64 * 1e-6);
             }
         }
@@ -1199,6 +1213,10 @@ impl World {
         let end = if clear { z + way * 0.012 } else { z };
 
         let mut pieces = self.scene.pieces(solid).to_vec();
+        // Rounder holes cost more. Tiny bits and things full of holes get simple ones.
+        let bit = self.is_splinter(id);
+        let full = pieces.len() > FULL;
+        let sides = match (bit, full) { (false, false) => 8, (false, true) | (true, false) => 6, (true, true) => 4 };
         let old: f64 = pieces.iter().map(|p| p.shape.volume()).sum();
         // Brittle materials crumble at the edges, metal does not.
         let brittle = m.tension > 0.0;
@@ -1216,18 +1234,18 @@ impl World {
             shaped = pierce::punch(&mut pieces, &shape);
         }
         if !shaped {
-            pierce::cut(&mut pieces, &pierce::tunnel(start, end, wide * m.closes, narrow * m.closes, along, 8), dust);
+            pierce::cut(&mut pieces, &pierce::tunnel(start, end, wide * m.closes, narrow * m.closes, along, sides), dust);
         }
         if brittle {
             let depth = |share: f64| pierce::breakout_depth(force * share, m.tension).min(deep * 0.8);
             let mut craters = vec![];
-            if first {
+            if first && !(bit && full) {
                 let d = depth(m.front) * 0.75;
-                craters.push((c, flat, d, d * FLAKE, 9));
+                craters.push((c, flat, d, d * FLAKE, if bit { 6 } else { 9 }));
             }
             if clear {
                 let d = depth(1.0);
-                craters.push((z, way, d, d * CONE, 8));
+                craters.push((z, way, d, d * CONE, sides));
             }
             for (mouth, out, d, r, sides) in craters {
                 if d > 0.001 {
@@ -1297,6 +1315,10 @@ impl World {
                     pierce::crack_through(&mut pieces, (c + z) * 0.5, (way.cross(grain) + lean).unit());
                 }
             }
+        }
+        if full {
+            let r = v3(1.0, 1.0, 1.0) * (wide * 2.0);
+            pierce::fuse(&mut pieces, c.min(z) - r, c.max(z) + r, 3e-4);
         }
         self.scene.reshape(solid, pieces);
         self.touch_up(solid);
@@ -1403,7 +1425,7 @@ impl World {
                 self.flood.add(at.x, at.z, kind, volume);
             }
         }
-        if self.time % FLOOD_TICK == 0 {
+        if (self.time + TICK) % FLOOD_TICK == 0 {
             self.flood.step(FLOOD_TICK as f64 * 1e-6);
         }
         // The engine idles. Without coolant or oil nothing takes its heat away.

@@ -97,7 +97,7 @@ impl Scene {
         // Whole bricks meet in the same few ways again and again.
         let key = (sa.own.is_none() && sb.own.is_none())
             .then(|| (sa.form.0, sb.form.0, shift.array().map(|v| (v * 1e6).round() as i64)));
-        if let Some(k) = key.and_then(|k| self.met.borrow().get(&k).copied()) {
+        if let Some(k) = key.and_then(|k| self.met.lock().unwrap().get(&k).copied()) {
             return (k.0, k.1 + sb.at);
         }
         let (mut size, mut middle) = (0.0, ZERO);
@@ -114,7 +114,7 @@ impl Scene {
         }
         let m = if size > 0.0 { middle * (1.0 / size) } else { ZERO };
         if let Some(k) = key {
-            self.met.borrow_mut().insert(k, (size, m));
+            self.met.lock().unwrap().insert(k, (size, m));
         }
         (size, m + sb.at)
     }
@@ -252,13 +252,13 @@ impl Scene {
     /// Looks for the way down to the ground, lowest things first. None: it is
     /// held. Otherwise everything that comes down together with it.
     pub fn held(&self, start: SolidId) -> Option<Vec<SolidId>> {
-        self.held_with(start, &mut vec![])
+        self.held_with(start, &mut std::collections::HashSet::new())
     }
 
     /// The same, and notes what else turned out to be held along the way.
-    pub fn held_with(&self, start: SolidId, fine: &mut Vec<SolidId>) -> Option<Vec<SolidId>> {
+    pub fn held_with(&self, start: SolidId, fine: &mut std::collections::HashSet<SolidId>) -> Option<Vec<SolidId>> {
         let (mut marks, round) = {
-            let mut m = self.marks.borrow_mut();
+            let mut m = self.marks.lock().unwrap();
             m.0 += 1;
             m.1.resize(self.solids.len(), 0);
             (std::mem::take(&mut m.1), m.0)
@@ -272,11 +272,13 @@ impl Scene {
         while let Some((_, id)) = next.pop() {
             let s = &self.solids[id.0];
             grounded |= s.grounded;
-            if grounded && seen.len() > MOST_IN_BALANCE {
+            if big || grounded && seen.len() > MOST_IN_BALANCE {
                 big = true;
                 break;
             }
             for l in &s.links {
+                // Something that is known to stand holds whatever hangs on it.
+                big |= fine.contains(&l.to);
                 if marks[l.to.0] != round {
                     marks[l.to.0] = round;
                     seen.push(l.to);
@@ -284,14 +286,14 @@ impl Scene {
                 }
             }
         }
-        self.marks.borrow_mut().1 = marks;
+        self.marks.lock().unwrap().1 = marks;
         if big {
-            fine.append(&mut seen);
+            fine.extend(seen);
             return None;
         }
         seen.sort();
         if grounded && self.balanced(&seen) {
-            fine.append(&mut seen);
+            fine.extend(seen);
             return None;
         }
         Some(seen)
@@ -354,7 +356,7 @@ impl Scene {
 
     /// Parts of a loose body that still hang together.
     pub fn clumps(&self, parts: &[u32]) -> Vec<Vec<u32>> {
-        let mut m = self.marks.borrow_mut();
+        let mut m = self.marks.lock().unwrap();
         m.0 += 2;
         let (wanted, seen) = (m.0 - 1, m.0);
         let marks = &mut m.1;

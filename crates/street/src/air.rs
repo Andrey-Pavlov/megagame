@@ -12,7 +12,7 @@ const SIZE: [usize; 3] = [46, 15, 72];
 /// A light breeze, in metres per second.
 const WIND: [f64; 2] = [0.55, 0.12];
 /// Boxes whose walls are looked at again per tick, after something broke.
-const LOOKS: usize = 90;
+const LOOKS: usize = 3;
 /// Share of what a hit crushes that is fine enough to hang in the air.
 const FINE: f64 = 0.018;
 /// Kilograms of smoke from one gram of explosive, and joules.
@@ -87,7 +87,8 @@ impl Air {
         }
     }
 
-    pub fn step(&mut self, scene: &Scene, dt: f64) {
+    /// A little of the work, every millisecond, so that no moment has to do it all.
+    pub fn slice(&mut self, scene: &Scene, ticks_left: usize) {
         let mut near = vec![];
         for _ in 0..LOOKS {
             let Some(i) = self.stale.pop_front() else { break };
@@ -96,7 +97,9 @@ impl Air {
             let c = [i % SIZE[0], i / (SIZE[0] * SIZE[2]), i / SIZE[0] % SIZE[2]];
             self.look(scene, c, &mut near);
         }
-        self.haze.step(dt);
+        for _ in 0..self.haze.slices().div_ceil(ticks_left.max(1)) {
+            self.haze.slice();
+        }
     }
 }
 
@@ -157,6 +160,6 @@ impl World {
             self.air.haze.add(hot, SOOT, self.engine.smoke * dt * 0.3);
             self.air.haze.add(hot, HEAT, self.engine.smoke * dt * 3e5);
         }
-        self.air.step(&self.scene, dt);
+        self.air.haze.begin(dt);
     }
 }

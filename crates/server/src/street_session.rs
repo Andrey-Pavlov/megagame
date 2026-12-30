@@ -13,8 +13,10 @@ const MOST_SECONDS: f64 = 0.05;
 /// New shapes per picture: at most this many, and only as long as they are small.
 const SHAPES_PER_PICTURE: usize = 20;
 const PIECES_PER_PICTURE: usize = 400;
-/// Seconds of work per picture before the picture goes first.
-const MOST_WORK: f64 = 0.012;
+/// Share of a picture's time that may go into work before the picture goes
+/// first, and the limits of that in seconds.
+const WORK_SHARE: f64 = 0.7;
+const MOST_WORK: [f64; 2] = [0.005, 0.03];
 const MOST_STEPS: u32 = 5_000;
 const BETWEEN: f64 = 15.0;
 /// Leaks and tanks are reported this often, in microseconds of the scene.
@@ -473,6 +475,7 @@ impl Scene for StreetSession {
             self.describe(out);
         }
         let seconds = if self.film { std::mem::take(&mut self.film_time) } else { seconds };
+        let most_work = (seconds * WORK_SHARE).clamp(MOST_WORK[0], MOST_WORK[1]);
         self.owed = (self.owed + seconds).min(MOST_SECONDS);
         let mut left = MOST_STEPS;
         let begun = std::time::Instant::now();
@@ -487,7 +490,7 @@ impl Scene for StreetSession {
             }
             // When a lot breaks at once, time passes a bit slower for a moment. The
             // steps stay the same, so the result does too.
-            if !self.film && begun.elapsed().as_secs_f64() > MOST_WORK {
+            if !self.film && begun.elapsed().as_secs_f64() > most_work {
                 break;
             }
             left -= 1;

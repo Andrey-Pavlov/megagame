@@ -16,6 +16,18 @@ var _port := 0
 ## order, so that no picture has to wait long. Zero: no limit.
 @export var most_time := 0.0
 
+## Asks for one fresh state per picture, but not more often than this (seconds).
+@export var beat := 0.0
+var _beat_time := 0.0
+
+## Long lines that are unpacked next to the drawing: name -> function that takes
+## the words and gives the result. It must not touch anything else.
+var unpack := {}
+const LONG := 6000
+## The result for the line that is handed out now, or null.
+var unpacked: Variant = null
+var _tasks := {}          # line -> {task, result}
+
 var _left: PackedStringArray = []
 var _next_line := 0
 var _held := PackedByteArray()
@@ -68,6 +80,13 @@ func _process(delta: float) -> void:
 	var begun := Time.get_ticks_usec()
 	_read()
 	spent = (Time.get_ticks_usec() - begun) / 1000.0
+	if beat > 0.0:
+		# Still busy with what came before: then the scene goes slower, so that the
+		# picture does not have to.
+		_beat_time = minf(_beat_time + delta, 0.05)
+		if _beat_time > beat and _next_line >= _left.size():
+			send("beat %.6f" % _beat_time)
+			_beat_time = 0.0
 	if status != StreamPeerTCP.STATUS_CONNECTED:
 		_stop("The simulation program stopped.")
 
@@ -86,14 +105,44 @@ func _read() -> void:
 				_left = _left.slice(_next_line)
 				_left.append_array(fresh)
 			_next_line = 0
+			for line in fresh:
+				if line.length() > LONG and unpack.has(line.get_slice(" ", 0)) and not _tasks.has(line):
+					_start(line)
 	var begun := Time.get_ticks_usec()
-	# A long queue gets more time, so that it never keeps growing.
-	var most := most_time * 1000.0 * (1.0 + (_left.size() - _next_line) / 1500.0)
+	# With beats the simulation waits when this falls behind. Without them a long
+	# queue gets more time, so that it never keeps growing.
+	var most := most_time * 1000.0 * (1.0 if beat > 0.0 else 1.0 + (_left.size() - _next_line) / 1500.0)
 	while _next_line < _left.size():
-		line_received.emit(_left[_next_line].split(" "))
+		var line := _left[_next_line]
+		unpacked = null
+		if line.length() > LONG and _tasks.has(line):
+			var t: Dictionary = _tasks[line]
+			# Not ready yet: everything after it has to wait too, the picture not.
+			if not WorkerThreadPool.is_task_completed(t.task) and most_time > 0.0:
+				return
+			WorkerThreadPool.wait_for_task_completion(t.task)
+			_tasks.erase(line)
+			unpacked = t.result
+			line_received.emit(t.words)
+		else:
+			line_received.emit(line.split(" "))
 		_next_line += 1
 		if most_time > 0.0 and Time.get_ticks_usec() - begun > most:
 			return
+
+
+func _start(line: String) -> void:
+	var t := {words = PackedStringArray(), result = null}
+	var how: Callable = unpack[line.get_slice(" ", 0)]
+	t.task = WorkerThreadPool.add_task(func() -> void:
+		t.words = line.split(" ")
+		t.result = how.call(t.words), true)
+	_tasks[line] = t
+
+
+func _exit_tree() -> void:
+	for t in _tasks.values():
+		WorkerThreadPool.wait_for_task_completion(t.task)
 
 
 func _stop(reason: String) -> void:

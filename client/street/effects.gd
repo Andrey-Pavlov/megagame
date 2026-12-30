@@ -143,15 +143,26 @@ func blast(at: Vector3, distance: float) -> void:
 		c.restart()
 
 
-## Show everything once, out of sight under the ground, so that the graphics card
-## is ready before the first shot.
-func warm_up() -> void:
-	burst(Vector3(0, -3, 8), Vector3.UP, 5.0, Color.GRAY)
-	shot(Vector3(0, -3, 8), Vector3.UP)
-	chipped(Vector3(0, -3, 8), Vector3.UP)
-	stream(-1, Color.GRAY, Vector3(0, -3, 8), Vector3.UP, 1.0, 1e-5, 1.0)
+## For a moment: everything at once, here.
+func sample(at: Vector3) -> void:
+	burst(at, Vector3.UP, 5.0, Color.GRAY)
+	shot(at, Vector3.UP)
+	chipped(at, Vector3.UP)
+	stream(-1, Color.GRAY, at, Vector3.UP, 1.0, 1e-5, 1.0)
 	engine(1e-3, 1e-3)
-	blast(Vector3(0, -6, 8), 1e6)
+	blast(at, 1e6)
+	beam(true, at, Vector3.LEFT)
+
+
+## Ends the samples at once.
+func end_sample() -> void:
+	clear()
+	for p in _dust + _bits + [_steam, _smoke, _blast_dust, _blast_smoke]:
+		p.restart()
+		p.emitting = false
+	_ball_age = 9.0
+	_flash_left = 0.0
+	shake = 0.0
 
 
 func _sprite(colour: Color) -> StandardMaterial3D:

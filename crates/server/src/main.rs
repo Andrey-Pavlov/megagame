@@ -19,6 +19,8 @@ use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
 const FRAME: Duration = Duration::from_millis(16);
+/// The screen is not coming back with a beat soon: go on without it.
+const LATE_BEAT: Duration = Duration::from_millis(500);
 const WAIT_FOR_CLIENT: Duration = Duration::from_secs(30);
 const LONGEST_LINE: usize = 1000;
 
@@ -122,20 +124,36 @@ fn serve(mut client: TcpStream, mut session: Box<dyn Scene>) -> std::io::Result<
         }
     });
     let mut last = Instant::now();
+    // A screen that sends a beat for every picture sets the time: then every
+    // picture gets exactly one fresh state, and nothing depends on how exactly
+    // this PC can sleep. Without beats it goes by the clock.
+    let mut frame = FRAME;
     loop {
         // Sleeps until a command arrives or the frame is over.
         let mut out = String::new();
-        let frame_end = last + FRAME;
+        let mut beat = None;
+        let frame_end = last + frame;
         loop {
             let left = frame_end.saturating_duration_since(Instant::now());
             match lines.recv_timeout(left) {
+                Ok(line) if line.starts_with("beat ") => {
+                    frame = LATE_BEAT;
+                    beat = line[5..].trim().parse::<f64>().ok().filter(|s| (0.0..=1.0).contains(s));
+                    // Whatever came in while the last frame was worked out is old.
+                    while let Ok(line) = lines.try_recv() {
+                        if !line.starts_with("beat ") {
+                            session.receive(&line, &mut out);
+                        }
+                    }
+                    break;
+                }
                 Ok(line) => session.receive(&line, &mut out),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
                 Err(_) => return Ok(()),
             }
         }
         let now = Instant::now();
-        session.advance((now - last).as_secs_f64(), &mut out);
+        session.advance(beat.unwrap_or((now - last).as_secs_f64()), &mut out);
         last = now;
         client.write_all(out.as_bytes())?;
     }
