@@ -4,13 +4,14 @@ extends Node3D
 ## thousand holes do not become a thousand things to draw.
 
 const SHARED_FROM := 6
-const BLOCK := 0.8
+const BLOCK := 1.2
 ## Shapes put together again per picture. The rest waits for the next one.
 const PER_PICTURE := 2
 ## Unless there is time for more: milliseconds per picture.
 const TIME := 4.0
 ## Loose bodies with more parts than this are drawn as groups and blocks too.
 const BIG := 24
+const NEXT := 0.26
 const HIDDEN := Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), Vector3.ZERO)
 const GLOSSY := ["body steel"]
 
@@ -22,27 +23,30 @@ var _forms := {}          # id -> {stuff, points, normals, old, fresh}
 var _blocks := {}         # key -> {node, parts: {solid -> {points, normals, colours}}}
 var _waiting := {}        # keys of blocks to put together again, oldest first
 var _paint := {}
+## Whole walls: only the sides that can be seen are drawn, until something next
+## to them changes. key: place, value: ids that are drawn that way.
+var _lean := {}
 var _bodies := {}         # id -> {node, middle, solids, asleep, to}
 
 
 func _init() -> void:
-	for kind in ["matt", "gloss", "glass"]:
+	var glass := ShaderMaterial.new()
+	glass.shader = preload("res://street/glass.gdshader")
+	_paint.glass = glass
+	for kind in ["matt", "gloss"]:
 		var m := StandardMaterial3D.new()
 		m.vertex_color_use_as_albedo = true
 		m.vertex_color_is_srgb = true
-		m.roughness = {"matt": 0.85, "gloss": 0.28, "glass": 0.05}[kind]
+		m.roughness = {"matt": 0.85, "gloss": 0.28}[kind]
 		if kind == "gloss":
 			m.metallic = 0.25
-		if kind == "glass":
-			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_paint[kind] = m
 
 
 func clear() -> void:
 	for c in get_children():
 		c.queue_free()
-	for d in [stuffs, solids, _forms, _blocks, _waiting, _bodies]:
+	for d in [_lean, stuffs, solids, _forms, _blocks, _waiting, _bodies]:
 		d.clear()
 	damaged = 0
 
@@ -54,7 +58,7 @@ func receive(w: PackedStringArray) -> bool:
 			_forms[int(w[1])] = _unpack(w, 3)
 			_forms[int(w[1])].stuff = int(w[2])
 		"solid":
-			solids[int(w[1])] = {form = int(w[2]), name = w[3].replace("_", " "), at = vec(w, 4)}
+			solids[int(w[1])] = {form = int(w[2]), name = w[3].replace("_", " "), at = vec(w, 4), hidden = w[7] == "1"}
 		"ready": _build()
 		"mesh": _change(int(w[1]), _unpack(w, 2))
 		"gone": _change(int(w[1]), {})
@@ -119,12 +123,12 @@ func _colours(shape: Dictionary, stuff: int) -> PackedColorArray:
 func _build() -> void:
 	var users := {}
 	for id in solids:
-		users.get_or_add(solids[id].form, []).append(id)
+		users.get_or_add([solids[id].form, solids[id].hidden], []).append(id)
 	var luck := RandomNumberGenerator.new()
 	luck.seed = 7
-	for form in users:
-		var ids: Array = users[form]
-		var shape: Dictionary = _forms[form]
+	for key in users:
+		var ids: Array = users[key]
+		var shape: Dictionary = _forms[key[0]]
 		if ids.size() < SHARED_FROM:
 			for id in ids:
 				var moved := shape.duplicate()
@@ -134,8 +138,14 @@ func _build() -> void:
 		var many := MultiMesh.new()
 		many.transform_format = MultiMesh.TRANSFORM_3D
 		many.use_colors = true
-		many.mesh = _mesh(shape.points, shape.normals, _colours(shape, shape.stuff), stuffs[shape.stuff].kind)
+		var full := _mesh(shape.points, shape.normals, _colours(shape, shape.stuff), stuffs[shape.stuff].kind)
+		var lean: bool = key[1]
+		many.mesh = _outside(shape) if lean else full
 		many.instance_count = ids.size()
+		if lean:
+			for id in ids:
+				solids[id].lean = full
+				_lean.get_or_add(Vector3i((solids[id].at / NEXT).floor()), []).append(id)
 		for i in ids.size():
 			many.set_instance_transform(i, Transform3D(Basis(), solids[ids[i]].at))
 			var tone := luck.randf_range(0.80, 1.05)
@@ -145,15 +155,59 @@ func _build() -> void:
 			solids[ids[i]].index = i
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = many
-		if stuffs[shape.stuff].name == "mortar":
+		if lean:
+			# With only two sides left, both must stop the light.
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+		elif stuffs[shape.stuff].name == "mortar":
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
 	refresh(1000000)
 
 
+## Only the two big sides of a brick or its mortar, front and back.
+func _outside(shape: Dictionary) -> ArrayMesh:
+	var box := AABB(shape.points[0], Vector3.ZERO)
+	for p in shape.points:
+		box = box.expand(p)
+	var across := 0 if box.size.x < 0.13 and box.size.z > 0.13 else 2
+	if box.size.x < 0.13 and box.size.z < 0.13:
+		return _mesh(shape.points, shape.normals, _colours(shape, shape.stuff), "matt")
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
+	for i in range(0, shape.points.size(), 3):
+		if absf(shape.normals[i][across]) > 0.9:
+			points.append_array(shape.points.slice(i, i + 3))
+			normals.append_array(shape.normals.slice(i, i + 3))
+	var colours := PackedColorArray()
+	colours.resize(points.size())
+	colours.fill(stuffs[shape.stuff].colour)
+	return _mesh(points, normals, colours, "matt")
+
+
+## Something changed here: whatever stands next to it shows all its sides.
+func _uncover(id: int) -> void:
+	var c := Vector3i((solids[id].at / NEXT).floor())
+	for x in range(-1, 2):
+		for y in range(-1, 2):
+			for z in range(-1, 2):
+				var key := c + Vector3i(x, y, z)
+				for other in _lean.get(key, []):
+					var s: Dictionary = solids[other]
+					if s.get("lean") and s.get("group"):
+						s.group.set_instance_transform(s.index, HIDDEN)
+						s.group = null
+						s.erase("lean")
+						var shape: Dictionary = _forms[s.form].duplicate()
+						shape.points = Transform3D(Basis(), s.at) * shape.points
+						_put(other, shape)
+				_lean.erase(key)
+
+
 ## A new shape for one solid, or none at all.
 func _change(id: int, shape: Dictionary) -> void:
 	var s: Dictionary = solids[id]
+	if s.get("lean"):
+		_uncover(id)
 	if s.get("group"):
 		s.group.set_instance_transform(s.index, HIDDEN)
 		s.group = null
@@ -246,7 +300,7 @@ func _move_groups(id: int, w: PackedStringArray) -> void:
 		var many := MultiMesh.new()
 		many.transform_format = MultiMesh.TRANSFORM_3D
 		many.use_colors = true
-		many.mesh = old.mesh
+		many.mesh = solids[ids[0]].get("lean", old.mesh)
 		many.instance_count = ids.size()
 		for i in ids.size():
 			var s: Dictionary = solids[ids[i]]
@@ -254,6 +308,7 @@ func _move_groups(id: int, w: PackedStringArray) -> void:
 			many.set_instance_color(i, s.tone)
 			old.set_instance_transform(s.index, HIDDEN)
 			s.group = many
+			s.erase("lean")
 			s.index = i
 			s.home = id
 		var node := MultiMeshInstance3D.new()
@@ -274,6 +329,8 @@ func _join(id: int, solid: int) -> void:
 	var s: Dictionary = solids[solid]
 	s.body = id
 	_bodies[id].solids.append(solid)
+	if s.get("lean") and not _bodies[id].big:
+		_uncover(solid)
 	if s.get("group") and s.get("home", -1) == id:
 		return
 	if s.get("group"):

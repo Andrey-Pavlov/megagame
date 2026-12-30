@@ -25,6 +25,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `carve` | Cuts any solid with any flat-sided tool, exactly (made by the car crash work) | laser, drill, explosions | yes |
 | `pierce` | Holes, dents, slivers along the grain of wood, torn metal, cracks in glass and craters that a fast body leaves; which parts still hang together; how much of a path runs through a solid | bullets, meteorites, shrapnel, laser | yes |
 | `blast` | Pressure wave, dents in thin metal and fragment speed of an explosion, from the weight of explosive and shell | mines, engines that blow up, meteorites | yes |
+| `flame` | Fire that spreads by heat only, climbs, burns things away and feeds `haze` with smoke | ships, forests, engines, furnaces | not yet, being built in |
 | `haze` | Smoke, dust, steam and heat that hang in the air, rise, drift with the wind and pass through real openings | fires, engine rooms, sand storms, gas | yes |
 | `flood` | Thin liquid that runs downhill, fills hollows, joins and leaves a film | rain, leaking trucks, flooded decks, lava | yes |
 | `skin` | The outside of a solid that has been cut, without gaps or hidden seams | everything that is drawn | yes |

@@ -101,7 +101,7 @@ impl StreetSession {
         }
         for (i, o) in s.solids.iter().enumerate() {
             if o.liquid_of.is_none() {
-                let _ = writeln!(out, "solid {i} {} {} {}", o.form.0, o.name.replace(' ', "_"), P(o.at));
+                let _ = writeln!(out, "solid {i} {} {} {} {}", o.form.0, o.name.replace(' ', "_"), P(o.at), s.walled_in(street::scene::SolidId(i)) as u8);
             }
         }
         for r in self.world.rounds.iter().filter(|r| r.muzzle_speed > 0.0) {
@@ -124,7 +124,7 @@ impl StreetSession {
     fn remesh(&mut self, out: &mut String) {
         // Halves of broken solids come first, so that everything later is known.
         for (i, o) in self.world.scene.solids.iter().enumerate().skip(self.solids) {
-            let _ = writeln!(out, "solid {i} {} {} {}", o.form.0, o.name.replace(' ', "_"), P(o.at));
+            let _ = writeln!(out, "solid {i} {} {} {} 0", o.form.0, o.name.replace(' ', "_"), P(o.at));
         }
         self.solids = self.world.scene.solids.len();
         let mut last = None;
@@ -217,6 +217,9 @@ impl StreetSession {
     fn report(&mut self, out: &mut String) {
         self.remesh(out);
         self.haze(out);
+        let mut shifted = std::mem::take(&mut self.world.shifted);
+        shifted.sort();
+        shifted.dedup();
         let w = &self.world;
         let (v, r) = (w.view(), w.player.recoil.body());
         let me = format!("me {} {:.3} {:.3} {} {} {} {} {:.3} {:.5} {:.5}\n", P(w.player.body.feet), w.player.low,
@@ -255,6 +258,10 @@ impl StreetSession {
         }
         while self.first < w.bullets.len() && w.bullets[self.first].fate != Fate::Flying {
             self.first += 1;
+        }
+        for id in &shifted {
+            let b = &w.bullets[id.0];
+            let _ = writeln!(out, "round {} {} {} 0 0 stuck {} {}", id.0, P(b.t.at), P(b.t.axis), w.rounds[b.round.0].name.replace(' ', "_"), b.stage);
         }
         for h in &w.hits[self.hits..] {
             let _ = writeln!(out, "hit {} {} {} {} {} {:.0} {:.0} {}", h.bullet.0, h.solid.0, P(h.entry), P(h.exit), P(h.facing),

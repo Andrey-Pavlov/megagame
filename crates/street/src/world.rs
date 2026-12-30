@@ -17,6 +17,8 @@ use std::time::Instant;
 /// in or near something solid every 1, people and rifles every 1000.
 pub const FLY: u64 = 10;
 pub const TICK: u64 = 1000;
+/// Share of its strength that the thinnest metal sheet puts up against a bullet.
+const THIN: f64 = 0.2;
 const LIQUID_TICK: u64 = 20_000;
 const FLOOD_TICK: u64 = 60_000;
 /// What can lie on the ground, and how thick it is (square metres per second).
@@ -302,6 +304,9 @@ pub struct World {
     shed: Vec<(V3, V3)>,
     lead: StuffId,
     pub hits: Vec<Hit>,
+    pub(crate) resting: Vec<crate::rest::Resting>,
+    /// Spent bullets that moved since the last look.
+    pub shifted: Vec<BulletId>,
     pub events: Vec<Event>,
     pub leaks: Vec<Leak>,
     /// Liquid on the ground.
@@ -466,6 +471,8 @@ impl World {
             bullets: vec![],
             live: vec![],
             hits: vec![],
+            resting: vec![],
+            shifted: vec![],
             events: vec![],
             leaks: vec![],
             flood: spill_ground(),
@@ -556,6 +563,12 @@ impl World {
                 let (stuff, v) = (self.lead, speed.length());
                 self.throw_splinters(stuff, at + speed * 1e-5, speed.unit(), 400.0, v, &mut luck);
             }
+            for n in 0..self.live.len() {
+                let id = BulletId(self.live[n]);
+                if self.bullets[id.0].fate == Fate::Stuck && !self.is_splinter(id) {
+                    self.come_to_rest(id);
+                }
+            }
             self.live.retain(|&i| self.bullets[i].fate == Fate::Flying);
             self.spent[0] += begun.elapsed().as_secs_f64();
         }
@@ -579,6 +592,7 @@ impl World {
             self.spent[3] += (walked - settled).as_secs_f64();
             if self.time % LIQUID_TICK == 0 {
                 self.move_liquids(LIQUID_TICK as f64 * 1e-6);
+                self.follow_bullets(LIQUID_TICK as f64 * 1e-6);
             }
         }
     }
@@ -598,7 +612,16 @@ impl World {
         let height = 1.0 - 0.32 * p.low;
         let neck = p.body.feet + v3(0.0, 1.62 * height, 0.0);
         let (aside, back, lift) = if p.aim { (0.48, 0.62, 0.08) } else { (0.55, 2.5, 0.2) };
-        let camera = neck + right * aside + v3(0.0, lift, 0.0) - look * back;
+        // Walls push the camera closer instead of letting it look through them.
+        let room = |from: V3, way: V3| {
+            let far = way.length();
+            let free = self.look(from, way.unit(), far + 0.15).map_or(far, |l| (l.0 - 0.15).clamp(0.0, far));
+            way.unit() * free
+        };
+        let beside = neck + room(neck, right * aside + v3(0.0, lift, 0.0));
+        let step = room(beside, -look * back);
+        let camera = beside + step;
+        let back = step.length();
         // The player aims with steady eyes; the kick itself comes on top below.
         let steady = way(p.yaw, p.pitch);
         // What the player looks at, but nothing behind or beside the rifle.
@@ -958,7 +981,11 @@ impl World {
             touched = true;
             b.upset = true;
             let before = b.t.speed;
-            stopped |= b.t.push(body, m.density, m.toughness, share, fine);
+            // Thick metal has to be pushed aside; a sheet thinner than the bullet
+            // only tears and folds back, which takes far less.
+            let sheet = known.filter(|_| m.tension <= 0.0 && m.toughness > 1e9)
+                .map_or(1.0, |k| (b.contacts[k].thick / (2.0 * body.radius)).clamp(THIN, 1.0));
+            stopped |= b.t.push(body, m.density, m.toughness, share * sheet, fine);
             if let Some(k) = known {
                 let k = &mut b.contacts[k];
                 if !stopped && m.toughness > 0.0 {
@@ -966,7 +993,7 @@ impl World {
                 }
                 k.push += (before - b.t.speed) * body.mass;
             }
-            squeeze = squeeze.max(m.toughness + 0.5 * m.density * b.t.speed.dot(b.t.speed));
+            squeeze = squeeze.max(sheet.sqrt() * (m.toughness + 0.5 * m.density * b.t.speed.dot(b.t.speed)));
             stopped |= m.toughness > 0.0 && b.t.speed.length() < STUCK;
         }
         // The ground is a solid too, and a shallow bullet leaves it again.
