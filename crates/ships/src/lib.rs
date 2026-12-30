@@ -3,6 +3,7 @@
 //! liquid (`compartments`) and cables and pipes (`network`). Nothing here
 //! decides what breaks, burns or explodes.
 
+pub mod rescue;
 mod vessel;
 
 use mechanics::datafile;

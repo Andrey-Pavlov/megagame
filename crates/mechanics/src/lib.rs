@@ -15,6 +15,7 @@ pub mod cavity;
 pub mod cells;
 pub mod chance;
 pub mod compartments;
+pub mod crew;
 pub mod datafile;
 pub mod fingerprint;
 pub mod deckplan;

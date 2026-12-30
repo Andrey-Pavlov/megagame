@@ -75,6 +75,11 @@ impl Room {
         if self.gas > 1e-9 { self.oxygen / self.gas } else { 0.0 }
     }
 
+    /// Whether a person can live in it.
+    pub fn breathable(&self) -> bool {
+        self.oxygen / self.free() > 0.15 && self.pressure() > 0.5 * NORMAL && self.heat < 340.0
+    }
+
     /// Gives the room another size. Gas that is squeezed gets hot.
     pub fn squeeze(&mut self, volume: f64) {
         let before = self.free();

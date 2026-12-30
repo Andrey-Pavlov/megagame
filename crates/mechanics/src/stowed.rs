@@ -111,6 +111,32 @@ impl Thing {
         }
     }
 
+    /// Walks to another floor, for things with legs. Its weight and movement
+    /// leave the old floor and go to the new one.
+    pub fn walk(&mut self, room: u32, floor: [u32; 4], shell: &mut Shell) {
+        let Some(old) = self.floor else { return };
+        if old.iter().chain(&floor).any(|c| shell.joints[*c as usize].plates == 0) {
+            return;
+        }
+        let part = self.mass / 4.0;
+        if old.iter().any(|c| shell.joints[*c as usize].mass < 2.0 * part) {
+            return;
+        }
+        let mut moved = ZERO;
+        for c in old {
+            let j = &mut shell.joints[c as usize];
+            j.mass -= part;
+            moved += j.speed * part;
+        }
+        for c in floor {
+            let j = &mut shell.joints[c as usize];
+            j.speed = (j.speed * j.mass + moved * 0.25) * (1.0 / (j.mass + part));
+            j.mass += part;
+        }
+        (self.room, self.floor) = (room, Some(floor));
+        self.settle(shell);
+    }
+
     /// True when it has just come loose. Its weight then leaves the floor.
     pub fn hold_on(&mut self, shell: &mut Shell, dt: f64) -> bool {
         let Some(floor) = self.floor else { return false };
