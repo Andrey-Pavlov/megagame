@@ -235,6 +235,20 @@ fn everybody_fits_in_the_pods() {
     assert!(o.escaped == o.people, "{o:?} {left:?} {:?}", s.pods.iter().filter(|p| p.free()).map(|p| (p.room, p.aboard.len())).collect::<Vec<_>>());
 }
 
+/// Before the hit the pods travel along on the hull of the moving ship.
+#[test]
+fn pods_travel_along() {
+    let mut w = World::new(&content(), START).unwrap();
+    (0..1000).for_each(|_| w.step());
+    assert!(w.cruising);
+    for s in &w.ships {
+        assert_eq!(s.pods.len(), 24);
+        for p in &s.pods {
+            assert!((p.at - s.built.shell.middle(&s.built.shell.plates[p.plate as usize])).length() < 1.7);
+        }
+    }
+}
+
 /// People behind shut doors in a room with a hole in the hull take the suits
 /// from the locker there, fly out through the hole and get into a pod from outside.
 #[test]
