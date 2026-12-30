@@ -60,6 +60,91 @@ static func rifle() -> ArrayMesh:
 	return plastic.commit(mesh)
 
 
+## A round body from its outline: length:radius pairs from base to tip, in
+## metres. The middle is at zero and it points along +x.
+static func lathe(outline: PackedStringArray) -> ArrayMesh:
+	const SIDES := 14
+	var line: Array[Vector2] = []
+	for p in outline:
+		line.append(Vector2(float(p.get_slice(":", 0)), float(p.get_slice(":", 1))))
+	var long := line[-1].x
+	line.push_front(Vector2(0, 0))
+	line.append(Vector2(long, 0))
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	tool.set_smooth_group(-1)
+	for i in line.size() - 1:
+		for k in SIDES:
+			var ring := func(p: Vector2, n: int) -> Vector3:
+				var a := TAU * n / SIDES
+				return Vector3(p.x - long * 0.5, cos(a) * p.y, sin(a) * p.y)
+			var a: Vector3 = ring.call(line[i], k)
+			var b: Vector3 = ring.call(line[i], k + 1)
+			var c: Vector3 = ring.call(line[i + 1], k + 1)
+			var d: Vector3 = ring.call(line[i + 1], k)
+			for p in [a, b, c, a, c, d]:
+				tool.add_vertex(p)
+	tool.generate_normals()
+	var m := paint(Color("b5713c"), 0.35, 0.6)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	tool.set_material(m)
+	return tool.commit()
+
+
+## A set of boxes and pipes in two materials. The muzzle is at zero, +x is forward.
+static func _gun(steel_parts: Array, other_parts: Array, steel_colour: Color, other_colour: Color) -> ArrayMesh:
+	var mesh: ArrayMesh = null
+	for half in [[steel_parts, paint(steel_colour, 0.45, 0.3)], [other_parts, paint(other_colour, 0.8)]]:
+		var tool := SurfaceTool.new()
+		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for p in half[0]:
+			if p.size() == 4 and p[0] is float:
+				_pipe(tool, p[0], p[1], p[2], p[3])
+			else:
+				_box(tool, p[0], p[1], p[2] if p.size() > 2 else 0.0)
+		tool.set_material(half[1])
+		mesh = tool.commit(mesh) if mesh else tool.commit()
+	return mesh
+
+
+## KRISS Vector: the barrel lies low, the bolt weight goes down in front of the
+## magazine, and the stock is in line with the barrel.
+static func vector() -> ArrayMesh:
+	return _gun([
+		[-0.16, 0.0, 0.0, 0.009],
+		[-0.03, 0.0, 0.0, 0.014],
+		[Vector3(-0.27, 0.083, 0), Vector3(0.30, 0.010, 0.022)],                  # rail
+		[Vector3(-0.150, 0.098, 0), Vector3(0.012, 0.024, 0.010)],
+		[Vector3(-0.390, 0.098, 0), Vector3(0.012, 0.024, 0.014)],
+		[Vector3(-0.300, -0.095, 0), Vector3(0.060, 0.005, 0.010)],
+	], [
+		[Vector3(-0.255, 0.045, 0), Vector3(0.310, 0.068, 0.044)],                # upper
+		[Vector3(-0.190, -0.005, 0), Vector3(0.150, 0.075, 0.046), 12],           # weight housing
+		[Vector3(-0.215, -0.060, 0), Vector3(0.080, 0.085, 0.042), 14],
+		[Vector3(-0.235, -0.150, 0), Vector3(0.036, 0.170, 0.026), 6],            # magazine
+		[Vector3(-0.335, -0.060, 0), Vector3(0.036, 0.110, 0.030), -16],          # grip
+		[Vector3(-0.300, -0.012, 0), Vector3(0.140, 0.036, 0.040)],
+		[Vector3(-0.500, 0.030, 0), Vector3(0.190, 0.028, 0.024)],                # stock
+		[Vector3(-0.590, -0.005, 0), Vector3(0.022, 0.115, 0.032)],
+	], Color("30363a"), Color("23282b"))
+
+
+## The endless laser: a cutting tool, not a real weapon.
+static func cutter() -> ArrayMesh:
+	return _gun([
+		[-0.10, 0.0, 0.0, 0.016],
+		[-0.16, -0.08, 0.0, 0.028],
+		[-0.44, -0.16, 0.0, 0.036],
+		[-0.30, -0.27, 0.0, 0.044],
+		[-0.38, -0.35, 0.0, 0.044],
+	], [
+		[Vector3(-0.560, 0.0, 0), Vector3(0.260, 0.110, 0.080)],
+		[Vector3(-0.270, -0.075, 0), Vector3(0.040, 0.090, 0.034)],
+		[Vector3(-0.560, -0.095, 0), Vector3(0.040, 0.100, 0.032), -14],
+		[Vector3(-0.740, -0.030, 0), Vector3(0.110, 0.090, 0.050)],
+	], Color("8a9298"), Color("c8891f"))
+
+
 ## The bullet, 26.8 mm long, pointing along +x with its middle at zero.
 static func bullet() -> ArrayMesh:
 	const PROFILE := [[-0.5, 0.0], [-0.5, 0.78], [-0.36, 1.0], [0.02, 1.0], [0.18, 0.83],

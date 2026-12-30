@@ -20,6 +20,16 @@ var _rings: Array[MeshInstance3D] = []
 var _ring: ArrayMesh
 var _flash_quad: MeshInstance3D
 var _flash_left := 0.0
+var _beam: MeshInstance3D
+var _glow: MeshInstance3D
+var _ball: MeshInstance3D
+var _light := OmniLight3D.new()
+var _ball_age := 9.0
+var _blast_dust: CPUParticles3D
+var _blast_smoke: CPUParticles3D
+var _spark_at := 0
+## Shakes the camera after a blast; fades by itself.
+var shake := 0.0
 
 
 func _ready() -> void:
@@ -51,6 +61,85 @@ func _ready() -> void:
 	_flash_quad.mesh = q
 	_flash_quad.visible = false
 	add_child(_flash_quad)
+	_beam = _rod(0.004, Color(1.0, 0.75, 0.7))
+	_glow = _rod(0.016, Color(1.0, 0.08, 0.05, 0.35))
+	_ball = MeshInstance3D.new()
+	var b := QuadMesh.new()
+	b.size = Vector2(2, 2)
+	b.material = _sprite(Color("ffb050"))
+	b.material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	b.material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	b.material.billboard_keep_scale = true
+	_ball.mesh = b
+	_ball.visible = false
+	add_child(_ball)
+	_light.light_color = Color("ffc070")
+	_light.omni_range = 14.0
+	_light.light_energy = 0.0
+	add_child(_light)
+	_blast_dust = _cloud(40, 1.6, true)
+	_blast_smoke = _cloud(26, 4.0, true)
+	for p in [_blast_dust, _blast_smoke]:
+		p.spread = 88.0
+		p.explosiveness = 1.0
+
+
+func _rod(radius: float, colour: Color) -> MeshInstance3D:
+	var c := CylinderMesh.new()
+	c.top_radius = radius
+	c.bottom_radius = radius
+	c.height = 1.0
+	c.radial_segments = 6
+	c.rings = 0
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = colour
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	c.material = m
+	var n := MeshInstance3D.new()
+	n.mesh = c
+	n.visible = false
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(n)
+	return n
+
+
+## The cutting beam. It has no end, so it is drawn as far as anyone can see.
+func beam(on: bool, from: Vector3, way: Vector3) -> void:
+	for n: MeshInstance3D in [_beam, _glow]:
+		n.visible = on
+		if on:
+			var side := way.cross(Vector3.UP).normalized()
+			n.transform = Transform3D(Basis(side, way * 400.0, side.cross(way)), from + way * 200.0)
+
+
+## Where the beam goes into something: glowing drops fly off.
+func burned(at: Vector3, way: Vector3) -> void:
+	_flash_quad.position = at + way * 0.02
+	_flash_left = 0.05
+	var now := Time.get_ticks_msec()
+	if now - _spark_at < 60:
+		return
+	_spark_at = now
+	burst(at, way, 0.25, Color(1.0, 0.65, 0.2))
+
+
+func blast(at: Vector3, distance: float) -> void:
+	_ball.position = at + Vector3.UP * 0.3
+	_ball_age = 0.0
+	_light.position = at + Vector3.UP * 0.8
+	shake = clampf(5.0 / maxf(distance, 2.0), 0.0, 1.2)
+	for p in [[_blast_dust, Color(0.62, 0.56, 0.47), 9.0, 3.0], [_blast_smoke, Color(0.30, 0.29, 0.28), 3.0, 4.5]]:
+		var c: CPUParticles3D = p[0]
+		c.position = at + Vector3.UP * 0.1
+		c.direction = Vector3.UP
+		c.color = p[1]
+		c.initial_velocity_min = 0.3 * p[2]
+		c.initial_velocity_max = p[2]
+		c.scale_amount_min = 0.5 * p[3]
+		c.scale_amount_max = p[3]
+		c.restart()
 
 
 ## Show everything once, out of sight under the ground, so that the graphics card
@@ -61,6 +150,7 @@ func warm_up() -> void:
 	chipped(Vector3(0, -3, 8), Vector3.UP)
 	stream(-1, Color.GRAY, Vector3(0, -3, 8), Vector3.UP, 1.0, 1e-5, 1.0)
 	engine(1e-3, 1e-3)
+	blast(Vector3(0, -6, 8), 1e6)
 
 
 func _sprite(colour: Color) -> StandardMaterial3D:
@@ -300,7 +390,14 @@ func clear() -> void:
 
 
 func _process(delta: float) -> void:
-	for p in _dust + _bits + [_steam, _smoke]:
+	for p in _dust + _bits + [_steam, _smoke, _blast_dust, _blast_smoke]:
 		p.speed_scale = 1.0 / slower
 	_flash_left -= delta / minf(slower, 6.0)
 	_flash_quad.visible = _flash_left > 0.0
+	_ball_age += delta / minf(slower, 12.0)
+	var left := clampf(1.0 - _ball_age / 0.16, 0.0, 1.0)
+	_ball.visible = left > 0.0
+	_ball.scale = Vector3.ONE * lerpf(1.7, 0.4, left)
+	_ball.transparency = 1.0 - left
+	_light.light_energy = 14.0 * left
+	shake = maxf(shake - delta * 2.2, 0.0)

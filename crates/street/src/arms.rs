@@ -1,0 +1,362 @@
+//! Weapons that are not guns: a cutting beam without end, and grenades.
+
+use crate::{
+    fall::{Blow, GIVE},
+    scene::{RoundId, SolidId},
+    world::{Event, Happening, World, TICK},
+};
+use mechanics::{
+    blast, carve::{ball, Shape, Tool}, chance::Chance, loose::Body, math::{sin_cos, PI}, pierce::{self, Piece},
+    space::{side, v3, V3, ZERO}, tumble::Tumbler,
+};
+
+/// Half the width of the cut a beam makes.
+const KERF: f64 = 0.005;
+const BEAM_REACH: f64 = 420.0;
+/// A swinging beam cuts this often.
+pub const BEAM_TICK: u64 = 12 * TICK;
+
+#[derive(Clone, Copy)]
+pub struct Beam {
+    pub from: V3,
+    pub way: V3,
+    /// The distance the shooter aimed at when the beam went on.
+    pub far: f64,
+}
+
+/// Something with a burning fuse.
+pub struct Fuse {
+    pub body: usize,
+    pub ends: u64,
+}
+
+/// What grenades are like. All from the content files.
+pub struct Grenade {
+    pub charge: f64,
+    pub shell: f64,
+    pub filling: f64,
+    pub fuse: f64,
+    pub throw: f64,
+    pub fragment: RoundId,
+    pub fragments: usize,
+}
+
+impl World {
+    /// Cuts everything the beam swept over since the last time.
+    pub(crate) fn burn(&mut self) {
+        let v = self.view();
+        let now = Beam { from: v.muzzle, way: v.barrel, far: v.far };
+        let was = self.beam.replace(now);
+        let was = was.unwrap_or(now);
+        let turned = was.way.cross(now.way);
+        // The flat way the beam moved, or any when it stood still.
+        let n = if turned.length() > 1e-5 { turned.unit() } else { side(now.way) };
+        let edge = |b: &Beam, other: &Beam| {
+            let out = b.way.cross(n).unit();
+            let out = if out.dot(other.way) > 0.0 { -out } else { out };
+            (out, out.dot(b.from) + KERF)
+        };
+        let mut tool: Tool = vec![
+            (n, n.dot(now.from).max(n.dot(was.from)) + KERF),
+            (-n, -n.dot(now.from).min(n.dot(was.from)) + KERF),
+            (-now.way, -now.way.dot(now.from) - 0.02),
+            (now.way, now.way.dot(now.from) + BEAM_REACH),
+        ];
+        if turned.length() > 1e-5 {
+            tool.push(edge(&now, &was));
+            tool.push(edge(&was, &now));
+        } else {
+            let m = now.way.cross(n);
+            tool.push((m, m.dot(now.from) + KERF));
+            tool.push((-m, -m.dot(now.from) + KERF));
+        }
+        let mut hit: Vec<SolidId> = self.swept(&was, &now, None);
+        for b in 0..self.loose.bodies.len() {
+            let l = &self.loose.bodies[b];
+            if !l.alive {
+                continue;
+            }
+            let t = (l.at - now.from).dot(now.way);
+            let d = (now.from + now.way * t - l.at).length();
+            if t < -l.reach || d > l.reach + 0.05 + t.max(0.0) * turned.length() {
+                continue;
+            }
+            let here = |b: &Beam| Beam { from: l.to_built(b.from), way: l.way_to_built(b.way), far: 0.0 };
+            if l.parts.len() > 64 {
+                hit.extend(self.swept(&here(&was), &here(&now), Some(b)));
+            } else {
+                hit.extend(l.parts.iter().map(|p| SolidId(*p as usize)));
+            }
+        }
+        let mut first: Option<(f64, V3, SolidId)> = None;
+        for id in hit {
+            let s = &self.scene.solids[id.0];
+            if s.gone || s.liquid_of.is_some() {
+                continue;
+            }
+            // The beam as it looks from where the solid was built.
+            let (body, at) = (s.body, s.at);
+            let mine: Tool = tool.iter().map(|(n, l)| {
+                let (n, l) = match body.map(|b| &self.loose.bodies[b]) {
+                    Some(b) => {
+                        let m = b.way_to_built(*n);
+                        (m, l - n.dot(b.at) + m.dot(b.middle))
+                    }
+                    None => (*n, *l),
+                };
+                (n, l - n.dot(at))
+            }).collect();
+            let (low, high) = (s.low - at, s.high - at);
+            // Joints can lie a little outside the solid itself.
+            const REACH: f64 = 0.05;
+            let (low, high) = (low - v3(REACH, REACH, REACH), high + v3(REACH, REACH, REACH));
+            let misses = mine.iter().any(|(n, l)| {
+                let nearest = v3(if n.x > 0.0 { low.x } else { high.x }, if n.y > 0.0 { low.y } else { high.y }, if n.z > 0.0 { low.z } else { high.z });
+                n.dot(nearest) > *l
+            });
+            if misses {
+                continue;
+            }
+            let whole: Tool = mine.iter().map(|(n, l)| (*n, l + n.dot(at))).collect();
+            let severed = self.scene.sever(id, &whole);
+            let mut pieces = self.scene.pieces(id).to_vec();
+            if pierce::cut(&mut pieces, &mine, pierce::DUST).is_none() {
+                if severed {
+                    self.blows.push(Blow { solid: id, at: ZERO, push: ZERO, shatter: false });
+                }
+                continue;
+            }
+            self.scene.reshape(id, pieces);
+            self.touch_up(id);
+            let shatter = self.scene.stuff_of(id).shatters;
+            self.blows.push(Blow { solid: id, at: ZERO, push: ZERO, shatter });
+            let middle = (low + high) * 0.5 + at;
+            let (middle, _) = self.now_at(id, middle, ZERO);
+            let far = (middle - now.from).dot(now.way);
+            if first.map_or(true, |f| far < f.0) {
+                first = Some((far, middle, id));
+            }
+            self.burn_tank(id, &now);
+        }
+        if let Some((_, _, id)) = first {
+            let seen = self.look(now.from, now.way, BEAM_REACH).map_or(0.0, |s| s.0);
+            let far = seen.max(0.05).min(first.map_or(1.0, |f| f.0 + 0.3).max(0.05));
+            let stuff = self.scene.forms[self.scene.solids[id.0].form.0].stuff;
+            self.events.push(Event { what: Happening::Burned, at: now.from + now.way * far, way: -now.way, size: 1.0, stuff, solid: Some(id) });
+        }
+    }
+
+    /// Everything whose box the beam could have touched between two moments.
+    /// Works where things were built, so it also serves big loose bodies.
+    fn swept(&self, a: &Beam, b: &Beam, body: Option<usize>) -> Vec<SolidId> {
+        const STEP: f64 = 0.22;
+        let Some((from, to)) = self.scene.within_reach(b.from, b.way, BEAM_REACH) else { return vec![] };
+        let mut out: Vec<u32> = vec![];
+        let mut one = vec![];
+        let mut t = from;
+        while t < to {
+            let (p, q) = (a.from + a.way * t, b.from + b.way * t);
+            let many = ((q - p).length() / STEP) as usize + 1;
+            for k in 0..=many {
+                let m = p + (q - p) * (k as f64 / many as f64);
+                let e = v3(STEP, STEP, STEP) * 0.56;
+                one.clear();
+                self.scene.in_box_of(m - e, m + e, body, &mut one);
+                out.append(&mut one);
+            }
+            t += STEP;
+        }
+        out.sort();
+        out.dedup();
+        out.into_iter().map(|i| SolidId(i as usize)).collect()
+    }
+
+    fn burn_tank(&mut self, id: SolidId, beam: &Beam) {
+        if self.scene.solids[id.0].wall_of.is_none() {
+            return;
+        }
+        let (from, way) = match self.scene.solids[id.0].body.map(|b| &self.loose.bodies[b]) {
+            Some(b) => (b.to_built(beam.from), b.way_to_built(beam.way)),
+            None => (beam.from, beam.way),
+        };
+        let s = &self.scene.solids[id.0];
+        let middle = (s.low + s.high) * 0.5;
+        let on = from + way * (middle - from).dot(way);
+        let at = on.max(s.low).min(s.high);
+        // One hole per hand's width is enough for the flow to be right.
+        if self.leaks.iter().any(|l| l.solid == id && (l.at - at).length() < 0.05) {
+            return;
+        }
+        self.open_tank(id, at, way, 4.0 * KERF * 0.02);
+    }
+
+    // ---- grenades ----
+
+    pub(crate) fn throw(&mut self) {
+        let v = self.view();
+        let id = self.scene.add("grenade", self.grenade_form, ZERO);
+        self.scene.solids[id.0].grounded = false;
+        let w = self.scene.weigh(id);
+        let mut b = Body::new(vec![id.0 as u32], w, &self.scene);
+        let hand = v.shoulder + v.look * 0.35 + v3(0.0, 0.25, 0.0);
+        b.keep = true;
+        b.put(hand, (v.look + v3(0.0, 0.22, 0.0)).unit() * self.grenade.throw + self.player.body.speed, side(v.look) * -9.0);
+        let n = self.loose.add(b);
+        self.scene.solids[id.0].body = Some(n);
+        self.moved_to.push((n, id));
+        self.touch_up(id);
+        self.fuses.push(Fuse { body: n, ends: self.time + (self.grenade.fuse * 1e3) as u64 * TICK });
+    }
+
+    pub(crate) fn burn_fuses(&mut self) {
+        while let Some(i) = self.fuses.iter().position(|f| f.ends <= self.time) {
+            let f = self.fuses.remove(i);
+            let b = &mut self.loose.bodies[f.body];
+            if !b.alive {
+                continue;
+            }
+            let (at, speed) = (b.at, b.speed);
+            b.alive = false;
+            for p in b.parts.clone() {
+                self.vanish(SolidId(p as usize));
+            }
+            self.explode(at, speed);
+        }
+    }
+
+    pub fn explode(&mut self, at: V3, speed: V3) {
+        let (charge, shell) = (self.grenade.charge, self.grenade.shell);
+        let at = v3(at.x, at.y.max(0.03), at.z);
+        self.events.push(Event { what: Happening::Blast, at, way: v3(0.0, 1.0, 0.0), size: charge * 1e3, stuff: self.soil, solid: None });
+        self.pressure(at, charge);
+        // It shoves the thrower as well.
+        let from = self.player.body.feet + v3(0.0, 1.0, 0.0) - at;
+        let push = blast::shove(charge, from.length()) * 0.6 / 85.0;
+        self.player.body.speed += v3(from.x, 0.0, from.z).unit() * push.min(4.0);
+        // The shell flies apart in all directions.
+        let quick = blast::fragment_speed(charge, shell, self.grenade.filling);
+        let mut luck = Chance::new(self.time ^ 0x5eed);
+        let count = self.grenade.fragments;
+        for i in 0..count {
+            // Evenly over a ball, with some disorder.
+            let up = 1.0 - 2.0 * (i as f64 + luck.next()) / count as f64;
+            let (s, c) = sin_cos(2.399_963 * i as f64 + 0.5 * luck.next());
+            let flat = (1.0 - up * up).max(0.0).sqrt();
+            let way = v3(flat * c, up, flat * s);
+            let turn = v3(luck.next() - 0.5, luck.next() - 0.5, luck.next() - 0.5);
+            let t = Tumbler {
+                at: at + way * 0.03,
+                speed: way * (quick * (0.8 + 0.3 * luck.next())) + speed,
+                axis: (way + turn * 2.0).unit(),
+                turn: turn * 8000.0,
+            };
+            self.launch(self.grenade.fragment, t, true);
+        }
+    }
+
+    /// The pressure wave: tears out brick close by, breaks joints and panes, and
+    /// throws loose things. What stands behind something else gets less.
+    fn pressure(&mut self, at: V3, charge: f64) {
+        const REACH: f64 = 9.0;
+        let mut near = vec![];
+        let e = v3(REACH, REACH, REACH);
+        self.scene.in_box(at - e, at + e, &mut near);
+        near.sort();
+        let breach = blast::breach(charge);
+        let hole = ball(at, breach);
+        for i in near {
+            let id = SolidId(i as usize);
+            let s = &self.scene.solids[id.0];
+            let (low, high, o) = (s.low, s.high, s.at);
+            let close = at.max(low).min(high);
+            let far = (close - at).length();
+            let size = high - low;
+            let pane = self.scene.stuff_of(id).tension > 0.0 && size.x.min(size.y).min(size.z) < 0.02;
+            // The side that faces the blast.
+            let way = (close - at).unit();
+            let way = if far < 1e-6 { ((low + high) * 0.5 - at).unit() } else { way };
+            let face = size.y * size.z * way.x.abs() + size.x * size.z * way.y.abs() + size.x * size.y * way.z.abs();
+            let mass = self.scene.weigh(id).mass;
+            let mut push = blast::shove(charge, far.max(0.05)) * face.min(3.0);
+            let brittle = self.scene.stuff_of(id).tension > 0.0;
+            // Only what could break its joints, or break itself, matters.
+            let give = if brittle { GIVE.0 } else { GIVE.1 };
+            let holds: f64 = self.scene.solids[id.0].links.iter().map(|l| l.strength).sum();
+            let least = if pane { 0.5 * mass } else { (0.6 * holds * mass * give).sqrt().max(0.25 * mass) };
+            let torn = far < breach && brittle && !pane;
+            if push < least && !torn {
+                continue;
+            }
+            // In the shadow of something else it is much weaker.
+            let to = close - at;
+            if let Some((d, other)) = self.scene.look(at, to.unit(), to.length()) {
+                if other != id && d < far - 0.02 {
+                    push *= 0.15;
+                }
+            }
+            if push < least {
+                continue;
+            }
+            if torn {
+                let mut pieces = self.scene.pieces(id).to_vec();
+                let mut bits: Vec<Piece> = vec![];
+                let mine: Tool = hole.iter().map(|(n, l)| (*n, l - n.dot(o))).collect();
+                if pierce::cut_out(&mut pieces, &mine, 1e-8, &mut bits).is_some() {
+                    self.scene.reshape(id, pieces);
+                    self.touch_up(id);
+                    let mut luck = Chance::new(id.0 as u64);
+                    self.throw_chips(id, bits, -way, 4000.0, &mut luck);
+                }
+            }
+            let shatter = pane && push / mass.max(0.01) > 0.5;
+            self.blows.push(Blow { solid: id, at: close - o, push: way * push, shatter });
+        }
+        for i in 0..self.loose.bodies.len() {
+            let b = &self.loose.bodies[i];
+            let far = (b.at - at).length();
+            if !b.alive || far > REACH || b.parts.len() > 64 {
+                continue;
+            }
+            let way = (b.at - at).unit();
+            let blocked = self.scene.look(at + way * 0.02, way, (far - b.reach).max(0.0)).is_some();
+            let push = blast::shove(charge, (far - b.reach).max(0.05)) * PI * 0.4 * b.reach * b.reach * if blocked { 0.15 } else { 1.0 };
+            let push = push.min(b.mass * 26.0);
+            if push / b.mass < 0.1 {
+                continue;
+            }
+            let lift = v3(0.0, 0.25 * push, 0.0);
+            // Slightly off its middle, because nothing is hit evenly.
+            let spot = b.at + side(way) * (0.15 * b.reach) + v3(0.0, -0.1 * b.reach, 0.0);
+            let breaks = b.parts.len() > 1 || self.scene.stuff_of(SolidId(b.parts[0] as usize)).tension > 0.0;
+            if breaks && push / b.mass > 1.5 {
+                for p in b.parts.clone() {
+                    let id = SolidId(p as usize);
+                    let s = &self.scene.solids[p as usize];
+                    if s.liquid_of.is_some() || s.gone {
+                        continue;
+                    }
+                    let thin = (s.high - s.low).array().into_iter().fold(f64::MAX, f64::min) < 0.02;
+                    let shatter = thin && self.scene.stuff_of(id).tension > 0.0 && push / self.loose.bodies[i].mass > 3.0;
+                    let share = self.scene.weigh(id).mass / self.loose.bodies[i].mass;
+                    let (o, l, h) = (self.scene.solids[p as usize].at, self.scene.solids[p as usize].low, self.scene.solids[p as usize].high);
+                    let turned = self.loose.bodies[i].way_to_built(way);
+                    self.blows.push(Blow { solid: id, at: (l + h) * 0.5 - o, push: turned * (push * share), shatter });
+                }
+                self.loose.bodies[i].wake();
+            } else {
+                self.loose.bodies[i].push(spot, way * push + lift);
+            }
+        }
+    }
+}
+
+/// The body of a grenade: a ball with a neck.
+pub fn grenade_shape(radius: f64) -> Vec<Piece> {
+    let mut all = vec![];
+    all.extend(Shape::from_sides(&ball(ZERO, radius)).map(Piece::new));
+    all.push(Piece::new(Shape::cuboid(v3(-0.011, radius * 0.9, -0.011), v3(0.011, radius + 0.022, 0.011))));
+    for f in all.iter_mut().flat_map(|p| &mut p.shape.faces) {
+        f.raw = false;
+    }
+    all
+}

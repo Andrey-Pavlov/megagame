@@ -9,6 +9,10 @@ pub trait Place {
     fn standing(&self, low: V3, high: V3, out: &mut Vec<u32>);
     /// The pieces of a part, and how far they are shifted.
     fn shape(&self, part: u32) -> (&[Piece], V3);
+    /// Parts of a big body near a box, where it was built. False: look at all.
+    fn parts_near(&self, _body: usize, _low: V3, _high: V3, _out: &mut Vec<u32>) -> bool {
+        false
+    }
     /// The box around a part, where it was built.
     fn around(&self, part: u32) -> (V3, V3);
 }
@@ -117,6 +121,11 @@ const FEW_FEELERS: usize = 8;
 const MOST_FEELERS: usize = 20;
 /// Two things that are both lighter than this do not feel each other.
 const LIGHT: f64 = 0.02;
+/// Bodies with more parts than this are searched through the game's own index.
+pub const BIG: usize = 64;
+/// Heavier things (kg) are not caught by bumps this high (m): those crumble.
+const HEAVY: f64 = 150.0;
+const EDGE: f64 = 0.012;
 const AIR: f64 = 1.2;
 const MOST_FEELERS_BIG: usize = 90;
 
@@ -156,10 +165,27 @@ impl Body {
                 }
             }
         }
-        // One point per small cell is enough to start from.
+        // One point per small cell is enough to start from: the outermost one.
+        const HALF: usize = 7;
+        const WIDE: usize = 2 * HALF + 1;
         let cell = (reach / 6.0).max(0.002);
-        let mut seen: Vec<([i32; 3], V3)> = points.into_iter()
-            .map(|p| (p.array().map(|v| (v / cell).round() as i32), p)).collect();
+        let place_of = |p: V3| p.array().map(|v| ((v / cell).round() as i32 + HALF as i32) as usize);
+        let mut seen: Vec<(usize, V3)> = if points.len() > 1500 {
+            let mut all: Vec<Option<(f64, V3)>> = vec![None; WIDE * WIDE * WIDE];
+            for p in points {
+                let [x, y, z] = place_of(p);
+                let (far, spot) = (p.dot(p), &mut all[(x * WIDE + y) * WIDE + z]);
+                if spot.map_or(true, |s| far > s.0) {
+                    *spot = Some((far, p));
+                }
+            }
+            all.into_iter().enumerate().filter_map(|(i, p)| p.map(|p| (i, p.1))).collect()
+        } else {
+            points.into_iter().map(|p| {
+                let [x, y, z] = place_of(p);
+                ((x * WIDE + y) * WIDE + z, p)
+            }).collect()
+        };
         seen.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.length().total_cmp(&a.1.length())));
         seen.dedup_by_key(|s| s.0);
         let most = if reach > 0.6 { MOST_FEELERS_BIG } else if reach < 0.05 { FEW_FEELERS } else { MOST_FEELERS };
@@ -189,6 +215,15 @@ impl Body {
         }
         self.box_up();
         self
+    }
+
+    /// Starts it somewhere else, moving.
+    pub fn put(&mut self, at: V3, speed: V3, spin: V3) {
+        (self.at, self.speed, self.spin) = (at, speed, spin);
+        for f in &mut self.feelers {
+            f.clear = at + self.table.of(f.at);
+        }
+        self.box_up();
     }
 
     pub fn to_world(&self, built: V3) -> V3 {
@@ -382,13 +417,24 @@ impl Loose {
             j != i && o.alive && o.mass.max(me.mass) > LIGHT && !apart(low, high, o.low, o.high)
         }).collect();
         let mut clear = vec![];
+        let (begun, mut whose) = (out.len(), vec![]);
+        let mut few = vec![];
+        let mut some = vec![];
         for f in &me.feelers {
             let to = me.at + me.table.of(f.at);
             let from = f.clear;
             // The ground first.
             let mut best: Option<(V3, f64, Option<usize>)> = (to.y < 0.0).then_some((V3::axis(1), -to.y, None));
             let (l, h) = (from.min(to), from.max(to));
-            for &p in me.near.iter() {
+            // Many things around: look only at the few close to this feeler.
+            let list = if me.near.len() > 160 {
+                few.clear();
+                place.standing(l, h, &mut few);
+                &few
+            } else {
+                &me.near
+            };
+            for &p in list {
                 let (bl, bh) = place.around(p);
                 if apart(l, h, bl, bh) {
                     continue;
@@ -407,7 +453,9 @@ impl Loose {
                 }
                 let (a, b) = (o.to_built(from), o.to_built(to));
                 let (al, ah) = (a.min(b), a.max(b));
-                for &p in &o.parts {
+                some.clear();
+                let part_list = if o.parts.len() > BIG && place.parts_near(j, al, ah, &mut some) { &some } else { &o.parts };
+                for &p in part_list {
                     let (bl, bh) = place.around(p);
                     if apart(al, ah, bl, bh) {
                         continue;
@@ -423,6 +471,7 @@ impl Loose {
                 clear.push(to);
                 continue;
             };
+            whose.push(clear.len());
             clear.push(to + normal * (deep + 0.0004));
             let speed = me.speed_at(to) - b.map_or(ZERO, |b| self.bodies[b].speed_at(to));
             let closing = -speed.dot(normal);
@@ -431,6 +480,20 @@ impl Loose {
                 a: i, b, at: to, normal, deep, push: 0.0, rub: [0.0; 2], sides: [side, normal.cross(side)], turns: [(ZERO, ZERO, 0.0); 3],
                 wanted: if closing > 0.5 { closing * BOUNCE } else { 0.0 },
             });
+        }
+        if me.mass > HEAVY && whose.len() > 2 {
+            // What stands in the way of its main support only counts once it is
+            // more than a crumbling edge.
+            let main = out[begun..].iter().fold(ZERO, |s, c| s + c.normal).unit();
+            let mut k = begun;
+            for n in whose {
+                if out[k].deep < EDGE && out[k].normal.dot(main) < 0.85 {
+                    out.remove(k);
+                    clear[n] = me.feelers[n].clear;
+                } else {
+                    k += 1;
+                }
+            }
         }
         for (f, c) in self.bodies[i].feelers.iter_mut().zip(clear) {
             f.clear = c;

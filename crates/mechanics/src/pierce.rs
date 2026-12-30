@@ -170,8 +170,15 @@ pub fn contact(a: &Piece, b: &Piece, gap: f64, least: f64) -> f64 {
     let mut sum = 0.0;
     for f in &a.shape.faces {
         for g in &b.shape.faces {
-            if f.normal.dot(g.normal) < -0.9999 && (f.limit + g.limit).abs() <= gap {
+            // Measured at the sides themselves: far from the origin, two sides that
+            // differ a hair in direction can seem to be in the same place.
+            let off = |c: &V3| (f.normal.dot(*c) - f.limit).abs() <= gap + 1e-9;
+            if f.normal.dot(g.normal) < -0.9999 && g.corners.iter().any(off) {
                 if let Some(c) = shared(f, g) {
+                    let m = c.iter().fold(V3::default(), |s, p| s + *p) * (1.0 / c.len() as f64);
+                    if (f.normal.dot(m) - f.limit).abs().max((g.normal.dot(m) - g.limit).abs()) > gap + 1e-9 {
+                        continue;
+                    }
                     let twice = (1..c.len() - 1).fold(V3::default(), |s, i| s + (c[i] - c[0]).cross(c[i + 1] - c[0]));
                     sum += twice.length() * 0.5;
                 }
@@ -283,6 +290,28 @@ pub fn crater(mouth: V3, way: V3, deep: f64, radius: f64, sides: usize, luck: &m
         tool.push((n, n.dot(mouth - way * deep)));
     }
     tool
+}
+
+/// Slivers that wood loses around a hole: long wedges that run out along the
+/// grain, the deepest at the hole. Each one is a tool of its own.
+pub fn slivers(mouth: V3, out: V3, grain: V3, deep: f64, long: f64, count: usize, luck: &mut Chance) -> Vec<Tool> {
+    let out = out.unit();
+    let along = (grain - out * grain.dot(out)).unit();
+    let across = out.cross(along);
+    (0..count * 2).map(|i| {
+        let to = if i % 2 == 0 { along } else { -along };
+        let beside = across * (deep * 1.6 * (i as f64 / 2.0 - 0.5 * count as f64 + luck.next()));
+        let (l, d) = (long * (0.35 + 0.65 * luck.next()), deep * (0.4 + 0.6 * luck.next()));
+        let wide = deep * (0.35 + 0.5 * luck.next());
+        let at = mouth + beside;
+        // Narrower and shallower the further it runs.
+        let slope = |n: V3, size: f64| {
+            let v = n * (1.0 / size) + to * (1.0 / l);
+            let k = 1.0 / v.length();
+            (v * k, (v.dot(at) + 1.0) * k)
+        };
+        vec![slope(-out, d), slope(across, wide), slope(-across, wide), (out, out.dot(at) + 0.004), (-to, -to.dot(at) + 0.002)]
+    }).collect()
 }
 
 /// How deep a brittle surface breaks out when something pushes on it from
@@ -442,6 +471,21 @@ mod tests {
 
     fn brick() -> Vec<Piece> {
         vec![Piece::new(Shape::cuboid(v3(0.0, 0.0, 0.0), v3(0.25, 0.065, 0.12)))]
+    }
+
+    /// A sliver is longest along the grain and gets shallower towards its tip.
+    #[test]
+    fn wood_loses_long_slivers() {
+        let mut b = vec![Piece::new(Shape::cuboid(v3(0.0, 0.0, 0.0), v3(0.05, 1.0, 0.03)))];
+        let mut bits = vec![];
+        for t in slivers(v3(0.025, 0.5, 0.03), v3(0.0, 0.0, 1.0), v3(0.0, 1.0, 0.0), 0.006, 0.12, 2, &mut Chance::new(3)) {
+            cut_out(&mut b, &t, DUST, &mut bits);
+        }
+        assert!(bits.len() >= 4);
+        for s in &bits {
+            let d = s.high - s.low;
+            assert!(d.y > 2.0 * d.x && d.y > 3.0 * d.z, "{d:?}");
+        }
     }
 
     /// After a hole is cut, a second body can fly through it untouched, but not

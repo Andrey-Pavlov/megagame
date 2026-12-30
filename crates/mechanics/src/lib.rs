@@ -6,6 +6,7 @@ pub mod axle;
 pub mod balance;
 pub mod bend;
 pub mod blade;
+pub mod blast;
 pub mod breakable;
 pub mod build;
 pub mod bump;

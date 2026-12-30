@@ -7,6 +7,10 @@ const SHARED_FROM := 6
 const BLOCK := 0.8
 ## Shapes put together again per picture. The rest waits for the next one.
 const PER_PICTURE := 2
+## Unless there is time for more: milliseconds per picture.
+const TIME := 4.0
+## Loose bodies with more parts than this are drawn as groups and blocks too.
+const BIG := 24
 const HIDDEN := Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), Vector3.ZERO)
 const GLOSSY := ["body steel"]
 
@@ -55,7 +59,13 @@ func receive(w: PackedStringArray) -> bool:
 		"mesh": _change(int(w[1]), _unpack(w, 2))
 		"gone": _change(int(w[1]), {})
 		"loose": _loosen(int(w[1]), vec(w, 2))
-		"join": _join(int(w[1]), int(w[2]))
+		"join":
+			var id := int(w[1])
+			if w.size() - 2 > BIG:
+				_bodies[id].big = true
+				_move_groups(id, w)
+			for i in range(2, w.size()):
+				_join(id, int(w[i]))
 		"pose":
 			_pose(int(w[1]), Transform3D(Basis(Quaternion(float(w[5]), float(w[6]), float(w[7]), float(w[8])).normalized()), vec(w, 2)), w[9] == "1")
 		"drop": _drop(int(w[1]))
@@ -182,6 +192,9 @@ func _show(id: int) -> void:
 	if not s.has("part"):
 		return
 	var kind: String = stuffs[stuff_of(id)].kind
+	if not body.is_empty() and body.big:
+		_into_block([kind, Vector3i((s.part.points[0] / BLOCK).floor()), s.body], id, s.part)
+		return
 	if not body.is_empty() and not body.asleep:
 		var n := MeshInstance3D.new()
 		n.mesh = _mesh(s.part.points, s.part.normals, s.part.colours, kind)
@@ -197,13 +210,53 @@ func _show(id: int) -> void:
 		# Lies still: it becomes part of the scenery again, which is quick to draw.
 		var place: Transform3D = body.to * Transform3D(Basis(), -body.middle)
 		part = {points = place * part.points, normals = Transform3D(place.basis, Vector3.ZERO) * part.normals, colours = part.colours}
-	s.block = [kind, Vector3i((part.points[0] / BLOCK).floor())]
-	if not _blocks.has(s.block):
+	_into_block([kind, Vector3i((part.points[0] / BLOCK).floor())], id, part)
+
+
+func _into_block(key: Array, id: int, part: Dictionary) -> void:
+	solids[id].block = key
+	if not _blocks.has(key):
 		var n := MeshInstance3D.new()
-		add_child(n)
-		_blocks[s.block] = {node = n, parts = {}}
-	_blocks[s.block].parts[id] = part
-	_waiting[s.block] = true
+		if key.size() > 2:
+			# Part of a big loose body: it moves along with it.
+			_bodies[key[2]].node.add_child(n)
+			n.position = -_bodies[key[2]].middle
+		else:
+			add_child(n)
+		_blocks[key] = {node = n, parts = {}}
+	_blocks[key].parts[id] = part
+	_waiting[key] = true
+
+
+## Half a house comes loose: its whole bricks move to groups of their own, which
+## hang on the body. After that only the body has to be moved.
+func _move_groups(id: int, w: PackedStringArray) -> void:
+	var b: Dictionary = _bodies[id]
+	var by_group := {}
+	for i in range(2, w.size()):
+		var s: Dictionary = solids[int(w[i])]
+		if s.get("group"):
+			by_group.get_or_add(s.group, []).append(int(w[i]))
+	for old: MultiMesh in by_group:
+		var ids: Array = by_group[old]
+		if ids.size() < SHARED_FROM:
+			continue
+		var many := MultiMesh.new()
+		many.transform_format = MultiMesh.TRANSFORM_3D
+		many.use_colors = true
+		many.mesh = old.mesh
+		many.instance_count = ids.size()
+		for i in ids.size():
+			var s: Dictionary = solids[ids[i]]
+			many.set_instance_transform(i, Transform3D(Basis(), s.at - b.middle))
+			many.set_instance_color(i, s.tone)
+			old.set_instance_transform(s.index, HIDDEN)
+			s.group = many
+			s.index = i
+			s.home = id
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = many
+		b.node.add_child(node)
 
 
 # ---- loose bodies ----
@@ -212,13 +265,15 @@ func _loosen(id: int, middle: Vector3) -> void:
 	var n := Node3D.new()
 	n.position = middle
 	add_child(n)
-	_bodies[id] = {node = n, middle = middle, solids = [], asleep = false, to = Transform3D(Basis(), middle), fresh = true}
+	_bodies[id] = {node = n, middle = middle, solids = [], asleep = false, big = false, to = Transform3D(Basis(), middle), fresh = true}
 
 
 func _join(id: int, solid: int) -> void:
 	var s: Dictionary = solids[solid]
 	s.body = id
 	_bodies[id].solids.append(solid)
+	if s.get("group") and s.get("home", -1) == id:
+		return
 	if s.get("group"):
 		s.group.set_instance_transform(s.index, HIDDEN)
 		s.group = null
@@ -238,6 +293,8 @@ func _pose(id: int, to: Transform3D, asleep: bool) -> void:
 	if b.asleep != asleep:
 		b.asleep = asleep
 		b.node.transform = to
+		if b.big:
+			return
 		for s in b.solids:
 			if solids[s].get("body") == id:
 				_show(s)
@@ -245,10 +302,19 @@ func _pose(id: int, to: Transform3D, asleep: bool) -> void:
 
 func _drop(id: int) -> void:
 	_bodies[id].node.queue_free()
+	if _bodies[id].big:
+		for key in _blocks.keys():
+			if key.size() > 2 and key[2] == id:
+				for part in _blocks[key].parts:
+					solids[part].erase("block")
+				_blocks.erase(key)
+				_waiting.erase(key)
 	for s in _bodies[id].solids:
 		if solids[s].get("body") == id:
 			solids[s].erase("node")
 			solids[s].erase("body")
+			if solids[s].get("home", -1) == id:
+				solids[s].group = null
 	_bodies.erase(id)
 
 
@@ -262,8 +328,9 @@ func glide(delta: float) -> void:
 
 ## Puts changed blocks together again, a few per picture.
 func refresh(most := PER_PICTURE) -> void:
+	var begun := Time.get_ticks_usec()
 	for key in _waiting.keys():
-		if most <= 0:
+		if most <= 0 and Time.get_ticks_usec() - begun > TIME * 1000.0:
 			return
 		most -= 1
 		_waiting.erase(key)

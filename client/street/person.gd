@@ -4,15 +4,25 @@ extends Node3D
 
 const Models := preload("res://models.gd")
 
-var _rifle: Node3D
+## Per weapon, from the muzzle back: where the right and the left hand go.
+const HOLDS := [
+	{shape = "rifle", right = Vector2(-0.655, -0.065), left = Vector2(-0.33, -0.03)},
+	{shape = "vector", right = Vector2(-0.335, -0.075), left = Vector2(-0.135, -0.085)},
+	{shape = "cutter", right = Vector2(-0.56, -0.10), left = Vector2(-0.27, -0.09)},
+]
+
+var _rifle: MeshInstance3D
+var _gun := 0
+var _shapes := {}
 var _parts := {}
 var _stride := 0.0
 
 
 func _ready() -> void:
 	_rifle = MeshInstance3D.new()
-	_rifle.mesh = Models.rifle()
 	add_child(_rifle)
+	_shapes = {rifle = Models.rifle(), vector = Models.vector(), cutter = Models.cutter()}
+	hold(0)
 	var cloth := Models.paint(Color("4b5540"), 0.95)
 	var vest := Models.paint(Color("33382d"), 0.95)
 	var skin := Models.paint(Color("c69a78"), 0.8)
@@ -28,6 +38,11 @@ func _ready() -> void:
 		_limb(s + " upper arm", 0.055, cloth)
 		_limb(s + " lower arm", 0.045, cloth)
 		_limb(s + " hand", 0.045, skin)
+
+
+func hold(gun: int) -> void:
+	_gun = clampi(gun, 0, HOLDS.size() - 1)
+	_rifle.mesh = _shapes[HOLDS[_gun].shape]
 
 
 func _limb(title: String, radius: float, m: Material, wide := 1.0) -> void:
@@ -97,7 +112,8 @@ func pose(feet: Vector3, low: float, speed: float, shoulder: Vector3, barrel: Ve
 		_span(name + " shin", knee, foot, right)
 		_span(name + " foot", foot - Vector3.UP * 0.04 - flat * 0.04, foot - Vector3.UP * 0.04 + flat * 0.12, right)
 		# Right hand on the grip, left hand under the handguard.
-		var hand := muzzle - barrel * (0.655 if i else 0.33) - up * (0.065 if i else 0.03)
+		var spot: Vector2 = HOLDS[_gun].right if i else HOLDS[_gun].left
+		var hand := muzzle + barrel * spot.x + up * spot.y
 		var joint := neck - Vector3.UP * 0.08 + right * s * 0.2
 		var elbow := _joint(joint, hand, 0.31, 0.30, Vector3.DOWN + right * s * 0.45)
 		_span(name + " upper arm", joint, elbow, right)
