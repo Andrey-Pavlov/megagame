@@ -45,6 +45,7 @@ impl World {
         let grounded = item == 0;
         let id = self.scene.add(&name, form, at);
         self.scene.reshape(id, pieces);
+        self.fire.splits.push((like, id));
         let s = &mut self.scene.solids[id.0];
         (s.body, s.cracked) = (body, 1);
         s.grounded &= grounded;
@@ -187,7 +188,13 @@ impl World {
         } else {
             let groups = pierce::islands(&pieces, stuff.tension <= 0.0);
             if groups.is_empty() {
+                let others: Vec<SolidId> = self.scene.solids[solid.0].links.iter().map(|l| l.to).collect();
                 self.vanish(solid);
+                self.let_go(&others, body);
+                if body.is_none() {
+                    let e = v3(0.03, 0.03, 0.03);
+                    self.loose.wake_near(low - e, high + e);
+                }
                 return;
             }
             if groups.len() > 1 {
@@ -437,6 +444,6 @@ impl World {
     }
 }
 
-fn area(c: &[V3]) -> f64 {
+pub(crate) fn area(c: &[V3]) -> f64 {
     (1..c.len() - 1).fold(ZERO, |s, i| s + (c[i] - c[0]).cross(c[i + 1] - c[0])).length()
 }

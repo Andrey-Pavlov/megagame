@@ -13,6 +13,7 @@ var _glass: AudioStreamWAV
 var _landed_at := 0
 var _boom: AudioStreamWAV
 var _hum: AudioStreamPlayer
+var _fire: AudioStreamPlayer
 
 
 func _ready() -> void:
@@ -31,6 +32,9 @@ func _ready() -> void:
 	_hum.stream = wave
 	_hum.volume_db = -16.0
 	add_child(_hum)
+	_fire = AudioStreamPlayer.new()
+	_fire.stream = _roar()
+	add_child(_fire)
 	_glass = _noise(0.5, 8.0, 0.95, 3900.0, 0.35)
 
 
@@ -50,6 +54,30 @@ func _noise(length: float, fade: float, bright: float, tone: float, loud: float)
 	w.mix_rate = RATE
 	w.data = data
 	return w
+
+
+## A low roar with crackles in it, that goes on without a seam.
+func _roar() -> AudioStreamWAV:
+	var w := _noise(2.0, 0.0, 0.05, 0.0, 1.0)
+	var data := w.data
+	for n in 26:
+		var at := randi_range(0, 2 * RATE - 700)
+		var loud := randf_range(0.1, 0.5)
+		for i in 600:
+			var v := data.decode_s16((at + i) * 2) / 32000.0 + randf_range(-1, 1) * loud * exp(-i / 70.0)
+			data.encode_s16((at + i) * 2, int(clampf(v, -1, 1) * 32000))
+	w.data = data
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_end = 2 * RATE
+	return w
+
+
+## loud: 0 is no fire at all.
+func fire(loud: float, slower: float) -> void:
+	if _fire.playing != (loud > 0.001):
+		_fire.playing = loud > 0.001
+	_fire.volume_db = linear_to_db(clampf(loud, 0.001, 0.7))
+	_fire.pitch_scale = 0.4 if slower > 1.5 else 1.0
 
 
 func _play(s: AudioStream, volume: float, slower: float) -> void:

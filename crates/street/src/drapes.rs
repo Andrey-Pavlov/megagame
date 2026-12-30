@@ -24,6 +24,9 @@ pub struct Drape {
     pub holes: Vec<(usize, f64, f64, f64)>,
     pub pictured: bool,
     near: Vec<u32>,
+    /// Kelvin, and the share that is left, for every point. Empty: never hot.
+    pub(crate) fire: Vec<(f64, f64)>,
+    around: (V3, V3),
 }
 
 pub(crate) fn read_drapes(house: &str, scene: &Scene) -> Result<Vec<Drape>, String> {
@@ -69,7 +72,8 @@ pub(crate) fn read_drapes(house: &str, scene: &Scene) -> Result<Vec<Drape>, Stri
         if pins.is_empty() {
             return Err(format!("[{}] nothing to hang on", e.name));
         }
-        all.push(Drape { cloth, stuff: scene.stuff_id(e.text("cloth")?)?, pins, holes: vec![], pictured: false, near: vec![] });
+        let around = cloth.bounds();
+        all.push(Drape { cloth, stuff: scene.stuff_id(e.text("cloth")?)?, pins, holes: vec![], pictured: false, near: vec![], fire: vec![], around });
     }
     Ok(all)
 }
@@ -150,6 +154,7 @@ impl World {
                 p
             };
             d.cloth.step(dt, air, solid);
+            d.around = d.cloth.bounds();
             d.pictured = false;
         }
         self.drapes = all;
@@ -160,7 +165,7 @@ impl World {
         if self.live.is_empty() {
             return;
         }
-        let boxes: Vec<_> = self.drapes.iter().map(|d| d.cloth.bounds()).collect();
+        let boxes: Vec<_> = self.drapes.iter().map(|d| d.around).collect();
         for n in 0..self.live.len() {
             let id = BulletId(self.live[n]);
             let (from, to) = (self.bullets[id.0].cloth_from, self.bullets[id.0].t.at);

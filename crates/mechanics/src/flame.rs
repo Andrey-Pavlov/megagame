@@ -3,15 +3,21 @@
 //! shines on its surroundings, licks upwards, and warms the air. A patch that
 //! gets hotter than it can stand catches fire too. Nothing else is scripted.
 
-use crate::haze::{Haze, HEAT, SOOT};
+use crate::haze::{Haze, HEAT, SOOT, SPENT};
 
 const COLD: f64 = 293.0;
 const SHINES: f64 = 5.67e-8;
 /// Share of the heat that shines out; the rest goes up with the air.
 const SHARE: f64 = 0.3;
 /// How far heat is followed, in boxes.
-const SIDE: i32 = 3;
-const UP: i32 = 6;
+const SIDE: i32 = 2;
+const UP: i32 = 5;
+/// Kilograms of oxygen in a cubic metre that a flame can use before it chokes,
+/// and the heat that one kilogram gives, whatever burns.
+const BREATH: f64 = 0.10;
+const OXYGEN: f64 = 13.1e6;
+/// The heat of all flames is followed in this many turns, to keep steps short.
+const TURNS: usize = 4;
 
 /// What burns, and how.
 #[derive(Clone, Copy, Debug)]
@@ -52,6 +58,13 @@ pub struct Flames {
     /// Watts per square metre that arrive in a box.
     flux: Vec<f32>,
     touched: Vec<u32>,
+    /// The same, being worked out for the next round.
+    next: Vec<f32>,
+    touched_next: Vec<u32>,
+    turn: usize,
+    /// Where the fire is now, one place per box of air, and its watts.
+    pub places: Vec<([f64; 3], f64)>,
+    slot: Vec<u32>,
 }
 
 impl Flames {
@@ -66,22 +79,41 @@ impl Flames {
     fn fit(&mut self, air: &Haze) {
         let n = air.size[0] * air.size[1] * air.size[2];
         self.power.resize(n, 0.0);
+        self.slot.resize(n, 0);
         self.flux.resize(n, 0.0);
+        self.next.resize(n, 0.0);
     }
 
-    /// Something burns here with this many watts during this step.
-    pub fn feed(&mut self, air: &mut Haze, at: [f64; 3], watts: f64, soot: f64, dt: f64) {
+    /// Something wants to burn here with this many watts during this step.
+    /// Returns the share that does: without fresh air it only smoulders.
+    pub fn feed(&mut self, air: &mut Haze, at: [f64; 3], watts: f64, soot: f64, dt: f64) -> f64 {
         self.fit(air);
-        let Some(c) = air.place(at) else { return };
+        let Some(c) = air.place(at) else { return 1.0 };
         let i = air.index(c);
+        let volume = air.cell * air.cell * air.cell;
+        let breath = (BREATH - air.carried[SPENT][i] as f64).max(0.0) * volume;
+        let share = (breath * OXYGEN / (watts * dt).max(1e-9)).min(1.0);
+        let watts = watts * share;
+        // Starved flames make far more smoke.
+        let soot = soot * (0.15 + 0.85 * share) * (1.0 + 2.0 * (1.0 - share));
+        air.add(at, SPENT, watts * dt / OXYGEN);
         if self.power[i] == 0.0 {
             self.hot.push(i as u32);
+            self.slot[i] = self.places.len() as u32;
+            self.places.push((at, 0.0));
         }
         self.power[i] += watts as f32;
+        if let Some(p) = self.places.get_mut(self.slot[i] as usize) {
+            p.1 += watts;
+            for k in 0..3 {
+                p.0[k] += (at[k] - p.0[k]) * watts / p.1.max(1e-9);
+            }
+        }
         // The flame is taller than one box, so the heat goes in a little higher.
         let high = [at[0], at[1] + 0.2, at[2]];
         air.add(high, HEAT, watts * (1.0 - SHARE) * dt);
         air.add(high, SOOT, soot * dt);
+        share
     }
 
     /// Heat that arrives at a place, in watts per square metre.
@@ -100,9 +132,16 @@ impl Flames {
 
     /// Follows the heat of every burning box through open air only.
     fn spread(&mut self, air: &Haze) {
-        for i in self.touched.drain(..) {
-            self.flux[i as usize] = 0.0;
+        if self.turn == 0 {
+            // A round is done: from now on its result counts.
+            std::mem::swap(&mut self.flux, &mut self.next);
+            std::mem::swap(&mut self.touched, &mut self.touched_next);
+            for i in self.touched_next.drain(..) {
+                self.next[i as usize] = 0.0;
+            }
         }
+        let turn = self.turn;
+        self.turn = (turn + 1) % TURNS;
         const W: usize = (2 * SIDE + 1) as usize;
         const H: usize = (UP + 2) as usize;
         let mut hot = std::mem::take(&mut self.hot);
@@ -112,6 +151,9 @@ impl Flames {
         for &i in &hot {
             let i = i as usize;
             let watts = std::mem::take(&mut self.power[i]) as f64;
+            if (i / air.size[0] + i % air.size[0]) % TURNS != turn {
+                continue;
+            }
             let c = [(i % air.size[0]) as i32, (i / (air.size[0] * air.size[2])) as i32, (i / air.size[0] % air.size[2]) as i32];
             // Height of the flame from its power, the usual rule for fires.
             let tall = 0.235 * (watts / 1000.0).powf(0.4);
@@ -135,10 +177,10 @@ impl Flames {
                 if d[1] >= 0 && up < tall && flat <= 2.0 {
                     heat += 30e3 * (1.0 - up / tall) * if flat == 0.0 { 1.0 } else { 0.25 };
                 }
-                if self.flux[j] == 0.0 {
-                    self.touched.push(j as u32);
+                if self.next[j] == 0.0 {
+                    self.touched_next.push(j as u32);
                 }
-                self.flux[j] = (self.flux[j] + heat as f32 * clear).min(120e3);
+                self.next[j] = (self.next[j] + heat as f32 * clear).min(120e3);
                 for (axis, step) in [(1, 1), (0, 1), (0, -1), (2, 1), (2, -1), (1, -1)] {
                     let mut e = d;
                     e[axis] += step;
@@ -168,15 +210,15 @@ impl Flames {
     pub fn step(&mut self, air: &mut Haze, dt: f64) -> Vec<usize> {
         self.fit(air);
         let mut patches = std::mem::take(&mut self.patches);
-        for p in patches.iter().filter(|p| p.lit && p.left > 0.0) {
+        for p in patches.iter_mut().filter(|p| p.lit && p.left > 0.0) {
             let rate = p.fuel.burns * p.area;
-            self.feed(air, p.at, rate * p.fuel.gives, rate * p.fuel.soot, dt);
+            let share = self.feed(air, p.at, rate * p.fuel.gives, rate * p.fuel.soot, dt);
+            p.left -= rate * share * dt * self.haste;
         }
         self.spread(air);
         let mut out = vec![];
-        for (i, p) in patches.iter_mut().enumerate().filter(|(_, p)| p.left > 0.0) {
+        for (i, p) in patches.iter_mut().enumerate().filter(|(_, p)| p.left > 0.0 || p.lit) {
             if p.lit {
-                p.left -= p.fuel.burns * p.area * dt * self.haste;
                 if p.left <= 0.0 {
                     p.lit = false;
                     out.push(i);
@@ -237,11 +279,14 @@ mod tests {
         let (mut up, mut along) = (0.0, 0.0);
         for n in 0..3000 {
             f.step(&mut air, 0.1);
+            air.step(0.05);
+            air.step(0.05);
             let t = n as f64 * 0.1;
             if up == 0.0 && f.patches[post[4]].lit { up = t }
             if along == 0.0 && f.patches[beam[4]].lit { along = t }
         }
         assert!(up > 0.5 && (along == 0.0 || up < along * 0.7), "{up} {along}");
-        assert!(f.patches[post[0]].left <= 0.0 && !f.patches[12].lit && f.patches[12].left > 1.4);
+        assert!(f.patches[post[0]].left <= 0.0, "{:?}", f.patches);
+        assert!(!f.patches[12].lit && f.patches[12].left > 1.4);
     }
 }

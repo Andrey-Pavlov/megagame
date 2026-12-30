@@ -11,20 +11,22 @@ pub const DUST: usize = 1;
 pub const STEAM: usize = 2;
 /// Degrees above normal.
 pub const HEAT: usize = 3;
-pub const KINDS: usize = 4;
+/// Oxygen that fire has used up.
+pub const SPENT: usize = 4;
+pub const KINDS: usize = 5;
 
 const GRAVITY: f32 = 9.81;
 const NORMAL: f32 = 293.0;
 const AIR: f32 = 1.2;
 const ROUNDS: usize = 10;
 /// Metres per second that fine dust and soot sink in still air.
-const SINKS: [f32; KINDS] = [0.0004, 0.003, 0.0, 0.0];
+const SINKS: [f32; KINDS] = [0.0004, 0.003, 0.0, 0.0, 0.0];
 /// Small whirls mix neighbouring boxes, square metres per second.
 const MIXES: f32 = 0.012;
 /// Per second: steam that dries up, heat that walls and mixing take away.
-const FADES: [f32; KINDS] = [0.0, 0.0, 0.16, 0.10];
+const FADES: [f32; KINDS] = [0.0, 0.0, 0.16, 0.10, 0.0];
 /// Less than this cannot be seen or felt.
-const NOTHING: [f32; KINDS] = [2e-6, 6e-6, 2e-5, 0.4];
+const NOTHING: [f32; KINDS] = [2e-6, 6e-6, 2e-5, 0.4, 3e-3];
 const FASTEST: f32 = 9.0;
 
 pub struct Haze {
@@ -41,6 +43,8 @@ pub struct Haze {
     /// Boxes from and up to which something happens. Empty when all is calm.
     pub busy: Option<([usize; 3], [usize; 3])>,
     spare: Vec<f32>,
+    /// Any oxygen used up at all?
+    burnt: bool,
 }
 
 impl Haze {
@@ -52,7 +56,7 @@ impl Haze {
             open: [many(1.0), many(1.0), many(1.0)],
             flow: [many(wind[0] as f32), many(0.0), many(wind[1] as f32)],
             carried: std::array::from_fn(|_| many(0.0)),
-            press: many(0.0), wind: [wind[0] as f32, wind[1] as f32], busy: None, spare: many(0.0),
+            press: many(0.0), wind: [wind[0] as f32, wind[1] as f32], busy: None, spare: many(0.0), burnt: false,
         }
     }
 
@@ -117,6 +121,7 @@ impl Haze {
         let i = self.index(c);
         let more = if kind == HEAT { amount / (volume * 1.2 * 1005.0) } else { amount / volume };
         self.carried[kind][i] = (self.carried[kind][i] + more as f32).min(if kind == HEAT { 1500.0 } else { 10.0 });
+        self.burnt |= kind == SPENT;
         self.wake(c, c);
     }
 
@@ -266,6 +271,10 @@ impl Haze {
         let mix = MIXES * dt / (h * h);
         for kind in 0..KINDS {
             let mut new = std::mem::take(&mut self.spare);
+            if kind == SPENT && !self.burnt {
+                self.spare = new;
+                continue;
+            }
             new.copy_from_slice(&self.carried[kind]);
             let old = &self.carried[kind];
             for axis in 0..3 {

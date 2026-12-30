@@ -89,12 +89,14 @@ box = 3.42,0.03,-4.66 3.46,2.06,-3.715
 [door step]
 material = concrete
 box = 2.35,0,-3.39 3.5,0.05,-3.0
-[floor]
+[floor board]
 material = wood
-box = -3.9,0,-9.1 3.9,0.02,-3.7
-[ceiling]
+box = -3.9,0,-9.1 3.9,0.02,-8.802
+copies = 18:0:0:0.3
+[ceiling board]
 material = wood
-box = -4.2,2.702,-9.4 4.2,2.73,-3.4
+box = -4.2,2.702,-9.4 4.2,2.73,-9.102
+copies = 20:0:0:0.3
 # The roof: rafters on the beams, battens across them, and single tiles on top.
 # copies   count:x,y,z   the same part again, each time moved by this much
 [rafter]
@@ -1218,3 +1220,7 @@ points = 9:12
 folds = 1.02
 weight = 0.18
 held = top
+
+# haste: how many times quicker than in reality solid things heat up and burn away.
+[fire]
+haste = 6

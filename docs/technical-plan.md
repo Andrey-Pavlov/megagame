@@ -81,7 +81,9 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Furniture and loose items are ordinary solids from the content file. Known limit: a stack of light things can slide a few centimetres when it is touched.
 - Metal sheet thinner than the bullet only tears and folds, so it takes far less energy than thick metal. Spent bullets belong to what stopped them.
 - Bricks inside a whole wall are drawn with two sides only, until something next to them changes.
-- Not included in the street scene yet: tyres that go flat, fire.
+- Cloth is a net of points held by threads, worked out 50 times per second and only while it moves. Bullets, blasts, the laser, fire and moving air all act on it.
+- Fire spreads by heat only. What can burn is divided into parts of about 40 cm. A burning part warms its surroundings through open air, most of all above it, and uses up the oxygen there: in a closed room the fire smoulders and smokes, and it flares up when a wall or window opens. Burned parts are cut out of the solid, and what they held falls. Solid things burn 6 times quicker than in reality (`haste` in street_house.txt), so that a fire is worth watching.
+- Not included in the street scene yet: tyres that go flat, putting a fire out.
 
 ## Thin metal and rooms (space ships)
 

@@ -90,6 +90,7 @@ impl World {
         }
         self.beam_through_cloth(now.from, now.way);
         let mut first: Option<(f64, V3, SolidId)> = None;
+        let mut touched = vec![];
         for id in hit {
             let s = &self.scene.solids[id.0];
             if s.gone || s.liquid_of.is_some() {
@@ -118,6 +119,9 @@ impl World {
             if misses {
                 continue;
             }
+            if self.scene.stuff_of(id).fuel.is_some() {
+                touched.push(id);
+            }
             let whole: Tool = mine.iter().map(|(n, l)| (*n, l + n.dot(at))).collect();
             let severed = self.scene.sever(id, &whole);
             let mut pieces = self.scene.pieces(id).to_vec();
@@ -145,6 +149,7 @@ impl World {
             let stuff = self.scene.forms[self.scene.solids[id.0].form.0].stuff;
             self.events.push(Event { what: Happening::Burned, at: now.from + now.way * far, way: -now.way, size: 1.0, stuff, solid: Some(id) });
         }
+        self.heat_along(now.from, now.way, touched, 4e4);
     }
 
     /// Everything whose box the beam could have touched between two moments.
@@ -270,6 +275,9 @@ impl World {
         let sides = [v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0), v3(0.0, 1.0, 0.0)];
         let closed = sides.iter().filter(|w| self.scene.look(at + v3(0.0, 1.0, 0.0), **w, 5.0).is_some()).count();
         let echo = 1.0 + 0.35 * closed.saturating_sub(1) as f64;
+        // The fireball is short: it lights petrol, and singes what is thin.
+        self.scorch(at, 9e4);
+        self.light_petrol(at, 1.6);
         self.blow_cloth(at, charge, echo);
         let hole = ball(at, breach);
         for i in near {

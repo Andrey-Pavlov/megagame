@@ -306,6 +306,7 @@ pub struct World {
     shed: Vec<(V3, V3)>,
     lead: StuffId,
     pub hits: Vec<Hit>,
+    pub fire: crate::fire::Fire,
     pub drapes: Vec<crate::drapes::Drape>,
     pub(crate) resting: Vec<crate::rest::Resting>,
     /// Spent bullets that moved since the last look.
@@ -445,6 +446,8 @@ impl World {
         let air_around = crate::air::Air::new(&scene);
         let grenade_form = scene.add_form(scene.stuff_id("grenade steel")?, crate::arms::grenade_shape(0.032));
         let drapes = crate::drapes::read_drapes(house, &scene)?;
+        let haste = mechanics::datafile::read(house)?.iter().find(|e| e.name == "fire").map_or(Ok(1.0), |e| e.above_zero("haste"))?;
+        let fire = crate::fire::Fire::new(haste);
         let mut w = World {
             air_density: air,
             soil: scene.stuff_id("soil")?,
@@ -475,6 +478,7 @@ impl World {
             bullets: vec![],
             live: vec![],
             hits: vec![],
+            fire,
             drapes,
             resting: vec![],
             shifted: vec![],
@@ -581,6 +585,9 @@ impl World {
             let begun = Instant::now();
             self.pierce_cloth();
             self.burn_fuses();
+            if self.time % (4 * TICK) == 0 {
+                self.clear_ashes();
+            }
             self.settle_damage();
             let settled = Instant::now();
             self.move_player();
@@ -590,6 +597,11 @@ impl World {
             }
             self.spent[1] += (settled - begun).as_secs_f64();
             self.spent[2] += walked.elapsed().as_secs_f64();
+            if self.time % crate::fire::FIRE_TICK == 0 {
+                let begun = Instant::now();
+                self.move_fire(crate::fire::FIRE_TICK as f64 * 1e-6);
+                self.spent[4] += begun.elapsed().as_secs_f64();
+            }
             if self.time % crate::air::AIR_TICK == 0 {
                 let begun = Instant::now();
                 self.move_air();
@@ -1246,6 +1258,9 @@ impl World {
         }
         if !done {
             return;
+        }
+        if ductile {
+            self.spark(entry, before - after, &mut luck);
         }
         self.blows.push(Blow { solid, at: (c + z) * 0.5, push, shatter });
         self.hits.push(Hit { bullet: id, solid, entry, exit: to, facing, before, after, stuck: !left });

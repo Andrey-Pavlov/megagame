@@ -571,6 +571,71 @@ fn the_roof_holds_and_single_tiles_fall() {
     assert_eq!(loose, 0);
 }
 
+fn alight(w: &World) -> usize {
+    w.fire.flames.patches.iter().filter(|p| p.lit).count()
+}
+
+/// The laser sets a curtain alight; the fire spreads to the wood around it,
+/// burns wood away and blackens it. Two times the same gives the same fire.
+#[test]
+fn fire_spreads_and_burns_wood_away() {
+    let mut w = world();
+    wait(&mut w, 5.0);
+    assert!(!w.burning());
+    let run = || {
+        let mut w = world();
+        let (low, high) = w.drapes[0].cloth.bounds();
+        let at = (low + high) * 0.5;
+        w.scorch(v3(at.x, low.y + 0.1, at.z), 1.2e5);
+        let mut seen = vec![];
+        for _ in 0..3 {
+            wait(&mut w, 20.0);
+            seen.push(alight(&w));
+        }
+        w.step();
+        let left: f64 = w.fire.flames.patches.iter().map(|p| p.left).sum();
+        (seen, left, w)
+    };
+    let (seen, left, w) = run();
+    assert!(seen[0] > 5 && seen[2] > seen[0] * 3, "{seen:?}");
+    assert!(w.fire.flames.patches.iter().any(|p| p.left <= 0.0) && !w.fire.blackened.is_empty());
+    let brick = w.scene.stuff.iter().position(|m| m.name == "red brick").unwrap();
+    assert!(w.fire.flames.patches.iter().all(|p| w.scene.forms[w.scene.solids[p.owner as usize].form.0].stuff.0 != brick));
+    let (again, other, _) = run();
+    assert!(seen == again && left == other);
+}
+
+/// A quick cut only chars wood; a beam that stays in one place sets it on fire.
+#[test]
+fn the_laser_lights_wood() {
+    let mut w = world();
+    cut(&mut w, v3(-3.0, 2.76, -3.47), v3(3.0, 2.76, -3.47), 1.2);
+    assert_eq!(alight(&w), 0);
+    let mut w = world();
+    cut(&mut w, v3(-1.6, 2.76, -3.47), v3(-1.5, 2.76, -3.47), 1.2);
+    wait(&mut w, 1.0);
+    assert!(alight(&w) > 0);
+}
+
+/// Fire runs over spilled petrol from one end to the other, burns it up, and
+/// reaches the car above it.
+#[test]
+fn petrol_burns_along_the_puddle() {
+    let mut w = world();
+    for k in 0..100 {
+        w.flood.add(-2.5 + 0.02 * k as f64, 0.9, 0, 6e-5);
+    }
+    wait(&mut w, 3.0);
+    let wet = w.flood.volume(0);
+    w.light_petrol(v3(-2.5, 0.0, 0.9), 0.3);
+    let first = w.fire.pools.len();
+    wait(&mut w, 4.0);
+    let far = w.fire.pools.iter().filter(|&&i| w.flood.low[0] + (i as usize % w.flood.size[0]) as f64 * w.flood.cell > -0.8).count();
+    assert!(first > 0 && far > 0 && w.fire.pools.len() > first * 3, "{first} {far} {}", w.fire.pools.len());
+    wait(&mut w, 60.0);
+    assert!(w.flood.volume(0) < wet * 0.1 && w.fire.pools.is_empty(), "{} {wet} {}", w.flood.volume(0), w.fire.pools.len());
+}
+
 /// Curtains and clothes hang still in the closed house, washing outside moves
 /// in the wind, and a shot through it leaves a hole.
 #[test]

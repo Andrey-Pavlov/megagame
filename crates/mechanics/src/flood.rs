@@ -114,6 +114,12 @@ impl Flood {
         }
     }
 
+    /// Takes this depth of one liquid away.
+    pub fn empty(&mut self, kind: usize, i: usize, depth: f64) {
+        self.depth[kind][i] = (self.depth[kind][i] - depth).max(0.0);
+        self.mark(i);
+    }
+
     pub fn still(&self) -> bool {
         self.moving.is_empty()
     }

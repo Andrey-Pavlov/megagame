@@ -6,6 +6,7 @@ const Person := preload("res://street/person.gd")
 const Effects := preload("res://street/effects.gd")
 const Lines := preload("res://street/lines.gd")
 const Flood := preload("res://street/flood.gd")
+const Fire := preload("res://street/fire.gd")
 const Cloth := preload("res://street/cloth.gd")
 const Smoke := preload("res://street/smoke.gd")
 const Sounds := preload("res://street/sounds.gd")
@@ -24,6 +25,7 @@ var lines: Node3D
 var sounds: Node
 var smoke: Node3D
 var cloth: Node3D
+var fire: Node3D
 var flood: Node3D
 
 var _camera := Camera3D.new()
@@ -69,8 +71,9 @@ func _ready() -> void:
 	sounds = Sounds.new()
 	smoke = Smoke.new()
 	cloth = Cloth.new()
+	fire = Fire.new()
 	flood = Flood.new()
-	for n in [person, effects, lines, sounds, smoke, flood, cloth]:
+	for n in [person, effects, lines, sounds, smoke, flood, cloth, fire]:
 		add_child(n)
 	lines.show_lines(false)
 	link.line_received.connect(_on_line)
@@ -210,6 +213,7 @@ func _on_line(w: PackedStringArray) -> void:
 		"clear":
 			solids.clear()
 			cloth.clear()
+			fire.clear()
 			effects.clear()
 			lines.clear()
 			for b in _bullets.values():
@@ -226,10 +230,16 @@ func _on_line(w: PackedStringArray) -> void:
 			_now = {time = float(w[1]), slower = float(w[2]), flying = w[3] == "1", running = w[4] == "1",
 				heat = float(w[5]), steam = float(w[6]), smoke = float(w[7])}
 			effects.slower = _now.slower
+			fire.slower = _now.slower
 			smoke.slower = _now.slower
 			effects.engine(_now.steam, _now.smoke)
 		"shape": _shapes[w[1] + w[2]] = Models.lathe(w.slice(3))
-		"airbox": smoke.space(w)
+		"fires":
+			fire.burn(w)
+			sounds.fire(fire.loud(_camera.global_position), _now.slower)
+		"airbox":
+			smoke.space(w)
+			fire.air(smoke._paint)
 		"air": smoke.fill(w)
 		"cloth": cloth.add(w, solids.stuffs[int(w[7])].colour)
 		"drape": cloth.move(w)
@@ -376,6 +386,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func quality(level: int) -> void:
 	_quality = level
 	smoke.quality(level)
+	fire.quality(level)
 	_sun.shadow_enabled = level == 0
 	get_viewport().msaa_3d = Viewport.MSAA_2X if level == 0 else Viewport.MSAA_DISABLED
 	get_viewport().scaling_3d_scale = [1.0, 0.85, 0.65][level]

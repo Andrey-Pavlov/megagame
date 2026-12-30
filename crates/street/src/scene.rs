@@ -1,7 +1,7 @@
 //! Everything solid in the street, in lists, and a grid to find it quickly.
 
 use std::{cell::RefCell, collections::HashMap};
-use mechanics::{datafile::read, leak::Tank, loose::{Place, Weight}, pierce::Piece, space::{v3, V3, ZERO}};
+use mechanics::{datafile::read, flame::Fuel, leak::Tank, loose::{Place, Weight}, pierce::Piece, space::{v3, V3, ZERO}};
 
 macro_rules! ids {
     ($($n:ident)*) => {$(
@@ -36,6 +36,8 @@ pub struct Stuff {
     pub grain: bool,
     /// How much of a hole stays open: rubber and foam spring back.
     pub closes: f64,
+    /// How it burns, if it does.
+    pub fuel: Option<Fuel>,
     pub look: [f64; 4],
 }
 
@@ -63,6 +65,16 @@ pub fn read_stuff(text: &str) -> Result<Vec<Stuff>, String> {
                 grain: e.text("grain") == Ok("yes"),
                 lands: or_zero("lands")?,
                 closes: if e.text("closes").is_ok() { e.above_zero("closes")? } else { 1.0 },
+                fuel: if e.text("lights").is_ok() {
+                    let density = e.above_zero("density")?;
+                    Some(Fuel {
+                        burns: e.above_zero("burns")?, gives: e.above_zero("gives")?, soot: e.number("soot")?, lights: e.above_zero("lights")?,
+                        // The outer three millimetres have to get hot.
+                        warms: (density * 0.003 * 1500.0).max(400.0),
+                    })
+                } else {
+                    None
+                },
                 look,
                 name: e.name,
             })

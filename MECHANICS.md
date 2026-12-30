@@ -24,8 +24,9 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `math` | Sine, angle and logarithm that are equal on every PC | everything | yes |
 | `pierce` | Holes, dents, slivers along the grain of wood, torn metal, cracks in glass and craters that a fast body leaves; which parts still hang together; how much of a path runs through a solid | bullets, meteorites, shrapnel, laser | yes |
 | `blast` | Pressure wave, dents in thin metal and fragment speed of an explosion, from the weight of explosive and shell | mines, engines that blow up, meteorites | yes |
-| `flame` | Fire that spreads by heat only, climbs, burns things away and feeds `haze` with smoke | ships, forests, engines, furnaces | not yet, being built in |
+| `flame` | Fire that spreads by heat only, climbs, burns things away and feeds `haze` with smoke | ships, forests, engines, furnaces | yes |
 | `haze` | Smoke, dust, steam and heat that hang in the air, rise, drift with the wind and pass through real openings | fires, engine rooms, sand storms, gas | yes |
+| `cloth` | Cloth that hangs, swings, is pulled by moving air, gets holes, tears and burns; rests when nothing happens | curtains, clothes, flags, sails, truck covers | yes |
 | `flood` | Thin liquid that runs downhill, fills hollows, joins and leaves a film | rain, leaking trucks, flooded decks, lava | yes |
 | `skin` | The outside of a solid that has been cut, without gaps or hidden seams | everything that is drawn | yes |
 | `loose` | Loose solid objects that fall, turn, hit things, slide, pile up and come to rest | cargo, furniture, wreckage, thrown items | yes |
@@ -61,6 +62,8 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `solid.gdshader` | Brick, wood, concrete and tile looks without image files, and a see-through opening | yes |
 | `state.gd` | Remembers what was last reported | yes |
 | `street/smoke.gd` | Draws the air of `haze` as real clouds in the scene | yes |
+| `street/cloth.gd` | Draws the cloth of `cloth`, with holes and smooth motion | yes |
+| `street/fire.gd` | Draws the flames of `flame` as one thing, with light and flicker | yes |
 | `street/flood.gd` | Draws the liquid of `flood` from one small picture | yes |
 | `range_view.gd` | Flat 2D view | yes, "2D" button |
 | `range_3d.gd` | 3D view with a camera you can turn | yes, "3D" button |

@@ -50,6 +50,8 @@ pub struct StreetSession {
     /// Holes in each cloth that the screen knows.
     holes: Vec<usize>,
     draped: u64,
+    /// When the flames were last told, and whether there were any.
+    lit: (u64, bool),
 }
 
 /// What the screen knows about a loose body.
@@ -77,7 +79,7 @@ impl StreetSession {
         let world = build(&texts)?;
         Ok(StreetSession {
             texts, world, slower: 1.0, owed: 0.0, started: false, film: false, film_time: 0.0, hits: 0, events: 0, trails: vec![], ended: vec![],
-            first: 0, solids: 0, bodies: vec![], leaks: vec![], tanks: vec![], reported: 0, me: String::new(), holds: String::new(), hazed: 0, hazy: false, holes: vec![], draped: 0,
+            first: 0, solids: 0, bodies: vec![], leaks: vec![], tanks: vec![], reported: 0, me: String::new(), holds: String::new(), hazed: 0, hazy: false, holes: vec![], draped: 0, lit: (0, false),
         })
     }
 
@@ -251,9 +253,36 @@ impl StreetSession {
         }
     }
 
+    /// Where it burns and how strongly, and what has gone black.
+    fn fire(&mut self, out: &mut String) {
+        // More flames than this look the same and only cost time.
+        const MOST: usize = 240;
+        for (id, much) in std::mem::take(&mut self.world.fire.blackened) {
+            if !self.world.scene.solids[id.0].gone {
+                let _ = writeln!(out, "char {} {much}", id.0);
+            }
+        }
+        let now = self.world.time / street::fire::FIRE_TICK;
+        let places = &self.world.fire.flames.places;
+        if now == self.lit.0 || places.is_empty() && !self.lit.1 {
+            return;
+        }
+        self.lit = (now, !places.is_empty());
+        let mut strong: Vec<usize> = (0..places.len()).filter(|&i| places[i].1 > 300.0).collect();
+        strong.sort_by(|&a, &b| places[b].1.total_cmp(&places[a].1).then(a.cmp(&b)));
+        strong.truncate(MOST);
+        out.push_str("fires");
+        for i in strong {
+            let ([x, y, z], watts) = places[i];
+            let _ = write!(out, " {x:.2} {y:.2} {z:.2} {:.1}", watts / 1000.0);
+        }
+        out.push('\n');
+    }
+
     fn report(&mut self, out: &mut String) {
         self.remesh(out);
         self.cloth(out);
+        self.fire(out);
         self.haze(out);
         let mut shifted = std::mem::take(&mut self.world.shifted);
         shifted.sort();

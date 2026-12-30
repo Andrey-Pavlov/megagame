@@ -102,6 +102,10 @@ bolt = 1500
 look = 0.36 0.20 0.17 1
 
 [wood]
+lights = 573
+burns = 0.012
+gives = 15000000
+soot = 0.0020
 splinter = 0:0.0003 0.006:0.0012 0.030:0.0012 0.045:0.0003
 splinters = 3
 grain = yes
@@ -113,6 +117,10 @@ bolt = 2000
 look = 0.52 0.36 0.22 1
 
 [white wood]
+lights = 573
+burns = 0.012
+gives = 15000000
+soot = 0.0025
 splinter = 0:0.0003 0.006:0.0012 0.030:0.0012 0.045:0.0003
 splinters = 3
 grain = yes
@@ -206,6 +214,10 @@ bounce = 0
 look = 0.68 0.70 0.72 1
 
 [plastic]
+lights = 640
+burns = 0.02
+gives = 28000000
+soot = 0.0150
 density = 1050
 toughness = 200000000
 spring = 0
@@ -214,6 +226,10 @@ bolt = 700
 look = 0.10 0.10 0.11 1
 
 [light plastic]
+lights = 640
+burns = 0.02
+gives = 28000000
+soot = 0.0150
 density = 1050
 toughness = 200000000
 spring = 0
@@ -222,6 +238,10 @@ bolt = 700
 look = 0.86 0.84 0.76 1
 
 [red plastic]
+lights = 640
+burns = 0.02
+gives = 28000000
+soot = 0.0150
 density = 1050
 toughness = 200000000
 spring = 0
@@ -239,6 +259,10 @@ bolt = 400
 look = 0.62 0.13 0.10 1
 
 [seat foam]
+lights = 580
+burns = 0.02
+gives = 24000000
+soot = 0.0200
 closes = 0.45
 density = 60
 toughness = 300000
@@ -248,6 +272,10 @@ bolt = 400
 look = 0.27 0.23 0.21 1
 
 [tyre rubber]
+lights = 650
+burns = 0.014
+gives = 32000000
+soot = 0.0225
 closes = 0.35
 density = 1150
 toughness = 40000000
@@ -299,6 +327,8 @@ spring = 0
 bounce = 0
 look = 0.42 0.42 0.45 1
 
+# lights  kelvin at which it catches fire. burns: kilograms per square metre and
+#         second. gives: joules per kilogram. soot: share that becomes smoke.
 # ---- Things in the house ----
 # closes: how much of a hole is left once soft stuff has sprung back.
 [porcelain]
@@ -362,6 +392,10 @@ cracks = 1
 lands = 4
 look = 0.90 0.89 0.84 1
 [paper]
+lights = 510
+burns = 0.008
+gives = 15000000
+soot = 0.0015
 density = 700
 toughness = 110000000
 spring = 0
@@ -370,6 +404,10 @@ bolt = 60
 closes = 0.6
 look = 0.86 0.83 0.74 1
 [red paper]
+lights = 510
+burns = 0.008
+gives = 15000000
+soot = 0.0015
 density = 700
 toughness = 110000000
 spring = 0
@@ -378,6 +416,10 @@ bolt = 60
 closes = 0.6
 look = 0.50 0.12 0.10 1
 [blue paper]
+lights = 510
+burns = 0.008
+gives = 15000000
+soot = 0.0015
 density = 700
 toughness = 110000000
 spring = 0
@@ -386,6 +428,10 @@ bolt = 60
 closes = 0.6
 look = 0.13 0.24 0.42 1
 [carton]
+lights = 500
+burns = 0.012
+gives = 15000000
+soot = 0.0025
 density = 150
 toughness = 25000000
 spring = 0
@@ -393,6 +439,10 @@ bounce = 0
 bolt = 100
 look = 0.66 0.50 0.33 1
 [sofa cloth]
+lights = 580
+burns = 0.02
+gives = 24000000
+soot = 0.0200
 density = 60
 toughness = 900000
 spring = 0
@@ -401,6 +451,10 @@ bolt = 600
 closes = 0.45
 look = 0.30 0.36 0.38 1
 [red cloth]
+lights = 580
+burns = 0.02
+gives = 18000000
+soot = 0.0075
 density = 90
 toughness = 1200000
 spring = 0
@@ -409,6 +463,10 @@ bolt = 300
 closes = 0.45
 look = 0.50 0.15 0.13 1
 [plastic lampshade]
+lights = 600
+burns = 0.02
+gives = 28000000
+soot = 0.0150
 density = 1050
 toughness = 60000000
 spring = 0
@@ -432,6 +490,10 @@ splinter = 0:0.0004 0.001:0.0012 0.003:0.0012 0.0045:0.0004
 splinters = 2
 look = 0.52 0.09 0.07 1
 [oak]
+lights = 590
+burns = 0.01
+gives = 16000000
+soot = 0.0020
 splinter = 0:0.0003 0.006:0.0012 0.030:0.0012 0.045:0.0003
 splinters = 3
 grain = yes

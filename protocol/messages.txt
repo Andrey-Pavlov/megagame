@@ -126,6 +126,10 @@ down cloth id across down width height squares stuff
 down drape id packed
 down tear id square ...
 down hole id square u v radius
+# Every flame: its place and its power in kilowatts. None: the fire is out.
+# char: how black a solid has become, 0 to 4.
+down fires x y z kilowatts ...
+down char solid amount
 down flood x0 z0 nx nz packed
 down tank id name full pressure
 

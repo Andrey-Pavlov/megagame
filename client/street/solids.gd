@@ -12,6 +12,8 @@ const TIME := 4.0
 ## Loose bodies with more parts than this are drawn as groups and blocks too.
 const BIG := 24
 const NEXT := 0.26
+## How light things stay in a fire, from untouched to charred.
+const SOOT := [1.0, 0.6, 0.36, 0.2, 0.11]
 const HIDDEN := Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), Vector3.ZERO)
 const GLOSSY := ["body steel"]
 
@@ -73,6 +75,7 @@ func receive(w: PackedStringArray) -> bool:
 		"pose":
 			_pose(int(w[1]), Transform3D(Basis(Quaternion(float(w[5]), float(w[6]), float(w[7]), float(w[8])).normalized()), vec(w, 2)), w[9] == "1")
 		"drop": _drop(int(w[1]))
+		"char": _blacken(int(w[1]), int(w[2]))
 		_: return false
 	return true
 
@@ -217,6 +220,29 @@ func _change(id: int, shape: Dictionary) -> void:
 	_put(id, shape)
 
 
+## Fire makes things darker, step by step.
+func _blacken(id: int, much: int) -> void:
+	var s: Dictionary = solids[id]
+	var now: float = SOOT[much]
+	var more: float = now / s.get("soot", 1.0)
+	s.soot = now
+	var by := Color(more, more, more)
+	if s.has("tone"):
+		s.tone *= by
+	if s.get("group"):
+		s.group.set_instance_color(s.index, s.tone)
+	elif s.has("part"):
+		var colours: PackedColorArray = s.part.colours
+		for i in colours.size():
+			colours[i] *= by
+		s.part.colours = colours
+		if s.has("block"):
+			_blocks[s.block].parts[id].colours = colours
+			_waiting[s.block] = true
+		else:
+			_show(id)
+
+
 func _put(id: int, shape: Dictionary) -> void:
 	var s: Dictionary = solids[id]
 	if shape.is_empty() or shape.points.is_empty():
@@ -230,6 +256,9 @@ func _put(id: int, shape: Dictionary) -> void:
 			first.fill(c)
 			first.append_array(colours.slice(shape.old))
 			colours = first
+		elif s.has("soot"):
+			for i in colours.size():
+				colours[i] *= Color(s.soot, s.soot, s.soot)
 		s.part = {points = shape.points, normals = shape.normals, colours = colours}
 	_show(id)
 

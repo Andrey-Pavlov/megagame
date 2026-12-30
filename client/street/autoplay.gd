@@ -171,6 +171,9 @@ func _stills() -> void:
 	if OS.get_environment("SET") == "cloth":
 		await _cloth()
 		return _end("stills done", 0)
+	if OS.get_environment("SET") == "fire":
+		await _burn()
+		return _end("stills done", 0)
 	if OS.get_environment("SET") == "liquid":
 		await _liquid()
 		return _end("stills done", 0)
@@ -256,6 +259,35 @@ func _cloth() -> void:
 	s.link.send("throw")
 	await _frames(400)
 	await _still("6 outside", Vector3(-1.0, 1.7, 1.2), Vector3(-1.0, 1.5, -3.5))
+
+
+func _burn() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	s.automatic(false)
+	for t in [Vector3(-1.85, 0.4, 0.82), Vector3(-1.8, 0.37, 0.82), Vector3(-1.9, 0.38, 0.82)]:
+		await _pop(t)
+	s.gun(2)
+	await _frames(200)
+	await _aim(Vector3(-1.9, 1.5, -3.8), 30)
+	s.trigger(true)
+	await _frames(30)
+	s.trigger(false)
+	await _aim(Vector3(-1.75, 0.0, 1.3), 30)
+	s.trigger(true)
+	await _frames(12)
+	s.trigger(false)
+	await _frames(60)
+	await _still("1 petrol", Vector3(-3.6, 1.7, 5.0), Vector3(-1.0, 0.6, 0.0))
+	await _frames(500)
+	await _still("2 window", Vector3(-3.4, 1.7, 1.2), Vector3(-2.0, 1.6, -3.8))
+	await _frames(900)
+	await _still("3 inside", Vector3(-0.9, 1.7, -8.2), Vector3(-2.4, 1.6, -3.8))
+	await _still("4 car", Vector3(3.0, 1.7, 4.0), Vector3(-0.5, 0.8, 0.0))
+	await _frames(1500)
+	await _still("5 house", Vector3(5.0, 3.0, 8.0), Vector3(-0.5, 2.0, -3.0))
+	print("draws ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " sim behind? ", s._now)
 
 
 func _liquid() -> void:
