@@ -27,6 +27,15 @@ const MOST_AWAKE: usize = 80;
 const SHARDS: usize = 34;
 const HEAVY: f64 = 8.0;
 
+/// A solid that broke, and what may fall because of it.
+pub(crate) struct Unsettled {
+    look: Vec<SolidId>,
+    pushes: Vec<(SolidId, V3, V3)>,
+    body: Option<usize>,
+    low: V3,
+    high: V3,
+}
+
 impl World {
     /// Something changed at this solid: what lies on it must look again.
     pub(crate) fn touch_up(&mut self, id: SolidId) {
@@ -52,7 +61,8 @@ impl World {
         s.item = item;
         self.scene.into_grid(id);
         if body.is_none() {
-            self.loose.scenery_changed();
+            let s = &self.scene.solids[id.0];
+            self.loose.scenery_changed(s.low, s.high);
         }
         self.touch_up(id);
         id
@@ -117,10 +127,8 @@ impl World {
             s.body = Some(n);
             if parent.is_none() {
                 self.air.changed(s.low, s.high);
+                self.loose.scenery_changed(s.low, s.high);
             }
-        }
-        if parent.is_none() {
-            self.loose.scenery_changed();
         }
         self.moved_to.extend(parts.into_iter().map(|p| (n, SolidId(p as usize))));
         Some(n)
@@ -141,7 +149,8 @@ impl World {
     pub(crate) fn vanish(&mut self, id: SolidId) {
         self.scene.cut_loose(id);
         self.scene.solids[id.0].gone = true;
-        self.loose.scenery_changed();
+        let s = &self.scene.solids[id.0];
+        self.loose.scenery_changed(s.low, s.high);
         self.touch_up(id);
     }
 
@@ -150,10 +159,21 @@ impl World {
         if self.blows.is_empty() {
             return;
         }
-        let blows = std::mem::take(&mut self.blows);
-        let mut order: Vec<SolidId> = blows.iter().map(|b| b.solid).collect();
+        // When very much breaks at once, the rest waits for the next millisecond.
+        // Nobody sees the difference, but one long moment would be a hitch.
+        const MOST: usize = 9;
+        let mut order: Vec<SolidId> = vec![];
+        for b in &self.blows {
+            if order.len() == MOST {
+                break;
+            }
+            if !order.contains(&b.solid) {
+                order.push(b.solid);
+            }
+        }
         order.sort();
-        order.dedup();
+        let (blows, later): (Vec<Blow>, Vec<Blow>) = std::mem::take(&mut self.blows).into_iter().partition(|b| order.binary_search(&b.solid).is_ok());
+        self.blows = later;
         for solid in order {
             if self.scene.solids[solid.0].gone {
                 continue;
@@ -164,6 +184,25 @@ impl World {
             if !mine.is_empty() {
                 self.break_up(solid, &mine);
             }
+        }
+        self.settle_all();
+    }
+
+    /// Looks once at what all these breaks together have left without support.
+    /// Following the joints of half a house for every brick would take too long.
+    pub(crate) fn settle_all(&mut self) {
+        let all = std::mem::take(&mut self.unsettled);
+        let mut looks: std::collections::BTreeMap<Option<usize>, Vec<SolidId>> = Default::default();
+        for u in &all {
+            looks.entry(u.body).or_default().extend(&u.look);
+        }
+        for (body, mut look) in looks {
+            look.sort();
+            look.dedup();
+            self.let_go(&look, body);
+        }
+        for u in all {
+            self.push_away(u);
         }
     }
 
@@ -194,11 +233,7 @@ impl World {
             if groups.is_empty() {
                 let others: Vec<SolidId> = self.scene.solids[solid.0].links.iter().map(|l| l.to).collect();
                 self.vanish(solid);
-                self.let_go(&others, body);
-                if body.is_none() {
-                    let e = v3(0.03, 0.03, 0.03);
-                    self.loose.wake_near(low - e, high + e);
-                }
+                self.settle_down(vec![], others, vec![], body, low, high);
                 return;
             }
             if groups.len() > 1 {
@@ -248,7 +283,11 @@ impl World {
     pub(crate) fn settle_down(&mut self, now: Vec<SolidId>, others: Vec<SolidId>, pushes: Vec<(SolidId, V3, V3)>, body: Option<usize>, low: V3, high: V3) {
         let mut look: Vec<SolidId> = now;
         look.extend(others);
-        self.let_go(&look, body);
+        self.unsettled.push(Unsettled { look, pushes, body, low, high });
+    }
+
+    fn push_away(&mut self, u: Unsettled) {
+        let Unsettled { pushes, body, low, high, .. } = u;
         for (n, p, push) in pushes {
             if let Some(b) = self.scene.solids[n.0].body {
                 let b = &mut self.loose.bodies[b];
@@ -271,7 +310,7 @@ impl World {
     pub(crate) fn let_go(&mut self, look: &[SolidId], body: Option<usize>) {
         match body {
             None => {
-                let mut fine = vec![];
+                let mut fine = std::collections::HashSet::new();
                 for &id in look {
                     let s = &self.scene.solids[id.0];
                     if fine.contains(&id) || s.gone || s.body.is_some() || s.liquid_of.is_some() {

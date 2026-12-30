@@ -154,6 +154,7 @@ impl World {
             let Some((solid, at, speed)) = self.snaps.pop() else { break };
             self.snap(solid, at, speed);
         }
+        self.settle_all();
     }
 
     /// Breaks wood across: two jagged ends, and splinters that fly off.

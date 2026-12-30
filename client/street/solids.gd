@@ -6,9 +6,9 @@ extends Node3D
 const SHARED_FROM := 6
 const BLOCK := 1.2
 ## Shapes put together again per picture. The rest waits for the next one.
-const PER_PICTURE := 2
+const PER_PICTURE := 1
 ## Unless there is time for more: milliseconds per picture.
-const TIME := 4.0
+const TIME := 2.5
 ## Loose bodies with more parts than this are drawn as groups and blocks too.
 const BIG := 24
 const NEXT := 0.26
@@ -53,16 +53,16 @@ func clear() -> void:
 	damaged = 0
 
 
-func receive(w: PackedStringArray) -> bool:
+func receive(w: PackedStringArray, unpacked: Variant = null) -> bool:
 	match w[0]:
 		"stuff": _add_stuff(w)
 		"form":
-			_forms[int(w[1])] = _unpack(w, 3)
+			_forms[int(w[1])] = unpack(w, 3)
 			_forms[int(w[1])].stuff = int(w[2])
 		"solid":
 			solids[int(w[1])] = {form = int(w[2]), name = w[3].replace("_", " "), at = vec(w, 4), hidden = w[7] == "1"}
 		"ready": _build()
-		"mesh": _change(int(w[1]), _unpack(w, 2))
+		"mesh": _change(int(w[1]), unpacked if unpacked else unpack(w, 2))
 		"gone": _change(int(w[1]), {})
 		"loose": _loosen(int(w[1]), vec(w, 2))
 		"join":
@@ -84,7 +84,7 @@ static func vec(w: PackedStringArray, i: int) -> Vector3:
 	return Vector3(float(w[i]), float(w[i + 1]), float(w[i + 2]))
 
 
-func _unpack(w: PackedStringArray, i: int) -> Dictionary:
+static func unpack(w: PackedStringArray, i: int) -> Dictionary:
 	return {old = int(w[i]), fresh = int(w[i + 1]),
 		points = Marshalls.base64_to_raw(w[i + 2]).to_vector3_array(),
 		normals = Marshalls.base64_to_raw(w[i + 3]).to_vector3_array()}
@@ -407,8 +407,7 @@ func _drop(id: int) -> void:
 
 
 ## Loose things glide between the places the simulation reports.
-func glide(delta: float) -> void:
-	var near := 1.0 - exp(-40.0 * delta)
+func glide(near: float) -> void:
 	for b in _bodies.values():
 		if not b.asleep:
 			b.node.transform = b.node.transform.interpolate_with(b.to, near)

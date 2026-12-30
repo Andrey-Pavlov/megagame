@@ -72,6 +72,14 @@ func hit(bullet: int, h: Dictionary) -> void:
 	_stale = true
 
 
+## For a moment: one line with a label, here.
+func sample(at: Vector3) -> void:
+	show_lines(true)
+	point(-1, at, 700.0)
+	point(-1, at + Vector3(1, 0.5, 0), 300.0)
+	hit(-1, {entry = at, exit = at, before = 1000.0, after = 500.0, stuck = false, name = "0123456789", stuff = "abcdefghijklmnopqrstuvwxyz"})
+
+
 func show_lines(yes: bool) -> void:
 	on = yes
 	visible = yes

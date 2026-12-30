@@ -8,6 +8,8 @@ use mechanics::{
 use std::collections::VecDeque;
 
 pub const FIRE_TICK: u64 = 100_000;
+/// Not in the same millisecond as other slow work.
+pub(crate) const FIRE_LATER: u64 = 33_000;
 /// Big things burn in parts of about this size, in metres.
 const PART: f64 = 0.4;
 /// Petrol on the ground: kilograms per square metre and second, joules per
@@ -44,6 +46,11 @@ impl Fire {
     }
 }
 
+/// How far this much heat reaches, in metres.
+fn scorched(joules: f64) -> f64 {
+    (joules / 2e4).sqrt().clamp(0.3, 1.5)
+}
+
 impl World {
     /// Divides a solid into patches that can burn.
     fn divide(&mut self, id: SolidId) {
@@ -66,9 +73,16 @@ impl World {
             let a: [f64; 3] = std::array::from_fn(|k| low[k] + d[k] * c[k] as f64 / many[k] as f64);
             let b: [f64; 3] = std::array::from_fn(|k| low[k] + d[k] * (c[k] + 1) as f64 / many[k] as f64);
             let (a, b) = (v3(a[0], a[1], a[2]), v3(b[0], b[1], b[2]));
-            let mut pieces = self.scene.pieces(id).to_vec();
+            // Small things are one part, that needs no cutting.
+            let (l, h) = (a - s.at, b - s.at);
             let mut inside = vec![];
-            pierce::cut_out(&mut pieces, &cuboid(a - s.at, b - s.at), 0.0, &mut inside);
+            let touches = |p: &&pierce::Piece| p.low.x < h.x && p.low.y < h.y && p.low.z < h.z && p.high.x > l.x && p.high.y > l.y && p.high.z > l.z;
+            let mut pieces: Vec<_> = self.scene.pieces(id).iter().filter(touches).cloned().collect();
+            if many == [1; 3] {
+                inside = pieces;
+            } else {
+                pierce::cut_out(&mut pieces, &cuboid(l, h), 0.0, &mut inside);
+            }
             let (mut volume, mut middle, mut skin) = (0.0, ZERO, 0.0);
             for p in &inside {
                 let (v, m, ..) = p.shape.measure();
@@ -85,6 +99,20 @@ impl World {
             });
             f.spots.push((at, a, b));
             f.full.push(volume * density);
+        }
+    }
+
+    /// Looks at some of what may catch fire here, so that a blast finds it done.
+    pub(crate) fn learn_fuel(&mut self, at: V3, joules: f64) {
+        if self.fire.off {
+            return;
+        }
+        let before = self.fire.flames.patches.len();
+        for n in self.close_by(at, scorched(joules)) {
+            self.divide(n);
+            if self.fire.flames.patches.len() > before + 25 {
+                break;
+            }
         }
     }
 
@@ -139,7 +167,7 @@ impl World {
         if self.fire.off {
             return;
         }
-        let reach = (joules / 2e4).sqrt().clamp(0.3, 1.5);
+        let reach = scorched(joules);
         for n in self.close_by(at, reach) {
             self.divide(n);
         }
@@ -309,7 +337,7 @@ impl World {
         }
         // What new things are close enough to catch fire? Once per half metre
         // is enough, and only a few places at a time.
-        if self.time % (100 * FIRE_TICK) == 0 {
+        if (self.time + FIRE_LATER) % (100 * FIRE_TICK) == 0 {
             self.fire.seen.clear();
         }
         let mut looked = 0;
@@ -334,7 +362,7 @@ impl World {
                 self.light_petrol(v3(at[0], 0.0, at[2]), 0.4);
             }
         }
-        if self.time % 1_000_000 == 0 {
+        if (self.time + FIRE_LATER) % 1_000_000 == 0 {
             self.show_char();
             self.crack_panes();
         }
