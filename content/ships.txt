@@ -71,6 +71,22 @@ stiffness = 18e9
 tears = 0.006
 shatters = yes
 
+# Fragile: thin cells of a solar wing. The least touch turns them to splinters.
+[metal solar cell]
+density = 2300
+yields = 70e6
+stiffness = 12e9
+tears = 0.005
+shatters = yes
+
+# Soft: strong cloth. No stiffness against bending, gives far, then rips.
+[metal cloth]
+density = 1400
+yields = 60e6
+stiffness = 0.4e9
+tears = 0.25
+necks = 0
+
 # load      kg of machines, cargo and furniture per cubic metre
 # air       pressure, where normal is 1
 # oxygen    share of the gas by weight, normal is 0.23
@@ -341,6 +357,23 @@ bow_from = 50
 # and splinters. Big shells and rail shots go through, as they would in reality.
 armour = armour 0.1
 armour_rooms = RFV
+# What sticks out on both sides: material, thickness, from and to square, height
+# in decks, squares outwards. The aluminium ones are the radiators: the reactor
+# gets rid of its heat there. The solar wings are fragile, the covers are cloth.
+wing = solar cell 0.004 2 10 4 4
+wing = aluminium 0.008 20 28 0 3
+wing = cloth 0.003 36 44 4 2
+# Share of the radiators that is enough to cool the reactor.
+radiators_needed = 0.5
+# Steering jets at these squares, up, down and to both sides: newton, and
+# seconds that their own tanks last.
+jets_at = 4 46
+jet_push = 1.5e6
+jet_lasts = 25
+# Square metres of the air duct to each room, and kg of water per second from
+# the sprinklers in a room.
+duct = 0.015
+sprinkler = 20
 # Height of the beams behind the plates.
 rib_height = 0.25
 bulkheads = 12 20 28 36 44 52

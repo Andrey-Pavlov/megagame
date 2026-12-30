@@ -86,6 +86,10 @@ fn word(kind: Kind) -> &'static str {
         Kind::Patched => "hole_covered",
         Kind::AirOn => "oxygen_flows",
         Kind::AirOff => "oxygen_store_empty",
+        Kind::DuctCut => "duct_cut",
+        Kind::WaterMainCut => "water_main_cut",
+        Kind::RadiatorsGone => "radiators_gone",
+        Kind::JetStuck => "jet_stuck",
         Kind::Panic => "panic",
         Kind::Shock => "electric_shock",
     }
@@ -132,6 +136,8 @@ fn code((order, on): &Wish) -> [f64; 3] {
         Order::Door(d) => (5, d),
         Order::Hold(r) => (6, r),
         Order::Air(r) => (7, r),
+        Order::Water(r) => (8, r),
+        Order::Fans => (9, 0),
     };
     [what as f64, which as f64, *on as u8 as f64]
 }
@@ -331,7 +337,7 @@ impl ShipsSession {
         let s = &world.ships[game.ship];
         let rooms = floats((0..s.kinds.len() as u32).flat_map(|r| {
             let flags = s.sealed(r) as u8 + 2 * s.hatches[r as usize] as u8 + 4 * game.can(world, Order::Doors(r)) as u8 + 8 * game.can(world, Order::Hatch(r)) as u8 + 16 * s.obeys[r as usize] as u8
-                + 32 * s.moving(s.doors_of(r).map(|d| d.0)) as u8 + 64 * s.airing[r as usize] as u8;
+                + 32 * s.moving(s.doors_of(r).map(|d| d.0)) as u8 + 64 * s.airing[r as usize] as u8 + 128 * s.sprinklers[r as usize] as u8;
             let seen = &s.sensors[r as usize].shown;
             [seen[3].round(), seen[4].round(), flags as f64]
         }));
@@ -483,7 +489,9 @@ impl crate::Scene for ShipsSession {
                     4 => Order::Abandon,
                     5 => Order::Door(which),
                     6 => Order::Hold(which),
-                    _ => Order::Air(which),
+                    7 => Order::Air(which),
+                    8 => Order::Water(which),
+                    _ => Order::Fans,
                 };
                 self.give(order, out);
             }
