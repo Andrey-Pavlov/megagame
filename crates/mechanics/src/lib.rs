@@ -19,6 +19,7 @@ pub mod compartments;
 pub mod control;
 pub mod crew;
 pub mod datafile;
+pub mod dent;
 pub mod fingerprint;
 pub mod deckplan;
 pub mod flame;

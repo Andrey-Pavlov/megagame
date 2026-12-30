@@ -31,6 +31,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `flood` | Thin liquid that runs downhill, fills hollows, joins and leaves a film | rain, leaking trucks, flooded decks, lava | yes |
 | `skin` | The outside of a solid that has been cut, without gaps or hidden seams | everything that is drawn | yes |
 | `loose` | Loose solid objects that fall, turn, hit things, slide, pile up and come to rest | cargo, furniture, wreckage, thrown items | yes |
+| `dent` | How a round body loses its shape: blunt tip, flat and bent side, flared base, from the pressure and energy of every hit. A lopsided body then flies crooked | bullets, meteorites, shells, pipes | yes |
 | `tumble` | A round body that flies, slows, turns over and gets stuck in 3D | shells, debris, thrown tools | yes |
 | `leak` | A tank that leaks through real holes, by weight and pressure | fuel lines, air out of a hull breach, water | yes |
 | `recoil` | A kick that moves a tool, the arms and the body | any weapon, drills, fire hoses | yes |

@@ -176,6 +176,9 @@ func _stills() -> void:
 	if OS.get_environment("SET") == "fire":
 		await _burn()
 		return _end("stills done", 0)
+	if OS.get_environment("SET") == "bullets":
+		await _spent()
+		return _end("stills done", 0)
 	if OS.get_environment("SET") == "wood":
 		await _wood()
 		return _end("stills done", 0)
@@ -381,6 +384,40 @@ func _arms() -> void:
 	await _frames(40)
 	await _still("7 wood", Vector3(3.0, 1.35, -3.2), Vector3(3.44, 1.3, -3.95))
 	await _still("6 after", Vector3(3.2, 2.2, 5.0), Vector3(0.5, 0.8, -1))
+
+
+## What bullets look like after different hits, seen from a hand away.
+func _spent() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	s.automatic(false)
+	s.allow_fog(false)
+	s._script = {stance = [0, 0, 1]}
+	# Real bullets from this scene, ten times as big and side by side: whole on
+	# the left, then after wood, the car, the road and brick.
+	var from := Vector3(-3.0, 1.5, 20.0)
+	for row in 4:
+		s.gun(row / 2)
+		if row % 2 == 1:
+			s.load_other()
+		await _frames(30)
+		var column := 0
+		for at: Vector3 in [Vector3.ZERO, Vector3(3.2, 1.2, -4.0), Vector3(0.6, 0.7, 0.8), Vector3(0.6, 0.0, 6.0), Vector3(3.95, 1.3, -3.4)]:
+			var copy := MeshInstance3D.new()
+			if at == Vector3.ZERO:
+				copy.mesh = s._shapes.get(s._holds.round.replace(" ", "_") + "0")
+			else:
+				await _pop(at)
+				await _frames(120)
+				copy.mesh = s._bullets[s._latest].node.mesh
+			s.add_child(copy)
+			copy.position = from + Vector3(0.36 * (column - 2), 0.3 - 0.2 * row, 0.0)
+			copy.basis = Basis(Vector3(0.5, 0.0, 1.0).normalized(), 0.0).scaled(Vector3.ONE * 10.0)
+			copy.rotate_x(0.5)
+			column += 1
+	s.hud.visible = false
+	await _still("1 bullets", from + Vector3(0.0, 0.0, 1.2), from)
 
 
 ## What a blast does to wood, seen from close by, in slow motion.

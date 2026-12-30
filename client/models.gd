@@ -91,6 +91,41 @@ static func lathe(outline: PackedStringArray) -> ArrayMesh:
 	return tool.commit()
 
 
+## The same body after hits: flat and bent on the side of +y, wider at the base.
+static func dented(whole: ArrayMesh, flank: float, base: float) -> ArrayMesh:
+	if whole == null or flank < 0.02 and base < 0.02:
+		return whole
+	var box := whole.get_aabb()
+	var long := box.size.x
+	var wide := box.size.y * 0.5
+	var data := whole.surface_get_arrays(0)
+	var points: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+	for i in points.size():
+		var p := points[i]
+		var t := p.x / long            # from the base (-0.5) to the tip (0.5)
+		# The base flares and gets shorter.
+		var flare := clampf(-t * 4.0 - 1.0, 0.0, 1.0) * base
+		p.y *= 1.0 + 0.5 * flare
+		p.z *= 1.0 + 0.5 * flare
+		p.x += flare * 0.12 * long
+		# What is pressed in on one side comes out beside it.
+		var limit := wide * (1.0 - 0.75 * flank)
+		if p.y > limit:
+			p.y = limit + (p.y - limit) * 0.1
+		p.z *= 1.0 + 0.45 * flank
+		# Its middle is pushed in, so the ends bend round what it hit.
+		p.y += flank * (t * t * 4.0 - 0.33) * minf(long * 0.12, wide)
+		points[i] = p
+	data[Mesh.ARRAY_VERTEX] = points
+	var tool := SurfaceTool.new()
+	var raw := ArrayMesh.new()
+	raw.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
+	tool.create_from(raw, 0)
+	tool.generate_normals()
+	tool.set_material(whole.surface_get_material(0))
+	return tool.commit()
+
+
 ## A set of boxes and pipes in two materials. The muzzle is at zero, +x is forward.
 static func _gun(steel_parts: Array, other_parts: Array, steel_colour: Color, other_colour: Color) -> ArrayMesh:
 	var mesh: ArrayMesh = null

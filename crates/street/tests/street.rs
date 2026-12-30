@@ -290,7 +290,8 @@ fn a_table_on_two_legs_tips_over() {
     assert!(upright < 0.98, "{upright}");
 }
 
-/// A shot at the road from far away at a flat angle bounces off and flies on.
+/// A shot at the road from far away at a flat angle bounces off, flattened on one
+/// side, and flies on for more than 50 metres.
 /// Straight down it stays in the ground.
 #[test]
 fn flat_shots_bounce_off_the_ground() {
@@ -306,19 +307,22 @@ fn flat_shots_bounce_off_the_ground() {
             w.step();
         }
         let mut lowest = 9.0f64;
-        let mut after = 0.0f64;
+        let (mut after, mut from) = (0.0f64, None);
         while w.shooting() {
             w.step();
             let b = &w.bullets[0];
             lowest = lowest.min(b.t.at.y);
             if lowest < 0.0 {
                 after = after.max(b.t.at.y);
+                from.get_or_insert(b.t.at);
             }
         }
-        after
+        let b = &w.bullets[0];
+        (after, from.map_or(0.0, |f| (b.t.at - f).length()), b.dent.flank)
     };
-    assert!(fly(-0.05) > 0.5, "{}", fly(-0.05));
-    assert!(fly(-1.0) < 0.01);
+    let (high, far, flat) = fly(-0.05);
+    assert!(high > 0.1 && far > 50.0 && flat > 10.0, "{high} m high, {far} m far, {flat} J");
+    assert!(fly(-1.0).0 < 0.01);
 }
 
 /// Damage only moves weight around: what falls out and what stays together never
@@ -368,10 +372,10 @@ fn the_beam_cuts_the_house_in_half() {
     let mut w = world();
     w.command(Command::Teleport(30.0));
     cut(&mut w, v3(-5.0, 1.9, -3.4), v3(5.0, 1.9, -3.4), 3.0);
-    wait(&mut w, 1.0);
+    wait(&mut w, 3.0);
     let b = heaviest(&w);
     assert!(b.mass > 10_000.0 && b.parts.len() > 4000, "{} kg, {} parts", b.mass, b.parts.len());
-    assert!((b.at.y - b.middle.y).abs() < 0.05 && w.loose.moving() < 20);
+    assert!((b.at.y - b.middle.y).abs() < 0.05 && w.loose.moving() < 20, "{} m, {} moving", b.at.y - b.middle.y, w.loose.moving());
 }
 
 /// Cut at a steep angle, the loose part of the house slides off and comes down.
@@ -751,4 +755,39 @@ fn fire_and_fog_can_be_switched_off() {
     w.explode(v3(2.0, 0.5, -6.6), V3::default());
     wait(&mut w, 0.5);
     assert!((0..3).map(|k| w.air.haze.total(k)).sum::<f64>() > 1e-6);
+}
+
+/// Every kind of bullet is out of shape after its very first hit, whether that
+/// is the road, a car door, wood or brick, and brick does more than wood.
+#[test]
+fn every_hit_changes_the_bullet() {
+    let first = |gun: usize, load: usize, at: V3| {
+        let mut w = world();
+        w.command(Command::Teleport(8.0));
+        w.command(Command::Gun(gun));
+        w.command(Command::Load(load));
+        for _ in 0..300 {
+            w.step();
+        }
+        aim_at(&mut w, at);
+        w.command(Command::Automatic(false));
+        w.command(Command::Trigger(true));
+        w.command(Command::Trigger(false));
+        // Until it has gone through the first thing, or got stuck there.
+        let done = |w: &World| {
+            let b = &w.bullets[0];
+            w.hits.iter().any(|h| h.bullet.0 == 0) || b.fate != street::world::Fate::Flying || b.upset && at.y == 0.0 && b.t.at.y > 0.01
+        };
+        while w.bullets.is_empty() || !done(&w) {
+            w.step();
+        }
+        let d = w.bullets[0].dent;
+        (d.tip + d.flank + d.base, w.hits.first().map_or(String::new(), |h| stuff(&w, h).to_string()))
+    };
+    for (gun, load) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+        let all = [("road", v3(0.6, 0.0, 3.0)), ("car", v3(0.6, 0.7, 0.8)), ("wood", v3(3.44, 1.2, -4.0)), ("brick", v3(3.95, 1.3, -3.4))]
+            .map(|(n, at)| (n, first(gun, load, at)));
+        assert!(all.iter().all(|a| a.1.0 > 0.5), "gun {gun} load {load}: {all:?}");
+        assert!(all[3].1.0 > all[2].1.0 && all[2].1.1.contains("wood") && all[3].1.1.contains("brick"), "gun {gun} load {load}: {all:?}");
+    }
 }

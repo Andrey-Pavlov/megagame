@@ -99,6 +99,13 @@ impl Tumbler {
         self.keep_within(body, had);
     }
 
+    /// The last push went through a point this far from its middle, which turns it.
+    pub fn off_centre(&mut self, body: &Body, by: V3, was: V3) {
+        let had = self.energy(body);
+        self.turn += by.cross((self.speed - was) * body.mass) * (1.0 / body.turn_inertia);
+        self.keep_within(body, had);
+    }
+
     /// Whatever makes it spin costs it speed: together never more than it had.
     fn keep_within(&mut self, body: &Body, had: f64) {
         let has = self.energy(body);

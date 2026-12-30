@@ -74,6 +74,13 @@ fn build(t: &[String]) -> Result<World, String> {
     World::new(&t[0], &t[1], &t[2], &t[3], &t[4], &t[5])
 }
 
+/// Shape of a bullet: how blunt, how flat on one side, which side, how flared.
+fn looks(b: &street::world::Bullet, kind: &street::world::Round) -> String {
+    let part = |joules: f64| mechanics::dent::share(joules, kind.opening);
+    let (flank, base, s) = (part(b.dent.flank), part(b.dent.base), b.dent.side);
+    format!("{} {flank:.2} {base:.2} {:.2} {:.2} {:.2}", b.stage, s.x, s.y, s.z)
+}
+
 impl StreetSession {
     pub fn new(texts: Vec<String>) -> Result<StreetSession, String> {
         let world = build(&texts)?;
@@ -331,7 +338,7 @@ impl StreetSession {
             let kind = &w.rounds[b.round.0];
             if kind.muzzle_speed > 0.0 || b.fate != Fate::Flying {
                 let _ = writeln!(out, "round {i} {} {} {:.1} {:.1} {fate} {} {}", P(b.t.at), P(b.t.axis),
-                    b.t.speed.length(), w.energy(b), kind.name.replace(' ', "_"), b.stage);
+                    b.t.speed.length(), w.energy(b), kind.name.replace(' ', "_"), looks(b, kind));
             }
             for (at, speed) in &b.trail[self.trails[i].min(b.trail.len())..] {
                 let _ = writeln!(out, "trail {i} {} {speed:.1}", P(*at));
@@ -343,7 +350,7 @@ impl StreetSession {
         }
         for id in &shifted {
             let b = &w.bullets[id.0];
-            let _ = writeln!(out, "round {} {} {} 0 0 stuck {} {}", id.0, P(b.t.at), P(b.t.axis), w.rounds[b.round.0].name.replace(' ', "_"), b.stage);
+            let _ = writeln!(out, "round {} {} {} 0 0 stuck {} {}", id.0, P(b.t.at), P(b.t.axis), w.rounds[b.round.0].name.replace(' ', "_"), looks(b, &w.rounds[b.round.0]));
         }
         for h in &w.hits[self.hits..] {
             let _ = writeln!(out, "hit {} {} {} {} {} {:.0} {:.0} {}", h.bullet.0, h.solid.0, P(h.entry), P(h.exit), P(h.facing),
