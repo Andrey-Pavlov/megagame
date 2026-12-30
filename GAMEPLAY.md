@@ -1,0 +1,78 @@
+# Gameplay mechanics
+
+What a player can do, in any of the demos. The rules of nature behind it are in `MECHANICS.md`.
+Rules: nothing is deleted when a demo stops using it, and the simulation decides every outcome; the player only gives commands.
+An automatic test fails when a command from the player is missing from this list.
+
+"Command" is what the screen sends to the simulation; the exact form is in `protocol/messages.txt`.
+
+## Time
+
+| Mechanic | What the player does | Why it is fun, where else it fits | Works in | Command |
+|---|---|---|---|---|
+| Slow motion by choice | Picks how much slower time runs | See what really happened; aiming | all demos | `pace`, `slow` |
+| Slow motion by itself | Nothing: time slows down when something hits or cuts | Big moments are never missed | gel, car crash, sword, AK | |
+| Time to think | Time slows most right after the hit, and less later on | Pressure without needing fast fingers | Save the ship | `hurry` for less of it |
+| Freeze and look around | Pauses, and turns the camera | Study the damage | gel, car crash, sword, ships | `pause` |
+| Do it again | Restarts with other settings, or repairs everything | "What if I hit it sideways?" | all demos | `reset`, `clear` |
+
+## Set up a crash and watch
+
+| Mechanic | What the player does | Why it is fun, where else it fits | Works in | Command |
+|---|---|---|---|---|
+| Launch a car | Sets speed, skid and spin; curb and house do the rest | Stunts, crash tests, demolition | car crash | `crash` |
+| Drive into a blade | Sets speed, angle and position of the car; tilt, height and sharpness of the blade; upright or lying | Traps, saw mills, find the lowest speed that still cuts | sword | `slice_ready`, `slice_go` |
+| Ram a ship | Sets speeds, angle and where to hit | Ramming, docking gone wrong | ships | `ships` |
+| Choose the attack | Meteor, shells, rail shots, explosive shells or cannon shells, in three sizes | Battles, storms, difficulty levels | ships | `attack` |
+| Burst something from inside | Sets how much powder goes into a can | Mines, overheated tanks | ships | `can` |
+| Test shot | Sets thickness of the gel and wobble of the bullet, one shot or six distances | Try out weapons and armour | gel | `add_block`, `fire` |
+
+## Cut with your own hand
+
+| Mechanic | What the player does | Why it is fun, where else it fits | Works in | Command |
+|---|---|---|---|---|
+| Blade mode | Time nearly stands still; draws strokes across a thing with the mouse, each one a real cut. Pieces can be cut again | Sword fights, rescue tools, salvage | sword | `slice_aim`, `slice_slash` |
+| Cutting beam | Holds a laser cutter on something; it cuts through what is in line and sets it on fire | Cut open wrecks, doors and hulls | AK | `gun`, `trigger` |
+
+## On foot, with weapons
+
+| Mechanic | What the player does | Why it is fun, where else it fits | Works in | Command |
+|---|---|---|---|---|
+| Walk, run, crouch, jump, look, aim | Moves a person who can't pass through things | Every game with people | AK | `walk`, `look`, `stance`, `jump` |
+| Shoot, single or automatic | Holds the trigger; the kick moves arms, body and aim | Control of recoil is a skill | AK | `trigger`, `automatic` |
+| Change weapon and bullets | Rifle, submachine gun or laser cutter; steel core or hollow point | The right bullet for wall, tyre or person | AK | `gun`, `load` |
+| Throw a grenade | Throws, and has to get away: too close hurts | Risk against reward | AK | `throw` |
+| Hurt by your own shot | Stands too close to something hard, and a piece comes back | Teaches distance and angle | AK | |
+| Jump to a distance | Goes close to the car, or 100 or 200 m away | Shooting range, quick travel | AK | `teleport` |
+| Ride along with a bullet | The camera follows it | Replays, sniping | AK | |
+| See the path of a bullet | Switches lines on | Learn why a shot missed | AK | |
+| Fire and smoke on or off | Decides whether things may burn and smoke may hang | Difficulty, slow PCs | AK | `fire`, `fog` |
+
+## Save the ship
+
+The player is the computer that runs a damaged ship.
+
+| Mechanic | What the player does | Why it is fun, where else it fits | Works in | Command |
+|---|---|---|---|---|
+| Orders on a map | Clicks a bulkhead, a room or a hatch; doors need time to move | Command games, stations, submarines | ships | `save_ship`, `order` |
+| Seal or let out the air | Shuts doors to keep air in, or opens a hatch so that a fire dies, with everyone in that room | Hard choices | ships | `order` |
+| Cut off the fuel | Shuts the valve: less fire, but no engine | Hard choices | ships | `order`, `orders` |
+| Losing control | Rooms stop obeying when their cable or power is gone | Damage changes what you can do | ships | |
+| Radio calls | Answers people who ask for something that puts others at risk | A real dilemma, not a written story: people on both sides | ships | `answer` |
+| Instruments that lie | Decides on readings that may be missing, old or wrong | Doubt; comparing one room with the next | ships | |
+| Frightened and helpful crew | Reckons with people who freeze, follow others, do stupid things or save someone | Every crew plays differently | ships | |
+| Pods and oxygen | Lets the pods of one bay wait until full, or feeds oxygen to a room | Hard choices | ships | `order` |
+| Report that replays every decision | Sees afterwards how the same game would have ended with other orders | Learning from mistakes, one more try | ships | |
+| Abandon ship | Sounds the alarm; people walk to the pods, some by way of spacesuits | Knowing when to give up | ships | `abandon`, `order` |
+| Score against doing nothing | Sees people, air and engine saved, next to the same hit without help | Shows that your choices mattered | ships | |
+| Let the computer play | Watches an example | Teaches the game | ships | `adviser` |
+
+## Only for tests and films
+
+`tick`, `film` (time passes only when told so) and `wreck` (a grenade goes off at a chosen place).
+
+## Asked for, not built yet
+
+- **City battle, 10 against 10**: enemies think, take cover and work together.
+- **Warning sense**: time slows before a bullet or fragment hits the player, and dangerous objects light up, so there is a chance to dodge. Some hits stay impossible to avoid.
+- **Fighting on while wounded**: a weapon in one hand, armour, bleeding, lost limbs.
