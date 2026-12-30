@@ -1,5 +1,7 @@
 //! One vessel: its metal, its rooms and what runs through them.
 
+mod people;
+
 use mechanics::compartments::{Room, Rooms, FUEL_DENSITY, NORMAL, OUTSIDE, WATER_DENSITY};
 use mechanics::crew::{Body, Cause, State};
 use mechanics::datafile::Entry;
@@ -8,12 +10,15 @@ use mechanics::math::{sin_cos, PI};
 use mechanics::network::Network;
 use mechanics::shell::{Metal, Shell};
 use mechanics::chance::Chance;
+use mechanics::minds::Mind;
 use mechanics::control::{turn, Computer};
 use mechanics::evacuate::{ways_out, Berth, Passage, Pod, BOARDING};
+use mechanics::sensors::Sensor;
 use mechanics::strike::{Rock, Shot, Strike};
 use mechanics::stowed::{faces, Draught, Face, Thing};
 use mechanics::space::{v3, V3, ZERO};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+pub use people::{Deeds, Help};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -45,6 +50,12 @@ pub enum Kind {
     Alarm,
     PodLeaves,
     PodLost,
+    Patched,
+    AirOn,
+    AirOff,
+    /// Somebody in panic: 1 opens a hatch, 2 leaves in a pod alone, 3 slams a door.
+    Panic,
+    Shock,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -215,6 +226,7 @@ struct Gap {
     way: V3,
 }
 
+#[derive(Clone)]
 struct Line {
     net: Network,
     /// The bar under each stretch and the room it runs through.
@@ -224,7 +236,7 @@ struct Line {
 
 /// For every room the quickest way: on foot to a pod, first to a suit and then
 /// to a pod, only to a suit, and to a pod in a suit.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Ways {
     on: bool,
     walk: Vec<(f64, u32)>,
@@ -243,8 +255,10 @@ pub struct Timing {
     valve: f64,
     pod_speed: f64,
     suit_on: f64,
+    patch: f64,
 }
 
+#[derive(Clone)]
 pub struct Vessel {
     pub built: Built,
     /// Where each corner was when it was built, in the ship's own space.
@@ -269,9 +283,27 @@ pub struct Vessel {
     plates_of_room: Vec<Vec<u32>>,
     pub overboard: usize,
     pub crew: Vec<Body>,
+    /// One for each of the crew: character and fright, and what they do for others.
+    pub minds: Vec<Mind>,
+    pub helping: Vec<Option<Help>>,
+    /// Per room where the last clear-headed person went.
+    followed: Vec<Option<u32>>,
+    /// Per room the pressure and the dead of a moment ago.
+    was_like: Vec<(f64, usize)>,
+    /// Holes that somebody has covered.
+    pub patched: BTreeSet<u32>,
+    pub deeds: Deeds,
+    /// Rooms that get gas from the oxygen store, and bays whose pods wait until they are full.
+    /// One per room: pressure (1 is normal), kelvin, fire in megawatt, people with
+    /// air and people without. This is all that the computer knows of a room.
+    pub sensors: Vec<Sensor<5>>,
+    /// Ends of cut cables: the corner, the room, and seconds that it stays live.
+    live: Vec<(u32, u32, f64)>,
+    pub airing: Vec<bool>,
+    pub holding: Vec<bool>,
     /// What is flying at it, and the cables and pipes that a shot has cut.
     pub strike: Strike,
-    severed: std::collections::BTreeSet<u32>,
+    severed: BTreeSet<u32>,
     seen_holes: usize,
     seen_bursts: usize,
     /// For each door whether it is shut, and for each room whether its hatch to space is open.
@@ -332,6 +364,12 @@ pub struct Vessel {
 pub const ROOM_STEP: f64 = 0.004;
 /// Heat of a kilogram of explosive, in joule.
 const EXPLODES: f64 = 4.2e6;
+/// Chance that a hole in a wall of a room breaks the sensors there.
+const SPLINTERED: f64 = 0.02;
+/// Seconds until a breaker takes the current off a cut cable. It needs the computer.
+const BREAKER: f64 = 1.0;
+/// Square metres of the pipe from the oxygen stores to a room.
+const AIR_PIPE: f64 = 0.012;
 /// Square metres of a hatch to space.
 const HATCH: f64 = 3.0;
 /// Metres per second that people run inside a ship.
@@ -378,7 +416,7 @@ impl Vessel {
         let e = &content.ship;
         v.timing = Timing {
             thinks: e.above_zero("thinks")?, backup_thinks: e.above_zero("backup_thinks")?, doors: e.above_zero("door_moves")?,
-            valve: e.above_zero("valve_moves")?, pod_speed: e.above_zero("pod_speed")?, suit_on: e.above_zero("suit_on")?,
+            valve: e.above_zero("valve_moves")?, pod_speed: e.above_zero("pod_speed")?, suit_on: e.above_zero("suit_on")?, patch: e.above_zero("patch")?,
         };
         let walls: Vec<usize> = content.ship.text("bulkheads").unwrap_or("").split_whitespace().filter_map(|w| w.parse().ok()).collect();
         v.walls = walls.clone();
@@ -495,7 +533,7 @@ impl Vessel {
             mass: built.shell.joints.iter().map(|j| j.mass).sum(),
             homes: built.shell.joints.iter().map(|j| j.at).collect(),
             built, kinds, rooms, carries, ways: BTreeMap::new(), gaps: vec![], loads: vec![], kicks: vec![], holds: vec![], jets: vec![],
-            things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, powered: vec![true; n],
+            things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], minds: vec![], helping: vec![], followed: vec![None; n], was_like: vec![(1.0, 0); n], patched: BTreeSet::new(), deeds: Deeds::default(), sensors: (0..n as u64).map(Sensor::new).collect(), live: vec![], airing: vec![false; n], holding: vec![false; n], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, powered: vec![true; n],
             obeys: vec![true; n], computers: vec![], data: None, battery_power: vec![true; n], batteries: usize::MAX, ajar: vec![], hatch_ajar: vec![0.0; n], valve_open: 1.0,
             timing: Timing::default(), alarm: false, pods: vec![], lockers: vec![], suit_kind: 0, flown: 0, recoils: vec![], passages: vec![], doors_shut: false, valves_shut: false,
             engines: true, engine_runs: true, reactor_heat: 600.0, reactor_on: true, engine_push: 0.0,
@@ -560,6 +598,8 @@ impl Vessel {
                 }
             }
         }
+        self.minds = (0..self.crew.len() as u64).map(Mind::new).collect();
+        self.helping = vec![None; self.crew.len()];
         self.thing_homes = self.things.iter().map(|t| t.at).collect();
         self.plates_of_room = vec![vec![]; self.kinds.len()];
         for (p, [front, back]) in self.built.sides.iter().enumerate().filter(|(_, s)| s[0] != s[1]) {
@@ -615,6 +655,7 @@ impl Vessel {
             self.passages.push(Passage { a: d.a, b: d.b, seconds: (at(d.a) - at(d.b)).length().max(3.0) / RUNS });
         }
         self.move_pods(0.0);
+        self.sense(0.0);
         Ok(())
     }
 
@@ -629,6 +670,15 @@ impl Vessel {
             turn(&mut self.hatch_ajar[r], self.hatches[r], self.powered[r] || self.battery_power[r], self.timing.doors, seconds);
         }
         turn(&mut self.valve_open, !self.valves_shut, true, self.timing.valve, seconds);
+        // Gas from the oxygen stores: air for who is trapped, and food for a fire.
+        for r in (0..self.airing.len() as u32).filter(|r| self.airing[*r as usize]).collect::<Vec<_>>() {
+            let store = self.store();
+            let given = store.map_or(0.0, |s| self.rooms.pipe(s, r, AIR_PIPE, 0.95 * NORMAL, seconds));
+            if store.is_none() {
+                self.airing[r as usize] = false;
+                self.say(Kind::AirOff, Some(r), given);
+            }
+        }
         let any = self.working().is_some();
         for n in 0..self.computers.len() {
             let c = &mut self.computers[n];
@@ -647,6 +697,11 @@ impl Vessel {
         if any && self.working().is_none() {
             self.say(Kind::NoComputer, None, 0.0);
         }
+    }
+
+    /// The oxygen store that has the most pressure left.
+    pub fn store(&self) -> Option<u32> {
+        self.rooms_of("oxygen").filter(|r| self.rooms.pressure(*r) > 1.5 * NORMAL).max_by(|a, b| self.rooms.pressure(*a).total_cmp(&self.rooms.pressure(*b)).then(b.cmp(a)))
     }
 
     /// Number of the computer that is in charge: the first that works.
@@ -704,7 +759,9 @@ impl Vessel {
                 p.at = shell.middle(&plate) + p.way * 1.3;
                 p.speed = (c[0] + c[1] + c[2] + c[3]) * 0.25;
                 let empty = p.seats - p.aboard.len();
-                if p.leaves(&self.rooms.rooms[p.room as usize], free - empty >= coming, seconds) {
+                let behind = &self.rooms.rooms[p.room as usize];
+                let goes = if self.holding[p.room as usize] { p.waits_full() } else { p.leaves(behind, free - empty >= coming, seconds) };
+                if goes {
                     free -= empty;
                     p.berth = Berth::Away;
                     let push = p.way * self.timing.pod_speed;
@@ -937,6 +994,7 @@ impl Vessel {
             self.widths();
             self.measure();
             self.move_crew(4.0 * ROOM_STEP);
+            self.sense(4.0 * ROOM_STEP);
         }
         if turn % 8 == 1 {
             self.lines(8.0 * ROOM_STEP);
@@ -961,6 +1019,25 @@ impl Vessel {
             if now > whole {
                 self.say(Kind::Split, None, now as f64);
             }
+        }
+    }
+
+    /// What the sensors tell the computer. Heat and blasts damage them; holes do in `struck`.
+    pub fn sense(&mut self, seconds: f64) {
+        let mut people = vec![[0.0; 2]; self.kinds.len()];
+        for b in self.crew.iter().filter(|b| !b.lost() && b.pod.is_none()) {
+            if let Some(p) = people.get_mut(self.things[b.thing as usize].room as usize) {
+                p[(b.state != State::Well) as usize] += 1.0;
+            }
+        }
+        for (r, s) in self.sensors.iter_mut().enumerate() {
+            let room = &self.rooms.rooms[r];
+            let pressure = room.pressure() / NORMAL;
+            let harm = if pressure > self.kinds[r].air + 1.5 { 1.5 } else if room.heat > 700.0 { 0.6 } else if room.volume < 0.6 * room.built { 0.5 } else { 0.0 };
+            if harm > 0.0 {
+                s.harm(harm * seconds);
+            }
+            s.measure([pressure, room.heat, room.fire / 1e6, people[r][0], people[r][1]], self.obeys[r], seconds);
         }
     }
 
@@ -1040,7 +1117,7 @@ impl Vessel {
             let h = self.strike.holes[n];
             let plate = self.built.shell.plates[h.plate as usize];
             let [front, back] = self.built.sides[h.plate as usize];
-            if !plate.alive || front == back {
+            if !plate.alive || front == back || self.patched.contains(&(n as u32)) {
                 continue;
             }
             let i = self.way(front, back);
@@ -1109,6 +1186,12 @@ impl Vessel {
                     s.cut = true;
                     changed = true;
                     cut_in.push((which, *room));
+                    if which == 0 && *room != OUTSIDE {
+                        // The end that still hangs on the reactor.
+                        for end in [s.a, s.b].into_iter().filter(|e| line.net.fed[*e as usize]).take(1) {
+                            self.live.push((end, *room, BREAKER));
+                        }
+                    }
                 }
             }
             if changed {
@@ -1430,6 +1513,9 @@ impl Vessel {
             }
             let sides = self.built.sides[h.plate as usize];
             for r in sides {
+                if let Some(s) = self.sensors.get_mut(r as usize) {
+                    s.harm(SPLINTERED);
+                }
                 self.rooms.spark(r);
             }
             if h.radius > 0.03 && sides.contains(&OUTSIDE) {
@@ -1450,192 +1536,18 @@ impl Vessel {
         }
     }
 
-    /// What happens to the people, and where they run.
-    /// The quickest ways to pods and suits as they are now.
-    fn quickest(&self) -> Ways {
-        let gasping = self.crew.iter().any(|b| !b.suit && matches!(b.state, State::Gasping));
-        if !self.alarm && !gasping {
-            return Ways::default();
-        }
-        let shell = &self.built.shell;
-        let mut passages: Vec<Passage> = self.passages.iter().enumerate().filter(|(d, _)| self.passable(*d))
-            .map(|(d, p)| Passage { seconds: p.seconds + if self.ajar[d] > 0.3 { 0.0 } else { OPENS }, ..*p }).collect();
-        // Torn walls are ways too. Outside, a suit flies on to the nearest pod on that side.
-        for (i, o) in self.rooms.openings.iter().enumerate() {
-            let Some(g) = self.gaps.get(i).and_then(|g| g.iter().max_by(|a, b| a.area.total_cmp(&b.area))).filter(|g| g.area > FITS) else { continue };
-            let from = |r: u32| (shell.joints[self.built.spaces[r as usize].hub as usize].at - g.at).length();
-            if o.b == OUTSIDE {
-                if let Some((_, far)) = self.pod_near(g.at, g.at - shell.joints[self.built.spaces[o.a as usize].hub as usize].at) {
-                    passages.push(Passage { a: o.a, b: OUTSIDE, seconds: 2.0 + from(o.a) / RUNS + far / FLIES });
-                }
-            } else if !self.kinds[o.a as usize].is_tank() && !self.kinds[o.b as usize].is_tank() {
-                passages.push(Passage { a: o.a, b: o.b, seconds: (from(o.a) + from(o.b)).max(3.0) / RUNS });
-            }
-        }
-        let rooms = &self.rooms.rooms;
-        let pods: Vec<(u32, f64)> = if self.alarm { self.pods.iter().filter(|p| p.free()).map(|p| (p.room, 0.0)).collect() } else { vec![] };
-        let suited = ways_out(rooms, &pods, &passages, self.alarm);
-        let lockers: Vec<u32> = self.lockers.iter().filter(|l| l.1 > 0).map(|l| &self.things[l.0 as usize]).filter(|t| t.floor.is_some()).map(|t| t.room).collect();
-        let on = self.timing.suit_on;
-        let suits: Vec<(u32, f64)> = lockers.iter().map(|r| (*r, on)).collect();
-        let dress: Vec<(u32, f64)> = lockers.iter().map(|r| (*r, on + suited[*r as usize].0)).collect();
-        Ways {
-            on: true, walk: ways_out(rooms, &pods, &passages, false), dress: ways_out(rooms, &dress, &passages, false),
-            suits: ways_out(rooms, &suits, &passages, false), suited, passages,
-        }
-    }
-
-    /// The nearest pod with a free seat on this side of the ship, and how far it is.
-    fn pod_near(&self, at: V3, side: V3) -> Option<(usize, f64)> {
-        self.pods.iter().enumerate().filter(|(_, p)| p.free() && p.way.dot(side) >= -0.2 * side.length())
-            .map(|(n, p)| (n, (p.at - at).length())).min_by(|a, b| a.1.total_cmp(&b.1))
-    }
-
-    /// Someone in a spacesuit outside flies to a pod with little gas jets.
-    fn fly_to_pod(&mut self, n: usize, body: &mut Body, seconds: f64) {
-        let t = self.things[body.thing as usize];
-        if !body.called {
-            return;
-        }
-        let Some((p, _)) = self.pod_near(t.at, ZERO) else { return };
-        let pod = &mut self.pods[p];
-        let off = t.at - pod.at;
-        if off.length() < 2.0 {
-            pod.board(n as u32);
-            body.pod = Some(p as u32);
-            return;
-        }
-        // First to a point in front of it, so that nobody flies through the hull.
-        let along = off.dot(pod.way);
-        let beside = (off - pod.way * along).length();
-        let line = if beside > 3.0 { pod.way * 5.0 - off } else { -off };
-        let far = line.length().max(1e-6);
-        // Slows down in time.
-        let wanted = pod.speed + line * ((2.0 * 0.5 * JETS * far).sqrt().min(FLIES) / far);
-        let more = wanted - t.speed;
-        let most = JETS * seconds;
-        let push = more * (most / more.length().max(most));
-        let thing = &mut self.things[body.thing as usize];
-        thing.speed += push;
-        // The jets blow the other way, so this does not come from the ship.
-        self.given += push * thing.mass;
-    }
-
-    fn move_crew(&mut self, seconds: f64) {
-        if self.alarm {
-            // Who hears the alarm takes along everybody in the room.
-            let mut called = self.obeys.clone();
-            for b in self.crew.iter().filter(|b| b.called && !b.lost()) {
-                if let Some(c) = called.get_mut(self.things[b.thing as usize].room as usize) {
-                    *c = true;
-                }
-            }
-            for b in &mut self.crew {
-                b.called |= called.get(self.things[b.thing as usize].room as usize) == Some(&true);
-            }
-        }
-        let ways = self.quickest();
-        for n in 0..self.crew.len() {
-            let mut body = self.crew[n];
-            if body.lost() || body.state == State::Away || body.pod.is_some() {
-                continue;
-            }
-            let t = self.things[body.thing as usize];
-            if t.room == OUTSIDE && body.suit {
-                self.fly_to_pod(n, &mut body, seconds);
-            } else if t.room == OUTSIDE {
-                body.lose(Cause::SuckedOut);
-            } else {
-                body.feel(&self.rooms.rooms[t.room as usize], seconds);
-                let doors: Vec<u32> = self.doors_of(t.room).filter(|(d, r)| self.ajar[*d] > 0.3 && !self.kinds[*r as usize].is_tank()).map(|(_, r)| r).collect();
-                if t.floor.is_none() && t.half.z >= 0.2 * t.half.x {
-                    // Knocked over or floating: takes a moment to get hold of something.
-                    let shell = &mut self.built.shell;
-                    let far = |b: &&[u32; 8]| (shell.joints[b[0] as usize].at - t.at).length();
-                    let near = self.built.spaces[t.room as usize].boxes.iter().min_by(|a, b| far(a).total_cmp(&far(b))).copied();
-                    let near = near.filter(|b| (shell.joints[b[0] as usize].speed - t.speed).length() < GRABS);
-                    if let (Some(b), true) = (near, body.goes(GETS_UP, seconds)) {
-                        self.things[body.thing as usize].stand([b[0], b[1], b[5], b[4]], shell);
-                    }
-                    self.crew[n] = body;
-                    if !body.lost() {
-                        continue;
-                    }
-                }
-                // On foot to a pod, or first to a spacesuit: what is quicker counts.
-                let here = t.room as usize;
-                let none = (f64::INFINITY, OUTSIDE);
-                let (walk, dress) = if !ways.on || t.floor.is_none() { (none, none) } else if body.suit {
-                    (if body.called { ways.suited[here] } else { none }, none)
-                } else if body.called {
-                    (ways.walk[here], ways.dress[here])
-                } else {
-                    // Without the alarm people only want a suit when they cannot breathe.
-                    (none, if self.rooms.rooms[here].breathable() || ways.suits[here].0 > BREATH { none } else { ways.suits[here] })
-                };
-                let dresses = dress.0 < walk.0;
-                let way = Some(if dresses { dress } else { walk }).filter(|w| w.0.is_finite());
-                if dresses && dress.1 == t.room {
-                    if body.goes(self.timing.suit_on, seconds) {
-                        let things = &self.things;
-                        if let Some(l) = self.lockers.iter_mut().find(|l| l.1 > 0 && things[l.0 as usize].room == t.room) {
-                            l.1 -= 1;
-                            body.suit = true;
-                            self.things[body.thing as usize].kind = self.suit_kind;
-                        }
-                    }
-                    self.crew[n] = body;
-                    continue;
-                }
-                if way.is_some_and(|w| w.1 == OUTSIDE) {
-                    // Out through the biggest hole.
-                    if body.goes(2.0, seconds) {
-                        let gap = self.ways.get(&(t.room, OUTSIDE)).and_then(|i| self.gaps[*i].iter().max_by(|a, b| a.area.total_cmp(&b.area)));
-                        if let Some(g) = gap {
-                            let at = g.at + (g.at - t.at).unit() * 1.5;
-                            let thing = &mut self.things[body.thing as usize];
-                            thing.leave(&mut self.built.shell, OUTSIDE);
-                            thing.at = at;
-                            self.flown += 1;
-                        }
-                    }
-                    self.crew[n] = body;
-                    continue;
-                }
-                if way.is_some_and(|w| w.1 == t.room) {
-                    if body.goes(BOARDING, seconds) {
-                        if let Some(p) = self.pods.iter().position(|p| p.room == t.room && p.free()) {
-                            self.pods[p].board(n as u32);
-                            body.pod = Some(p as u32);
-                            self.things[body.thing as usize].leave(&mut self.built.shell, OUTSIDE);
-                        }
-                    }
-                    self.crew[n] = body;
-                    continue;
-                }
-                let to = if let Some((_, next)) = way {
-                    let takes = ways.passages.iter().filter(|p| (p.a, p.b) == (t.room, next) || (p.b, p.a) == (t.room, next)).map(|p| p.seconds).fold(f64::MAX, f64::min);
-                    body.goes(takes, seconds).then_some(next)
-                } else if t.floor.is_some() { body.flee(&self.rooms.rooms, t.room, doors.into_iter(), seconds) } else { None };
-                if let Some(to) = to {
-                    let shell = &mut self.built.shell;
-                    let far = |b: &&[u32; 8]| (shell.joints[b[0] as usize].at - t.at).length();
-                    if let Some(b) = self.built.spaces[to as usize].boxes.iter().min_by(|a, b| far(a).total_cmp(&far(b))) {
-                        self.things[body.thing as usize].walk(to, [b[0], b[1], b[5], b[4]], shell);
-                    }
-                }
-            }
-            if body.lost() {
-                self.say(Kind::PersonLost, if t.room == OUTSIDE { None } else { Some(t.room) }, 1.0);
-            }
-            self.crew[n] = body;
-        }
-    }
-
     /// Working doors of a room: number of the door, and the room behind it.
     pub fn doors_of(&self, room: u32) -> impl Iterator<Item = (usize, u32)> + '_ {
         self.built.doors.iter().enumerate().filter(move |(_, d)| (d.a == room || d.b == room) && self.built.shell.plates[d.plate as usize].alive)
             .map(move |(n, d)| (n, if d.a == room { d.b } else { d.a }))
+    }
+
+    pub fn shut_now(&self, door: usize) -> bool {
+        self.shut[door]
+    }
+
+    pub fn set_door(&mut self, door: usize, shut: bool) {
+        self.shut[door] = shut;
     }
 
     /// All its doors are shut.

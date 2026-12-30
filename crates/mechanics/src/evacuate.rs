@@ -82,11 +82,13 @@ pub struct Pod {
     pub way: V3,
     pub speed: V3,
     waited: f64,
+    /// Somebody in it does not wait for the others.
+    pub hurry: bool,
 }
 
 impl Pod {
     pub fn new(room: u32, plate: u32, seats: usize, at: V3, way: V3) -> Pod {
-        Pod { room, plate, seats, aboard: vec![], berth: Berth::Docked, at, way, speed: crate::space::ZERO, waited: 0.0 }
+        Pod { room, plate, seats, aboard: vec![], berth: Berth::Docked, at, way, speed: crate::space::ZERO, waited: 0.0, hurry: false }
     }
 
     pub fn free(&self) -> bool {
@@ -98,6 +100,11 @@ impl Pod {
         self.waited = 0.0;
     }
 
+    /// For a pod that is told to wait: true when the last seat is taken.
+    pub fn waits_full(&self) -> bool {
+        self.berth == Berth::Docked && (self.aboard.len() >= self.seats || (self.hurry && !self.aboard.is_empty()))
+    }
+
     /// True when it is time to go: full, waited long enough while the other pods
     /// have seats for everyone (`spare`), or the room behind it is no place to stay.
     pub fn leaves(&mut self, behind: &Room, spare: bool, seconds: f64) -> bool {
@@ -105,7 +112,7 @@ impl Pod {
             return false;
         }
         self.waited += seconds;
-        (spare && self.waited > WAITS) || (self.waited > 0.5 && (self.aboard.len() >= self.seats || crew::safety(behind) < 0.3))
+        (spare && self.waited > WAITS) || (self.hurry && self.waited > 0.5) || (self.waited > 0.5 && (self.aboard.len() >= self.seats || crew::safety(behind) < 0.3))
     }
 }
 

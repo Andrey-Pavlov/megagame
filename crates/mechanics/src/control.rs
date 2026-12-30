@@ -62,6 +62,11 @@ impl<T> Queue<T> {
         if self.waiting.front()?.0 > now { None } else { self.waiting.pop_front().map(|w| w.1) }
     }
 
+    /// What still waits, the next one first.
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        self.waiting.iter().map(|w| &w.1)
+    }
+
     pub fn len(&self) -> usize {
         self.waiting.len()
     }

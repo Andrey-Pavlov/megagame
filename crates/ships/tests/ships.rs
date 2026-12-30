@@ -266,7 +266,7 @@ fn suits_lead_out_through_the_hull() {
         w.step();
     }
     let s = &w.ships[0];
-    let saved: Vec<_> = people.iter().map(|n| (s.crew[*n].suit, s.crew[*n].pod.is_some(), s.crew[*n].state)).collect();
+    let saved: Vec<_> = people.iter().map(|n| (s.crew[*n].suit, s.crew[*n].pod.is_some(), s.crew[*n].state, s.minds[*n].nature, s.minds[*n].urge())).collect();
     assert!(s.flown >= 1 && saved.iter().any(|p| p.0 && p.1), "{} flew, {saved:?}", s.flown);
 }
 
