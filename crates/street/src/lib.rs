@@ -3,6 +3,7 @@
 pub mod air;
 pub mod arms;
 pub mod build;
+pub mod drapes;
 pub mod fall;
 pub mod hold;
 mod rest;

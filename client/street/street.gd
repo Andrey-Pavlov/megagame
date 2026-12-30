@@ -6,6 +6,7 @@ const Person := preload("res://street/person.gd")
 const Effects := preload("res://street/effects.gd")
 const Lines := preload("res://street/lines.gd")
 const Flood := preload("res://street/flood.gd")
+const Cloth := preload("res://street/cloth.gd")
 const Smoke := preload("res://street/smoke.gd")
 const Sounds := preload("res://street/sounds.gd")
 
@@ -22,6 +23,7 @@ var effects: Node3D
 var lines: Node3D
 var sounds: Node
 var smoke: Node3D
+var cloth: Node3D
 var flood: Node3D
 
 var _camera := Camera3D.new()
@@ -66,8 +68,9 @@ func _ready() -> void:
 	lines = Lines.new()
 	sounds = Sounds.new()
 	smoke = Smoke.new()
+	cloth = Cloth.new()
 	flood = Flood.new()
-	for n in [person, effects, lines, sounds, smoke, flood]:
+	for n in [person, effects, lines, sounds, smoke, flood, cloth]:
 		add_child(n)
 	lines.show_lines(false)
 	link.line_received.connect(_on_line)
@@ -206,6 +209,7 @@ func _on_line(w: PackedStringArray) -> void:
 	match w[0]:
 		"clear":
 			solids.clear()
+			cloth.clear()
 			effects.clear()
 			lines.clear()
 			for b in _bullets.values():
@@ -227,6 +231,10 @@ func _on_line(w: PackedStringArray) -> void:
 		"shape": _shapes[w[1] + w[2]] = Models.lathe(w.slice(3))
 		"airbox": smoke.space(w)
 		"air": smoke.fill(w)
+		"cloth": cloth.add(w, solids.stuffs[int(w[7])].colour)
+		"drape": cloth.move(w)
+		"tear": cloth.tear(w)
+		"hole": cloth.hole(w)
 		"floodbox": flood.space(w)
 		"flood": flood.fill(w)
 		"holds":

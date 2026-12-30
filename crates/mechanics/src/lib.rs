@@ -14,6 +14,7 @@ pub mod carve;
 pub mod cavity;
 pub mod cells;
 pub mod chance;
+pub mod cloth;
 pub mod compartments;
 pub mod datafile;
 pub mod fingerprint;

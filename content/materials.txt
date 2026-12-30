@@ -441,3 +441,35 @@ spring = 0
 bounce = 0
 bolt = 2000
 look = 0.74 0.55 0.34 1
+[curtain cloth]
+density = 300
+toughness = 30000000
+spring = 0
+bounce = 0
+bolt = 100
+closes = 0.6
+look = 0.80 0.70 0.52 1
+[white cloth]
+density = 300
+toughness = 30000000
+spring = 0
+bounce = 0
+bolt = 100
+closes = 0.6
+look = 0.74 0.74 0.71 1
+[blue cloth]
+density = 300
+toughness = 30000000
+spring = 0
+bounce = 0
+bolt = 100
+closes = 0.6
+look = 0.16 0.27 0.47 1
+[grey cloth]
+density = 300
+toughness = 30000000
+spring = 0
+bounce = 0
+bolt = 100
+closes = 0.6
+look = 0.24 0.25 0.27 1

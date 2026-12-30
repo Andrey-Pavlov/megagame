@@ -570,3 +570,30 @@ fn the_roof_holds_and_single_tiles_fall() {
     let loose = tiles.iter().filter(|t| w.scene.solids[t.0].body.is_none() && !w.scene.solids[t.0].gone && w.scene.held(**t).is_some()).count();
     assert_eq!(loose, 0);
 }
+
+/// Curtains and clothes hang still in the closed house, washing outside moves
+/// in the wind, and a shot through it leaves a hole.
+#[test]
+fn cloth_hangs_moves_and_gets_holes() {
+    let mut w = world();
+    assert!(w.drapes.len() > 10);
+    wait(&mut w, 8.0);
+    let moving = |w: &World| w.drapes.iter().filter(|d| !d.cloth.asleep).map(|d| w.scene.stuff[d.stuff.0].name.clone()).collect::<Vec<_>>();
+    assert!(moving(&w).len() <= 8 && moving(&w).len() >= 3, "{:?}", moving(&w));
+    for d in &w.drapes {
+        let (low, high) = d.cloth.bounds();
+        assert!(low.y > 0.3 && high.y < 2.4 && high.x - low.x < 1.6, "{low:?} {high:?}");
+    }
+    let last = w.drapes.iter().position(|d| d.cloth.bounds().0.x > 5.0).unwrap();
+    let (low, high) = w.drapes[last].cloth.bounds();
+    shoot(&mut w, (low + high) * 0.5);
+    assert!(!w.drapes[last].holes.is_empty(), "{low:?} {high:?}");
+    // Without its rod a curtain falls to the floor.
+    let rod = solid(&w, "clothes rack bar");
+    let s = &w.scene.solids[rod.0];
+    let (a, b) = (s.low, s.high);
+    w.cut(rod, &mechanics::carve::cuboid(a - v3(0.1, 0.1, 0.1), b + v3(0.1, 0.1, 0.1)));
+    wait(&mut w, 3.0);
+    let shirt = w.drapes[4].cloth.bounds();
+    assert!(shirt.1.y < 1.3, "{shirt:?}");
+}

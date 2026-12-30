@@ -47,6 +47,9 @@ pub struct StreetSession {
     /// Which moment of the air the screen has, and whether it held anything.
     hazed: u64,
     hazy: bool,
+    /// Holes in each cloth that the screen knows.
+    holes: Vec<usize>,
+    draped: u64,
 }
 
 /// What the screen knows about a loose body.
@@ -74,7 +77,7 @@ impl StreetSession {
         let world = build(&texts)?;
         Ok(StreetSession {
             texts, world, slower: 1.0, owed: 0.0, started: false, film: false, film_time: 0.0, hits: 0, events: 0, trails: vec![], ended: vec![],
-            first: 0, solids: 0, bodies: vec![], leaks: vec![], tanks: vec![], reported: 0, me: String::new(), holds: String::new(), hazed: 0, hazy: false,
+            first: 0, solids: 0, bodies: vec![], leaks: vec![], tanks: vec![], reported: 0, me: String::new(), holds: String::new(), hazed: 0, hazy: false, holes: vec![], draped: 0,
         })
     }
 
@@ -117,6 +120,15 @@ impl StreetSession {
         let _ = writeln!(out, "airbox {} {} {} {} {} {} {}", a.low[0], a.low[1], a.low[2], a.cell, a.size[0], a.size[1], a.size[2]);
         let f = &self.world.flood;
         let _ = writeln!(out, "floodbox {} {} {} {} {}", f.low[0], f.low[1], f.cell, f.size[0], f.size[1]);
+        for (i, d) in self.world.drapes.iter().enumerate() {
+            let c = &d.cloth;
+            let (l, h) = c.bounds();
+            let _ = write!(out, "cloth {i} {} {} {:.3} {:.3} ", c.size[0], c.size[1], (h.x - l.x).max(h.z - l.z), h.y - l.y);
+            crate::pack::base64(&c.whole.iter().map(|w| *w as u8).collect::<Vec<_>>(), out);
+            let _ = writeln!(out, " {}", d.stuff.0);
+        }
+        self.holes = self.world.drapes.iter().map(|d| d.holes.len()).collect();
+        self.world.drapes.iter_mut().for_each(|d| d.pictured = false);
         out.push_str("ready\n");
         self.solids = s.solids.len();
     }
@@ -214,8 +226,34 @@ impl StreetSession {
         out.push('\n');
     }
 
+    fn cloth(&mut self, out: &mut String) {
+        let now = self.world.time;
+        let soon = now >= self.draped + 40_000 || now < self.draped;
+        for (i, d) in self.world.drapes.iter_mut().enumerate() {
+            if !d.cloth.lost.is_empty() {
+                let _ = write!(out, "tear {i}");
+                for s in d.cloth.lost.drain(..) {
+                    let _ = write!(out, " {s}");
+                }
+                out.push('\n');
+            }
+            for (s, u, v, r) in &d.holes[self.holes[i]..] {
+                let _ = writeln!(out, "hole {i} {s} {u:.3} {v:.3} {r:.4}");
+            }
+            self.holes[i] = d.holes.len();
+            if soon && !std::mem::replace(&mut d.pictured, true) {
+                self.draped = now;
+                let bytes: Vec<u8> = d.cloth.at.iter().flat_map(|p| p.array()).flat_map(|v| (v as f32).to_le_bytes()).collect();
+                let _ = write!(out, "drape {i} ");
+                crate::pack::base64(&bytes, out);
+                out.push('\n');
+            }
+        }
+    }
+
     fn report(&mut self, out: &mut String) {
         self.remesh(out);
+        self.cloth(out);
         self.haze(out);
         let mut shifted = std::mem::take(&mut self.world.shifted);
         shifted.sort();

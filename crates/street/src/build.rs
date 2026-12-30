@@ -8,7 +8,7 @@ use mechanics::{
 
 const DRUM_SIDES: usize = 20;
 
-fn list(e: &Entry, key: &str) -> Result<Vec<Vec<f64>>, String> {
+pub(crate) fn list(e: &Entry, key: &str) -> Result<Vec<Vec<f64>>, String> {
     let bad = || format!("[{}] cannot read '{key}'", e.name);
     e.text(key)?
         .split_whitespace()
@@ -16,7 +16,7 @@ fn list(e: &Entry, key: &str) -> Result<Vec<Vec<f64>>, String> {
         .collect()
 }
 
-fn point(p: &[f64]) -> Option<V3> {
+pub(crate) fn point(p: &[f64]) -> Option<V3> {
     (p.len() == 3).then(|| v3(p[0], p[1], p[2]))
 }
 

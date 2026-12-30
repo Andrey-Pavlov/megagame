@@ -119,6 +119,13 @@ down spot what stuff solid x y z wx wy wz size
 down leak id stuff x y z wx wy wz speed flow free
 # Liquid on the ground: a block of squares from x0 z0 on, three bytes each:
 # petrol, coolant, oil. (byte/255)^2 x 4 is the depth in millimetres.
+# Cloth: how many points across and down, its width and height in metres, which
+# squares are there (one byte each), and what it is made of. Then where all its
+# points are, squares that went, and new holes (square, place in it, radius).
+down cloth id across down width height squares stuff
+down drape id packed
+down tear id square ...
+down hole id square u v radius
 down flood x0 z0 nx nz packed
 down tank id name full pressure
 

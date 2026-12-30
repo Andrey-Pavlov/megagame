@@ -88,6 +88,7 @@ impl World {
                 hit.extend(l.parts.iter().map(|p| SolidId(*p as usize)));
             }
         }
+        self.beam_through_cloth(now.from, now.way);
         let mut first: Option<(f64, V3, SolidId)> = None;
         for id in hit {
             let s = &self.scene.solids[id.0];
@@ -269,6 +270,7 @@ impl World {
         let sides = [v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0), v3(0.0, 1.0, 0.0)];
         let closed = sides.iter().filter(|w| self.scene.look(at + v3(0.0, 1.0, 0.0), **w, 5.0).is_some()).count();
         let echo = 1.0 + 0.35 * closed.saturating_sub(1) as f64;
+        self.blow_cloth(at, charge, echo);
         let hole = ball(at, breach);
         for i in near {
             let id = SolidId(i as usize);

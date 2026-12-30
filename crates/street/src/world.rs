@@ -212,6 +212,8 @@ pub struct Bullet {
     /// Steps it is ahead of the clock.
     rest: u64,
     contacts: Vec<Contact>,
+    /// Where it was when cloth was last looked at.
+    pub(crate) cloth_from: V3,
     /// Where it has been, and how fast it was there.
     pub trail: Vec<(V3, f64)>,
 }
@@ -299,11 +301,12 @@ pub struct World {
     pub moved_to: Vec<(usize, SolidId)>,
     pub player: Player,
     pub bullets: Vec<Bullet>,
-    live: Vec<usize>,
+    pub(crate) live: Vec<usize>,
     /// Bullets that just lost some of their metal: where, and how fast.
     shed: Vec<(V3, V3)>,
     lead: StuffId,
     pub hits: Vec<Hit>,
+    pub drapes: Vec<crate::drapes::Drape>,
     pub(crate) resting: Vec<crate::rest::Resting>,
     /// Spent bullets that moved since the last look.
     pub shifted: Vec<BulletId>,
@@ -441,6 +444,7 @@ impl World {
         let lead = scene.stuff_id("lead")?;
         let air_around = crate::air::Air::new(&scene);
         let grenade_form = scene.add_form(scene.stuff_id("grenade steel")?, crate::arms::grenade_shape(0.032));
+        let drapes = crate::drapes::read_drapes(house, &scene)?;
         let mut w = World {
             air_density: air,
             soil: scene.stuff_id("soil")?,
@@ -471,6 +475,7 @@ impl World {
             bullets: vec![],
             live: vec![],
             hits: vec![],
+            drapes,
             resting: vec![],
             shifted: vec![],
             events: vec![],
@@ -574,6 +579,7 @@ impl World {
         }
         if self.time % TICK == 0 {
             let begun = Instant::now();
+            self.pierce_cloth();
             self.burn_fuses();
             self.settle_damage();
             let settled = Instant::now();
@@ -593,6 +599,7 @@ impl World {
             if self.time % LIQUID_TICK == 0 {
                 self.move_liquids(LIQUID_TICK as f64 * 1e-6);
                 self.follow_bullets(LIQUID_TICK as f64 * 1e-6);
+                self.move_cloth(LIQUID_TICK as f64 * 1e-6);
             }
         }
     }
@@ -757,6 +764,7 @@ impl World {
             free: 0.0,
             rest: 0,
             start: t.at,
+            cloth_from: t.at,
             contacts: vec![],
             trail: vec![(t.at, t.speed.length())],
             t,

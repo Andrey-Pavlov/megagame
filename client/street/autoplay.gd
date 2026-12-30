@@ -168,6 +168,9 @@ func _stills() -> void:
 	if OS.get_environment("SET") == "roof":
 		await _roof()
 		return _end("stills done", 0)
+	if OS.get_environment("SET") == "cloth":
+		await _cloth()
+		return _end("stills done", 0)
 	if OS.get_environment("SET") == "liquid":
 		await _liquid()
 		return _end("stills done", 0)
@@ -234,6 +237,25 @@ func _roof() -> void:
 	await _frames(120)
 	await _still("5 shot", Vector3(3.5, 5.2, 3.5), Vector3(0.0, 2.6, -5.0))
 	await _still("6 glass shot", Vector3(-0.5, 1.7, 3.4), Vector3(0.0, 1.0, 0.0))
+
+
+func _cloth() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	s.automatic(false)
+	s._script = {stance = [0, 0, 1]}
+	await _frames(200)
+	await _still("1 rack", Vector3(-3.0, 1.7, -5.6), Vector3(-1.6, 1.0, -8.8))
+	await _still("2 curtains", Vector3(-1.8, 1.7, -8.0), Vector3(-0.9, 1.3, -3.7))
+	await _still("3 washing", Vector3(5.2, 1.7, -1.2), Vector3(6.6, 1.1, -4.6))
+	await _still("4 coats", Vector3(1.3, 1.7, -4.2), Vector3(3.8, 1.0, -6.0))
+	for t in [Vector3(5.9, 1.3, -4.5), Vector3(5.8, 1.5, -4.5), Vector3(6.0, 1.0, -4.5), Vector3(6.7, 1.5, -4.5)]:
+		await _pop(t)
+	await _still("5 shot", Vector3(5.6, 1.6, -2.6), Vector3(6.1, 1.3, -4.6))
+	s.link.send("throw")
+	await _frames(400)
+	await _still("6 outside", Vector3(-1.0, 1.7, 1.2), Vector3(-1.0, 1.5, -3.5))
 
 
 func _liquid() -> void:
