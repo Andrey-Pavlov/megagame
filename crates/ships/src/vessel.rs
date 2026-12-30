@@ -8,6 +8,7 @@ use mechanics::math::{sin_cos, PI};
 use mechanics::network::Network;
 use mechanics::shell::{Metal, Shell};
 use mechanics::chance::Chance;
+use mechanics::strike::{Rock, Shot, Strike};
 use mechanics::stowed::{faces, Draught, Face, Thing};
 use mechanics::space::{v3, V3, ZERO};
 use std::collections::BTreeMap;
@@ -35,6 +36,8 @@ pub enum Kind {
     Overboard,
     Bursts,
     PersonLost,
+    Pierced,
+    ShellBursts,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -85,6 +88,26 @@ pub struct Content {
     pub types: Vec<RoomType>,
     ship: Entry,
     can: Entry,
+    pub attacks: Vec<Attack>,
+}
+
+/// Something that comes flying at a ship.
+#[derive(Clone, Debug)]
+pub struct Attack {
+    pub name: String,
+    /// Size in metres for a rock, number of shots for the rest.
+    pub levels: Vec<f64>,
+    rock: bool,
+    speed: f64,
+    /// Of a shot in kilograms; of a rock per cubic metre.
+    mass: f64,
+    wide: f64,
+    charge: f64,
+    fuse: f64,
+    strength: f64,
+    /// Seconds between the first and the last, and metres to each side of the aim.
+    over: f64,
+    spread: f64,
 }
 
 impl RoomType {
@@ -95,7 +118,7 @@ impl RoomType {
 
 impl Content {
     pub fn read(entries: Vec<Entry>) -> Result<Content, String> {
-        let (mut metals, mut types, mut items, mut ship, mut can) = (vec![], vec![], vec![], None, None);
+        let (mut metals, mut types, mut items, mut attacks, mut ship, mut can) = (vec![], vec![], vec![], vec![], None, None);
         for e in entries {
             let or = |key: &str, other: f64| if e.text(key).is_ok() { e.number(key) } else { Ok(other) };
             match e.name.split_once(' ') {
@@ -138,13 +161,26 @@ impl Content {
                         sealed: if e.text("sealed").is_ok() { Some(e.above_zero("sealed")? * NORMAL) } else { None },
                     })
                 }
+                Some(("attack", name)) => attacks.push(Attack {
+                    name: name.into(),
+                    levels: e.text("levels")?.split_whitespace().filter_map(|w| w.parse().ok()).filter(|v| *v > 0.0).collect(),
+                    rock: e.text("rock").is_ok(),
+                    speed: e.above_zero("speed")?,
+                    mass: e.above_zero("mass")?,
+                    wide: or("wide", 1.0)?,
+                    charge: or("charge", 0.0)?,
+                    fuse: or("fuse", 0.0)?,
+                    strength: or("strength", 1e6)?,
+                    over: or("over", 0.0)?,
+                    spread: or("spread", 0.0)?,
+                }),
                 Some(("ship", _)) => ship = Some(e),
                 Some(("can", _)) => can = Some(e),
-                _ => return Err(format!("[{}] is not a metal, room, item, ship or can", e.name)),
+                _ => return Err(format!("[{}] is not a metal, room, item, attack, ship or can", e.name)),
             }
         }
         let (Some(ship), Some(can)) = (ship, can) else { return Err("ships.txt needs a ship and a can".into()) };
-        Ok(Content { metals, items, types, ship, can })
+        Ok(Content { metals, items, types, ship, can, attacks })
     }
 
     fn flagged(&self, flag: &str) -> String {
@@ -191,6 +227,8 @@ pub struct Vessel {
     gaps: Vec<Vec<Gap>>,
     loads: Vec<(u32, f64)>,
     kicks: Vec<(u32, V3)>,
+    /// What walls hold that carry pressure without notice.
+    holds: Vec<(u32, V3)>,
     pub jets: Vec<Jet>,
     power: Option<Line>,
     fuel: Option<Line>,
@@ -201,6 +239,11 @@ pub struct Vessel {
     plates_of_room: Vec<Vec<u32>>,
     pub overboard: usize,
     pub crew: Vec<Body>,
+    /// What is flying at it, and the cables and pipes that a shot has cut.
+    pub strike: Strike,
+    severed: std::collections::BTreeSet<u32>,
+    seen_holes: usize,
+    seen_bursts: usize,
     /// For each door whether it is shut, and for each room whether its hatch to space is open.
     shut: Vec<bool>,
     /// Lengthwise part of the ship that each room is in, counted from the stern.
@@ -233,6 +276,8 @@ pub struct Vessel {
 
 /// Rooms are worked out this often, and slower things less often still.
 pub const ROOM_STEP: f64 = 0.004;
+/// Heat of a kilogram of explosive, in joule.
+const EXPLODES: f64 = 4.2e6;
 /// Square metres of a hatch to space.
 const HATCH: f64 = 3.0;
 /// Metal carries this much more pressure than it was built for without notice.
@@ -370,8 +415,8 @@ impl Vessel {
         Vessel {
             mass: built.shell.joints.iter().map(|j| j.mass).sum(),
             homes: built.shell.joints.iter().map(|j| j.at).collect(),
-            built, kinds, rooms, carries, ways: BTreeMap::new(), gaps: vec![], loads: vec![], kicks: vec![], jets: vec![],
-            things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, powered: vec![true; n], doors_shut: false, valves_shut: false,
+            built, kinds, rooms, carries, ways: BTreeMap::new(), gaps: vec![], loads: vec![], kicks: vec![], holds: vec![], jets: vec![],
+            things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, powered: vec![true; n], doors_shut: false, valves_shut: false,
             engines: true, engine_runs: true, reactor_heat: 600.0, reactor_on: true, engine_push: 0.0,
             breached: vec![false; n], airless: vec![false; n], was_burning: vec![0.0; n], crushed: vec![false; n],
             pieces: vec![1.0], seen_torn: 0, torn_from: BTreeMap::new(), events: vec![], worst_pressure: 1.0, given: ZERO,
@@ -593,7 +638,7 @@ impl Vessel {
                 sum += push * 4.0;
             }
         }
-        for &(j, push) in &self.kicks {
+        for &(j, push) in self.kicks.iter().chain(&self.holds) {
             if shell.joints[j as usize].plates > 0 {
                 shell.joints[j as usize].push += push;
                 sum += push;
@@ -717,6 +762,23 @@ impl Vessel {
             let way = (t.corners[2] - t.corners[0]).cross(t.corners[3] - t.corners[1]).unit();
             self.gaps[i].push(Gap { plate: t.plate, area: plate.size * t.part, at, way: -way });
         }
+        for n in 0..self.strike.holes.len() {
+            let h = self.strike.holes[n];
+            let plate = self.built.shell.plates[h.plate as usize];
+            let [front, back] = self.built.sides[h.plate as usize];
+            if !plate.alive || front == back {
+                continue;
+            }
+            let i = self.way(front, back);
+            let area = PI * h.radius * h.radius;
+            self.rooms.openings[i].area += area;
+            if h.radius > 0.05 {
+                let c = plate.corners.map(|c| self.built.shell.joints[c as usize].at);
+                let at = (c[0] * (1.0 - h.u) + c[1] * h.u) * (1.0 - h.v) + (c[3] * (1.0 - h.u) + c[2] * h.u) * h.v;
+                let way = -self.built.shell.normal(&plate).unit();
+                self.gaps[i].push(Gap { plate: h.plate, area, at, way });
+            }
+        }
         for n in 0..self.built.shell.cracks.len() {
             let c = self.built.shell.cracks[n];
             let shell = &self.built.shell;
@@ -768,7 +830,7 @@ impl Vessel {
                 let bent = (b.rest / b.made - 1.0).abs();
                 let hot = rooms.rooms.get(*room as usize).is_some_and(|r| r.burning && r.heat > 900.0);
                 // Cables burn through; pipes only break when the metal around them does.
-                if b.stiff <= 0.0 || bent > 0.12 || (hot && which == 0) {
+                if b.stiff <= 0.0 || bent > 0.12 || self.severed.contains(bar) || (hot && which == 0) {
                     s.cut = true;
                     changed = true;
                     cut_in.push((which, *room));
@@ -861,6 +923,7 @@ impl Vessel {
     /// Finds plates with more pressure on them than they were built for.
     fn weigh_pressure(&mut self) {
         self.loads.clear();
+        self.holds.clear();
         let pressure: Vec<f64> = self.rooms.rooms.iter().map(Room::pressure).collect();
         let high = pressure.iter().zip(&self.kinds).any(|(p, k)| *p > k.air * NORMAL + UNNOTICED);
         self.worst_pressure = pressure.iter().map(|p| p / NORMAL).fold(self.worst_pressure, f64::max);
@@ -868,11 +931,32 @@ impl Vessel {
             return;
         }
         let of = |r: u32| if r == OUTSIDE { 0.0 } else { pressure[r as usize] };
+        let mut sums: BTreeMap<u32, V3> = BTreeMap::new();
         for (i, [front, back]) in self.built.sides.iter().enumerate() {
             let more = of(*back) - of(*front);
             let extra = more - self.carries[i];
             if extra.abs() > UNNOTICED && more * extra > 0.0 && self.built.shell.plates[i].alive {
-                self.loads.push((i as u32, extra - UNNOTICED.copysign(extra)));
+                let load = extra - UNNOTICED.copysign(extra);
+                self.loads.push((i as u32, load));
+                let normal = self.built.shell.normal(&self.built.shell.plates[i]);
+                *sums.entry(if more > 0.0 { *back } else { *front }).or_insert(ZERO) += normal * load;
+            }
+        }
+        if self.kinds[0].kind == "can" {
+            return;
+        }
+        // Gas pushes a closed room equally to all sides. Walls that carry their
+        // share without notice are left out above, so the room holds the rest;
+        // else pressure alone would move the ship. Only what streams out may do that.
+        let shell = &self.built.shell;
+        for (room, sum) in sums {
+            let list = || self.plates_of_room.get(room as usize).into_iter().flatten().filter(|p| shell.plates[**p as usize].alive);
+            let area: f64 = list().map(|p| shell.plates[*p as usize].size).sum();
+            for p in list() {
+                let plate = &shell.plates[*p as usize];
+                for c in plate.corners {
+                    self.holds.push((c, sum * (-0.25 * plate.size / area)));
+                }
             }
         }
     }
@@ -888,8 +972,8 @@ impl Vessel {
             let gaps = &self.gaps[i];
             let all: f64 = gaps.iter().map(|g| g.area).sum();
             let r = &self.rooms.rooms[o.a as usize];
-            // High pressure already pushes on the walls opposite the hole; count that once.
-            let pushed = (r.pressure() - self.kinds[o.a as usize].air * NORMAL - UNNOTICED).max(0.0) * o.area;
+            // In a can, high pressure already pushes on the wall opposite the hole; count that once.
+            let pushed = if self.kinds[0].kind != "can" { 0.0 } else { (r.pressure() - self.kinds[o.a as usize].air * NORMAL - UNNOTICED).max(0.0) * o.area };
             let kick = (o.kick - pushed).max(0.0);
             let mut shown: Vec<&Gap> = gaps.iter().collect();
             shown.sort_by(|a, b| b.area.total_cmp(&a.area).then(a.plate.cmp(&b.plate)));
@@ -965,6 +1049,96 @@ impl Vessel {
                 self.crushed[i] = true;
                 self.say(Kind::Crushed, id, free);
             }
+        }
+    }
+
+    /// Sends something at the ship. `aim` is from the stern (-1) to the bow (1).
+    /// The first one touches the hull after about `lead` seconds.
+    pub fn attack(&mut self, a: &Attack, level: usize, aim: f64, height: f64, lead: f64) {
+        let mut chance = Chance::new(level as u64 * 97 + (aim * 1000.0) as i64 as u64);
+        let size = a.levels.get(level).or(a.levels.last()).copied().unwrap_or(1.0);
+        let shell = &self.built.shell;
+        let (mass, moved) = shell.motion();
+        let (own, middle) = (moved * (1.0 / mass), shell.joints.iter().fold(ZERO, |s, j| s + j.at) * (1.0 / shell.joints.len() as f64));
+        // Towards the bow, whichever way the ship lies.
+        let boxes = &self.built.spaces.iter().flat_map(|s| &s.boxes).next().copied();
+        let along = boxes.map_or(V3::axis(2), |b| (shell.joints[b[1] as usize].at - shell.joints[b[0] as usize].at).unit());
+        let way = V3::axis(1).cross(along).unit();
+        let half = self.built.width / 2.0;
+        let goal = |lengthwise: f64, up: f64, after: f64| middle + along * (lengthwise * 0.5 * self.built.length) + v3(0.0, up, 0.0) + own * after - way * half;
+        if a.rock {
+            let r = size / 2.0;
+            let speed = way * a.speed;
+            let volume = 4.0 / 3.0 * PI * r * r * r;
+            self.strike.rocks.push(Rock {
+                at: goal(aim, height, lead) - way * r - speed * lead, speed, turn: v3(0.3, 0.7, 0.2), radius: r, mass: a.mass * volume, strength: a.strength,
+            });
+            return;
+        }
+        let count = size.round().clamp(1.0, 200.0) as usize;
+        for n in 0..count {
+            let after = lead + if count > 1 { a.over * (n as f64 + 0.6 * chance.next()) / count as f64 } else { 0.0 };
+            let place = (aim + (chance.next() * 2.0 - 1.0) * a.spread / (0.5 * self.built.length)).clamp(-0.85, 0.75);
+            let up = height + (chance.next() * 2.0 - 1.0) * 5.0;
+            // Not all from exactly the same side.
+            let speed = (way + along * (0.12 * chance.bell()) + v3(0.0, 0.10 * chance.bell(), 0.0)).unit() * a.speed;
+            self.strike.shots.push(Shot {
+                at: goal(place, up, after) - speed * after, speed, mass: a.mass, wide: a.wide, charge: a.charge, fuse: a.fuse,
+                since: None, room: OUTSIDE, splinter: false,
+            });
+        }
+    }
+
+    /// Everything that flies through the ship during one step.
+    pub fn struck(&mut self, dt: f64) {
+        if self.strike.done() {
+            return;
+        }
+        self.strike.step(&mut self.built.shell, &self.built.sides, dt);
+        for n in 0..self.crew.len() {
+            let t = self.things[self.crew[n].thing as usize];
+            if self.crew[n].lost() || t.room == OUTSIDE {
+                continue;
+            }
+            let hit = self.strike.paths.iter().any(|(a, b, room)| {
+                let (line, from) = (*b - *a, t.at - *a);
+                *room == t.room && (from - line * (from.dot(line) / line.dot(line).max(1e-9)).clamp(0.0, 1.0)).length() < 0.4
+            });
+            if hit {
+                self.crew[n].lose(Cause::Hit);
+                self.say(Kind::PersonLost, Some(t.room), 1.0);
+            }
+        }
+        while self.seen_holes < self.strike.holes.len() {
+            let h = self.strike.holes[self.seen_holes];
+            self.seen_holes += 1;
+            let plate = self.built.shell.plates[h.plate as usize];
+            // Edge n runs from corner n to the next. A cable or pipe on it is hit when the hole reaches it.
+            let side = plate.size.sqrt();
+            for (n, far) in [h.v, 1.0 - h.u, 1.0 - h.v, h.u].into_iter().enumerate() {
+                if far * side < h.radius + 0.05 {
+                    self.severed.insert(plate.bars[n]);
+                }
+            }
+            let sides = self.built.sides[h.plate as usize];
+            for r in sides {
+                self.rooms.spark(r);
+            }
+            if h.radius > 0.03 && sides.contains(&OUTSIDE) {
+                self.say(Kind::Pierced, Some(sides[0].min(sides[1])), 2.0 * h.radius);
+            }
+        }
+        while self.seen_bursts < self.strike.bursts.len() {
+            let b = self.strike.bursts[self.seen_bursts];
+            self.seen_bursts += 1;
+            if let Some(r) = self.rooms.rooms.get_mut(b.room as usize) {
+                // The charge turns into hot gas and smoke.
+                r.heat = ((r.gas * r.heat + b.charge * EXPLODES / 718.0) / (r.gas + b.charge)).min(3500.0);
+                r.gas += b.charge;
+                r.smoke += b.charge;
+                self.rooms.spark(b.room);
+            }
+            self.say(Kind::ShellBursts, if b.room == OUTSIDE { None } else { Some(b.room) }, b.charge);
         }
     }
 

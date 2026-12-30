@@ -36,6 +36,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `walker` | A person on foot who cannot walk through things | every game with people | yes |
 | `chance` | Chance that repeats: same seed, same numbers | everything | yes |
 | `shell` | Thin plates that bend, stay bent, crumple and split along seams, thousands at once. Each material has its own stiffness; brittle ones shatter into splinters | ship hulls, containers, cans, aircraft, car bodies | yes |
+| `strike` | Shells, rail shots, splinters and rocks that hit thin metal: they go through or stay, leave holes, explode behind a wall, and rocks break up | battles, meteorites, accidents, blasting | yes |
 | `stowed` | Solid objects that do not bend: stand on a floor, break loose from a knock, are dragged along and out by escaping air, bump into walls, and burst if they are sealed and the air around them is gone | cargo, furniture, machines, supply crates | yes |
 | `touch` | Two thin-walled things that press into each other, with friction | docking, trucks, wrecks | yes |
 | `deckplan` | Builds decks, walls, rooms and doors from a drawing made of letters in a text file | stations, bunkers, flats | yes |

@@ -29,6 +29,8 @@ pub struct ShipsSession {
     since_picture: f64,
     sent_torn: Vec<usize>,
     sent_events: usize,
+    sent_holes: usize,
+    sent_bursts: usize,
     /// The game "save the ship", and how it began.
     game: Option<(Rescue, Start)>,
     over: bool,
@@ -60,6 +62,8 @@ fn word(kind: Kind) -> &'static str {
         Kind::Overboard => "sucked_out",
         Kind::Bursts => "drum_bursts",
         Kind::PersonLost => "person_lost",
+        Kind::Pierced => "pierced",
+        Kind::ShellBursts => "shell_explodes",
     }
 }
 
@@ -79,7 +83,7 @@ impl ShipsSession {
     pub fn new(content: Content) -> ShipsSession {
         ShipsSession {
             content, world: None, governor: Governor::new(0.001, SHARE), normal: 1.0, slower: 1.0, paused: false,
-            ticks: None, since_picture: 0.0, sent_torn: vec![], sent_events: 0,
+            ticks: None, since_picture: 0.0, sent_torn: vec![], sent_events: 0, sent_holes: 0, sent_bursts: 0,
             game: None, over: false, adviser: false, alone: None,
         }
     }
@@ -96,7 +100,7 @@ impl ShipsSession {
         self.normal = normal;
         self.paused = false;
         (self.game, self.over, self.alone) = (None, false, None);
-        self.sent_events = 0;
+        (self.sent_events, self.sent_holes, self.sent_bursts) = (0, 0, 0);
         self.sent_torn = vec![0; world.ships.len()];
         let _ = writeln!(out, "begin {what} {} {}", world.ships.len(), world.dt);
         for (n, k) in self.content.items.iter().enumerate() {
@@ -255,6 +259,22 @@ impl ShipsSession {
         }
         self.controls(out);
         let Some(world) = &mut self.world else { return };
+        let target = world.target();
+        let k = &world.ships[target].strike;
+        let _ = writeln!(out, "rocks {}", floats(k.rocks.iter().flat_map(|r| {
+            [r.at.x, r.at.y, r.at.z, r.radius, r.speed.x, r.speed.y, r.speed.z, r.turn.x, r.turn.y, r.turn.z]
+        })));
+        let _ = writeln!(out, "shots {}", floats(k.shots.iter().flat_map(|s| {
+            [s.at.x, s.at.y, s.at.z, s.wide, s.speed.x, s.speed.y, s.speed.z, if s.splinter { 2.0 } else if s.charge > 0.0 { 1.0 } else { 0.0 }]
+        })));
+        if k.holes.len() > self.sent_holes {
+            let _ = writeln!(out, "holes {target} {}", floats(k.holes[self.sent_holes..].iter().flat_map(|h| [h.plate as f64, h.u, h.v, h.radius, h.time])));
+            self.sent_holes = k.holes.len();
+        }
+        if k.bursts.len() > self.sent_bursts {
+            let _ = writeln!(out, "bursts {}", floats(k.bursts[self.sent_bursts..].iter().flat_map(|b| [b.at.x, b.at.y, b.at.z, b.charge])));
+            self.sent_bursts = k.bursts.len();
+        }
         let hot = &mut world.touch.hot;
         hot.sort_by(|a, b| b.2.total_cmp(&a.2));
         let _ = writeln!(out, "sparks {}", floats(hot.iter().take(16).flat_map(|(at, v, w)| [at.x, at.y, at.z, v.x, v.y, v.z, *w])));
@@ -276,16 +296,27 @@ impl crate::Scene for ShipsSession {
         let numbers: Option<Vec<f64>> = words.map(|w| w.parse::<f64>().ok().filter(|v| v.is_finite())).collect();
         match (name, numbers.as_deref()) {
             ("ships", Some(&[speed, other_speed, angle, aim, height, fine])) => {
-                let start = Start { speed, other_speed, angle: angle.clamp(-7.0, 7.0), aim, height, fine: fine as usize };
+                let start = Start { speed, other_speed, angle: angle.clamp(-7.0, 7.0), aim, height, fine: fine as usize, attack: None };
                 let world = World::new(&self.content, start);
                 self.begin(world, "ships", 1.0, out);
             }
             ("save_ship", Some(&[speed, other_speed, angle, aim, height, fine])) => {
-                let start = Start { speed, other_speed, angle: angle.clamp(-7.0, 7.0), aim, height, fine: fine as usize };
+                let start = Start { speed, other_speed, angle: angle.clamp(-7.0, 7.0), aim, height, fine: fine as usize, attack: None };
                 let world = World::new(&self.content, start);
                 self.begin(world, "game", 1.0, out);
                 self.game = Some((Rescue::new(1), start));
                 self.report(out);
+            }
+            ("attack", Some(&[which, level, other_speed, angle, aim, height, fine, game])) => {
+                let attack = Some((which.max(0.0) as usize, level.max(0.0) as usize));
+                let start = Start { speed: 0.0, other_speed, angle: angle.clamp(-7.0, 7.0), aim, height, fine: fine as usize, attack };
+                let world = World::new(&self.content, start);
+                let ready = world.is_ok();
+                self.begin(world, if game != 0.0 { "game" } else { "ships" }, 1.0, out);
+                if ready && game != 0.0 {
+                    self.game = Some((Rescue::new(0), start));
+                    self.report(out);
+                }
             }
             ("order", Some(&[what, which])) => {
                 let which = which.max(0.0) as u32;
@@ -361,6 +392,15 @@ mod tests {
             if s.over {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
+        }
+        // An attack, as the names in the list are numbered.
+        for line in ["attack 3 0 0 1.57 0.1 0 1 0", "pause 0"] {
+            s.receive(line, &mut out);
+        }
+        assert_eq!(s.content.attacks.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["meteor", "shells", "rail shots", "explosive shells"]);
+        for _ in 0..60 {
+            s.receive("tick 0.03", &mut out);
+            s.advance(0.03, &mut out);
         }
         for line in out.lines() {
             let words: Vec<&str> = line.split(' ').collect();

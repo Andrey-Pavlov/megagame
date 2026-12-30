@@ -37,6 +37,9 @@ var _debris := MultiMeshInstance3D.new()
 var _homes := PackedVector3Array()
 var _looks := PackedInt32Array()
 var _bow_joint := 0
+var _holes := PackedFloat32Array()
+var _holes_changed := false
+var _holes_picture: ImageTexture
 
 
 func setup(paint: Color, stripe: Color, can: bool) -> void:
@@ -181,6 +184,22 @@ func tear(list: PackedFloat32Array) -> void:
 	_corner_changed = true
 
 
+## New holes: plate, place on it, radius, time. A plate shows its four widest.
+func pierce(list: PackedFloat32Array) -> void:
+	if _holes.is_empty():
+		_holes.resize(ceili(_looks.size() / 4 / 64.0) * 64 * 16)
+	for i in range(0, list.size(), 5):
+		var plate := int(list[i]) * 16
+		var hole := [list[i + 1], list[i + 2], list[i + 3], list[i + 4]]
+		for n in range(plate, plate + 16, 4):
+			if hole[2] > _holes[n + 2]:
+				var old := [_holes[n], _holes[n + 1], _holes[n + 2], _holes[n + 3]]
+				for k in 4:
+					_holes[n + k] = hole[k]
+				hole = old
+	_holes_changed = true
+
+
 func set_rooms(raw: PackedByteArray) -> void:
 	values = raw.to_float32_array()
 	var image := Image.create_from_data(2, raw.size() / 32, false, Image.FORMAT_RGBAF, raw)
@@ -208,6 +227,16 @@ func draw_at(time: float, slide: float) -> void:
 			_material.set_shader_parameter("corners", _corners)
 		else:
 			_corners.update(image)
+	if _holes_changed:
+		_holes_changed = false
+		var image := Image.create_from_data(256, _holes.size() / 1024, false, Image.FORMAT_RGBAF, _holes.to_byte_array())
+		if _holes_picture == null:
+			_holes_picture = ImageTexture.create_from_image(image)
+			_material.set_shader_parameter("holes", _holes_picture)
+			_material.set_shader_parameter("pierced", true)
+		else:
+			_holes_picture.update(image)
+	_material.set_shader_parameter("at_time", time)
 	_material.set_shader_parameter("slide", slide)
 	_material.set_shader_parameter("clock", Time.get_ticks_msec() / 1000.0)
 	things.look("slide", slide)

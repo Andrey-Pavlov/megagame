@@ -375,6 +375,47 @@ deck6 = ....................BBBBBBBB................................
 deck6 = ............................................................
 deck6 = ............................................................
 
+# What can hit a ship besides another ship.
+# levels   three sizes: metres across for a rock, number of shots for the rest
+# speed    metres per second. Real meteors are 30 to 100 times faster; at that
+#          speed rock and ship turn to gas, which this engine does not work out.
+# mass     of one shot in kg; for a rock per cubic metre
+# wide     metres across. charge: kg of explosive. fuse: seconds after the first wall
+# strength pressure at which a rock breaks up. over: seconds that the attack takes
+# spread   metres to each side of the aim, along the ship
+[attack meteor]
+rock = yes
+levels = 4 9 20
+speed = 250
+mass = 3000
+strength = 8e6
+
+[attack shells]
+levels = 4 12 30
+speed = 800
+mass = 220
+wide = 0.25
+over = 4
+spread = 30
+
+[attack rail shots]
+levels = 3 8 20
+speed = 4000
+mass = 15
+wide = 0.08
+over = 4
+spread = 35
+
+[attack explosive shells]
+levels = 3 8 20
+speed = 700
+mass = 120
+wide = 0.2
+charge = 15
+fuse = 0.008
+over = 4
+spread = 30
+
 # A drink can with a firecracker inside: the same metal rules, much smaller.
 # powder_heat is joule per kilogram of flash powder.
 [can beer]

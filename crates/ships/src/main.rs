@@ -31,18 +31,20 @@ fn main() {
         }
         Some("rescue") => {
             // The same crash without help, and with the built-in adviser.
-            let start = Start { speed: n(1, 60.0), aim: n(2, START.aim), ..START };
+            // "ships rescue 45 0.1", or an attack: "ships rescue 0 0.1 which level".
+            let start = Start { speed: n(1, 60.0), aim: n(2, START.aim), attack: args.get(4).map(|_| (n(3, 0.0) as usize, n(4, 0.0) as usize)), ..START };
             let show = |o: ships::rescue::Outcome| format!("score {:.0}, {} of {} with air, {} lost, air {:.2}, engine {}", o.score, o.with_air, o.people, o.lost, o.air, o.engine);
-            println!("{} m/s at {}\n  alone:  {}", start.speed, start.aim, show(ships::rescue::without_help(World::new(&content, start).unwrap(), 1)));
+            println!("{} m/s at {}\n  alone:  {}", start.speed, start.aim, show(ships::rescue::without_help(World::new(&content, start).unwrap(), start.attack.is_none() as usize)));
             for every in [false, true] {
                 let mut w = World::new(&content, start).unwrap();
-                let mut game = ships::rescue::Rescue::new(1);
+                let mut game = ships::rescue::Rescue::new(w.target());
                 let mut given = vec![];
+                let clock = Instant::now();
                 while game.left(&w) > 0.0 {
                     w.step();
                     game.step(&w);
-                    if every && !w.ships[1].doors_shut {
-                        w.ships[1].order(true, true, true);
+                    if every && !w.ships[game.ship].doors_shut {
+                        w.ships[game.ship].order(true, true, true);
                     }
                     if !every && w.steps % 100 == 0 && !w.cruising {
                         if let Some(o) = game.advice(&w) {
@@ -51,6 +53,9 @@ fn main() {
                         }
                     }
                 }
+                let s = &w.ships[game.ship];
+                println!("  [{:.1}s work] {} torn, {} holes, {} bursts, {} rocks, {} shots, pieces {:.2?}, fuel {:.2}, worst {:.0} bar", clock.elapsed().as_secs_f64(), s.built.shell.torn.len(),
+                    s.strike.holes.len(), s.strike.bursts.len(), s.strike.rocks.len(), s.strike.shots.len(), s.pieces, s.tank("fuel"), s.worst_pressure);
                 println!("  {} {} {}", if every { "all shut before:" } else { "helped:" }, show(game.outcome(&w)), given.join(" "));
             }
         }

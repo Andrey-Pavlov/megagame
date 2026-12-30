@@ -134,7 +134,7 @@ down flood x0 z0 nx nz packed
 down tank id name full pressure
 
 # ---- Space ships ("ship-sim <port> <content> ships") ----
-# Lists are packed 4-byte numbers written as base64. Ships are number 0 and 1.
+# Lists are packed 4-byte numbers written as base64. Ships are number 0 and 1; under attack there is only 0.
 # In its own space a ship has x to the bow, y up. "home" is where a corner was when built.
 
 # aim: where on the second ship, -1 stern to 1 bow. fine: 1 or 2, how finely metal is split.
@@ -147,6 +147,9 @@ up pause on
 up orders doors_shut valves_shut engines_on
 # The game: the player is the computer of ship 1. Same numbers as "ships".
 up save_ship speed other_speed angle aim height fine
+# Something else than a ship hits. which: 0 meteor, 1 shells, 2 rail shots, 3 explosive shells
+# (content/ships.txt). level: 0 to 2. game 1: the player is the computer of the ship, number 0.
+up attack which level other_speed angle aim height fine game
 # what: 0 bulkhead, 1 doors of a room, 2 hatch to space of a room, 3 fuel valve. The same order again undoes it.
 up order what which
 # The built-in computer plays, as an example.
@@ -177,6 +180,14 @@ down things ship values
 down streams ship values
 # per spot where metal rubs: x y z, speed x y z, watt
 down sparks values
+# What flies at the ship. rocks: x y z, radius, speed x y z, turning x y z.
+# shots: x y z, width, speed x y z, 0 solid 1 explosive 2 splinter.
+down rocks values
+down shots values
+# New holes: plate, place along its sides (0 to 1), radius in metres, seconds since the start.
+down holes ship values
+# New explosions: x y z, kilograms of explosive.
+down bursts values
 down tell ship what room time value
 down ship ship air fuel water reactor_kelvin reactor_on engine_on pieces speed overboard
 # The game. rooms: per room people with air, people without, and 1 sealed + 2 hatch open + 4 doors obey + 8 hatch obeys.

@@ -36,6 +36,8 @@ pub enum Cause {
     Burnt,
     Crushed,
     SuckedOut,
+    /// By a shot or a splinter.
+    Hit,
 }
 
 #[derive(Clone, Copy, Debug)]

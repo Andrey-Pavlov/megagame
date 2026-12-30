@@ -43,6 +43,7 @@ pub mod space;
 pub mod stowed;
 pub mod spill;
 pub mod stress;
+pub mod strike;
 pub mod touch;
 pub mod tumble;
 pub mod tumble_simple;

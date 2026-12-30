@@ -184,3 +184,58 @@ fn orders_are_limited_and_need_power() {
     let done = rooms.iter().filter(|r| game.order(&mut w, Order::Doors(**r))).count();
     assert_eq!(done, 4);
 }
+
+fn attacked(which: usize, level: usize, seconds: f64) -> World {
+    play(Start { attack: Some((which, level)), aim: 0.1, height: 0.0, ..START }, seconds, None)
+}
+
+/// A bigger meteor tears more metal, and rock and ship together keep their movement.
+#[test]
+fn bigger_meteors_do_more_damage() {
+    let start = |level| World::new(&content(), Start { attack: Some((0, level)), aim: 0.1, height: 0.0, ..START }).unwrap();
+    let mut torn = vec![];
+    for level in 0..3 {
+        let whole = |w: &World| movement(w) + w.ships[0].strike.motion();
+        let (before, w) = (whole(&start(level)), attacked(0, level, 2.2));
+        let rock = start(level).ships[0].strike.motion().length();
+        assert!((whole(&w) - before).length() < 0.02 * rock, "{level}: {:?} {before:?}", whole(&w));
+        torn.push(w.ships[0].built.shell.torn.len());
+    }
+    assert!(torn[0] > 20 && torn[1] > 2 * torn[0] && torn[2] > torn[1], "{torn:?}");
+}
+
+/// Rail shots go in on one side and out on the other, and let out air. The same
+/// attack always ends exactly the same.
+#[test]
+fn rail_shots_go_right_through() {
+    let w = attacked(2, 0, 4.0);
+    let s = &w.ships[0];
+    let through = |side: f64| s.strike.holes.iter().filter(|h| {
+        let p = &s.built.shell.plates[h.plate as usize];
+        let x = p.corners.iter().map(|c| s.homes[*c as usize].z).sum::<f64>() / 4.0;
+        h.radius > 0.03 && x * side > 4.0 && s.built.sides[h.plate as usize].contains(&u32::MAX)
+    }).count();
+    assert!(through(1.0) > 0 && through(-1.0) > 0, "{} {}", through(1.0), through(-1.0));
+    assert!(s.air() < 0.99);
+    assert_eq!(w.fingerprint(), attacked(2, 0, 4.0).fingerprint());
+}
+
+/// Explosive shells go off inside the ship and cost more people than solid ones.
+#[test]
+fn explosive_shells_burst_inside() {
+    let (solid, explosive) = (attacked(1, 0, 6.0), attacked(3, 0, 6.0));
+    let bursts = &explosive.ships[0].strike.bursts;
+    assert!(bursts.len() == 3 && bursts.iter().any(|b| b.room != u32::MAX), "{bursts:?}");
+    let lost = |w: &World| w.ships[0].outcome().lost;
+    assert!(lost(&explosive) > lost(&solid), "{} {}", lost(&explosive), lost(&solid));
+}
+
+/// Pressure and fire inside do not push the ship away by themselves; only gas
+/// that streams out does, and that is little for such a heavy ship.
+#[test]
+fn pressure_inside_does_not_move_the_ship() {
+    let w = attacked(3, 1, 4.5);
+    let (mass, moved) = w.ships[0].built.shell.motion();
+    let speed = moved * (1.0 / mass);
+    assert!((speed - mechanics::space::v3(0.0, 0.0, START.other_speed)).length() < 1.5, "{speed:?}");
+}
