@@ -1,0 +1,88 @@
+use mechanics::space::{V3, ZERO};
+use ships::{Content, Kind, Start, World, START};
+
+fn content() -> Content {
+    Content::load(include_str!("../../../content/ships.txt")).unwrap()
+}
+
+fn play(start: Start, seconds: f64, orders: Option<bool>) -> World {
+    let mut w = World::new(&content(), start).unwrap();
+    while w.time() < seconds {
+        w.step();
+        if let (Some(doors), true) = (orders, w.steps % 1000 == 1) {
+            w.ships.iter_mut().for_each(|s| s.order(doors, false, true));
+        }
+    }
+    w
+}
+
+fn happened(w: &World, ship: usize, kind: Kind) -> bool {
+    w.events.iter().any(|e| e.ship == ship && e.kind == kind)
+}
+
+/// Movement of everything, also of what tore off, without what gas and engines added.
+fn movement(w: &World) -> V3 {
+    let mut sum = ZERO;
+    for s in &w.ships {
+        sum += s.built.shell.motion().1 - s.given;
+        for t in &s.built.shell.torn {
+            sum += t.speed * t.mass;
+        }
+    }
+    sum
+}
+
+/// A ship that is rammed in the middle at 80 m/s breaks into two big parts,
+/// although nothing in the program says where or when.
+#[test]
+fn a_hard_ram_breaks_a_ship_in_two() {
+    let w = play(START, 4.0, None);
+    assert!(happened(&w, 1, Kind::Split), "{:?}", w.ships[1].pieces);
+}
+
+/// Ships that bump at 2 m/s stay whole, keep their air and do not burn.
+#[test]
+fn a_gentle_bump_does_no_harm() {
+    let w = play(Start { speed: 2.0, other_speed: 0.0, ..START }, 5.0, None);
+    assert!(!w.cruising, "they never touched");
+    for s in &w.ships {
+        assert!(s.built.shell.torn.is_empty() && s.built.shell.cracks.is_empty() && s.air() > 0.99);
+    }
+}
+
+/// In a crash no movement appears from nowhere and none is lost.
+#[test]
+fn movement_is_kept() {
+    let w = World::new(&content(), START).unwrap();
+    let before = movement(&w);
+    let after = movement(&play(START, 3.0, None));
+    assert!((after - before).length() < 1e-4 * before.length(), "{before:?} {after:?}");
+}
+
+/// A hit in the fuel tanks starts a fire that explodes. A hit far from them does not.
+#[test]
+fn torn_fuel_tanks_explode() {
+    assert!(happened(&play(Start { aim: -0.45, ..START }, 3.0, None), 1, Kind::Blast));
+    assert!(!happened(&play(Start { aim: 0.1, ..START }, 3.0, None), 1, Kind::Blast));
+}
+
+/// Closed doors keep more of the ship's air after the same hit.
+#[test]
+fn closed_doors_save_air() {
+    let start = Start { speed: 60.0, ..START };
+    let gas = |doors| play(start, 7.0, Some(doors)).ships[1].rooms.total()[0];
+    let (open, shut) = (gas(false), gas(true));
+    assert!(shut > 1.3 * open, "open {open:.0} kg, closed {shut:.0} kg");
+}
+
+/// A tiny firecracker leaves the can whole, a bigger one splits it open.
+#[test]
+fn a_firecracker_bursts_a_can() {
+    let burst = |grams| {
+        let mut w = World::can(&content(), grams).unwrap();
+        (0..1500).for_each(|_| w.step());
+        w.ships[0].built.shell.cracks.len()
+    };
+    assert_eq!(burst(0.02), 0);
+    assert!(burst(0.2) > 50);
+}

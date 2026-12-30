@@ -4,9 +4,11 @@ config_version=5
 config/name="Engine tests"
 run/main_scene="res://menu.tscn"
 run/main_scene.ak_demo="res://street/street.tscn"
+run/main_scene.ships_demo="res://ships/ships.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 run/low_processor_mode=true
 run/low_processor_mode.ak_demo=false
+run/low_processor_mode.ships_demo=false
 
 [display]
 window/size/viewport_width=1280
