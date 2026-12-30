@@ -545,7 +545,7 @@ mod tests {
             s.advance(0.03, &mut out);
         }
         // The game, with the built-in adviser as the player.
-        for line in ["adviser 1", "save_ship 60 15 1.57 0.6 1.5 1", "order 1 9", "order 3 0"] {
+        for line in ["adviser 1", "save_ship 60 15 1.57 0.6 1.5 1", "attack 4 0 0 1.57 0.1 0 1 1", "order 1 9", "order 3 0"] {
             s.receive(line, &mut out);
         }
         for _ in 0..30000 {
@@ -554,9 +554,10 @@ mod tests {
             if s.world.as_ref().is_some_and(|w| !w.cruising && w.time() > w.first_hit + 0.5) {
                 s.receive("adviser 0", &mut out);
             }
-            // Two decisions are enough here.
+            // One decision is enough here, with one other choice.
             if let (false, Some(r)) = (s.over, &mut s.review) {
-                r.log.moments.truncate(2);
+                r.log.moments.truncate(1);
+                r.log.moments.iter_mut().for_each(|m| m.instead.truncate(1));
             }
             if s.over && s.alone.is_none() && s.tried.is_none() {
                 break;
