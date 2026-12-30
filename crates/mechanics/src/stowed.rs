@@ -127,8 +127,9 @@ impl Thing {
         let mut moved = ZERO;
         let mut taken = 0.0;
         for c in floor {
+            let least = shell.ballast[c as usize].least;
             let j = &mut shell.joints[c as usize];
-            let part = if j.plates == 0 { 0.0 } else { (self.mass / 4.0).min(0.9 * j.mass) };
+            let part = if j.plates == 0 { 0.0 } else { (self.mass / 4.0).min(0.9 * j.mass).min((j.mass - least).max(0.1 * j.mass)) };
             j.mass -= part;
             taken += part;
             moved += j.speed * part;
@@ -361,7 +362,7 @@ mod tests {
     /// One floor of 3 by 3 plates in the plane y = 0, room 0 above, space below.
     fn floor() -> (Shell, Vec<u32>, Vec<[u32; 2]>) {
         let mut s = Shell { rib_height: 0.25, ..Shell::default() };
-        s.metals.push(Metal { name: "steel".into(), density: 7850.0, yields: 355e6, stiffness: 18e9, tears: 0.15, shatters: false });
+        s.metals.push(Metal { name: "steel".into(), density: 7850.0, yields: 355e6, stiffness: 18e9, tears: 0.15, necks: 0.0, quickens: 0.0, shatters: false });
         for i in 0..4 {
             for k in 0..4 {
                 s.add_joint(v3(i as f64 * 2.0, 0.0, k as f64 * 2.0));

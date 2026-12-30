@@ -9,7 +9,7 @@ use std::collections::HashMap;
 /// Metal starts to push at this distance, in metres.
 const NEAR: f64 = 0.35;
 /// Extra distance that is searched, so that a search serves many steps.
-const SPARE: f64 = 0.45;
+const SPARE: f64 = 1.0;
 /// Size of the squares in which corners are sorted, to find neighbours quickly.
 const SQUARE: f64 = 4.0;
 const FRICTION: f64 = 0.3;
@@ -86,11 +86,16 @@ impl Touch {
         for s in [a, b] {
             speed = s.joints.iter().filter(|j| j.plates > 0 && inside(j.at)).fold(speed, |m, j| m.max((j.speed - base).length()));
         }
-        self.pairs = [self.find(a, b, &inside, reach), self.find(b, a, &inside, reach)];
+        let (this, a, b) = (&*self, &*a, &*b);
+        let pairs = std::thread::scope(|s| {
+            let other = s.spawn(|| this.find(b, a, &inside, reach));
+            [this.find(a, b, &inside, reach), other.join().unwrap()]
+        });
+        self.pairs = pairs;
         self.left = (SPARE / (2.0 * speed * dt).max(1e-9)).clamp(1.0, 60.0).floor();
     }
 
-    fn find(&self, points: &Shell, walls: &Shell, inside: &dyn Fn(V3) -> bool, reach: f64) -> Vec<(u32, u32)> {
+    fn find(&self, points: &Shell, walls: &Shell, inside: &(dyn Fn(V3) -> bool + Sync), reach: f64) -> Vec<(u32, u32)> {
         let mut squares: HashMap<[i32; 3], Vec<u32>> = HashMap::new();
         for (i, j) in points.joints.iter().enumerate() {
             if j.plates > 0 && inside(j.at) {
@@ -143,12 +148,15 @@ impl Touch {
             }
             let c = plate.corners.map(|c| walls.joints[c as usize]);
             let (u, v) = ((c[1].at + c[2].at - c[0].at - c[3].at) * 0.5, (c[2].at + c[3].at - c[0].at - c[1].at) * 0.5);
-            let normal = u.cross(v).unit();
+            let across = u.cross(v);
             let from = joint.at - (c[0].at + c[1].at + c[2].at + c[3].at) * 0.25;
-            let far = from.dot(normal);
-            if far.abs() >= NEAR {
+            // Most pairs are not close enough. This finds out without a root.
+            let far = from.dot(across);
+            if far * far >= NEAR * NEAR * across.dot(across) {
                 continue;
             }
+            let normal = across.unit();
+            let far = from.dot(normal);
             let (s, t) = (from.dot(u) / u.dot(u).max(1e-6), from.dot(v) / v.dot(v).max(1e-6));
             if s.abs() > 0.55 || t.abs() > 0.55 {
                 continue;
@@ -198,7 +206,7 @@ mod tests {
     /// A square sheet of 6 by 6 plates, standing upright at x.
     fn sheet(x: f64, shift: f64) -> Shell {
         let mut s = Shell { rib_height: 0.25, ..Shell::default() };
-        s.metals.push(Metal { name: "steel".into(), density: 7850.0, yields: 355e6, stiffness: 18e9, tears: 0.15, shatters: false });
+        s.metals.push(Metal { name: "steel".into(), density: 7850.0, yields: 355e6, stiffness: 18e9, tears: 0.15, necks: 0.0, quickens: 0.0, shatters: false });
         for i in 0..7 {
             for k in 0..7 {
                 s.add_joint(v3(x, i as f64 * 2.0 + shift, k as f64 * 2.0 + shift));

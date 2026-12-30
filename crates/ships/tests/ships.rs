@@ -119,3 +119,33 @@ fn cargo_travels_along() {
         assert!((a - b).abs() < 0.2, "{a} became {b}");
     }
 }
+
+/// The energy that a crash takes agrees, within a factor of two, with
+/// Minorsky's rule from real ship collisions: 47.2 MJ for every cubic metre of
+/// damaged steel, plus 32.7 MJ.
+#[test]
+fn damage_agrees_with_real_ship_collisions() {
+    for speed in [40.0, 60.0] {
+        let mut w = World::new(&content(), Start { speed, ..START }).unwrap();
+        w.ships.iter_mut().for_each(|s| s.order(false, false, false));
+        let energy = |w: &World| -> f64 {
+            w.ships.iter().map(|s| {
+                let of = |m: f64, v: V3| 0.5 * m * v.dot(v);
+                s.built.shell.energy() + s.built.shell.torn.iter().map(|t| of(t.mass, t.speed)).sum::<f64>()
+                    + s.things.iter().filter(|t| t.floor.is_none()).map(|t| of(t.mass, t.speed)).sum::<f64>()
+            }).sum()
+        };
+        let before = energy(&w);
+        while w.cruising || w.time() < w.first_hit + 2.0 {
+            w.step();
+        }
+        let damaged: f64 = w.ships.iter().map(|s| {
+            let sh = &s.built.shell;
+            let bent = |b: &u32| (sh.bars[*b as usize].rest / sh.bars[*b as usize].made - 1.0).abs() > 0.01;
+            sh.plates.iter().filter(|p| !p.alive || p.bars.iter().any(bent)).map(|p| p.size * p.thickness).sum::<f64>()
+        }).sum();
+        let (taken, rule) = ((before - energy(&w)) / 1e6, 47.2 * damaged + 32.7);
+        println!("{speed} m/s: {taken:.0} MJ, rule {rule:.0} MJ, {damaged:.0} m3");
+        assert!(taken > 0.5 * rule && taken < 2.0 * rule, "{speed} m/s: {taken:.0} MJ, the rule says {rule:.0}");
+    }
+}

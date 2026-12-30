@@ -2,9 +2,14 @@
 # outside. The stern is on the left, the bow on the right. Different letters
 # next to each other get a wall. Units: metres, kilograms, pascal.
 #
-# Strengths are rounded, typical values from general knowledge. "tears" is
-# lower than in a lab test, because a real plate has seams and one plate here
-# is several metres wide. No source checked yet.
+# Strengths are rounded, typical values from general knowledge, except:
+# steel "tears" and "necks": Germanischer Lloyd's rule for ship collisions, as
+#   given in Curved and Layered Structures 2022, doi 10.1515/cls-2022-0021.
+# steel "quickens": DNV RP-C208, as given in Storheim, thesis NTNU 2016.
+#
+# tears, necks   stretch at which it tears = tears + necks x thickness / size.
+#                A large thin plate tears sooner than a small thick one.
+# quickens       stretching it this fast (lengths per second) doubles its strength.
 
 # stiffness   how hard it is to stretch. Little stiffness and high strength:
 #             it gives way and springs back. All are about ten times springier
@@ -16,28 +21,34 @@
 density = 7850
 yields = 355e6
 stiffness = 18e9
-tears = 0.14
+tears = 0.056
+necks = 0.54
+quickens = 4000
 
 # Hard to bend, but splits soon after.
 [metal armour]
 density = 7850
 yields = 900e6
 stiffness = 22e9
-tears = 0.08
+tears = 0.035
+necks = 0.3
+quickens = 40000
 
 # Light and soft. Crumples.
 [metal aluminium]
 density = 2700
 yields = 200e6
 stiffness = 7e9
-tears = 0.10
+tears = 0.06
+necks = 0.4
 
 # Gives far and springs back.
 [metal titanium]
 density = 4500
 yields = 850e6
 stiffness = 11e9
-tears = 0.12
+tears = 0.05
+necks = 0.4
 
 # Very hard. Does not bend at all, then shatters.
 [metal ceramic]
