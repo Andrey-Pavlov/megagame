@@ -198,7 +198,7 @@ mod tests {
     /// A square sheet of 6 by 6 plates, standing upright at x.
     fn sheet(x: f64, shift: f64) -> Shell {
         let mut s = Shell { rib_height: 0.25, ..Shell::default() };
-        s.metals.push(Metal { name: "steel".into(), density: 7850.0, yields: 355e6, tears: 0.15, shatters: false });
+        s.metals.push(Metal { name: "steel".into(), density: 7850.0, yields: 355e6, stiffness: 18e9, tears: 0.15, shatters: false });
         for i in 0..7 {
             for k in 0..7 {
                 s.add_joint(v3(x, i as f64 * 2.0 + shift, k as f64 * 2.0 + shift));

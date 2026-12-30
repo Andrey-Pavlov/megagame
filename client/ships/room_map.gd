@@ -13,7 +13,7 @@ func _draw() -> void:
 	if ship == null or ship.boxes.is_empty():
 		return
 	var font := get_theme_default_font()
-	draw_string(font, Vector2(0, 13), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("dfe8ee"))
+	draw_string(font, Vector2(0, 13), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("dfe8ee"))
 	for r in ship.boxes:
 		var b: Array = ship.boxes[r]
 		var lane := 0.0 if b[0].z < 4 else (2.0 if b[0].z > 6 else 1.0)

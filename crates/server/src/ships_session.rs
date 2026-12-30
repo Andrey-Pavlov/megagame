@@ -47,6 +47,9 @@ fn word(kind: Kind) -> &'static str {
         Kind::TankTorn => "tank_torn_open",
         Kind::DoorsClosed => "doors_closed",
         Kind::DoorsOpened => "doors_opened",
+        Kind::BreaksLoose => "machine_breaks_loose",
+        Kind::Overboard => "sucked_out",
+        Kind::Bursts => "drum_bursts",
     }
 }
 
@@ -72,6 +75,10 @@ impl ShipsSession {
         self.sent_events = 0;
         self.sent_torn = vec![0; world.ships.len()];
         let _ = writeln!(out, "begin {what} {} {}", world.ships.len(), world.dt);
+        for (n, k) in self.content.items.iter().enumerate() {
+            let [r, g, b] = k.colour;
+            let _ = writeln!(out, "item {n} {} {} {} {} {r} {g} {b}", k.name.replace(' ', "_"), k.size.x, k.size.y, k.size.z);
+        }
         for (i, s) in world.ships.iter().enumerate() {
             let b = &s.built;
             for (r, (space, kind)) in b.spaces.iter().zip(&s.kinds).enumerate() {
@@ -97,6 +104,7 @@ impl ShipsSession {
             }));
             let homes = floats(s.homes.iter().flat_map(|h| h.array()));
             let _ = writeln!(out, "hull {i} {plates} {looks} {homes}");
+            let _ = writeln!(out, "stowed {i} {}", floats(s.thing_homes.iter().flat_map(|h| h.array())));
         }
         *out += "built\n";
         self.world = Some(world);
@@ -149,7 +157,7 @@ impl ShipsSession {
             if !torn.is_empty() {
                 let _ = writeln!(out, "torn {i} {}", floats(torn.iter().flat_map(|t| {
                     [t.plate as f64, t.time].into_iter().chain(t.corners.into_iter().flat_map(|c| c.array()))
-                        .chain(t.speed.array()).chain(t.spin.array())
+                        .chain(t.speed.array()).chain(t.spin.array()).chain([t.part])
                 })));
                 self.sent_torn[i] = shell.torn.len();
             }
@@ -159,11 +167,17 @@ impl ShipsSession {
             let _ = writeln!(out, "rooms {i} {}", floats(s.rooms.rooms.iter().enumerate().flat_map(|(r, m)| {
                 [m.pressure() / NORMAL, m.oxygen_share(), m.heat, m.fire / 1e6, m.smoke / m.free(), s.powered[r] as u8 as f64, m.filled(), m.volume / m.built]
             })));
+            let first = s.thing_homes.len();
+            let _ = writeln!(out, "things {i} {}", floats(s.things.iter().enumerate().flat_map(|(n, t)| {
+                // What burst is drawn as a strip of its wall.
+                let scrap = n >= first || t.half.z < 0.2 * t.half.x;
+                [t.at.x, t.at.y, t.at.z, t.kind as f64 + if scrap { 0.5 } else { 0.0 }, t.turn.v.x, t.turn.v.y, t.turn.v.z, t.turn.w]
+            })));
             let _ = writeln!(out, "streams {i} {}", floats(s.jets.iter().flat_map(|j| {
                 [j.at.x, j.at.y, j.at.z, j.way.x, j.way.y, j.way.z, j.flow, j.what as f64]
             })));
-            let _ = writeln!(out, "ship {i} {:.3} {:.3} {:.3} {:.0} {} {} {} {:.1}", s.air(), s.tank("fuel"), s.tank("water"),
-                s.reactor_heat, s.reactor_on as u8, s.engine_runs as u8, s.pieces.iter().filter(|p| **p > 0.08).count(), s.velocity().length());
+            let _ = writeln!(out, "ship {i} {:.3} {:.3} {:.3} {:.0} {} {} {} {:.1} {}", s.air(), s.tank("fuel"), s.tank("water"),
+                s.reactor_heat, s.reactor_on as u8, s.engine_runs as u8, s.pieces.iter().filter(|p| **p > 0.08).count(), s.velocity().length(), s.overboard);
         }
         let hot = &mut world.touch.hot;
         hot.sort_by(|a, b| b.2.total_cmp(&a.2));

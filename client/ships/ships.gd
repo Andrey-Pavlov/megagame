@@ -19,7 +19,7 @@ const VIEWS := {
 const NEWS := {"hit": "Collision at %d m/s", "no_air_left": "no air left", "fire": "on fire", "explosion": "explodes, %.1f× normal pressure",
 	"crushed": "crushed", "breaks_apart": "BREAKS INTO %d PIECES", "fuel_pipe_cut": "fuel pipe cut, spraying", "engine_stops": "engine stops",
 	"reactor_loses_cooling": "reactor loses its cooling water", "reactor_shuts_down": "reactor shuts down, no power",
-	"tank_torn_open": "torn open", "doors_closed": "doors closed", "doors_opened": "doors open"}
+	"tank_torn_open": "torn open", "machine_breaks_loose": "%d kg machine breaks loose", "drum_bursts": "drum bursts, no air around it", "doors_closed": "doors closed", "doors_opened": "doors open"}
 ## The can is drawn a thousand times larger than it is.
 const CAN_SCALE := 400.0
 
@@ -37,6 +37,8 @@ var _away := 100.0
 var _look := Vector3.ZERO
 var _shift := Vector3.ZERO
 var _can := false
+## Size and colour of every kind of object.
+var _kinds := PackedFloat32Array()
 var _news: Array[String] = []
 var _last_news := {}
 var _clock := {time = 0.0, pace = 1.0, limited = false, cost = 0.0, touching = 0}
@@ -141,6 +143,14 @@ func _on_line(w: PackedStringArray) -> void:
 			s.boxes[r] = [Vector3(float(w[6]), float(w[7]), float(w[8])), Vector3(float(w[9]), float(w[10]), float(w[11]))]
 		"hull":
 			_ships[int(w[1])].shape(_raw(w[2]).to_int32_array(), _raw(w[3]).to_int32_array(), _vectors(_floats(w[4])))
+		"item":
+			_kinds.append_array([float(w[3]), float(w[4]), float(w[5]), 0.0, float(w[6]), float(w[7]), float(w[8]), 0.0])
+		"stowed":
+			var homes := _raw(w[2])
+			if not homes.is_empty():
+				_ships[int(w[1])].things.setup(_kinds, homes)
+		"things":
+			_ships[int(w[1])].things.move(_raw(w[2]))
 		"corners":
 			_ships[int(w[1])].split(_raw(w[2]).to_int32_array())
 		"torn":
@@ -166,7 +176,7 @@ func _on_line(w: PackedStringArray) -> void:
 			_tell(int(w[1]), w[2], int(w[3]), float(w[4]), float(w[5]))
 		"ship":
 			_ships[int(w[1])].state = {air = float(w[2]), fuel = float(w[3]), water = float(w[4]), reactor = float(w[5]),
-				reactor_on = w[6] == "1", engine_on = w[7] == "1", pieces = int(w[8]), speed = float(w[9])}
+				reactor_on = w[6] == "1", engine_on = w[7] == "1", pieces = int(w[8]), speed = float(w[9]), out = int(w[10])}
 		"tempo":
 			_asked = false
 			_old_time = _clock.time if _ready_to_draw else float(w[1])
@@ -190,6 +200,7 @@ func _begin(can: bool, count: int) -> void:
 		s.queue_free()
 	_ships.clear()
 	_news.clear()
+	_kinds.clear()
 	_last_news.clear()
 	_dust.clear()
 	_ready_to_draw = false
@@ -338,7 +349,7 @@ func _write() -> void:
 	for i in mini(_ships.size(), _maps.size()):
 		var s: Dictionary = _ships[i].state
 		if not _can and not s.is_empty():
-			_maps[i].title = "Ship %d   air %d%%   fuel %d%%%s%s" % [i + 1, roundi(s.air * 100), roundi(s.fuel * 100),
+			_maps[i].title = "Ship %d   air %d%%   fuel %d%%   %d out%s%s" % [i + 1, roundi(s.air * 100), roundi(s.fuel * 100), s.out,
 				"   reactor off" if not s.reactor_on else ("   reactor hot" if s.reactor > 640 else ""), "" if s.engine_on else "   engine off"]
 
 
@@ -471,7 +482,7 @@ func _build_controls() -> void:
 		map.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		layer.add_child(map)
 		map.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-		map.offset_left = -296
+		map.offset_left = -330
 		map.offset_top = 10 + i * 140
 		_maps.append(map)
 	var panel := PanelContainer.new()

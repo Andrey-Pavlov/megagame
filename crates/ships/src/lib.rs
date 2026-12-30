@@ -10,7 +10,7 @@ use mechanics::fingerprint::Fingerprint;
 use mechanics::math::{sin_cos, PI};
 use mechanics::space::{v3, V3};
 use mechanics::touch::Touch;
-pub use vessel::{Content, Event, Jet, Kind, Vessel};
+pub use vessel::{Content, Event, ItemType, Jet, Kind, Vessel};
 
 /// How a run starts. Angles in radians, speeds in m/s.
 #[derive(Clone, Copy, Debug)]
@@ -29,6 +29,8 @@ pub struct Start {
 
 pub const START: Start = Start { speed: 80.0, other_speed: 15.0, angle: PI / 2.0, aim: 0.1, height: 1.5, fine: 1 };
 
+/// Metres around a heavy machine that are searched, so that one search serves a while.
+const SPARE: f64 = 3.0;
 /// Seconds of flight before the bows would meet.
 const LEAD: f64 = 1.5;
 
@@ -41,6 +43,8 @@ pub struct World {
     /// Nothing has touched yet: everything flies straight.
     pub cruising: bool,
     pub first_hit: f64,
+    /// Which corners of which ship are near the heavy machines: owner, machine, ship.
+    close: Vec<(usize, usize, usize, Vec<u32>)>,
 }
 
 impl World {
@@ -58,14 +62,14 @@ impl World {
         let aim = ahead * (start.aim.clamp(-1.0, 1.0) * long / 2.0 * s.abs());
         ships[0].place(0.0, v3(-long / 2.0 - reach, start.height.clamp(-15.0, 15.0), 0.0) - velocity * LEAD, velocity);
         ships[1].place(start.angle, -aim - other_velocity * LEAD, other_velocity);
-        Ok(World { ships, touch: Touch::default(), dt, steps: 0, events: vec![], cruising: true, first_hit: 0.0 })
+        Ok(World { ships, touch: Touch::default(), dt, steps: 0, events: vec![], cruising: true, first_hit: 0.0, close: vec![] })
     }
 
     /// A can with a firecracker in it. The same rules, a thousand times smaller.
     pub fn can(content: &Content, powder: f64) -> Result<World, String> {
         let dt = 1e-6;
         let can = Vessel::can(content, dt, powder)?;
-        Ok(World { ships: vec![can], touch: Touch::default(), dt, steps: 0, events: vec![], cruising: false, first_hit: 0.0 })
+        Ok(World { ships: vec![can], touch: Touch::default(), dt, steps: 0, events: vec![], cruising: false, first_hit: 0.0, close: vec![] })
     }
 
     pub fn time(&self) -> f64 {
@@ -81,6 +85,10 @@ impl World {
                 let speed = (a.velocity() - b.velocity()).length();
                 self.events.push(Event { ship: 0, kind: Kind::Hit, room: None, time: self.first_hit, value: speed });
             }
+        }
+        let each = (vessel::ROOM_STEP / self.dt).round() as u64;
+        if !self.cruising && self.ships.len() == 2 && self.steps % each == 0 {
+            self.big_things(self.steps % (8 * each) == 0 || self.close.is_empty());
         }
         self.steps += 1;
         let time = self.time();
@@ -98,11 +106,39 @@ impl World {
         }
     }
 
+    /// Heavy machines do not give way: the metal of both ships has to go around.
+    fn big_things(&mut self, refresh: bool) {
+        if refresh {
+            self.close.clear();
+            for (owner, s) in self.ships.iter().enumerate() {
+                for (n, t) in s.things.iter().enumerate().filter(|(_, t)| t.half.x > 1.2) {
+                    for (i, ship) in self.ships.iter().enumerate() {
+                        let near = t.near(&ship.built.shell, SPARE);
+                        if !near.is_empty() {
+                            self.close.push((owner, n, i, near));
+                        }
+                    }
+                }
+            }
+        }
+        for (owner, n, i, near) in &self.close {
+            let mut t = self.ships[*owner].things[*n];
+            let before = t.speed;
+            if t.block(&mut self.ships[*i].built.shell, near, i == owner) {
+                t.lean(before, &mut self.ships[*owner].built.shell);
+                self.ships[*owner].things[*n] = t;
+            }
+        }
+    }
+
     pub fn fingerprint(&self) -> u64 {
         let mut f = Fingerprint::default();
         for s in &self.ships {
             for j in &s.built.shell.joints {
                 f.add(&j.at.array());
+            }
+            for t in &s.things {
+                f.add(&t.at.array());
             }
             for r in &s.rooms.rooms {
                 f.add(&[r.gas, r.heat, r.fuel]);
