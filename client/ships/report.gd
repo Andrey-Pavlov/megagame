@@ -22,6 +22,8 @@ var _scroll := ScrollContainer.new()
 func _init() -> void:
 	add_theme_constant_override("separation", 6)
 	for l in [_crew, _head]:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = 900
 		l.add_theme_font_size_override("font_size", 14)
 		add_child(l)
 	_scroll.custom_minimum_size = Vector2(900, 0)
@@ -139,5 +141,5 @@ func _write() -> void:
 		_head.text = "Your %d decisions, each played again with other choices" % _moments.size()
 		if _done < _total or _total == 0:
 			_head.text += " (%d of %s done)" % [_done, str(_total) if _total > 0 else "?"]
-		_head.text += ".\n" + ("%d could have been better. The biggest one cost %s." % [mistakes, Calls.people(most)] if mistakes > 0 else "No better choice found so far." if _done < _total else "None of the other choices would have saved more people.")
+		_head.text += ".\n" + ("%d could have been better. The biggest one cost %s." % [mistakes, Calls.people(most)] if mistakes > 0 else "No better choice found so far." if _done < _total or _total == 0 else "None of the other choices would have saved more people.")
 	_scroll.custom_minimum_size.y = minf(_moments.size() * 48.0, 225.0)
