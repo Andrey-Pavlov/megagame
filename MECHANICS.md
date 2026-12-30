@@ -37,10 +37,11 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `compartments` | Air, oxygen, smoke, fuel, water, fire and explosions per room; vacuum outside | submarines, tunnels, houses, engines | yes |
 | `network` | Cables and pipes; what lies behind a cut goes without | power grid, plumbing, truck brakes | yes |
 | `governor` | Slows game time by itself, so that the picture stays smooth on a slow PC | every demo and game | yes |
-| `lattice` | A thing made of real parts that bends as a whole and can be cut into pieces that live on by themselves | trucks, ship hulls, trees, furniture | yes |
-| `blade` | An unbreakable sharp edge: how far it cuts follows from the material in its way | swords, axes, propellers, cables, laser cutters | yes |
-| `bump` | Pieces of a `lattice` lie on the ground and bump into each other | wrecks, cargo, debris | yes |
-| `axle` | Wheels on springs that roll by grip, and tear or are cut off | trucks, landing gear, doors on hinges, propellers | yes |
+| `lattice` | A thing made of real parts that bends as a whole and can be cut; every part that nothing holds becomes an object of its own, and cut edges are bent and torn | trucks, ship hulls, trees, furniture | yes |
+| `blade` | An unbreakable edge, from razor to dull bar: it dents first, breaks through under pressure, rubs, and cuts as far as the material lets it. Also free strokes from the player's eye | swords, axes, propellers, cables, laser cutters | yes |
+| `bump` | Pieces of a `lattice` lie on the ground and bump into each other's real parts, also inside something hollow | wrecks, cargo, debris | yes |
+| `spill` | Liquid outside its tank: drops that fly and run together into puddles | rain, fuel, coolant, blood | yes |
+| `axle` | Wheels on springs that roll by grip and stay upright, and tear or are cut off | trucks, landing gear, doors on hinges, propellers | yes |
 
 `crates/server/src/session.rs` holds automatic slow motion and "fewer steps when the PC is slow".
 
@@ -85,9 +86,10 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 
 ## Sword scene (`crates/sword`, `client/sword`)
 
-`crates/sword` puts `lattice`, `blade`, `bump` and `axle` together with the car from `content/street_car.txt`. The blade and how the car bends are in `content/slicing.txt`.
+`crates/sword` puts `lattice`, `blade`, `bump` and `axle` together with `spill`, `leak` and the car from `content/slicing_car.txt`. The blade, how far each material gives before it is cut, and how the car bends are in `content/slicing.txt`.
 
 | Part | What it does | Used now |
 |---|---|---|
 | `sliced.gd`, `bend.gdshaderinc` | Draws anything built with `lattice`; the graphics card does the bending | yes |
+| `liquid.gd` | Draws drops and puddles | yes |
 | `sword.gd` | Draws the blade exactly where the simulation cuts | yes |
