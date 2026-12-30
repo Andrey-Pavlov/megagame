@@ -145,9 +145,15 @@ up can grams
 up pace times_slower
 up pause on
 up orders doors_shut valves_shut engines_on
+# The game: the player is the computer of ship 1. Same numbers as "ships".
+up save_ship speed other_speed angle aim height fine
+# what: 0 bulkhead, 1 doors of a room, 2 hatch to space of a room, 3 fuel valve. The same order again undoes it.
+up order what which
+# The built-in computer plays, as an example.
+up adviser on
 up tick seconds
 
-# what: ships or can
+# what: ships, can or game
 down begin what ships seconds_per_step
 # x y z and size count squares and decks, not metres
 down room ship id name kind tank x y z size_x size_y size_z
@@ -173,6 +179,11 @@ down streams ship values
 down sparks values
 down tell ship what room time value
 down ship ship air fuel water reactor_kelvin reactor_on engine_on pieces speed overboard
+# The game. rooms: per room people with air, people without, and 1 sealed + 2 hatch open + 4 doors obey + 8 hatch obeys.
+# bulkheads: per bulkhead square from the stern, shut, obeys.
+down controls ship orders seconds_left with_air lost people valve_shut rooms bulkheads
+# who: 0 the player, 1 the same crash without help. score is out of 100.
+down ending who people with_air lost air engine score
 # pace: game seconds per real second. limited: 1 when the PC decides the pace. cost: milliseconds per step.
 down tempo time pace limited cost touching
 

@@ -5,6 +5,7 @@ extends Node3D
 const Vessel := preload("res://ships/vessel.gd")
 const Dust := preload("res://ships/dust.gd")
 const RoomMap := preload("res://ships/room_map.gd")
+const Rescue := preload("res://ships/rescue.gd")
 const Models := preload("res://models.gd")
 const PAINTS := [Color("8d99a3"), Color("77806a")]
 const STRIPES := [Color("c8452a"), Color("d9a53a")]
@@ -19,7 +20,7 @@ const VIEWS := {
 const NEWS := {"hit": "Collision at %d m/s", "no_air_left": "no air left", "fire": "on fire", "explosion": "explodes, %.1f× normal pressure",
 	"crushed": "crushed", "breaks_apart": "BREAKS INTO %d PIECES", "fuel_pipe_cut": "fuel pipe cut, spraying", "engine_stops": "engine stops",
 	"reactor_loses_cooling": "reactor loses its cooling water", "reactor_shuts_down": "reactor shuts down, no power",
-	"tank_torn_open": "torn open", "machine_breaks_loose": "%d kg machine breaks loose", "drum_bursts": "drum bursts, no air around it", "doors_closed": "doors closed", "doors_opened": "doors open"}
+	"tank_torn_open": "torn open", "machine_breaks_loose": "%d kg machine breaks loose", "drum_bursts": "drum bursts, no air around it", "person_lost": "PERSON LOST", "doors_closed": "doors closed", "doors_opened": "doors open"}
 ## The can is drawn a thousand times larger than it is.
 const CAN_SCALE := 400.0
 
@@ -37,6 +38,20 @@ var _away := 100.0
 var _look := Vector3.ZERO
 var _shift := Vector3.ZERO
 var _can := false
+## The game "save the ship": you are the computer of ship 2.
+var _game := false
+var _control := {orders = 0.0, left = 0.0, with_air = 0, lost = 0, people = 0, valve = false}
+var _map: Control = Rescue.new()
+var _panel := PanelContainer.new()
+var _game_panel := PanelContainer.new()
+var _facts := Label.new()
+var _valve: Button
+var _hit_at := 0.1
+var _hit_speed := 45
+var _game_pause: Button
+var _adviser: Button
+var _ending := PanelContainer.new()
+var _verdict := Label.new()
 ## Size and colour of every kind of object.
 var _kinds := PackedFloat32Array()
 var _news: Array[String] = []
@@ -86,11 +101,18 @@ func _ready() -> void:
 		if option.begins_with("--cut="):
 			_buttons[option.trim_prefix("--cut=")].button_pressed = true
 	_choose_view(_view)
-	link.connected.connect(func(): _start("--can" in _options))
+	link.connected.connect(func():
+		if "--game" in _options:
+			if "--adviser" in _options:
+				link.send("adviser 1")
+				_adviser.set_pressed_no_signal(true)
+			_save_ship()
+		else:
+			_start("--can" in _options))
 	link.line_received.connect(_on_line)
 	link.failed.connect(_on_failed)
 	if _test:
-		get_tree().create_timer(60).timeout.connect(func(): _finish_test("too slow", 1))
+		get_tree().create_timer(150 if "--game" in _options else 60).timeout.connect(func(): _finish_test("too slow", 1))
 
 
 func _start(can: bool) -> void:
@@ -101,6 +123,14 @@ func _start(can: bool) -> void:
 	else:
 		link.send("ships %.1f %.1f %.4f %.3f %.1f %d" % [_sliders.speed.value, _sliders.other.value, deg_to_rad(_sliders.angle.value),
 			AIMS[_aim], 1.5, _fine])
+
+
+## Starts the game. A new crash hits another place; trying again hits the same.
+func _save_ship(again := false) -> void:
+	if not again:
+		_hit_at = AIMS[_aim] if _step or _test else snappedf(randf_range(-0.6, 0.7), 0.01)
+	link.send("pace 1")
+	link.send("save_ship %d %d %.4f %.3f %.1f %d" % [_hit_speed, 15, PI * 0.5, _hit_at, 1.5, 1])
 
 
 func _on_failed(reason: String) -> void:
@@ -133,7 +163,7 @@ static func _vectors(list: PackedFloat32Array) -> PackedVector3Array:
 func _on_line(w: PackedStringArray) -> void:
 	match w[0]:
 		"begin":
-			_begin(w[1] == "can", int(w[2]))
+			_begin(w[1] == "can", int(w[2]), w[1] == "game")
 		"room":
 			var s := _ships[int(w[1])]
 			var r := int(w[2])
@@ -177,6 +207,13 @@ func _on_line(w: PackedStringArray) -> void:
 		"ship":
 			_ships[int(w[1])].state = {air = float(w[2]), fuel = float(w[3]), water = float(w[4]), reactor = float(w[5]),
 				reactor_on = w[6] == "1", engine_on = w[7] == "1", pieces = int(w[8]), speed = float(w[9]), out = int(w[10])}
+		"controls":
+			_control = {orders = float(w[2]), left = float(w[3]), with_air = int(w[4]), lost = int(w[5]), people = int(w[6]), valve = w[7] == "1"}
+			_map.rooms = _floats(w[8])
+			_map.bulkheads = _floats(w[9])
+			_valve.set_pressed_no_signal(_control.valve)
+		"ending":
+			_show_ending(w)
 		"tempo":
 			_asked = false
 			_old_time = _clock.time if _ready_to_draw else float(w[1])
@@ -191,11 +228,17 @@ func _on_line(w: PackedStringArray) -> void:
 			_stream()
 			for m in _maps:
 				m.queue_redraw()
+			_map.queue_redraw()
 		"problem":
 			_on_failed(w[1].replace("_", " "))
 
 
-func _begin(can: bool, count: int) -> void:
+func _begin(can: bool, count: int, game := false) -> void:
+	_game = game
+	_panel.visible = not game
+	_game_panel.visible = game
+	_ending.visible = false
+	_verdict.text = ""
 	for s in _ships:
 		s.queue_free()
 	_ships.clear()
@@ -213,17 +256,40 @@ func _begin(can: bool, count: int) -> void:
 		_ships.append(s)
 	for i in _maps.size():
 		_maps[i].ship = _ships[i] if not can else null
-		_maps[i].visible = not can
+		_maps[i].visible = not can and not game
 	for c in _ship_only:
 		c.visible = not can
 	for c in _can_only:
 		c.visible = can
 	_pause.set_pressed_no_signal(false)
+	_game_pause.set_pressed_no_signal(false)
 	for name_of in ["doors", "valves", "engines"]:
 		_orders[name_of] = false
 		_buttons[name_of].set_pressed_no_signal(false)
+	if game:
+		_map.ship = _ships[1]
+		_map.rooms = PackedFloat32Array()
 	_choose_view(_view)
+	if game:
+		_turn = -24.0
+		_tilt = 40.0
+		_away = 135.0
+	# The panel hides the lower part, so the picture moves up.
+	_camera.v_offset = -22.0 if game else 0.0
 	_cut()
+
+
+func _show_ending(w: PackedStringArray) -> void:
+	var who := "With you" if w[1] == "0" else "Without you"
+	var line := "%s:  %s points     %s of %s people have air, %s lost     ship %d%% breathable     engine %s" % [
+		who, w[7], w[3], w[2], w[4], roundi(float(w[5]) * 100), "runs" if w[6] == "1" else "dead"]
+	if w[1] == "0":
+		_verdict.text = line + "\nWorking out what would have happened without you..."
+	else:
+		_verdict.text = _verdict.text.get_slice("\n", 0) + "\n" + line
+		if _test:
+			_finish_test(_verdict.text.replace("\n", " | "), 0)
+	_ending.visible = true
 
 
 ## Where the camera looks: between the ships, or at the can.
@@ -233,11 +299,13 @@ func _middle() -> Vector3:
 	if _can:
 		return Vector3.ZERO
 	var between: Vector3 = _ships[0].middle.lerp(_ships[1].middle, 0.5)
+	if _game:
+		return _ships[1].middle
 	return _ships[0].bow if _view == "Impact" else between
 
 
 func _tell(ship: int, what: String, room: int, time: float, value: float) -> void:
-	if _can or not NEWS.has(what):
+	if _can or not NEWS.has(what) or (_game and ship == 0 and what != "hit"):
 		return
 	var place: String = _ships[ship].names.get(room, "") if room >= 0 else ""
 	# The same news from many rooms of one kind is one line.
@@ -248,7 +316,7 @@ func _tell(ship: int, what: String, room: int, time: float, value: float) -> voi
 	var line: String = NEWS[what]
 	if line.contains("%"):
 		line = line % value
-	var who := "" if what == "hit" else "Ship %d%s: " % [ship + 1, "" if place == "" else ", " + place]
+	var who := "" if what == "hit" else ("%s: " % (place if place != "" else "ship")) if _game else ("Ship %d%s: " % [ship + 1, "" if place == "" else ", " + place])
 	_news.append("%.2f s  %s%s" % [time, who, line])
 
 
@@ -309,14 +377,34 @@ func _process(delta: float) -> void:
 	_place_camera()
 	_place_lamps()
 	_write()
+	if _test and _game and not _adviser.button_pressed:
+		_try_clicking()
 	if _test:
 		_frame_times.append(delta)
-		if _clock.time > (0.002 if _can else 3.0):
+		if not _game and _clock.time > (0.002 if _can else 3.0):
 			var torn := 0
 			for s in _ships:
 				torn += s.torn_count()
 			_finish_test("%d frames, longest %d ms, %.1f times slower, %d plates torn off, %d lines of news" % [_frame_times.size(),
 				roundi(_frame_times.slice(5).max() * 1000), 1.0 / _clock.pace, torn, _news.size()], 0 if torn > 0 else 1)
+
+
+## Self-test of the game without the adviser: click a bulkhead line like a
+## player, and see whether the simulation has shut it.
+func _try_clicking() -> void:
+	if _map.bulkheads.is_empty():
+		return
+	if _map.bulkheads[10] > 0.5:
+		_finish_test("a click shut the bulkhead, %.1f orders left" % _control.orders, 0)
+	elif _frame_times.size() == 30:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = true
+		click.position = _map.global_position + _map._wall(3).get_center()
+		click.global_position = click.position
+		get_viewport().push_input(click, true)
+	elif _clock.time > 1.5:
+		_finish_test("a click did nothing", 1)
 
 
 ## Light from the strongest fires falls on the metal around them.
@@ -346,6 +434,10 @@ func _write() -> void:
 		t = "%.2f s     %s" % [_shown_time, "real time" if slower < 1.1 else "%.1f× slow motion%s" % [slower, ", set by this PC" if _clock.limited else ""]]
 	_tempo.text = t if _step else "%s\n%d pictures per second" % [t, Engine.get_frames_per_second()]
 	_story.text = "\n".join(_news.slice(-9))
+	if _game:
+		var whole := int(_control.orders)
+		_facts.text = "Orders: %s%s\n\n%d of %d people have air\n%d lost\n\n%.1f s to go%s" % ["●".repeat(whole), "○".repeat(5 - whole),
+			_control.with_air, _control.people, _control.lost, _control.left, "" if _clock.time > 0 and _control.left < 12.0 else "\nThe hit comes soon"]
 	for i in mini(_ships.size(), _maps.size()):
 		var s: Dictionary = _ships[i].state
 		if not _can and not s.is_empty():
@@ -387,7 +479,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_SPACE:
-				_start(_can)
+				if _game:
+					_game_pause.button_pressed = not _game_pause.button_pressed
+				else:
+					_start(_can)
 			KEY_P:
 				_pause.button_pressed = not _pause.button_pressed
 			KEY_ESCAPE:
@@ -485,7 +580,7 @@ func _build_controls() -> void:
 		map.offset_left = -330
 		map.offset_top = 10 + i * 140
 		_maps.append(map)
-	var panel := PanelContainer.new()
+	var panel := _panel
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.08, 0.11, 0.14, 0.92)
 	style.set_content_margin_all(8)
@@ -498,7 +593,8 @@ func _build_controls() -> void:
 	panel.add_child(rows)
 	var row := _row(rows)
 	_button(row, "Crash", 80).pressed.connect(func(): _start(false))
-	_button(row, "Burst can", 100).pressed.connect(func(): _start(true))
+	_button(row, "Save the ship", 120).pressed.connect(func(): _save_ship())
+	_button(row, "Burst can", 90).pressed.connect(func(): _start(true))
 	_pause = _switch(row, "Pause", 70, func(on: bool): link.send("pause %d" % int(on)))
 	_sliders.speed = _slider(row, "Speed", 10, 150, 5, 80, "%d m/s", _ship_only)
 	_sliders.other = _slider(row, "Other ship", 0, 60, 5, 15, "%d m/s", _ship_only)
@@ -519,6 +615,52 @@ func _build_controls() -> void:
 			_orders[item[0]] = on
 			link.send("orders %d %d %d" % [int(_orders.doors), int(_orders.valves), int(not _orders.engines)]))
 		_ship_only.append(_buttons[item[0]])
+	_build_game(layer, style)
+
+
+func _build_game(layer: CanvasLayer, style: StyleBoxFlat) -> void:
+	for p in [_game_panel, _ending]:
+		p.add_theme_stylebox_override("panel", style)
+		p.visible = false
+		layer.add_child(p)
+	_game_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_game_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	_game_panel.add_child(row)
+	row.add_child(_map)
+	_map.order.connect(func(what: int, which: int): link.send("order %d %d" % [what, which]))
+	_facts.custom_minimum_size.x = 190
+	_facts.add_theme_font_size_override("font_size", 16)
+	row.add_child(_facts)
+	var tools := VBoxContainer.new()
+	tools.add_theme_constant_override("separation", 6)
+	row.add_child(tools)
+	_switch(tools, "Click opens hatches", 200, func(on: bool): _map.open_to_space = on)
+	_valve = _switch(tools, "Shut fuel valve", 200, func(_on: bool): link.send("order 3 0"))
+	_game_pause = _switch(tools, "Pause to think", 200, func(on: bool): link.send("pause %d" % int(on)))
+	_adviser = _switch(tools, "Let the computer play", 200, func(on: bool): link.send("adviser %d" % int(on)))
+	var levels := _row(tools)
+	var together := ButtonGroup.new()
+	for item in [["30 m/s", 30], ["45 m/s", 45], ["80 m/s", 80]]:
+		var b := _switch(levels, item[0], 60, func(on: bool):
+			if on and item[1] != _hit_speed:
+				_hit_speed = item[1]
+				_save_ship())
+		b.button_group = together
+		b.set_pressed_no_signal(item[1] == _hit_speed)
+	_button(tools, "Free play", 200).pressed.connect(func(): _start(false))
+	_ending.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_ending.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_ending.offset_top = 200
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 14)
+	_ending.add_child(rows)
+	_verdict.add_theme_font_size_override("font_size", 18)
+	rows.add_child(_verdict)
+	var after := _row(rows)
+	_button(after, "Try again", 160).pressed.connect(func(): _save_ship(true))
+	_button(after, "New crash", 160).pressed.connect(func(): _save_ship())
 
 
 func _row(rows: Control) -> HBoxContainer:

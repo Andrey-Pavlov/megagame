@@ -4,7 +4,10 @@
 use crate::wire::{floats, ids};
 use mechanics::compartments::NORMAL;
 use mechanics::governor::Governor;
+use mechanics::crew::State;
+use ships::rescue::{self, Order, Outcome, Rescue};
 use ships::{Content, Kind, Start, World};
+use std::sync::mpsc::{channel, Receiver};
 use std::fmt::Write;
 use std::time::Instant;
 
@@ -26,6 +29,12 @@ pub struct ShipsSession {
     since_picture: f64,
     sent_torn: Vec<usize>,
     sent_events: usize,
+    /// The game "save the ship", and how it began.
+    game: Option<(Rescue, Start)>,
+    over: bool,
+    /// The built-in computer gives the orders, to show how it works.
+    adviser: bool,
+    alone: Option<Receiver<Outcome>>,
 }
 
 fn word(kind: Kind) -> &'static str {
@@ -50,7 +59,20 @@ fn word(kind: Kind) -> &'static str {
         Kind::BreaksLoose => "machine_breaks_loose",
         Kind::Overboard => "sucked_out",
         Kind::Bursts => "drum_bursts",
+        Kind::PersonLost => "person_lost",
     }
+}
+
+/// How many times slower the game runs: a look before the crash, a lot of time
+/// to think while everything happens, and less when it calms down.
+fn game_pace(world: &World) -> f64 {
+    let since = world.time() - world.first_hit;
+    if world.cruising { 4.0 } else { (12.0 - 1.5 * (since - 3.0).max(0.0)).max(4.0) }
+}
+
+/// who: 0 is the player, 1 the same crash without anybody helping.
+fn tell_ending(who: u8, o: Outcome, out: &mut String) {
+    let _ = writeln!(out, "ending {who} {} {} {} {:.3} {} {:.0}", o.people, o.with_air, o.lost, o.air, o.engine as u8, o.score);
 }
 
 impl ShipsSession {
@@ -58,6 +80,7 @@ impl ShipsSession {
         ShipsSession {
             content, world: None, governor: Governor::new(0.001, SHARE), normal: 1.0, slower: 1.0, paused: false,
             ticks: None, since_picture: 0.0, sent_torn: vec![], sent_events: 0,
+            game: None, over: false, adviser: false, alone: None,
         }
     }
 
@@ -72,6 +95,7 @@ impl ShipsSession {
         self.governor = Governor::new(world.dt, SHARE);
         self.normal = normal;
         self.paused = false;
+        (self.game, self.over, self.alone) = (None, false, None);
         self.sent_events = 0;
         self.sent_torn = vec![0; world.ships.len()];
         let _ = writeln!(out, "begin {what} {} {}", world.ships.len(), world.dt);
@@ -112,11 +136,16 @@ impl ShipsSession {
     }
 
     pub fn advance(&mut self, seconds: f64, out: &mut String) {
+        if let Some(outcome) = self.alone.as_ref().and_then(|a| a.try_recv().ok()) {
+            self.alone = None;
+            tell_ending(1, outcome, out);
+        }
         let Some(world) = &mut self.world else { return };
-        if self.paused {
+        if self.paused || self.over {
             return;
         }
-        let wanted = self.normal / self.slower;
+        let slower = self.game.map_or(self.slower, |_| self.slower.max(game_pace(world)));
+        let wanted = self.normal / slower;
         let steps = match &mut self.ticks {
             Some(t) => (std::mem::take(t) * wanted / world.dt).round() as usize,
             None => self.governor.steps(seconds, wanted),
@@ -127,6 +156,18 @@ impl ShipsSession {
         for _ in 0..steps {
             world.step();
             done += 1;
+            if let Some((game, _)) = &mut self.game {
+                game.step(world);
+                if self.adviser && !world.cruising && world.steps % 100 == 0 {
+                    if let Some(order) = game.advice(world) {
+                        game.order(world, order);
+                    }
+                }
+                if game.left(world) <= 0.0 {
+                    self.over = true;
+                    break;
+                }
+            }
             if self.ticks.is_none() && begin.elapsed().as_secs_f64() > most {
                 self.governor.drop_rest();
                 break;
@@ -138,6 +179,39 @@ impl ShipsSession {
             self.since_picture = 0.0;
             self.report(out);
         }
+        if self.over {
+            self.report(out);
+        }
+        if let (true, Some((game, start)), Some(world)) = (self.over, self.game, &self.world) {
+            tell_ending(0, game.outcome(world), out);
+            // The game stands still now, so there is time to find out what
+            // would have happened without the player.
+            if let Ok(fresh) = World::new(&self.content, start) {
+                let (send, receive) = channel();
+                self.alone = Some(receive);
+                std::thread::spawn(move || send.send(rescue::without_help(fresh, game.ship)));
+            }
+        }
+    }
+
+    /// What the player of the game can see and do.
+    fn controls(&self, out: &mut String) {
+        let (Some((game, _)), Some(world)) = (self.game, &self.world) else { return };
+        let s = &world.ships[game.ship];
+        let mut people = vec![[0.0; 2]; s.kinds.len()];
+        for b in s.crew.iter().filter(|b| !b.lost()) {
+            if let Some(p) = people.get_mut(s.things[b.thing as usize].room as usize) {
+                p[(b.state != State::Well) as usize] += 1.0;
+            }
+        }
+        let rooms = floats((0..s.kinds.len() as u32).flat_map(|r| {
+            let flags = s.sealed(r) as u8 + 2 * s.hatches[r as usize] as u8 + 4 * game.can(world, Order::Doors(r)) as u8 + 8 * game.can(world, Order::Hatch(r)) as u8;
+            let [well, bad] = people[r as usize];
+            [well, bad, flags as f64]
+        }));
+        let walls = floats(s.walls.iter().enumerate().flat_map(|(n, x)| [*x as f64, s.parted(n) as u8 as f64, game.can(world, Order::Bulkhead(n as u32)) as u8 as f64]));
+        let o = game.outcome(world);
+        let _ = writeln!(out, "controls {} {:.2} {:.2} {} {} {} {} {rooms} {walls}", game.ship, game.orders, game.left(world), o.with_air, o.lost, o.people, s.valves_shut as u8);
     }
 
     fn report(&mut self, out: &mut String) {
@@ -179,6 +253,8 @@ impl ShipsSession {
             let _ = writeln!(out, "ship {i} {:.3} {:.3} {:.3} {:.0} {} {} {} {:.1} {}", s.air(), s.tank("fuel"), s.tank("water"),
                 s.reactor_heat, s.reactor_on as u8, s.engine_runs as u8, s.pieces.iter().filter(|p| **p > 0.08).count(), s.velocity().length(), s.overboard);
         }
+        self.controls(out);
+        let Some(world) = &mut self.world else { return };
         let hot = &mut world.touch.hot;
         hot.sort_by(|a, b| b.2.total_cmp(&a.2));
         let _ = writeln!(out, "sparks {}", floats(hot.iter().take(16).flat_map(|(at, v, w)| [at.x, at.y, at.z, v.x, v.y, v.z, *w])));
@@ -186,8 +262,9 @@ impl ShipsSession {
             let _ = writeln!(out, "tell {} {} {} {:.6} {:.2}", e.ship, word(e.kind), e.room.map_or(-1, |r| r as i64), e.time, e.value);
         }
         self.sent_events = world.events.len();
-        let limited = self.ticks.is_none() && self.governor.pace() < 0.9 * self.normal / self.slower;
-        let pace = if self.ticks.is_some() { 1.0 / self.slower } else { self.governor.pace() / self.normal };
+        let slower = self.game.map_or(self.slower, |_| self.slower.max(game_pace(world)));
+        let limited = self.ticks.is_none() && self.governor.pace() < 0.9 * self.normal / slower;
+        let pace = if self.ticks.is_some() { 1.0 / slower } else { self.governor.pace() / self.normal };
         let _ = writeln!(out, "tempo {:.6} {pace:.4} {} {:.4} {}", world.time(), limited as u8, self.governor.cost(), world.touch.contacts);
     }
 }
@@ -203,6 +280,29 @@ impl crate::Scene for ShipsSession {
                 let world = World::new(&self.content, start);
                 self.begin(world, "ships", 1.0, out);
             }
+            ("save_ship", Some(&[speed, other_speed, angle, aim, height, fine])) => {
+                let start = Start { speed, other_speed, angle: angle.clamp(-7.0, 7.0), aim, height, fine: fine as usize };
+                let world = World::new(&self.content, start);
+                self.begin(world, "game", 1.0, out);
+                self.game = Some((Rescue::new(1), start));
+                self.report(out);
+            }
+            ("order", Some(&[what, which])) => {
+                let which = which.max(0.0) as u32;
+                let order = match what as i64 {
+                    0 => Order::Bulkhead(which),
+                    1 => Order::Doors(which),
+                    2 => Order::Hatch(which),
+                    _ => Order::FuelValve,
+                };
+                if let (Some((game, _)), Some(world)) = (&mut self.game, &mut self.world) {
+                    game.order(world, order);
+                }
+                let mut fresh = String::new();
+                self.controls(&mut fresh);
+                *out += &fresh;
+            }
+            ("adviser", Some(&[on])) => self.adviser = on != 0.0,
             ("can", Some(&[grams])) => {
                 let world = World::can(&self.content, grams);
                 self.begin(world, "can", CAN_PACE, out);
@@ -247,6 +347,20 @@ mod tests {
         for _ in 0..70 {
             s.receive("tick 0.03", &mut out);
             s.advance(0.03, &mut out);
+        }
+        // The game, with the built-in adviser as the player.
+        for line in ["adviser 1", "save_ship 60 15 1.57 0.6 1.5 1", "order 1 9", "order 3 0"] {
+            s.receive(line, &mut out);
+        }
+        for _ in 0..4000 {
+            s.receive("tick 0.1", &mut out);
+            s.advance(0.1, &mut out);
+            if s.over && s.alone.is_none() {
+                break;
+            }
+            if s.over {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
         }
         for line in out.lines() {
             let words: Vec<&str> = line.split(' ').collect();

@@ -16,6 +16,7 @@ pub mod cells;
 pub mod chance;
 pub mod cloth;
 pub mod compartments;
+pub mod crew;
 pub mod datafile;
 pub mod fingerprint;
 pub mod deckplan;

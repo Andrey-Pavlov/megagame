@@ -149,3 +149,38 @@ fn damage_agrees_with_real_ship_collisions() {
         assert!(taken > 0.5 * rule && taken < 2.0 * rule, "{speed} m/s: {taken:.0} MJ, the rule says {rule:.0}");
     }
 }
+
+/// In the same crash, a player who shuts the right doors saves at least 40
+/// people who would have had no air without help.
+#[test]
+fn good_orders_save_people() {
+    use ships::rescue::{without_help, Rescue};
+    let start = Start { speed: 45.0, ..START };
+    let alone = std::thread::spawn(move || without_help(World::new(&content(), start).unwrap(), 1));
+    let mut w = World::new(&content(), start).unwrap();
+    let mut game = Rescue::new(1);
+    while game.left(&w) > 0.0 {
+        w.step();
+        game.step(&w);
+        if w.steps % 100 == 0 && !w.cruising {
+            if let Some(o) = game.advice(&w) {
+                assert!(game.order(&mut w, o));
+            }
+        }
+    }
+    let (helped, alone) = (game.outcome(&w), alone.join().unwrap());
+    assert!(helped.with_air >= alone.with_air + 40 && helped.score > alone.score, "{helped:?} {alone:?}");
+}
+
+/// Orders run out, and a room without power does not listen.
+#[test]
+fn orders_are_limited_and_need_power() {
+    use ships::rescue::{Order, Rescue};
+    let mut w = World::new(&content(), START).unwrap();
+    let mut game = Rescue::new(1);
+    let rooms: Vec<u32> = (0..w.ships[1].kinds.len() as u32).filter(|r| w.ships[1].doors_of(*r).next().is_some()).collect();
+    w.ships[1].powered[rooms[0] as usize] = false;
+    assert!(!game.order(&mut w, Order::Doors(rooms[0])));
+    let done = rooms.iter().filter(|r| game.order(&mut w, Order::Doors(**r))).count();
+    assert_eq!(done, 4);
+}

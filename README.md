@@ -19,7 +19,7 @@ Its speed test: `cargo run --release --bin street_speed`. Its Windows zip: `./pa
 Check without a player: add `-- --selftest`. Film: `-- --film`. Pictures: `-- --stills` with a folder in STILLS.
 
 Space ships: open `client/ships/ships.tscn` in Godot, or add `-- --ships`. Text window: `cargo run --release --bin ships`, or `ships 80 90 6` (m/s, degrees, seconds), `ships can 0.14` (grams).
-Speed test: `ships speed`. Windows zip: `./package_ships.sh`. Recording: `--ships --step --aim=Fuel --view=Both --cut=top`. Self-test: `--ships --selftest`.
+Speed test: `ships speed`. Windows zip: `./package_ships.sh`. Recording: `--ships --step --aim=Fuel --view=Both --cut=top`. Self-test: `--ships --selftest`. The game "Save the ship": add `--game`, and `--adviser` to let the computer play; `ships rescue 45 0.1` compares help with no help in a text window.
 
 Sword that slices a car, in a text window: `cargo run --release --bin slice`, or `slice 100 90 0.3 0 0 85` (km/h, car angle, car position, blade tilt, blade height with 0 = upright, sharpness 0 to 100). It ends with the speed test.
 In Godot without the menu: `-- --slice`. Recording: `--step --view=Blade --pace=10 --speed=100 --angle=90 --sharp=85 --lying`, and `--strokes` for blade mode. Self-test: `--selftest --step`.

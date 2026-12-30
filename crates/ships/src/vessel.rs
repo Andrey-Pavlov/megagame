@@ -1,6 +1,7 @@
 //! One vessel: its metal, its rooms and what runs through them.
 
 use mechanics::compartments::{Room, Rooms, FUEL_DENSITY, NORMAL, OUTSIDE, WATER_DENSITY};
+use mechanics::crew::{Body, Cause};
 use mechanics::datafile::Entry;
 use mechanics::deckplan::{self, box_volume, Built, Part, Rules, Space};
 use mechanics::math::{sin_cos, PI};
@@ -33,6 +34,7 @@ pub enum Kind {
     BreaksLoose,
     Overboard,
     Bursts,
+    PersonLost,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -57,6 +59,8 @@ pub struct RoomType {
     water: f64,
     flags: String,
     wall: Option<String>,
+    /// People in every room of this kind.
+    crew: usize,
 }
 
 /// An object that stands in rooms.
@@ -116,6 +120,7 @@ impl Content {
                     water: or("water", 0.0)?.min(0.95),
                     flags: e.text("flags").unwrap_or("").into(),
                     wall: e.text("wall").ok().map(str::to_string),
+                    crew: or("crew", 0.0)?.max(0.0) as usize,
                 }),
                 Some(("item", name)) => {
                     let three = |key: &str| {
@@ -195,6 +200,14 @@ pub struct Vessel {
     pub thing_homes: Vec<V3>,
     plates_of_room: Vec<Vec<u32>>,
     pub overboard: usize,
+    pub crew: Vec<Body>,
+    /// For each door whether it is shut, and for each room whether its hatch to space is open.
+    shut: Vec<bool>,
+    /// Lengthwise part of the ship that each room is in, counted from the stern.
+    pub sections: Vec<usize>,
+    /// Squares from the stern where the bulkheads are.
+    pub walls: Vec<usize>,
+    pub hatches: Vec<bool>,
     pub powered: Vec<bool>,
     pub doors_shut: bool,
     pub valves_shut: bool,
@@ -220,6 +233,8 @@ pub struct Vessel {
 
 /// Rooms are worked out this often, and slower things less often still.
 pub const ROOM_STEP: f64 = 0.004;
+/// Square metres of a hatch to space.
+const HATCH: f64 = 3.0;
 /// Metal carries this much more pressure than it was built for without notice.
 const UNNOTICED: f64 = 0.3 * NORMAL;
 
@@ -242,6 +257,12 @@ impl Vessel {
         v.engine_push = content.ship.number("engine")?;
         v.lay_lines();
         v.fix_doors();
+        let walls: Vec<usize> = content.ship.text("bulkheads").unwrap_or("").split_whitespace().filter_map(|w| w.parse().ok()).collect();
+        v.walls = walls.clone();
+        for (s, to) in v.built.spaces.iter().zip(&mut v.sections) {
+            let first = s.squares.iter().map(|q| q[0]).min().unwrap_or(0);
+            *to = walls.iter().filter(|w| **w <= first).count();
+        }
         v.furnish(content);
         v.widths();
         Ok(v)
@@ -314,7 +335,7 @@ impl Vessel {
         };
         let kind = RoomType {
             letter: 'c', name: "can".into(), kind: "can".into(), load: 0.0, air: 1.0, oxygen: 0.23,
-            fuel: 0.0, water: 0.0, flags: String::new(), wall: None,
+            fuel: 0.0, water: 0.0, flags: String::new(), wall: None, crew: 0,
         };
         let mut v = Vessel::with(built, vec![kind]);
         // The powder turns into hot gas at once.
@@ -350,7 +371,7 @@ impl Vessel {
             mass: built.shell.joints.iter().map(|j| j.mass).sum(),
             homes: built.shell.joints.iter().map(|j| j.at).collect(),
             built, kinds, rooms, carries, ways: BTreeMap::new(), gaps: vec![], loads: vec![], kicks: vec![], jets: vec![],
-            things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, power: None, fuel: None, coolant: None, powered: vec![true; n], doors_shut: false, valves_shut: false,
+            things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, powered: vec![true; n], doors_shut: false, valves_shut: false,
             engines: true, engine_runs: true, reactor_heat: 600.0, reactor_on: true, engine_push: 0.0,
             breached: vec![false; n], airless: vec![false; n], was_burning: vec![0.0; n], crushed: vec![false; n],
             pieces: vec![1.0], seen_torn: 0, torn_from: BTreeMap::new(), events: vec![], worst_pressure: 1.0, given: ZERO,
@@ -397,6 +418,19 @@ impl Vessel {
                         break;
                     }
                     draw -= i.share;
+                }
+            }
+        }
+        // People stand spread over their room.
+        if let Some(kind) = content.items.iter().position(|i| i.name == "person") {
+            for (r, s) in self.built.spaces.iter().enumerate() {
+                let boxes: Vec<&[u32; 8]> = s.boxes.iter().collect();
+                let count = self.kinds[r].crew.min(boxes.len());
+                for n in 0..count {
+                    let b = boxes[(2 * n + 1) * boxes.len() / (2 * count)];
+                    let i = &content.items[kind];
+                    self.crew.push(Body::new(self.things.len() as u32));
+                    self.things.push(Thing::fixed(kind as u16, r as u32, i.size, i.mass, i.holds, [b[0], b[1], b[5], b[4]], &mut self.built.shell));
                 }
             }
         }
@@ -587,6 +621,7 @@ impl Vessel {
         if turn % 4 == 0 {
             self.widths();
             self.measure();
+            self.move_crew(4.0 * ROOM_STEP);
         }
         if turn % 8 == 1 {
             self.lines(8.0 * ROOM_STEP);
@@ -643,9 +678,9 @@ impl Vessel {
     fn widths(&mut self) {
         self.rooms.openings.iter_mut().for_each(|o| o.area = 0.0);
         self.gaps.iter_mut().for_each(|g| g.clear());
-        if !self.doors_shut {
-            for d in self.built.doors.clone() {
-                if self.built.shell.plates[d.plate as usize].alive {
+        {
+            for (n, d) in self.built.doors.clone().into_iter().enumerate() {
+                if !self.shut[n] && self.built.shell.plates[d.plate as usize].alive {
                     let i = self.way(d.a, d.b);
                     self.rooms.openings[i].area += 2.0;
                     let plate = self.built.shell.plates[d.plate as usize];
@@ -653,6 +688,14 @@ impl Vessel {
                     self.gaps[i].push(Gap { plate: d.plate, area: 2.0, at, way });
                 }
             }
+        }
+        for r in (0..self.kinds.len() as u32).filter(|r| self.hatches[*r as usize]).collect::<Vec<_>>() {
+            let Some(p) = self.hatch_of(r) else { continue };
+            let i = self.way(r, OUTSIDE);
+            self.rooms.openings[i].area += HATCH;
+            let plate = self.built.shell.plates[p as usize];
+            let way = -self.built.shell.normal(&plate).unit();
+            self.gaps[i].push(Gap { plate: p, area: HATCH, at: self.built.shell.middle(&plate), way });
         }
         let small = self.kinds[0].kind == "can";
         for n in 0..self.built.shell.torn.len() {
@@ -925,9 +968,84 @@ impl Vessel {
         }
     }
 
+    /// What happens to the people, and where they run.
+    fn move_crew(&mut self, seconds: f64) {
+        for n in 0..self.crew.len() {
+            let mut body = self.crew[n];
+            if body.lost() {
+                continue;
+            }
+            let t = self.things[body.thing as usize];
+            if t.room == OUTSIDE {
+                body.lose(Cause::SuckedOut);
+            } else {
+                body.feel(&self.rooms.rooms[t.room as usize], seconds);
+                let doors: Vec<u32> = self.doors_of(t.room).filter(|(d, r)| !self.shut[*d] && !self.kinds[*r as usize].is_tank()).map(|(_, r)| r).collect();
+                let to = if t.floor.is_some() { body.flee(&self.rooms.rooms, t.room, doors.into_iter(), seconds) } else { None };
+                if let Some(to) = to {
+                    let shell = &mut self.built.shell;
+                    let far = |b: &&[u32; 8]| (shell.joints[b[0] as usize].at - t.at).length();
+                    if let Some(b) = self.built.spaces[to as usize].boxes.iter().min_by(|a, b| far(a).total_cmp(&far(b))) {
+                        self.things[body.thing as usize].walk(to, [b[0], b[1], b[5], b[4]], shell);
+                    }
+                }
+            }
+            if body.lost() {
+                self.say(Kind::PersonLost, if t.room == OUTSIDE { None } else { Some(t.room) }, 1.0);
+            }
+            self.crew[n] = body;
+        }
+    }
+
+    /// Working doors of a room: number of the door, and the room behind it.
+    pub fn doors_of(&self, room: u32) -> impl Iterator<Item = (usize, u32)> + '_ {
+        self.built.doors.iter().enumerate().filter(move |(_, d)| (d.a == room || d.b == room) && self.built.shell.plates[d.plate as usize].alive)
+            .map(move |(n, d)| (n, if d.a == room { d.b } else { d.a }))
+    }
+
+    /// All its doors are shut.
+    pub fn sealed(&self, room: u32) -> bool {
+        let mut doors = self.doors_of(room).peekable();
+        doors.peek().is_some() && doors.all(|(d, _)| self.shut[d])
+    }
+
+    pub fn seal(&mut self, room: u32, shut: bool) {
+        let doors: Vec<usize> = self.doors_of(room).map(|(d, _)| d).collect();
+        doors.into_iter().for_each(|d| self.shut[d] = shut);
+    }
+
+    /// Working doors through the bulkhead behind section n.
+    pub fn through(&self, n: usize) -> impl Iterator<Item = usize> + '_ {
+        self.built.doors.iter().enumerate().filter(move |(_, d)| {
+            let (a, b) = (self.sections[d.a as usize], self.sections[d.b as usize]);
+            a.min(b) <= n && a.max(b) > n && self.built.shell.plates[d.plate as usize].alive
+        }).map(|(i, _)| i)
+    }
+
+    /// Whether a bulkhead has doors and all of them are shut.
+    pub fn parted(&self, n: usize) -> bool {
+        self.through(n).next().is_some() && self.through(n).all(|d| self.shut[d])
+    }
+
+    pub fn part(&mut self, n: usize, shut: bool) {
+        self.through(n).collect::<Vec<_>>().into_iter().for_each(|d| self.shut[d] = shut);
+    }
+
+    /// The plate in its outer wall where a hatch can open.
+    pub fn hatch_of(&self, room: u32) -> Option<u32> {
+        let shell = &self.built.shell;
+        self.plates_of_room.get(room as usize)?.iter().copied()
+            .find(|p| self.built.sides[*p as usize].contains(&OUTSIDE) && shell.plates[*p as usize].alive)
+    }
+
+    pub fn fuel_leaks(&self) -> bool {
+        self.fuel.as_ref().is_some_and(|l| l.net.stretches.iter().any(|s| s.cut && l.net.fed[s.a as usize] != l.net.fed[s.b as usize]))
+    }
+
     pub fn order(&mut self, doors_shut: bool, valves_shut: bool, engines: bool) {
         if doors_shut != self.doors_shut {
             self.say(if doors_shut { Kind::DoorsClosed } else { Kind::DoorsOpened }, None, 0.0);
+            self.shut.fill(doors_shut);
         }
         (self.doors_shut, self.valves_shut, self.engines) = (doors_shut, valves_shut, engines);
     }
@@ -935,6 +1053,7 @@ impl Vessel {
     /// Doors that ended up in tanks or outside make no sense; none should.
     fn fix_doors(&mut self) {
         self.built.doors.retain(|d| d.a != OUTSIDE && d.b != OUTSIDE);
+        self.shut = vec![false; self.built.doors.len()];
     }
 
     /// Share of all living space that still has air to breathe.
@@ -943,8 +1062,7 @@ impl Vessel {
         for (r, k) in self.rooms.rooms.iter().zip(&self.kinds) {
             if !k.is_tank() {
                 all += r.built;
-                let breathable = r.oxygen / r.free() > 0.15 && r.pressure() > 0.5 * NORMAL && r.heat < 340.0;
-                good += if breathable { r.built } else { 0.0 };
+                good += if r.breathable() { r.built } else { 0.0 };
             }
         }
         good / all

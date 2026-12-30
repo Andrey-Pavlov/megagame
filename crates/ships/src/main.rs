@@ -1,6 +1,6 @@
 //! The ships in a text window, and their speed test.
 //!   ships [speed] [angle_degrees] [seconds] [1 = fine]
-//!   ships speed      ships can [grams]
+//!   ships speed      ships can [grams]      ships rescue [speed] [aim]
 use ships::{Content, Start, World, START};
 use std::time::Instant;
 
@@ -27,6 +27,31 @@ fn main() {
                 let part = begin.elapsed().as_secs_f64() / (w.time() - from);
                 println!("detail {fine}: {:.2} s of work per second of crash, worst moment {worst:.2}; {} plates, {} cracks",
                     part, w.ships.iter().map(|s| s.built.shell.plates.len()).sum::<usize>(), w.ships.iter().map(|s| s.built.shell.cracks.len()).sum::<usize>());
+            }
+        }
+        Some("rescue") => {
+            // The same crash without help, and with the built-in adviser.
+            let start = Start { speed: n(1, 60.0), aim: n(2, START.aim), ..START };
+            let show = |o: ships::rescue::Outcome| format!("score {:.0}, {} of {} with air, {} lost, air {:.2}, engine {}", o.score, o.with_air, o.people, o.lost, o.air, o.engine);
+            println!("{} m/s at {}\n  alone:  {}", start.speed, start.aim, show(ships::rescue::without_help(World::new(&content, start).unwrap(), 1)));
+            for every in [false, true] {
+                let mut w = World::new(&content, start).unwrap();
+                let mut game = ships::rescue::Rescue::new(1);
+                let mut given = vec![];
+                while game.left(&w) > 0.0 {
+                    w.step();
+                    game.step(&w);
+                    if every && !w.ships[1].doors_shut {
+                        w.ships[1].order(true, true, true);
+                    }
+                    if !every && w.steps % 100 == 0 && !w.cruising {
+                        if let Some(o) = game.advice(&w) {
+                            game.order(&mut w, o);
+                            given.push(format!("{:.1}:{o:?}", w.time() - w.first_hit));
+                        }
+                    }
+                }
+                println!("  {} {} {}", if every { "all shut before:" } else { "helped:" }, show(game.outcome(&w)), given.join(" "));
             }
         }
         Some("can") => {

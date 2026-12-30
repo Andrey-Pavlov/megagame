@@ -76,17 +76,20 @@ shatters = yes
 # oxygen    share of the gas by weight, normal is 0.23
 # fuel, water   share of the room that is filled
 # wall      its own kind of wall. The stronger of two neighbours counts.
+# crew      people in every room of this kind at the start
 # flags     tall: no floors inside. closed: a tank without doors.
 #           windows: outer walls are glass. hall: has doors to everything.
 
 [room E]
 name = engine room
+crew = 6
 kind = engine
 load = 350
 flags = tall
 
 [room R]
 name = reactor
+crew = 3
 kind = reactor
 wall = armour 0.03
 load = 500
@@ -120,11 +123,13 @@ flags = closed
 
 [room K]
 name = cargo hold
+crew = 2
 kind = cargo
 load = 200
 
 [room G]
 name = gun deck
+crew = 3
 kind = guns
 load = 220
 
@@ -135,35 +140,41 @@ load = 30
 
 [room P]
 name = machine room
+crew = 3
 kind = plain
 load = 150
 
 [room Q]
 name = quarters
+crew = 3
 kind = living
 wall = aluminium 0.012
 load = 45
 
 [room S]
 name = stores
+crew = 1
 kind = plain
 wall = aluminium 0.012
 load = 90
 
 [room M]
 name = sick bay
+crew = 4
 kind = living
 wall = aluminium 0.012
 load = 45
 
 [room C]
 name = control room
+crew = 4
 kind = plain
 wall = aluminium 0.012
 load = 70
 
 [room B]
 name = bridge
+crew = 6
 kind = bridge
 load = 50
 flags = windows
@@ -259,6 +270,15 @@ holds = 6
 rooms = BC
 share = 0.3
 colour = 0.4 0.42 0.48
+
+# The crew. Where they are at the start stands with the rooms ("crew").
+[item person]
+size = 0.5 1.8 0.35
+mass = 80
+holds = 1.5
+rooms = -
+share = 0
+colour = 1.0 0.85 0.1
 
 [ship cruiser]
 square = 2

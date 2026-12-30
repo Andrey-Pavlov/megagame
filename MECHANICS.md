@@ -40,6 +40,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `touch` | Two thin-walled things that press into each other, with friction | docking, trucks, wrecks | yes |
 | `deckplan` | Builds decks, walls, rooms and doors from a drawing made of letters in a text file | stations, bunkers, flats | yes |
 | `compartments` | Air, oxygen, smoke, fuel, water, fire and explosions per room; vacuum outside | submarines, tunnels, houses, engines | yes |
+| `crew` | People who need air, run through open doors to safety, faint, and are hurt by heat, blasts and crushing | every game with people in rooms | yes |
 | `network` | Cables and pipes; what lies behind a cut goes without | power grid, plumbing, truck brakes | yes |
 | `governor` | Slows game time by itself, so that the picture stays smooth on a slow PC | every demo and game | yes |
 | `lattice` | A thing made of real parts that bends as a whole and can be cut; every part that nothing holds becomes an object of its own, and cut edges are bent and torn | trucks, ship hulls, trees, furniture | yes |
@@ -94,6 +95,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `dust.gd`, `dust.gdshader` | Thousands of specks in a vacuum: air, drops, sparks, burning gas | yes |
 | `things.gd`, `things.gdshader`, `debris.gdshader` | Thousands of solid objects, torn plates and splinters, placed by the graphics card | yes |
 | `room_map.gd` | Map of all rooms with their state | yes |
+| `rescue.gd` | The same map with people, shut doors and orders by clicking, for the game "Save the ship" (rules in `crates/ships/src/rescue.rs`) | yes |
 
 ## Sword scene (`crates/sword`, `client/sword`)
 
