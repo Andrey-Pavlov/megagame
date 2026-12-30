@@ -111,7 +111,9 @@ down me x y z low speed cx cy cz sx sy sz bx by bz mx my mz reach kick_up kick_s
 down now time slower flying running engine_heat steam smoke
 # A bullet: middle, direction of the tip, speed, energy, fate (flying stuck gone).
 # Pieces of a grenade are only told where they end.
-down round id x y z ax ay az speed energy fate kind stage
+# Its shape: stage of blunting, how flat one side is and how flared the base
+# (0 to 1), and which way the flat side faces.
+down round id x y z ax ay az speed energy fate kind stage flank base sx sy sz
 # Which weapon, what is loaded, and whether its cutting beam is on.
 down holds number weapon round beam
 down trail bullet x y z speed

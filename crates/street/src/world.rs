@@ -6,7 +6,7 @@ use crate::arms::{Beam, Fuse, Grenade, BEAM_TICK};
 use crate::fall::Blow;
 use crate::scene::{BulletId, FormId, RoundId, Scene, SolidId, StuffId, TankId};
 use mechanics::{
-    chance::Chance, datafile::{read, Entry}, fingerprint::Fingerprint, flight::{self, Flyer}, flood::Flood, loose::{Loose, BIG},
+    chance::Chance, datafile::{read, Entry}, dent::{self, Dent}, fingerprint::Fingerprint, flight::{self, Flyer}, flood::Flood, loose::{Loose, BIG},
     math::{sin_cos, PI}, pierce, recoil::{Hold, Recoil}, solid::Body,
     space::{v3, V3, ZERO}, tumble::Tumbler, walker::{Legs, Walker},
 };
@@ -95,9 +95,9 @@ pub struct Round {
     /// From base to tip, one per body: how it looks.
     pub outlines: Vec<Vec<(f64, f64)>>,
     air_drag: Vec<(f64, f64)>,
-    /// Pressure at the tip that starts to flatten it, and joules per stage.
+    /// Pressure that starts to flatten it, and joules that do so completely.
     opens: f64,
-    opening: f64,
+    pub opening: f64,
     /// Share of its weight it loses on the way to the last body.
     sheds: f64,
     pub muzzle_speed: f64,
@@ -197,7 +197,8 @@ pub struct Bullet {
     pub t: Tumbler,
     /// How far it has flattened: which body of its round counts now.
     pub stage: usize,
-    dented: f64,
+    /// What every hit so far has done to its shape.
+    pub dent: Dent,
     /// Loose bodies it could meet soon.
     around: Vec<usize>,
     /// Where it went into the ground.
@@ -352,6 +353,10 @@ fn spill_ground() -> Flood {
     })
 }
 
+/// Steps from whole to fully flattened, and how many of them break bits off.
+const STAGES: usize = 12;
+const SHEDS: usize = 4;
+
 fn read_round(e: &Entry, name: &str, muzzle_speed: f64) -> Result<Round, String> {
     let (outline, mass) = (e.curve("outline")?, e.above_zero("mass")?);
     let soft = e.text("opens_to").is_ok();
@@ -359,7 +364,7 @@ fn read_round(e: &Entry, name: &str, muzzle_speed: f64) -> Result<Round, String>
     if open.len() != outline.len() {
         return Err(format!("[{name}] 'opens_to' needs as many points as 'outline'"));
     }
-    let stages = if soft { 5 } else { 1 };
+    let stages = if soft { STAGES + 1 } else { 1 };
     let between = |k: usize| {
         let t = k as f64 / (stages - 1).max(1) as f64;
         outline.iter().zip(&open).map(|(a, b)| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)).collect::<Vec<_>>()
@@ -373,10 +378,18 @@ fn read_round(e: &Entry, name: &str, muzzle_speed: f64) -> Result<Round, String>
         air_drag: e.curve("air_drag")?,
         opens: if soft { e.above_zero("opens_at")? } else { f64::INFINITY },
         sheds,
-        opening: if soft { e.above_zero("opening")? / (stages - 1) as f64 } else { 1.0 },
+        opening: if soft { e.above_zero("opening")? } else { 1.0 },
         muzzle_speed,
         rise: 0.0,
     })
+}
+
+/// Which way a bullet is pressed: deep inside along its path, but at the surface
+/// straight against that surface, so a ricochet gets a flat side.
+fn pressed(way: V3, facing: V3, deep: f64, radius: f64) -> V3 {
+    let graze = 1.0 - way.dot(facing).abs();
+    let skin = (1.0 - deep / (2.0 * radius)).clamp(0.0, 1.0);
+    (way * (1.0 - graze * skin) - facing * (graze * skin)).unit()
 }
 
 fn read_guns(holds: &str, ammo: &str, air: f64) -> Result<(Vec<Rifle>, Vec<Round>, Grenade), String> {
@@ -790,7 +803,7 @@ impl World {
         self.bullets.push(Bullet {
             round,
             stage: 0,
-            dented: 0.0,
+            dent: Dent::default(),
             around: vec![],
             under: None,
             struck: false,
@@ -927,8 +940,11 @@ impl World {
         }
         if near.is_empty() && b.contacts.is_empty() && !ground {
             if b.upset {
+                let was = b.t.speed;
                 b.t.push(&round.bodies[b.stage], self.air_density, 0.0, 1.0, dt);
+                b.dent.skew(&mut b.t, &round.bodies[b.stage], was, round.opening);
                 b.t.drift(dt);
+                b.dent.follow(b.t.axis);
             } else {
                 b.t.fly_straight(&round.flyer(), self.air_density, dt);
             }
@@ -991,7 +1007,7 @@ impl World {
         let lead = b.t.at + way * front;
         let next = lead + b.t.speed * fine;
         let (mut stopped, mut touched) = (false, false);
-        let mut squeeze = 0.0f64;
+        let (mut squeeze, mut against, was, had) = (0.0f64, way, b.t.speed, b.t.energy(body));
         for &solid in near {
             let s = &self.scene.solids[solid.0];
             let loose = s.body.map(|n| &self.loose.bodies[n]);
@@ -1046,7 +1062,11 @@ impl World {
                 let k = &mut b.contacts[k];
                 k.push += (before - b.t.speed) * body.mass;
             }
-            squeeze = squeeze.max(sheet.sqrt() * (m.toughness + 0.5 * m.density * b.t.speed.dot(b.t.speed)));
+            let presses = sheet.sqrt() * (m.toughness + 0.5 * m.density * b.t.speed.dot(b.t.speed));
+            if presses > squeeze {
+                squeeze = presses;
+                against = known.map_or(way, |k| pressed(way, b.contacts[k].facing, (b.contacts[k].entry - lead).dot(b.contacts[k].facing), body.radius));
+            }
             stopped |= m.toughness > 0.0 && b.t.speed.length() < STUCK;
         }
         // The ground is a solid too, and a shallow bullet leaves it again.
@@ -1064,6 +1084,8 @@ impl World {
             }
             touched = true;
             b.upset = true;
+            squeeze = m.toughness + 0.5 * m.density * b.t.speed.dot(b.t.speed);
+            against = pressed(way, v3(0.0, 1.0, 0.0), -lead.y, body.radius);
             stopped |= b.t.push(body, m.density, m.toughness, 1.0, fine);
             if !stopped {
                 b.t.throw_back(body, m.toughness, v3(0.0, 1.0, 0.0), -lead.y, 1.0, SPRING_BACK * b.dug, 1.0, fine);
@@ -1081,13 +1103,18 @@ impl World {
                 b.t.fly_straight(&round.flyer(), self.air_density, fine);
             }
         } else if !stopped {
+            b.dent.skew(&mut b.t, body, was, round.opening);
             b.t.drift(fine);
         }
-        // Soft bullets flatten while the pressure at the tip is high enough.
-        if squeeze > round.opens && b.stage + 1 < round.bodies.len() {
-            b.dented += (squeeze - round.opens) * PI * body.radius * body.radius * b.t.speed.length() * fine;
-            if b.dented > round.opening * (b.stage + 1) as f64 {
-                b.stage += 1;
+        b.dent.follow(b.t.axis);
+        // Every hit leaves its mark, on the side that is pressed.
+        if squeeze > 0.0 && round.opens.is_finite() {
+            b.dent.press(&b.t, against, squeeze, round.opens, had - b.t.energy(body));
+            let stage = (dent::share(b.dent.tip, round.opening) * STAGES as f64) as usize;
+            let part = STAGES / SHEDS;
+            let breaks = stage / part > b.stage / part;
+            b.stage = stage.max(b.stage);
+            if breaks {
                 // It never flattens evenly, and that sets it turning.
                 let mut luck = Chance::new((id.0 as u64) << 8 ^ b.stage as u64);
                 let lean = v3(luck.next() - 0.5, luck.next() - 0.5, luck.next() - 0.5).cross(b.t.axis);
@@ -1405,6 +1432,7 @@ impl World {
         for b in &self.bullets {
             f.add(&b.t.at.array());
             f.add(&b.t.speed.array());
+            f.add(&[b.dent.tip, b.dent.flank, b.dent.base]);
         }
         for h in &self.hits {
             f.add(&[h.solid.0 as f64, h.before, h.after]);

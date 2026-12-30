@@ -299,11 +299,13 @@ func _on_round(w: PackedStringArray, at: Vector3, axis: Vector3) -> void:
 	b.at = at
 	b.speed = float(w[8])
 	b.fate = w[10]
-	if b.shape != w[11] + w[12]:
-		b.shape = w[11] + w[12]
-		b.node.mesh = _shapes.get(b.shape)
+	var shape := w[11] + w[12] + w[13] + w[14]
+	if b.shape != shape:
+		b.shape = shape
+		b.node.mesh = Models.dented(_shapes.get(w[11] + w[12]), float(w[13]), float(w[14]))
 	var up := Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT
-	var z := axis.cross(up).normalized()
+	var flat := Vector3(float(w[15]), float(w[16]), float(w[17]))
+	var z := axis.cross(flat if flat.length() > 0.5 else up).normalized()
 	b.node.basis = Basis(axis, z.cross(axis), z)
 	if b.fate != "flying":
 		if not b.get("rests"):

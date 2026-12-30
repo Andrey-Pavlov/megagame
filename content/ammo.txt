@@ -4,9 +4,10 @@
 # air_drag  how much air slows it, as speed:value pairs. It is the standard
 #           "G1" curve, scaled for the published ballistic coefficient of 0.27.
 # opens_to  shape of a soft bullet once it has flattened (same number of points)
-# opens_at  pressure at the tip that starts to flatten it (pascal)
+# opens_at  its strength: pressure that really flattens it (pascal). Below this
+#           it still gives way a little on every hit
 # sheds     share of its weight that breaks off as splinters while it flattens
-# opening   joules it takes to flatten it all the way
+# opening   joules it takes to flatten it all the way, at the tip or on one side
 # The rounds below the first are drawn up from common catalogue sizes and
 # weights; opens_at, opening and their air_drag are estimates.
 

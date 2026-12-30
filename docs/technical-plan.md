@@ -74,7 +74,7 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Slow motion only changes how fast you watch. It never changes the result.
 - In the street scene everything is held by mortar, glue or bolts. What loses its hold becomes one loose body with real mass, up to half a house.
 - The laser is a cut, not damage points: a thin wedge between where the beam was and where it is now is taken out of every solid in the way.
-- Bullets have stages of flattening. Each stage is a real shape with its own weight; flight and tumbling follow from it.
+- Every hit changes a bullet's shape: the tip gets blunt (12 steps, each a real shape with its own weight), the pressed side gets flat and bent, the base flares. How much follows from the pressure against the bullet's strength and the energy it loses. A lopsided bullet is pushed off centre, so it turns and flies crooked. Splinters and grenade fragments keep their shape.
 - Splinters and grenade fragments are ordinary bullets. Weak ones (under 14 joules) stop at the first solid, to save work.
 - When too much breaks in one picture (over 12 ms of work), game time runs slower for a moment. Steps never get bigger.
 - Air is worked out in boxes of 35 cm, 20 times per second, only where there is something in it. Which sides are open comes from the real solids, so a new hole lets smoke through. Liquid on the ground is worked out in squares of 7 cm, only while it moves.

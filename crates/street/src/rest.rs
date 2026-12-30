@@ -90,6 +90,7 @@ impl World {
             let b = &mut self.bullets[r.bullet.0];
             if (b.t.at - at).length() > 1e-4 || (b.t.axis - axis).length() > 1e-3 {
                 (b.t.at, b.t.axis) = (at, axis);
+                b.dent.follow(axis);
                 self.shifted.push(r.bullet);
             }
         }

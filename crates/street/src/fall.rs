@@ -408,16 +408,26 @@ impl World {
     /// Keeps the number of loose things bearable: the smallest ones that lie
     /// still are cleared away first.
     fn tidy(&mut self) {
-        let mut alive: Vec<usize> = (0..self.loose.bodies.len()).filter(|&i| self.loose.bodies[i].alive).collect();
-        let awake = alive.iter().filter(|&&i| !self.loose.bodies[i].asleep).count();
-        let extra = (alive.len().max(MOST_BODIES) - MOST_BODIES).max(awake.max(MOST_AWAKE) - MOST_AWAKE);
-        if extra == 0 {
+        let b = &self.loose.bodies;
+        let (mut still, mut awake) = (vec![], vec![]);
+        for i in (0..b.len()).filter(|&i| b[i].alive) {
+            if b[i].asleep { still.push(i) } else { awake.push(i) }
+        }
+        let many = (still.len() + awake.len()).saturating_sub(MOST_BODIES);
+        // Furniture that is only nudged does not count.
+        let busy = awake.iter().filter(|&&i| !b[i].keep).count().saturating_sub(MOST_AWAKE);
+        if many == 0 && busy == 0 {
             return;
         }
-        let b = &self.loose.bodies;
-        alive.retain(|&i| b[i].mass < 2.0 && !b[i].keep);
-        alive.sort_by(|&i, &j| b[j].asleep.cmp(&b[i].asleep).then(b[i].mass.total_cmp(&b[j].mass)));
-        for i in alive.into_iter().take(extra) {
+        for list in [&mut still, &mut awake] {
+            list.retain(|&i| b[i].mass < 2.0 && !b[i].keep);
+            list.sort_by(|&i, &j| b[i].mass.total_cmp(&b[j].mass));
+        }
+        // Too much moves: only fewer moving things help. Too much in all: those
+        // that lie still go first.
+        still.truncate(many);
+        awake.truncate(busy.max(many - still.len()));
+        for i in still.into_iter().chain(awake) {
             self.loose.bodies[i].alive = false;
             for p in std::mem::take(&mut self.loose.bodies[i].parts) {
                 self.vanish(SolidId(p as usize));
