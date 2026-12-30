@@ -149,6 +149,44 @@ fn spread(mut from: Vec<V3>, most: usize) -> Vec<V3> {
     out
 }
 
+/// Which bodies are near a place, so that nobody has to look at all of them.
+struct Map {
+    /// Square of ground and body, in order.
+    small: Vec<(i32, i32, u32)>,
+    /// Bodies too big for that.
+    big: Vec<u32>,
+}
+
+impl Map {
+    const SQUARE: f64 = 1.0;
+
+    /// Every body is listed once, by its lowest corner.
+    fn of(bodies: &[Body]) -> Map {
+        let mut m = Map { small: vec![], big: vec![] };
+        for (i, b) in bodies.iter().enumerate().filter(|(_, b)| b.alive) {
+            if (b.high.x - b.low.x).max(b.high.z - b.low.z) > Self::SQUARE {
+                m.big.push(i as u32);
+            } else {
+                m.small.push(((b.low.x / Self::SQUARE).floor() as i32, (b.low.z / Self::SQUARE).floor() as i32, i as u32));
+            }
+        }
+        m.small.sort_unstable();
+        m
+    }
+
+    fn around(&self, low: V3, high: V3) -> Vec<usize> {
+        let square = |v: f64| (v / Self::SQUARE).floor() as i32;
+        let mut all: Vec<usize> = self.big.iter().map(|&i| i as usize).collect();
+        // One square more to the left: things reach into the next one.
+        for x in square(low.x) - 1..=square(high.x) {
+            let from = self.small.partition_point(|s| (s.0, s.1) < (x, square(low.z) - 1));
+            all.extend(self.small[from..].iter().take_while(|s| (s.0, s.1) <= (x, square(high.z))).map(|s| s.2 as usize));
+        }
+        all.sort_unstable();
+        all
+    }
+}
+
 impl Body {
     pub fn new(parts: Vec<u32>, w: Weight, place: &impl Place) -> Body {
         let (mut points, mut reach) = (vec![], 0.0f64);
@@ -328,8 +366,9 @@ impl Loose {
             b.box_up();
         }
         let mut contacts: Vec<Contact> = vec![];
+        let map = Map::of(&self.bodies);
         for &i in &awake {
-            self.touch(i, place, &mut contacts);
+            self.touch(i, place, &map, &mut contacts);
         }
         for c in &contacts {
             if let Some(b) = c.b {
@@ -395,7 +434,7 @@ impl Loose {
         }
     }
 
-    fn touch(&mut self, i: usize, place: &impl Place, out: &mut Vec<Contact>) {
+    fn touch(&mut self, i: usize, place: &impl Place, map: &Map, out: &mut Vec<Contact>) {
         let fresh = self.changes + 1;
         let me = &self.bodies[i];
         let slack = me.speed.length() * 0.01 + 0.002;
@@ -412,9 +451,9 @@ impl Loose {
             place.standing(me.around.0, me.around.1, &mut me.near);
         }
         let me = &self.bodies[i];
-        let others: Vec<usize> = (0..self.bodies.len()).filter(|&j| {
+        let others: Vec<usize> = map.around(low, high).into_iter().filter(|&j| {
             let o = &self.bodies[j];
-            j != i && o.alive && o.mass.max(me.mass) > LIGHT && !apart(low, high, o.low, o.high)
+            j != i && o.mass.max(me.mass) > LIGHT && !apart(low, high, o.low, o.high)
         }).collect();
         let mut clear = vec![];
         let (begun, mut whose) = (out.len(), vec![]);

@@ -46,6 +46,7 @@ pub mod spill;
 pub mod stress;
 pub mod evacuate;
 pub mod strike;
+pub mod timber;
 pub mod touch;
 pub mod tumble;
 pub mod tumble_simple;

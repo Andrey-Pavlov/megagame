@@ -57,8 +57,13 @@ var _loaded := false
 var _script := {}          # filled by the self test and the film
 var _place := 12
 var _quality := 0
+var _mean := 0.016
+var _since := 0.0
+var _patience := 10.0
+var _went_up := false
+var burns := true
+var foggy := true
 var _by_itself := true
-var _slow_for := 0.0
 var _holds := {gun = 0, name = "AK-103", round = "", beam = false}
 
 
@@ -76,6 +81,7 @@ func _ready() -> void:
 	for n in [person, effects, lines, sounds, smoke, flood, cloth, fire]:
 		add_child(n)
 	lines.show_lines(false)
+	link.most_time = 5.0
 	link.line_received.connect(_on_line)
 	link.connected.connect(func(): _online = true)
 	link.failed.connect(func(why: String): hud.problem = why)
@@ -86,7 +92,7 @@ func _ready() -> void:
 
 
 func _automated() -> bool:
-	return _film or "--selftest" in OS.get_cmdline_user_args() or "--stills" in OS.get_cmdline_user_args() or "--bench" in OS.get_cmdline_user_args()
+	return _film or "--selftest" in OS.get_cmdline_user_args() or "--stills" in OS.get_cmdline_user_args() or "--costs" in OS.get_cmdline_user_args() or "--bench" in OS.get_cmdline_user_args()
 
 
 # ---- the surroundings ----
@@ -118,6 +124,9 @@ func _world() -> void:
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	_sun.directional_shadow_max_distance = 28.0
 	_sun.shadow_bias = 0.04
+	# 28 metres need no more than this, and it is a quarter of the work.
+	RenderingServer.directional_shadow_atlas_set_size(2048, true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
 	add_child(_sun)
 	_camera.fov = 65.0
 	_camera.near = 0.08
@@ -376,30 +385,47 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_G: link.send("throw")
 			KEY_R: link.send("reset")
 			KEY_L:
-				_by_itself = false
-				quality((_quality + 1) % 3)
+				# Round and round, and then by itself again.
+				_by_itself = not _by_itself and _quality == LEVELS.size() - 1
+				quality(0 if _by_itself else (_quality + 1) % LEVELS.size())
+			KEY_T: allow_fire(not burns)
+			KEY_Y: allow_fog(not foggy)
 			KEY_H: hud.show_help = not hud.show_help
 			KEY_SPACE: link.send("jump")
 
 
-## 0 best, 1 no shadows, 2 also a coarser picture.
+## What each step down leaves out: size of the picture, soft edges, shadows.
+const LEVELS := [[1.0, true, true], [1.0, false, true], [0.85, false, true], [0.75, false, true], [0.7, false, false], [0.55, false, false]]
+const LEVEL_NAMES := ["best", "very good", "good", "middle", "low", "lowest"]
+
+
 func quality(level: int) -> void:
 	_quality = level
 	smoke.quality(level)
 	fire.quality(level)
-	_sun.shadow_enabled = level == 0
-	get_viewport().msaa_3d = Viewport.MSAA_2X if level == 0 else Viewport.MSAA_DISABLED
-	get_viewport().scaling_3d_scale = [1.0, 0.85, 0.65][level]
+	_sun.shadow_enabled = LEVELS[level][2]
+	get_viewport().msaa_3d = Viewport.MSAA_2X if LEVELS[level][1] else Viewport.MSAA_DISABLED
+	get_viewport().scaling_3d_scale = LEVELS[level][0]
 
 
-## A slow PC gets a simpler picture by itself. The simulation never gets simpler.
+## The picture gets simpler by itself when it is too slow, and better again when
+## there has been time to spare for a while. The simulation never gets simpler.
 func _keep_up(delta: float) -> void:
-	if not _by_itself or _quality == 2 or _automated() or not _loaded:
+	if not _by_itself or _automated() or not _loaded or not DisplayServer.window_is_focused():
 		return
-	_slow_for = _slow_for + delta if delta > 1.0 / 38.0 else maxf(_slow_for - delta * 0.5, 0.0)
-	if _slow_for > 1.5:
-		_slow_for = 0.0
-		quality(_quality + 1)
+	_mean = lerpf(_mean, minf(delta, 0.1), 0.06)
+	_since += delta
+	if _mean > 1.0 / 50.0:
+		if _since > 1.2 and _quality < LEVELS.size() - 1:
+			# It was better a moment ago and that was too much: wait longer next time.
+			_patience = minf(_patience * 2.0, 120.0) if _went_up else _patience
+			_went_up = false
+			_since = 0.0
+			quality(_quality + (2 if _mean > 1.0 / 28.0 and _quality < LEVELS.size() - 2 else 1))
+	elif _mean < 1.0 / 57.0 and _since > _patience and _quality > 0:
+		_went_up = true
+		_since = 0.0
+		quality(_quality - 1)
 
 
 func _notification(what: int) -> void:
@@ -418,6 +444,18 @@ func trigger(on: bool) -> void:
 
 func gun(n: int) -> void:
 	link.send("gun %d" % n)
+
+
+## Fire and hanging smoke can be left out. They then cost nothing at all.
+func allow_fire(on: bool) -> void:
+	burns = on
+	link.send("fire %d" % int(on))
+
+
+func allow_fog(on: bool) -> void:
+	foggy = on
+	effects.foggy = on
+	link.send("fog %d" % int(on))
 
 
 ## The other kind of bullet for this weapon.
@@ -553,7 +591,7 @@ func _write() -> void:
 	for t in _tanks:
 		hud.info += "\n%s %d%%" % [{"fuel": "Petrol", "cooling": "Coolant", "oil": "Oil"}.get(t, t), roundi(_tanks[t] * 100)]
 	if not _film:
-		hud.info += "\n%d fps, picture %s" % [Engine.get_frames_per_second(), ["best", "without shadows", "coarse"][_quality]]
+		hud.info += "\n%d fps, picture %s%s\nFire %s, smoke and dust %s" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], " (chosen by itself)" if _by_itself else "", "on" if burns else "OFF", "on" if foggy else "OFF"]
 	hud.banner = ""
 	if _slow:
 		hud.banner = "Slow motion %d×" % SLOWNESS[_pace]

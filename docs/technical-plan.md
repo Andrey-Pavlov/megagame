@@ -83,6 +83,10 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Bricks inside a whole wall are drawn with two sides only, until something next to them changes.
 - Cloth is a net of points held by threads, worked out 50 times per second and only while it moves. Bullets, blasts, the laser, fire and moving air all act on it.
 - Fire spreads by heat only. What can burn is divided into parts of about 40 cm. A burning part warms its surroundings through open air, most of all above it, and uses up the oxygen there: in a closed room the fire smoulders and smokes, and it flares up when a wall or window opens. Burned parts are cut out of the solid, and what they held falls. Solid things burn 6 times quicker than in reality (`haste` in street_house.txt), so that a fire is worth watching.
+- Wood bends between its supports, 500 steps per second, and only while it moves. Stretched too far it breaks along the grain into jagged ends and splinters; ends that still have their nails keep hanging. Stiffness and tearing point are in `materials.txt`.
+- A pressure wave travels outwards from an explosion and reaches near things first. It pushes smoke, dust and heat away through real openings, and air quicker than 6 metres per second blows flames out.
+- Fire (key T) and smoke and dust (key Y) can be switched off. The simulation then skips that work altogether.
+- The picture has 6 levels of detail. It picks one by itself, from the frame rate, and never changes the simulation.
 - Not included in the street scene yet: tyres that go flat, putting a fire out.
 
 ## Thin metal and rooms (space ships)

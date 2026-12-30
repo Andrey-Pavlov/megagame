@@ -86,7 +86,7 @@ func fill(w: PackedStringArray) -> void:
 
 
 func quality(level: int) -> void:
-	_paint.set_shader_parameter("steps", [16, 11, 8][level])
+	_paint.set_shader_parameter("steps", [14, 12, 10, 8, 7, 6][level])
 
 
 func _process(delta: float) -> void:

@@ -60,8 +60,10 @@ impl Tumbler {
             self.turn = v3(0.0, 0.0, 0.0);
             return true;
         }
+        let had = self.energy(body);
         self.speed += change;
         self.turn += n * (p.torque * share * dt / body.turn_inertia);
+        self.keep_within(body, had);
         false
     }
 
@@ -85,7 +87,7 @@ impl Tumbler {
         let force = (toughness * flank * 4.0 * s * (1.0 - s)).min(tears) * graze * share;
         let gain = (force * dt / body.mass).min(most - outward);
         // Never more energy than before: what turns outward comes from the rest.
-        let before = v;
+        let (before, had) = (v, self.energy(body));
         self.speed += facing * gain;
         let now = self.speed.length();
         if now > before {
@@ -94,6 +96,17 @@ impl Tumbler {
         // It is pressed mostly near the leading end, which starts it tumbling.
         let arm = self.speed.unit() * (body.length * 0.08);
         self.turn += arm.cross(facing * (gain * body.mass)) * (1.0 / body.turn_inertia);
+        self.keep_within(body, had);
+    }
+
+    /// Whatever makes it spin costs it speed: together never more than it had.
+    fn keep_within(&mut self, body: &Body, had: f64) {
+        let has = self.energy(body);
+        if has > had {
+            let less = (had / has).sqrt();
+            self.speed = self.speed * less;
+            self.turn = self.turn * less;
+        }
     }
 
     pub fn drift(&mut self, dt: f64) {

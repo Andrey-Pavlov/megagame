@@ -161,7 +161,7 @@ func _build() -> void:
 		if lean:
 			# With only two sides left, both must stop the light.
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
-		elif stuffs[shape.stuff].name == "mortar":
+		elif stuffs[shape.stuff].name == "mortar" or full.get_aabb().get_longest_axis_size() < 0.12:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
 	refresh(1000000)

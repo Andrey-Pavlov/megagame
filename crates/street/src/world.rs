@@ -83,6 +83,9 @@ pub enum Command {
     Gun(usize),
     Load(usize),
     Throw,
+    /// May things burn, and may smoke and dust hang in the air?
+    Fire(bool),
+    Fog(bool),
 }
 
 /// A kind of bullet. Soft ones flatten: then the later bodies count.
@@ -291,6 +294,12 @@ pub struct World {
     /// Everything that has come loose.
     pub loose: Loose,
     pub(crate) blows: Vec<Blow>,
+    /// Wood that breaks across: where, and how fast the ends are thrown.
+    pub(crate) snaps: Vec<(SolidId, V3, V3)>,
+    /// Wood that is bending right now.
+    pub(crate) strained: Vec<crate::wood::Strain>,
+    /// Blows of a pressure wave that is still on its way, the last ones first.
+    pub(crate) waves: Vec<(u64, Blow)>,
     /// Where the cutting beam was a moment ago. None: it is off.
     pub beam: Option<Beam>,
     pub grenade: Grenade,
@@ -456,6 +465,9 @@ impl World {
             rounds,
             loose: Loose::default(),
             blows: vec![],
+            waves: vec![],
+            strained: vec![],
+            snaps: vec![],
             air: air_around,
             beam: None,
             splinters,
@@ -523,6 +535,8 @@ impl World {
             }
             Command::Gun(_) | Command::Load(_) => {}
             Command::Throw => self.throw(),
+            Command::Fire(on) => self.allow_fire(on),
+            Command::Fog(on) => self.allow_fog(on),
             Command::Teleport(d) => {
                 p.body = Walker { feet: v3(0.0, 0.0, ok(d).clamp(3.0, 400.0)), speed: ZERO, grounded: true };
                 (p.yaw, p.pitch) = (0.0, 0.0);
@@ -556,11 +570,18 @@ impl World {
     }
 
     pub fn next_step(&self) -> u64 {
-        if self.live.is_empty() { TICK - self.time % TICK } else { FLY }
+        let end = TICK - self.time % TICK;
+        // When all bullets are ahead of the clock, nothing happens in between.
+        self.live.iter().map(|&i| (self.bullets[i].rest + 1) * FLY).min().map_or(end, |r| r.min(end))
     }
 
     pub fn step(&mut self) {
-        self.time += self.next_step();
+        let step = self.next_step();
+        self.time += step;
+        for n in 0..self.live.len() {
+            let b = &mut self.bullets[self.live[n]];
+            b.rest = b.rest.saturating_sub(step / FLY - 1);
+        }
         if !self.live.is_empty() {
             let begun = Instant::now();
             let mut near = vec![];
@@ -585,10 +606,14 @@ impl World {
             let begun = Instant::now();
             self.pierce_cloth();
             self.burn_fuses();
+            self.follow_waves();
             if self.time % (4 * TICK) == 0 {
                 self.clear_ashes();
             }
             self.settle_damage();
+            if self.time % crate::wood::BEND_TICK == 0 {
+                self.bend_wood();
+            }
             let settled = Instant::now();
             self.move_player();
             let walked = Instant::now();
@@ -850,8 +875,11 @@ impl World {
         if b.free < way.length() {
             self.scene.near(from, to, 0.015, near);
         }
-        if self.time % LOOK_AROUND == 0 || b.trail.len() < 2 {
-            let ahead = b.t.speed * (LOOK_AROUND as f64 * 2e-6);
+        // Splinters and fragments are many: in free air they take longer steps.
+        let light = round.muzzle_speed <= 0.0 && b.contacts.is_empty();
+        let look = if light && b.around.is_empty() { TICK } else { LOOK_AROUND };
+        if self.time % look <= FLY || b.trail.len() < 2 {
+            let ahead = b.t.speed * (look as f64 * 2e-6);
             let e = v3(0.04, 0.04, 0.04);
             let (low, high) = (b.t.at.min(b.t.at + ahead) - e, b.t.at.max(b.t.at + ahead) + e);
             b.around = self.loose.near(low, high);
@@ -881,7 +909,11 @@ impl World {
         }
         let ground = b.under.is_some() || to.y < 0.01;
         // Nothing near: take ten steps in one go.
-        let many = LEAP - (self.time / FLY - 1) % LEAP;
+        let leap = |l: u64| l - (self.time / FLY - 1) % l;
+        let mut many = leap(LEAP);
+        if light && b.free > way.length() * leap(TICK / FLY) as f64 + 0.01 {
+            many = leap(TICK / FLY);
+        }
         let reach = way * many as f64;
         let shooter = b.t.at - self.player.body.feet;
         let far_off = shooter.dot(shooter) > (reach.length() + 2.0).powi(2);
@@ -1007,10 +1039,11 @@ impl World {
                 .map_or(1.0, |k| (b.contacts[k].thick / (2.0 * body.radius)).clamp(THIN, 1.0));
             stopped |= b.t.push(body, m.density, m.toughness, share * sheet, fine);
             if let Some(k) = known {
-                let k = &mut b.contacts[k];
                 if !stopped && m.toughness > 0.0 {
-                    b.t.throw_back(body, m.toughness, k.facing, (k.entry - lead).dot(k.facing), k.thick, SPRING_BACK * k.closing, share, fine);
+                    let c = &b.contacts[k];
+                    b.t.throw_back(body, m.toughness, c.facing, (c.entry - lead).dot(c.facing), c.thick, SPRING_BACK * c.closing, share, fine);
                 }
+                let k = &mut b.contacts[k];
                 k.push += (before - b.t.speed) * body.mass;
             }
             squeeze = squeeze.max(sheet.sqrt() * (m.toughness + 0.5 * m.density * b.t.speed.dot(b.t.speed)));
@@ -1214,7 +1247,7 @@ impl World {
         if m.grain && !self.is_splinter(id) && way.dot(flat).abs() > 0.2 {
             let s = &mut self.scene.solids[solid.0];
             let size = s.high - s.low;
-            let grain = if size.x > size.y.max(size.z) { v3(1.0, 0.0, 0.0) } else if size.z > size.y { v3(0.0, 0.0, 1.0) } else { v3(0.0, 1.0, 0.0) };
+            let grain = mechanics::timber::Grain::of(&self.scene.forms[s.form.0].pieces).along;
             let hard = ((before - after).max(0.0) / 120.0).sqrt().clamp(0.0, 1.8);
             for (at, out, k) in [(first, c, flat, 0.45), (clear, z, way, 1.0)].into_iter().filter(|s| s.0).map(|s| (s.1, s.2, s.3)) {
                 let d = (0.009 * hard * k).min(size.x.min(size.y).min(size.z) * 0.45);
@@ -1226,7 +1259,11 @@ impl World {
             }
             if done {
                 s.worn += (before - after).max(0.0);
-                if s.cracked < 8 && s.worn > 700.0 * (1.0 + s.cracked as f64) {
+                if s.cracked == 2 && s.worn > 2100.0 && thick < 0.12 {
+                    // Shot to pieces here: what is left of it gives way.
+                    s.cracked += 1;
+                    self.snaps.push((solid, (c + z) * 0.5, way * (pace * 0.02).min(8.0)));
+                } else if s.cracked < 8 && s.worn > 700.0 * (1.0 + s.cracked as f64) {
                     // Enough: it splits along the grain.
                     s.cracked += 1;
                     let lean = v3(luck.next() - 0.5, luck.next() - 0.5, luck.next() - 0.5) * 0.12;

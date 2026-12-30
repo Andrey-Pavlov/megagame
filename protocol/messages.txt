@@ -65,6 +65,11 @@ up teleport metres_from_car
 up gun number
 up load number
 up throw
+# A grenade that goes off at this place at once. For pictures and tests.
+up wreck x y z
+# May things burn; may smoke, dust and steam hang in the air. 1 or 0.
+up fire on
+up fog on
 up slow times_slower
 up reset
 # From now on time only passes by this much for each such line. For recording films.
@@ -126,9 +131,9 @@ down cloth id across down width height squares stuff
 down drape id packed
 down tear id square ...
 down hole id square u v radius
-# Every flame: its place and its power in kilowatts. None: the fire is out.
+# Every flame: its place, its power in kilowatts, and how far the wind bends it. None: the fire is out.
 # char: how black a solid has become, 0 to 4.
-down fires x y z kilowatts ...
+down fires x y z kilowatts lean_x lean_z ...
 down char solid amount
 down flood x0 z0 nx nz packed
 down tank id name full pressure
