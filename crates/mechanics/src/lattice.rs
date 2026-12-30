@@ -395,6 +395,9 @@ impl Cell {
 /// the slightest push would stretch it into a thread.
 const LIGHTEST: f64 = 0.03;
 
+/// What a cut leaves in one box has to weigh at least this much (kg).
+const SPLINTER: f64 = 0.01;
+
 /// Width of the bent strip on each side of a cut, metres.
 const LIP: f64 = 0.08;
 
@@ -747,8 +750,13 @@ impl Lattice {
                 Some(Scrap { shape, ..s })
             }).collect();
             c.sides.push((n, l));
-            c.alive = !c.scraps.is_empty();
             c.weigh(&self.density);
+            if c.mass < SPLINTER {
+                // Too light to be a thing of its own: it joins the chips.
+                c.scraps.clear();
+                c.weigh(&self.density);
+            }
+            c.alive = !c.scraps.is_empty();
         }
         self.chips += before - c.mass - other.mass;
         self.cells.push(other);
