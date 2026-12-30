@@ -7,6 +7,9 @@ signal failed(reason: String)
 
 const TRY_FOR := 10.0
 
+## Which scene the simulation should run. Empty is the gel test.
+@export var scene := ""
+
 var _socket := StreamPeerTCP.new()
 var _port := 0
 var _held := PackedByteArray()
@@ -22,7 +25,7 @@ func _ready() -> void:
 	if not FileAccess.file_exists(program):
 		_stop.call_deferred("The simulation program is missing: " + program + "\nKeep all files of the zip in one folder.")
 		return
-	if OS.create_process(program, [str(_port), folder.path_join("content")]) < 0:
+	if OS.create_process(program, [str(_port), folder.path_join("content"), scene]) < 0:
 		_stop.call_deferred("Windows did not allow the simulation program to start: " + program)
 
 

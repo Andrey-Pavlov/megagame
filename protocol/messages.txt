@@ -35,8 +35,11 @@ up automatic on
 up teleport metres_from_car
 up slow times_slower
 up reset
+# From now on time only passes by this much for each such line. For recording films.
+up film seconds
 
-# What everything is made of and where it stands. Sent at the start.
+# clear: forget everything. Then: what all is made of and where it stands.
+down clear
 down stuff id name red green blue solidness
 down form id stuff
 down form_face form nx ny nz x y z ...
@@ -54,9 +57,10 @@ down now time slower flying running engine_heat steam smoke
 # A bullet: middle, direction of the tip, speed, energy, fate (flying stuck gone).
 down round id x y z ax ay az speed energy fate
 down trail bullet x y z speed
-down hit bullet solid ex ey ez lx ly lz before after stuck
+down hit bullet solid ex ey ez lx ly lz nx ny nz before after stuck
+# free: how far a leak sprays before it hits something and runs down.
 # what: shot chips broke ground. size in cubic centimetres.
 down spot what stuff solid x y z wx wy wz size
-down leak id stuff x y z wx wy wz speed flow
+down leak id stuff x y z wx wy wz speed flow free
 down puddle id stuff x z radius
 down tank id name full pressure

@@ -41,6 +41,12 @@ impl Piece {
         (from < to).then_some((from, to))
     }
 
+    fn near(&self, p: V3) -> bool {
+        const EDGE: f64 = 0.002;
+        p.x >= self.low.x - EDGE && p.y >= self.low.y - EDGE && p.z >= self.low.z - EDGE
+            && p.x <= self.high.x + EDGE && p.y <= self.high.y + EDGE && p.z <= self.high.z + EDGE
+    }
+
     pub fn holds(&self, p: V3) -> bool {
         p.x >= self.low.x && p.y >= self.low.y && p.z >= self.low.z
             && p.x <= self.high.x && p.y <= self.high.y && p.z <= self.high.z
@@ -124,6 +130,20 @@ pub fn exposed(pieces: &[Piece], face: &Face) -> bool {
         let middle = (c[0] + c[i] + c[i + 1]) * (1.0 / 3.0) + face.normal * 2e-6;
         !pieces.iter().any(|p| p.holds(middle))
     })
+}
+
+/// Which way the surface faces where something that goes this `way` enters.
+pub fn facing(pieces: &[Piece], at: V3, way: V3) -> V3 {
+    let mut best = (f64::MAX, -way);
+    for p in pieces.iter().filter(|p| p.near(at)) {
+        for f in p.shape.faces.iter().filter(|f| f.normal.dot(way) < -0.05) {
+            let d = (f.normal.dot(at) - f.limit).abs();
+            if d < best.0 {
+                best = (d, f.normal);
+            }
+        }
+    }
+    best.1
 }
 
 /// A tunnel that is `wide` one way and `narrow` the other (half sizes).

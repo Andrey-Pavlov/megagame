@@ -24,6 +24,9 @@ const BODY_RADIUS: f64 = 0.28;
 const STUCK: f64 = 4.0;
 const TOO_FAR: f64 = 450.0;
 const LONGEST_FLIGHT: u64 = 3_000_000;
+/// A bullet has left a solid once it went this far without touching it. Tiny
+/// gaps inside a damaged brick do not count.
+const LEFT_BEHIND: f64 = 0.002;
 /// A tunnel is cut again after this much further way.
 const CUT_EVERY: f64 = 0.04;
 /// A brittle block that lost this share of itself falls out of the wall.
@@ -33,6 +36,8 @@ const CONE: f64 = 1.25;
 /// Bits of brick smaller than this fall to dust (a cube of 2 mm).
 const CRUMBS: f64 = 8e-9;
 const OLD_BULLETS: usize = 60;
+/// No spray stays together further than this.
+const SPRAY: f64 = 9.0;
 const PUDDLE_DEPTH: f64 = 0.003;
 
 /// Boiling away one kilogram of liquid takes this many joules (water).
@@ -113,8 +118,11 @@ struct Contact {
     last: V3,
     cut_to: V3,
     energy: f64,
+    facing: V3,
     front_done: bool,
     seen: bool,
+    /// Way travelled since it last touched this solid.
+    away: f64,
 }
 
 pub struct Bullet {
@@ -136,6 +144,8 @@ pub struct Hit {
     pub solid: SolidId,
     pub entry: V3,
     pub exit: V3,
+    /// Which way the surface faces that was hit.
+    pub facing: V3,
     pub before: f64,
     pub after: f64,
     pub stuck: bool,
@@ -166,6 +176,8 @@ pub struct Leak {
     pub hole: usize,
     pub at: V3,
     pub way: V3,
+    /// How far it can spray before something is in the way.
+    pub free: f64,
 }
 
 pub struct Puddle {
@@ -346,13 +358,15 @@ impl World {
         let right = v3(cy, 0.0, -sy);
         let height = 1.0 - 0.32 * p.low;
         let neck = p.body.feet + v3(0.0, 1.62 * height, 0.0);
-        let (aside, back, lift) = if p.aim { (0.40, 1.05, 0.08) } else { (0.55, 2.5, 0.2) };
+        let (aside, back, lift) = if p.aim { (0.48, 0.62, 0.08) } else { (0.55, 2.5, 0.2) };
         let camera = neck + right * aside + v3(0.0, lift, 0.0) - look * back;
+        // The player aims with steady eyes; the kick itself comes on top below.
+        let steady = way(p.yaw, p.pitch);
         // What the player looks at, but nothing behind or beside the rifle.
         let skip = back + 1.4;
-        let far = self.scene.look(camera + look * skip, look, 400.0).map_or(400.0, |l| l.0);
-        let ground = if look.y < -1e-4 { (camera.y / -look.y - skip).max(0.0) } else { 400.0 };
-        let target = camera + look * (skip + far.min(ground));
+        let far = self.scene.look(camera + steady * skip, steady, 400.0).map_or(400.0, |l| l.0);
+        let ground = if steady.y < -1e-4 { (camera.y / -steady.y - skip).max(0.0) } else { 400.0 };
+        let target = camera + steady * (skip + far.min(ground));
 
         let shoulder = p.body.feet + v3(0.0, 1.43 * height, 0.0) + right * 0.17;
         let (up, side, back) = p.recoil.tool();
@@ -542,8 +556,9 @@ impl World {
             } else {
                 let energy = b.t.energy(body);
                 b.trail.push((lead, b.t.speed.length()));
+                let facing = pierce::facing(self.scene.pieces(solid), lead - s.at, way);
                 b.contacts.push(Contact {
-                    solid, entry: lead, last: next, cut_to: lead, energy, front_done: false, seen: true,
+                    solid, facing, entry: lead, last: next, cut_to: lead, energy, front_done: false, seen: true, away: 0.0,
                 });
             }
             touched = true;
@@ -577,7 +592,9 @@ impl World {
             let b = &mut self.bullets[id.0];
             let stuck = b.fate == Fate::Stuck;
             let k = &mut b.contacts[i];
-            let left = !std::mem::take(&mut k.seen);
+            let seen = std::mem::take(&mut k.seen);
+            k.away = if seen { 0.0 } else { k.away + b.t.speed.length() * FINE };
+            let left = k.away > LEFT_BEHIND || (stuck && !seen);
             let done = left || stuck;
             if done || (k.last - k.cut_to).length() > CUT_EVERY {
                 self.bore(id, i, done, left);
@@ -597,7 +614,7 @@ impl World {
         let after = b.t.energy(body);
         let k = &mut b.contacts[n];
         let solid = k.solid;
-        let (from, to, entry, before) = (k.cut_to, k.last, k.entry, k.energy);
+        let (from, to, entry, before, facing) = (k.cut_to, k.last, k.entry, k.energy, k.facing);
         let first = !std::mem::replace(&mut k.front_done, true);
         k.cut_to = to;
         let deep = (to - entry).length();
@@ -613,7 +630,9 @@ impl World {
 
         // The tunnel reaches past the surface, so slanted surfaces open fully.
         let start = from - way * if first { 0.012 } else { 0.0005 };
-        let end = if left { to + way * 0.012 } else { to };
+        // But not into more of the same solid behind a crack.
+        let clear = left && pierce::share(self.scene.pieces(solid), to + way * 0.001 - o, to + way * 0.012 - o) == 0.0;
+        let end = if clear { to + way * 0.012 } else { to };
         let mut tools = vec![pierce::tunnel(start - o, end - o, wide, narrow, along, 8)];
         let mut craters = vec![];
         if m.tension > 0.0 {
@@ -621,7 +640,7 @@ impl World {
             if first {
                 craters.push((entry, -way, depth(m.front)));
             }
-            if left {
+            if clear {
                 craters.push((to, way, depth(1.0)));
             }
         }
@@ -662,7 +681,7 @@ impl World {
         if !done {
             return;
         }
-        self.hits.push(Hit { bullet: id, solid, entry, exit: to, before, after, stuck: !left });
+        self.hits.push(Hit { bullet: id, solid, entry, exit: to, facing, before, after, stuck: !left });
         if left {
             let b = &mut self.bullets[id.0];
             b.trail.push((to, b.t.speed.length()));
@@ -672,7 +691,7 @@ impl World {
                 let (l, h) = (v.tank.floor, v.tank.ceiling);
                 if at.y > l && at.y < h {
                     let out = if (at - v.middle).dot(way) > 0.0 { way } else { -way };
-                    self.leaks.push(Leak { tank: t, hole: v.tank.holes.len(), at, way: out });
+                    self.leaks.push(Leak { tank: t, hole: v.tank.holes.len(), at, way: out, free: SPRAY });
                     v.tank.pierce(at.y, PI * wide * narrow);
                 }
             }
@@ -693,6 +712,14 @@ impl World {
         for v in &mut self.scene.vessels {
             v.tank.step(dt);
         }
+        // Holes can open or lose their way, so look again every second.
+        if self.time % 1_000_000 < LIQUID_TICK || self.leaks.iter().any(|l| l.free == SPRAY) {
+            for l in &mut self.leaks {
+                let seen = self.scene.look(l.at + l.way * 0.012, l.way, SPRAY);
+                l.free = seen.map_or(SPRAY - 0.01, |s| s.0 + 0.012);
+            }
+        }
+        let e = &mut self.engine;
         let mut wet = vec![];
         for l in &self.leaks {
             let v = &self.scene.vessels[l.tank.0];
@@ -715,6 +742,7 @@ impl World {
             // Sprays break up in the air and do not go further than this.
             let reach = v3(out.x, 0.0, out.z) * fall;
             let reach = reach * (1.0 / (1.0 + 0.45 * reach.length()));
+            let reach = if l.free < 2.0 { v3(l.way.x, 0.0, l.way.z) * l.free } else { reach };
             wet.push((v.liquid, v3(l.at.x + reach.x, 0.0, l.at.z + reach.z), h.flow * dt * (1.0 - v.splash)));
         }
         for (liquid, at, volume) in wet {

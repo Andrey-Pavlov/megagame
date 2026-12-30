@@ -19,7 +19,14 @@ fn main() -> Result<(), String> {
         while w.time < (frame + 1) * 16_667 {
             w.step();
         }
-        worst = worst.max(f.elapsed().as_secs_f64() * 1e3);
+        let ms = f.elapsed().as_secs_f64() * 1e3;
+        if std::env::var("FRAMES").is_ok() && ms > 4.0 {
+            println!("frame {frame}: {ms:.1} ms, {} hits", w.hits.len());
+            for h in w.hits.iter().rev().take(6) {
+                println!("    {:?} {} {}", h.bullet, w.scene.solids[h.solid.0].name, w.scene.pieces(h.solid).len());
+            }
+        }
+        worst = worst.max(ms);
     }
     let s = start.elapsed().as_secs_f64();
     println!("10 s of automatic fire: {} bullets, {} solids hit, {:.2} s of work ({:.0} times faster than real time)",

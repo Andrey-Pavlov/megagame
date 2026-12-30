@@ -3,7 +3,7 @@
 use crate::Scene;
 use mechanics::{pierce::exposed, space::V3};
 use std::fmt::Write;
-use street::{scene::SolidId, world::{Fate, Happening, FLY}, Command, World};
+use street::{world::{Fate, Happening}, Command, World};
 
 pub const FILES: [&str; 6] = ["materials", "ammo", "weapons", "holds", "street_car", "street_house"];
 
@@ -20,6 +20,9 @@ pub struct StreetSession {
     slower: f64,
     owed: f64,
     started: bool,
+    /// When recording a film, the screen says how much time passes.
+    film: bool,
+    film_time: f64,
     hits: usize,
     events: usize,
     trails: Vec<usize>,
@@ -48,7 +51,7 @@ impl StreetSession {
     pub fn new(texts: Vec<String>) -> Result<StreetSession, String> {
         let world = build(&texts)?;
         Ok(StreetSession {
-            texts, world, slower: 1.0, owed: 0.0, started: false, hits: 0, events: 0, trails: vec![],
+            texts, world, slower: 1.0, owed: 0.0, started: false, film: false, film_time: 0.0, hits: 0, events: 0, trails: vec![],
             first: 0, leaks: vec![], puddles: vec![], tanks: vec![], reported: 0, me: String::new(),
         })
     }
@@ -138,7 +141,7 @@ impl StreetSession {
             self.first += 1;
         }
         for h in &w.hits[self.hits..] {
-            let _ = writeln!(out, "hit {} {} {} {} {:.0} {:.0} {}", h.bullet.0, h.solid.0, P(h.entry), P(h.exit),
+            let _ = writeln!(out, "hit {} {} {} {} {} {:.0} {:.0} {}", h.bullet.0, h.solid.0, P(h.entry), P(h.exit), P(h.facing),
                 h.before, h.after, h.stuck as u8);
         }
         self.hits = w.hits.len();
@@ -167,7 +170,7 @@ impl StreetSession {
             for (i, l) in w.leaks.iter().enumerate() {
                 let (speed, flow) = w.stream(l);
                 let stuff = w.scene.vessels[l.tank.0].liquid.0;
-                news(&mut self.leaks, i, format!("leak {i} {stuff} {} {} {speed:.2} {flow:.7}\n", P(l.at), P(l.way)));
+                news(&mut self.leaks, i, format!("leak {i} {stuff} {} {} {speed:.2} {flow:.7} {:.2}\n", P(l.at), P(l.way), l.free));
             }
             for (i, p) in w.puddles.iter().enumerate() {
                 let line = format!("puddle {i} {} {:.3} {:.3} {:.2}\n", p.liquid.0, p.at.x, p.at.z, p.radius());
@@ -201,12 +204,17 @@ impl Scene for StreetSession {
                 self.slower = n.clamp(1.0, 10_000.0);
                 return;
             }
+            ("film", &[seconds]) => {
+                self.film = true;
+                self.film_time += seconds.clamp(0.0, 0.1);
+                return;
+            }
             ("reset", []) => {
                 let feet = self.world.player.body.feet;
                 if let Ok(fresh) = StreetSession::new(std::mem::take(&mut self.texts)) {
-                    let slower = self.slower;
+                    let (slower, film) = (self.slower, self.film);
                     *self = fresh;
-                    self.slower = slower;
+                    (self.slower, self.film) = (slower, film);
                     self.world.player.body.feet = feet;
                 }
                 *out += "clear\n";
@@ -222,6 +230,7 @@ impl Scene for StreetSession {
             self.started = true;
             self.describe(out);
         }
+        let seconds = if self.film { std::mem::take(&mut self.film_time) } else { seconds };
         self.owed = (self.owed + seconds).min(MOST_SECONDS);
         let mut left = MOST_STEPS;
         loop {
@@ -244,6 +253,7 @@ impl Scene for StreetSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use street::{scene::SolidId, world::FLY};
 
     fn session() -> StreetSession {
         StreetSession::new(FILES.iter().map(|n| {

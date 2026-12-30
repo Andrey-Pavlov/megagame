@@ -35,7 +35,7 @@ spring = 0
 bounce = 0
 tension = 2200000
 front = 0.35
-look = 0.62 0.25 0.17 1
+look = 0.47 0.20 0.14 1
 
 [silicate brick]
 density = 1900
@@ -44,7 +44,7 @@ spring = 0
 bounce = 0
 tension = 2600000
 front = 0.35
-look = 0.88 0.87 0.82 1
+look = 0.80 0.79 0.74 1
 
 [mortar]
 density = 1800
@@ -53,7 +53,7 @@ spring = 0
 bounce = 0
 tension = 1000000
 front = 0.35
-look = 0.66 0.64 0.60 1
+look = 0.52 0.50 0.46 1
 
 [concrete]
 density = 2350

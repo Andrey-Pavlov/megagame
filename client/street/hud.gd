@@ -1,0 +1,61 @@
+extends Control
+## Crosshair, readings and help.
+
+const HELP := """W A S D  walk      Shift  run      C  crouch      Space  jump
+Left mouse  fire      Right mouse  aim      X  automatic / single shots
+Q  slow motion on / off      Mouse wheel  how slow
+F  debug lines      V  bullet camera
+1  nearby (12 m)      2  100 m      3  200 m
+R  repair everything      L  shadows      H  hide this help      Esc  free the mouse"""
+
+var aim := Vector2.ZERO
+var info := ""
+var shot := ""
+var banner := ""
+var problem := ""
+var show_help := true
+
+var _left: Label
+var _right: Label
+var _help: Label
+var _banner: Label
+
+
+func _ready() -> void:
+	_left = _label(PRESET_TOP_LEFT, Vector2(18, 14), HORIZONTAL_ALIGNMENT_LEFT)
+	_right = _label(PRESET_TOP_RIGHT, Vector2(-18, 14), HORIZONTAL_ALIGNMENT_RIGHT)
+	_right.grow_horizontal = GROW_DIRECTION_BEGIN
+	_help = _label(PRESET_BOTTOM_LEFT, Vector2(18, -14), HORIZONTAL_ALIGNMENT_LEFT)
+	_help.grow_vertical = GROW_DIRECTION_BEGIN
+	_banner = _label(PRESET_CENTER_TOP, Vector2(0, 14), HORIZONTAL_ALIGNMENT_CENTER)
+	_banner.grow_horizontal = GROW_DIRECTION_BOTH
+	_banner.add_theme_font_size_override("font_size", 24)
+
+
+func _label(preset: int, offset: Vector2, side: int) -> Label:
+	var l := Label.new()
+	l.horizontal_alignment = side
+	l.add_theme_font_size_override("font_size", 17)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
+	l.add_theme_constant_override("outline_size", 6)
+	add_child(l)
+	l.set_anchors_and_offsets_preset(preset)
+	l.position += offset
+	return l
+
+
+func _process(_delta: float) -> void:
+	_left.text = info
+	_right.text = shot
+	_help.text = HELP if show_help else "H  help"
+	_banner.text = problem if problem else banner
+	queue_redraw()
+
+
+func _draw() -> void:
+	if aim == Vector2.ZERO:
+		return
+	for c in [[Color(0, 0, 0, 0.7), 4.0], [Color.WHITE, 2.0]]:
+		draw_circle(aim, c[1] * 0.8, c[0])
+		for way in [Vector2.LEFT, Vector2.RIGHT, Vector2.DOWN]:
+			draw_line(aim + way * 8, aim + way * 17, c[0], c[1])
