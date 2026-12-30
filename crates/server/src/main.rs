@@ -1,10 +1,11 @@
 //! The invisible simulation server. It listens only on this PC.
 //!   ship-sim <port> <content folder> [scene]
-//! Scenes: gel (the default), crash and street.
+//! Scenes: gel (the default), crash, street and ships.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod crash_session;
 mod session;
+mod ships_session;
 mod wire;
 mod pack;
 mod street_session;
@@ -55,6 +56,7 @@ fn load(folder: &str, scene: &str) -> Result<Box<dyn Scene>, String> {
             let texts = street_session::FILES.iter().map(|n| file(n)).collect::<Result<Vec<_>, _>>()?;
             Ok(Box::new(street_session::StreetSession::new(texts)?))
         }
+        "ships" => Ok(Box::new(ships_session::ShipsSession::new(ships::Content::load(&file("ships")?)?))),
         "crash" => {
             let content = crash::Content::load(&file("solids")?, &file("structures")?, &file("vehicles")?)?;
             Ok(Box::new(CrashSession::new(&content)))

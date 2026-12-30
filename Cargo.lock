@@ -26,8 +26,16 @@ version = "0.1.0"
 dependencies = [
  "crash",
  "mechanics",
+ "ships",
  "sim",
  "street",
+]
+
+[[package]]
+name = "ships"
+version = "0.1.0"
+dependencies = [
+ "mechanics",
 ]
 
 [[package]]
