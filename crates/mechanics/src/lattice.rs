@@ -41,6 +41,10 @@ pub struct Slit {
     /// Newton needed at each depth, and the depth of one entry in metres.
     pub force: Vec<f64>,
     pub part: f64,
+    /// Up to here the blade only pushed a dent, in metres.
+    pub bites: f64,
+    /// How dull the edge is, as a factor for how far material is dragged along.
+    pub dull: f64,
 }
 
 /// A spot where one part is fixed to another, in box lengths. It holds as long
@@ -54,6 +58,34 @@ pub struct Weld {
 /// Parts closer together than this are taken to be fixed to each other (metres).
 const FIXED: f64 = 0.03;
 
+/// Material that a blade dragged along before it gave way: bent lips along a
+/// cut, or a dent where the blade did not get through. Directions and limits in
+/// box lengths, depth in metres.
+#[derive(Clone, Copy, Debug)]
+pub struct Crease {
+    pub n: V3,
+    pub limit: f64,
+    pub way: V3,
+    /// Times how far each material gives, and never deeper than this.
+    pub dull: f64,
+    pub deepest: f64,
+    /// Which stretch of the way the blade came along here, along `way` in metres.
+    pub from: f64,
+    pub to: f64,
+}
+
+impl Crease {
+    /// The way as the direction of a flat surface in box lengths, and how much
+    /// its limit grows for each metre.
+    fn way_in(&self, size: V3) -> V3 {
+        by_part(self.way, size).unit()
+    }
+
+    fn way_step(&self, size: V3) -> f64 {
+        over_part(self.way_in(size), size).length()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Cell {
     /// Eight corners, numbered x + 2y + 4z.
@@ -64,6 +96,7 @@ pub struct Cell {
     /// Flat cuts. What is left is where `way · point <= limit`.
     pub sides: Vec<(V3, f64)>,
     pub scraps: Vec<Scrap>,
+    pub creases: Vec<Crease>,
     pub slit: Option<Slit>,
     pub alive: bool,
     /// Torn out of its surroundings.
@@ -245,19 +278,134 @@ impl Cell {
         1.0 / over_part(n, self.size).length()
     }
 
-    /// The parts as they look now, with the slot of an unfinished cut.
-    pub fn shown(&self, thick: f64) -> Vec<Scrap> {
-        let (Some(s), Some((n, l))) = (&self.slit, self.slit_plane()) else { return self.scraps.clone() };
-        let half = thick / 2.0 / self.metres(n);
-        // In the surface of the cut, at right angles to the edge.
-        let (edge, way) = (by_part(s.edge, self.size).unit(), by_part(s.now - s.from, self.size));
-        let ahead = by_part((way - edge * way.dot(edge)).unit(), self.size);
-        let tool = vec![(n, l + half), (-n, half - l), (ahead.unit(), ahead.unit().dot(s.now))];
-        self.scraps.iter().flat_map(|s| match s.shape.minus(&tool) {
-            None => vec![s.clone()],
-            Some(left) => left.into_iter().map(|shape| Scrap { shape, ..*s }).collect(),
-        }).collect()
+    /// The dent or the bent lips that the cut under way has made so far.
+    pub fn crease(&self) -> Option<Crease> {
+        let (s, (n, limit)) = (self.slit.as_ref()?, self.slit_plane()?);
+        let path = by_part(s.now - s.from, self.size);
+        let way = path.unit();
+        let from = way.dot(by_part(s.from, self.size));
+        Some(Crease { n, limit, way, dull: s.dull, deepest: path.length(), from, to: from + path.length() })
     }
+
+    /// The parts as they look now: with the slot of an unfinished cut, and with
+    /// bent and ragged lips where the blade dragged material along. `gives`:
+    /// how far each material lets itself be dragged, in metres.
+    pub fn shown(&self, thick: f64, gives: &[f64]) -> Vec<(Scrap, bool)> {
+        let give = |s: &Scrap| gives.get(s.stuff as usize).copied().unwrap_or(0.0);
+        let mut left: Vec<Scrap> = self.scraps.clone();
+        let mut creases = self.creases.clone();
+        if let (Some(s), Some((n, l)), Some(c)) = (&self.slit, self.slit_plane(), self.crease()) {
+            creases.push(c);
+            let half = thick / 2.0 / self.metres(n);
+            // In the surface of the cut, at right angles to the edge.
+            let (edge, way) = (by_part(s.edge, self.size).unit(), by_part(s.now - s.from, self.size));
+            let ahead = by_part((way - edge * way.dot(edge)).unit(), self.size);
+            let tool = vec![(n, l + half), (-n, half - l), (ahead.unit(), ahead.unit().dot(s.now))];
+            left = left.into_iter().flat_map(|p| {
+                // Still only dented here.
+                if way.length() < give(&p) * s.dull {
+                    return vec![p];
+                }
+                match p.shape.minus(&tool) {
+                    None => vec![p],
+                    Some(left) => left.into_iter().map(|shape| Scrap { shape, ..p }).collect(),
+                }
+            }).collect();
+        }
+        let mut all: Vec<(Scrap, bool)> = left.into_iter().map(|s| (s, false)).collect();
+        for c in &creases {
+            let whole = self.metres(c.n);
+            let wide = LIP / whole;
+            let mut next = vec![];
+            for (s, bent) in all {
+                let deep = (give(&s) * c.dull).min(c.deepest);
+                let (low, high) = s.shape.points().map(|p| c.n.dot(p) - c.limit).fold((1e9f64, -1e9f64), |a, d| (a.0.min(d), a.1.max(d)));
+                if deep < 0.004 || low > wide || high < -wide {
+                    next.push((s, bent));
+                    continue;
+                }
+                // Narrow strips along the cut, so that there is something to bend.
+                let mut strips = vec![];
+                let mut rest = Some(s.shape.clone());
+                for at in [-wide, -wide * 0.4, 0.0, wide * 0.4, wide] {
+                    let Some(r) = rest else { break };
+                    let (below, above) = r.split(c.n, c.limit + at, false);
+                    strips.extend(below);
+                    rest = above;
+                }
+                strips.extend(rest);
+                let (along, step) = (c.way_in(self.size), 0.05 * c.way_step(self.size));
+                for strip in strips {
+                    let d = strip.points().map(|p| (c.n.dot(p) - c.limit).abs()).fold(0.0, f64::max);
+                    if d > wide * 1.001 {
+                        next.push((Scrap { shape: strip, ..s }, bent));
+                        continue;
+                    }
+                    let (from, to) = strip.points().map(|p| along.dot(p)).fold((1e9f64, -1e9f64), |a, d| (a.0.min(d), a.1.max(d)));
+                    let mut rest = Some(strip);
+                    let mut k = (from / step).floor() + 1.0;
+                    while k * step < to && k * step < from + 20.0 * step {
+                        let Some(r) = rest else { break };
+                        let (below, above) = r.split(along, k * step, false);
+                        next.extend(below.map(|shape| (Scrap { shape, ..s }, true)));
+                        rest = above;
+                        k += 1.0;
+                    }
+                    next.extend(rest.map(|shape| (Scrap { shape, ..s }, true)));
+                }
+            }
+            for (s, _) in next.iter_mut().filter(|s| s.1) {
+                let deep = (give(s) * c.dull).min(c.deepest);
+                // Faces between two strips are never seen.
+                let step = 0.05 * c.way_step(self.size);
+                s.shape.faces.retain(|f| {
+                    let (over, along) = (f.normal.dot(c.n), f.normal.dot(c.way_in(self.size)));
+                    let on = |at: f64| (f.limit * over.signum() - c.limit - at).abs() < 1e-6;
+                    let k = f.limit / step;
+                    !(over.abs() > 0.99999 && [-wide, -wide * 0.4, 0.0, wide * 0.4, wide].into_iter().any(on)
+                        || along.abs() > 0.99999 && (k - k.round()).abs() < 1e-5)
+                });
+                for p in s.shape.faces.iter_mut().flat_map(|f| &mut f.corners) {
+                    let off = (c.n.dot(*p) - c.limit) * whole;
+                    let near = (1.0 - off.abs() / LIP).max(0.0);
+                    let far = c.way.dot(by_part(*p, self.size));
+                    let there = ((far - c.from) / 0.03 + 1.0).clamp(0.0, 1.0) * ((c.to - far) / 0.03 + 1.0).clamp(0.0, 1.0);
+                    if near == 0.0 || there == 0.0 {
+                        continue;
+                    }
+                    let rest = by_part(*p + v3(self.spot[0] as f64, self.spot[1] as f64, self.spot[2] as f64), self.size);
+                    let pull = deep * near * near * there;
+                    // Torn, not cut with scissors: some bits were dragged further.
+                    let drag = c.way * (pull * (0.55 + 0.9 * rough(rest)));
+                    let out = over_part(c.n, self.size).unit() * (pull * 0.6 * (rough(rest + v3(7.0, 3.0, 5.0)) - 0.25) * off.signum());
+                    // And wavy, up and down along the edge.
+                    let wave = over_part(c.n, self.size).unit().cross(c.way) * (pull * 1.1 * (rough(rest * 0.7 + v3(1.0, 9.0, 4.0)) - 0.5));
+                    *p = *p + over_part(drag + out + wave, self.size);
+                }
+            }
+            all = next;
+        }
+        all
+    }
+}
+
+/// A splinter still moves as if each corner of its box had this weight (kg), or
+/// the slightest push would stretch it into a thread.
+const LIGHTEST: f64 = 0.03;
+
+/// Width of the bent strip on each side of a cut, metres.
+const LIP: f64 = 0.08;
+
+/// A smooth random number from 0 to 1 for every place, about 4 cm between hills.
+fn rough(p: V3) -> f64 {
+    let p = p * 25.0;
+    let base = p.array().map(f64::floor);
+    let at = |i: usize| {
+        let n = (0..3).fold(17u64, |h, a| (h ^ (base[a] as i64 + (i >> a & 1) as i64) as u64).wrapping_mul(0x9e3779b97f4a7c15).rotate_left(23));
+        (n.wrapping_mul(0x94d049bb133111eb) >> 40) as f64 / (1u64 << 24) as f64
+    };
+    let share = shares(v3(p.x - base[0], p.y - base[1], p.z - base[2]));
+    (0..8).map(|i| at(i) * share[i]).sum()
 }
 
 impl Lattice {
@@ -307,7 +455,7 @@ impl Lattice {
                 })
             });
             let mut c = Cell {
-                joints, block, spot, size, sides: vec![], scraps, slit: None, alive: true, loose: false, mass: 0.0, heavier: 1.0,
+                joints, block, spot, size, sides: vec![], scraps, creases: vec![], slit: None, alive: true, loose: false, mass: 0.0, heavier: 1.0,
                 corner_mass: [0.0; 8], low: ZERO, high: ZERO, touch: vec![], welds: vec![], boxes: vec![], bars: vec![], version: 0,
             };
             c.weigh(&self.density);
@@ -558,12 +706,26 @@ impl Lattice {
         p.sides.is_empty() && q.sides.is_empty() || self.links.get(&(a as u32, b as u32)).is_some_and(|l| !l.1.is_empty())
     }
 
+    /// The blade was drawn back before it got through the surface: the dent stays.
+    pub fn leave_dent(&mut self, cell: u32) {
+        let c = &mut self.cells[cell as usize];
+        let dent = c.crease().filter(|d| d.deepest > 0.004);
+        c.creases.extend(dent);
+        c.slit = None;
+        c.version += 1;
+    }
+
     /// Divides a box along a flat cut. Call `join` when all cuts are made.
     /// Returns the new box, which is the part above the surface.
     pub fn divide(&mut self, cell: u32, n: V3, limit: f64, thick: f64) -> u32 {
         let c = &mut self.cells[cell as usize];
         let half = thick / 2.0 / c.metres(n);
         let before = c.mass;
+        if let Some(mut crease) = c.crease() {
+            // The blade went all the way.
+            crease.to = 1e3;
+            c.creases.push(crease);
+        }
         c.slit = None;
         let mut other = c.clone();
         for (c, n, l) in [(&mut *c, n, limit - half), (&mut other, -n, -limit - half)] {
@@ -584,10 +746,13 @@ impl Lattice {
     /// that had to be shared out between separate objects: old and new number.
     pub fn join(&mut self) -> Vec<(u32, u32)> {
         self.belongs.resize(self.cells.len(), 0);
-        let made = self.separate();
-        if !made.is_empty() {
+        let mut made = self.separate();
+        let mut more = made.len();
+        while more > 0 {
             // The shared-out boxes are new, so look once more at who holds whom.
-            self.separate();
+            let next = self.separate();
+            more = next.len();
+            made.extend(next);
         }
         let n = self.cells.len();
         let mut at: BTreeMap<(u32, [i32; 3]), Vec<usize>> = BTreeMap::new();
@@ -649,7 +814,7 @@ impl Lattice {
         }
         for c in self.cells.iter().filter(|c| c.alive) {
             for (j, m) in c.joints.iter().zip(c.corner_mass) {
-                self.frame.joints[*j as usize].mass += m.max(1e-3);
+                self.frame.joints[*j as usize].mass += m.max(LIGHTEST);
             }
         }
         // Bars between all corners of each box; boxes share the ones between them.

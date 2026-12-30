@@ -42,6 +42,16 @@ pub fn ln(mut v: f64) -> f64 {
 }
 
 /// Angle from -PI to PI for a unit vector.
+pub fn exp(v: f64) -> f64 {
+    // Halve until it is small, add up the series, square back up.
+    let v = v / 1024.0;
+    let mut e = 1.0 + v * (1.0 + v / 2.0 * (1.0 + v / 3.0 * (1.0 + v / 4.0)));
+    for _ in 0..10 {
+        e *= e;
+    }
+    e
+}
+
 pub fn angle_of(sin: f64, cos: f64) -> f64 {
     // Halve twice, so the series below converges quickly.
     let half = |s: f64, c: f64| {

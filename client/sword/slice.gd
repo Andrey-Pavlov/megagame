@@ -4,6 +4,7 @@ extends Node3D
 
 const Sliced := preload("res://sword/sliced.gd")
 const Sword := preload("res://sword/sword.gd")
+const Liquid := preload("res://sword/liquid.gd")
 const Models := preload("res://models.gd")
 const PACES := [1, 4, 10, 30]
 const VIEWS := {
@@ -20,6 +21,7 @@ const EVENTS := {touched = "the edge touches the car", divided = "cut apart: %d 
 
 var _car: Node3D = Sliced.new()
 var _sword: Node3D = Sword.new()
+var _liquid: Node3D = Liquid.new()
 var _camera := Camera3D.new()
 var _sun := DirectionalLight3D.new()
 var _sparks := CPUParticles3D.new()
@@ -38,6 +40,7 @@ var _pieces := PackedFloat32Array()
 var _story: Array[String] = []
 var _status := Label.new()
 var _events := Label.new()
+var _back := ColorRect.new()
 var _sliders := {}
 var _lying := false
 var _go: Button
@@ -62,6 +65,7 @@ func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color("b9cbd6"))
 	add_child(_car)
 	add_child(_sword)
+	add_child(_liquid)
 	_build_world()
 	_build_controls()
 	_choose_view(_view)
@@ -94,8 +98,8 @@ func _place() -> void:
 	_shards.emitting = false
 	_aim.button_pressed = false
 	link.send("pace %d" % _pace)
-	link.send("slice_ready %.3f %.4f %.3f %.4f %d %.3f" % [_sliders.speed.value / 3.6, deg_to_rad(_sliders.angle.value),
-		_sliders.position.value, deg_to_rad(_sliders.tilt.value), int(_lying), _sliders.height.value])
+	link.send("slice_ready %.3f %.4f %.3f %.4f %d %.3f %.2f" % [_sliders.speed.value / 3.6, deg_to_rad(_sliders.angle.value),
+		_sliders.position.value, deg_to_rad(_sliders.tilt.value), int(_lying), _sliders.height.value, _sliders.sharp.value / 100.0])
 	_guide.visible = not _lying
 	if _view == "Follow":
 		_look = Vector3(-6, 0.6, 0)
@@ -161,6 +165,9 @@ func _on_line(w: PackedStringArray) -> void:
 	match w[0]:
 		"slice_stuff":
 			_car.name_stuff(int(w[1]), w[2], Color(float(w[3]), float(w[4]), float(w[5]), float(w[6])))
+			_liquid.name_stuff(int(w[1]), Color(float(w[3]), float(w[4]), float(w[5]), float(w[6])))
+		"slice_liquid":
+			_liquid.show_all(_raw(w[1]).to_float32_array(), _raw(w[2]).to_float32_array())
 		"slice_clear":
 			_car.clear()
 		"slice_blade":
@@ -249,6 +256,8 @@ func _process(delta: float) -> void:
 		if count > 5:
 			lines += "\nand %d smaller pieces" % (count - 4)
 		_status.text = lines
+		_events.position.y = _status.position.y + _status.get_combined_minimum_size().y + 8
+		_back.size.y = maxf(_events.position.y + _events.get_combined_minimum_size().y + 8, 200)
 		_events.text = "\n".join(_story.slice(-6))
 		_sparks.emitting = _clock.running and _clock.power > 40000.0
 		_sparks.position = _clock.at
@@ -409,7 +418,7 @@ func _ground(size: Vector3, at: Vector3, colour: Color) -> MeshInstance3D:
 func _build_controls() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	var back := ColorRect.new()
+	var back := _back
 	back.color = Color(0.93, 0.96, 0.97, 0.72)
 	back.size = Vector2(330, 284)
 	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -460,6 +469,7 @@ func _build_controls() -> void:
 	_slider(row, "angle", "Car angle", -180, 180, 5, 0, "%d°")
 	_slider(row, "position", "Car position", -1.2, 1.2, 0.05, 0.0, "%.2f m")
 	_slider(row, "tilt", "Blade tilt", -45, 45, 5, 0, "%d°")
+	_slider(row, "sharp", "Sharpness", 0, 100, 5, 85, "%d%%")
 	_pause = _button("Pause", 84)
 	_pause.toggle_mode = true
 	_pause.toggled.connect(func(on: bool): link.send("pause %d" % int(on)))

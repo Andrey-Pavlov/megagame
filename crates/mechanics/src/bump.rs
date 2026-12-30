@@ -16,6 +16,8 @@ pub struct Touch {
     face: Spot,
     /// Out of the surface, in the world.
     out: V3,
+    /// Several touches on one light thing share the work, or it would be flung away.
+    part: f64,
 }
 
 /// Pushes against the ground at height 0, with grip.
@@ -90,10 +92,18 @@ pub fn find(l: &Lattice) -> Vec<Touch> {
                     }
                 }
                 if let Some((out, on)) = best.1 {
-                    found.push(Touch { point, face: Spot { cell: b, share: shares(on) }, out });
+                    found.push(Touch { point, face: Spot { cell: b, share: shares(on) }, out, part: 1.0 });
                 }
             }
         }
+    }
+    let mut count = vec![0u32; l.cells.len()];
+    for t in &found {
+        count[t.point.cell as usize] += 1;
+        count[t.face.cell as usize] += 1;
+    }
+    for t in &mut found {
+        t.part = 3.0 / count[t.point.cell as usize].max(count[t.face.cell as usize]).max(3) as f64;
     }
     found
 }
@@ -109,9 +119,9 @@ pub fn press(l: &mut Lattice, touches: &[Touch], grip: f64, dt: f64) {
         }
         let speed = l.speed(&t.point) - l.speed(&t.face);
         let light = l.lightness(&t.point) + l.lightness(&t.face);
-        let push = contact(deep, speed.dot(t.out), light, dt);
+        let push = contact(deep, speed.dot(t.out), light, dt) * t.part;
         let slide = speed - t.out * speed.dot(t.out);
-        let rub = (grip * push).min(0.2 * slide.length() / (light * dt));
+        let rub = (grip * push).min(0.2 * t.part * slide.length() / (light * dt));
         let force = t.out * push - slide.unit() * rub;
         l.push(&t.point, force);
         l.push(&t.face, -force);

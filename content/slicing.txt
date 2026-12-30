@@ -28,15 +28,35 @@ box_weight = 2.2
 wheel_weight = 0.4
 
 # height, width, thickness   of the blade, which nothing can bend or break
-# blunt    share of a material's toughness that the edge still has to overcome.
-#          0.1 is about what cutting thin steel sheet with a wedge takes.
+# blunt    share of a material's toughness that the edge still has to overcome:
+#          for the sharpest and for the dullest setting. 0.1 is about what
+#          cutting thin steel sheet with a wedge takes.
+# bite     breaking through a surface is this many times harder than cutting on
+# clamp    share of its toughness with which cut material squeezes the flat.
+#          Together with grip that is the friction along the blade (estimate).
 # crush    push of crumpling car against the flat of the blade, pascal (estimate)
 # parting  how fast a stroke in blade mode wedges both sides apart, m/s (chosen)
 [sword]
 height = 3.2
 width = 0.16
 thickness = 0.012
-blunt = 0.1
+blunt = 0.03 3
+bite = 3
+clamp = 0.002
 crush = 400000
-grip = 0.15
+grip = 0.25
 parting = 2
+
+# How far a material is dragged along before a normal edge breaks through it, in
+# metres. That is the dent before the cut and the bent lips beside it. Materials
+# that are not in the list are brittle: they give nothing. All are estimates.
+[gives]
+body steel = 0.08
+dark steel = 0.04
+aluminium = 0.03
+plastic = 0.02
+light plastic = 0.02
+red plastic = 0.006
+seat foam = 0.05
+tyre rubber = 0.07
+copper wire = 0.06

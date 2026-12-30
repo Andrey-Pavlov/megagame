@@ -1,5 +1,6 @@
 # The car of the sword scene. A copy of the car before it got a frame and
 # suspension for the shooting scene, because this scene was tuned with it.
+# Since then it got rails, wiring and hoses of its own.
 # A family car, as real parts. Lengths in metres, x to the front, y up, z to the
 # right. The ground is y = 0.
 # plate  thickness, then corners of a flat sheet
@@ -161,6 +162,36 @@ plate = 0.0012 -1.05,0.26,-0.76 0.92,0.26,-0.76 0.92,0.26,0.76 -1.05,0.26,0.76
 [firewall]
 material = dark steel
 box = 0.92,0.26,-0.76 0.9212,0.90,0.76
+[rail]
+# Hollow beams under the floor that hold front, middle and back together.
+material = dark steel
+box = -2.05,0.205,-0.46 2.0,0.255,-0.40
+hollow = 0.0018
+mirror = yes
+[wiring]
+material = copper wire
+box = -1.95,0.285,0.655 1.70,0.300,0.670
+[engine wiring]
+material = copper wire
+box = 0.93,0.78,-0.50 1.90,0.792,-0.488
+[fuel hose]
+material = tyre rubber
+box = -1.70,0.275,0.200 1.20,0.293,0.218
+hollow = 0.004
+fill = petrol
+tank = fuel
+[upper radiator hose]
+material = tyre rubber
+box = 1.60,0.715,0.06 1.94,0.755,0.10
+hollow = 0.004
+fill = coolant
+tank = cooling
+[lower radiator hose]
+material = tyre rubber
+box = 1.60,0.41,-0.12 1.94,0.45,-0.08
+hollow = 0.004
+fill = coolant
+tank = cooling
 [rear bulkhead]
 material = dark steel
 box = -1.13,0.26,-0.74 -1.1288,0.92,0.74
@@ -209,8 +240,6 @@ hollow = 0.008
 material = cast iron
 box = 1.15,0.38,-0.22 1.62,0.70,0.22
 hollow = 0.006
-fill = coolant
-tank = cooling
 [cylinders]
 material = cast iron
 box = 1.18,0.40,-0.17 1.59,0.68,0.17
@@ -285,6 +314,6 @@ pressure = 110000
 splash = 0.25
 [tank oil]
 liquid = oil
-full = 0.85
+full = 0.22
 pressure = 2000
 splash = 0.06

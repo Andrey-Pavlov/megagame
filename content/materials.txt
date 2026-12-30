@@ -200,6 +200,15 @@ bounce = 0
 bolt = 700
 look = 0.70 0.07 0.06 1
 
+# Copper strands in a plastic coat, taken as one material.
+[copper wire]
+density = 4500
+toughness = 900000000
+spring = 0
+bounce = 0
+bolt = 400
+look = 0.62 0.13 0.10 1
+
 [seat foam]
 density = 60
 toughness = 300000

@@ -26,17 +26,32 @@ pub struct SliceSession {
     /// What was last drawn for each box: its version and how far the cut had come.
     drawn: Vec<(u32, bool, V3)>,
     groups: usize,
+    wet: bool,
 }
 
 fn group(c: &Cell) -> usize {
     if c.block == 0 { c.spot[0] as usize } else { 100 + c.block as usize }
 }
 
+/// Big triangles would stay flat while the box around them bends, and things
+/// inside would stick out. So they are halved until they are small enough.
+fn finer(t: [V3; 3], add: &mut dyn FnMut(V3)) {
+    let long = |i: usize| (t[(i + 1) % 3] - t[i]).dot(t[(i + 1) % 3] - t[i]);
+    let i = (0..3).max_by(|a, b| long(*a).total_cmp(&long(*b))).unwrap();
+    if long(i) < 0.36 * 0.36 {
+        return t.into_iter().for_each(add);
+    }
+    let (a, b, c) = (t[i], t[(i + 1) % 3], t[(i + 2) % 3]);
+    let m = (a + b) * 0.5;
+    finer([a, m, c], add);
+    finer([m, b, c], add);
+}
+
 impl SliceSession {
     pub fn new(content: Content) -> SliceSession {
         SliceSession {
             world: World::new(content), times_slower: 8.0, paused: false, waiting: true, aiming: false, owed: 0.0, ticks: None,
-            said_hello: false, sent_events: 0, drawn: vec![], groups: 0,
+            said_hello: false, sent_events: 0, drawn: vec![], groups: 0, wet: true,
         }
     }
 
@@ -56,7 +71,7 @@ impl SliceSession {
             for clear in [false, true] {
                 let (mut points, mut ways, mut codes) = (vec![], vec![], vec![]);
                 for (row, c) in car.cells.iter().enumerate().filter(|(_, c)| c.alive && group(c) == g) {
-                    let mut add = |shape: &mechanics::carve::Shape, stuff: u32| {
+                    let mut add = |shape: &mechanics::carve::Shape, stuff: u32, bent: bool| {
                         for f in &shape.faces {
                             // Seams between boxes are inside the part, not on it.
                             let seam = (0..3).any(|axis| [0.0, 1.0].iter().any(|at| f.corners.iter().all(|p| (p.array()[axis] - at).abs() < 1e-6)));
@@ -64,19 +79,22 @@ impl SliceSession {
                                 continue;
                             }
                             for i in 1..f.corners.len() - 1 {
-                                for p in [f.corners[0], f.corners[i + 1], f.corners[i]] {
+                                let three = [f.corners[0], f.corners[i + 1], f.corners[i]];
+                                // Bent bits face another way than their part did.
+                                let way = if bent { (three[2] - three[0]).cross(three[1] - three[0]).unit() } else { f.normal };
+                                finer(three, &mut |p| {
                                     points.extend(p.array());
-                                    ways.extend(f.normal.array());
+                                    ways.extend(way.array());
                                     codes.extend([row as f64, (stuff * 2 + f.raw as u32) as f64]);
-                                }
+                                });
                             }
                         }
                     };
                     let see_through = |stuff: u32| self.world.stuffs()[stuff as usize].look[3] < 1.0;
-                    if c.slit.is_some() {
-                        c.shown(self.world.blade.thick).iter().filter(|s| see_through(s.stuff) == clear).for_each(|s| add(&s.shape, s.stuff));
+                    if c.slit.is_some() || !c.creases.is_empty() {
+                        c.shown(self.world.blade.thick, self.world.gives()).iter().filter(|s| see_through(s.0.stuff) == clear).for_each(|s| add(&s.0.shape, s.0.stuff, s.1));
                     } else {
-                        c.scraps.iter().filter(|s| see_through(s.stuff) == clear).for_each(|s| add(&s.shape, s.stuff));
+                        c.scraps.iter().filter(|s| see_through(s.stuff) == clear).for_each(|s| add(&s.shape, s.stuff, false));
                     }
                 }
                 *out += &format!("slice_shape {g} {} {} {} {}\n", clear as u8, floats(points), floats(ways), floats(codes));
@@ -113,6 +131,16 @@ impl SliceSession {
             *out += &format!("slice_event {kind} {:.3} {:.2} {} {}\n", e.time, e.speed, e.pieces, floats(e.places.iter().flat_map(|p| p.array())));
         }
         self.sent_events = w.events.len();
+        let wet = !w.spill.drops.is_empty() || !w.spill.puddles.is_empty();
+        if wet || self.wet {
+            let drops = w.spill.drops.iter().flat_map(|d| {
+                let at = d.at + d.speed * ahead;
+                [at.x, at.y, at.z, d.speed.x, d.speed.y, d.speed.z, d.volume.cbrt(), d.stuff as f64]
+            });
+            let puddles = w.spill.puddles.iter().flat_map(|p| [p.x, p.z, p.radius(), p.stuff as f64]);
+            *out += &format!("slice_liquid {} {}\n", floats(drops), floats(puddles));
+        }
+        self.wet = wet;
         let pieces = w.pieces();
         *out += &format!("slice_pieces {}\n", floats(pieces.iter().flat_map(|(m, p, s)| [*m, p.x, p.y, p.z, s.length()])));
         let at = w.work.at;
@@ -128,7 +156,7 @@ impl Scene for SliceSession {
         let name = words.next().unwrap_or("");
         let numbers: Option<Vec<f64>> = words.map(|w| w.parse::<f64>().ok().filter(|v| v.is_finite())).collect();
         match (name, numbers.as_deref()) {
-            ("slice_ready", Some(&[speed, angle, offset, lean, lying, height])) => {
+            ("slice_ready", Some(&[speed, angle, offset, lean, lying, height, sharp])) => {
                 if !self.said_hello {
                     self.said_hello = true;
                     for (i, s) in self.world.stuffs().iter().enumerate() {
@@ -136,7 +164,7 @@ impl Scene for SliceSession {
                         *out += &format!("slice_stuff {i} {} {r} {g} {b} {a}\n", s.name.replace(' ', "_"));
                     }
                 }
-                self.world.begin(Start { speed, angle, offset, lean, upright: lying == 0.0, height });
+                self.world.begin(Start { speed, angle, offset, lean, upright: lying == 0.0, height, sharp });
                 (self.waiting, self.owed, self.sent_events) = (true, 0.0, 0);
                 // Boxes that were cut look different; the others are still right.
                 let sound = |c: &Cell, d: &(u32, bool, V3)| (c.version, c.alive, ZERO) == *d;
@@ -205,7 +233,7 @@ mod tests {
             include_str!("../../../content/slicing.txt"),
         );
         let (mut s, mut out) = (SliceSession::new(content.unwrap()), String::new());
-        for line in ["nonsense", "slice_ready NaN 0 0 0 0 0", "pace 1", "slice_ready 28 0 0 0 0 0.7", "slice_go"] {
+        for line in ["nonsense", "slice_ready NaN 0 0 0 0 0 1", "pace 1", "slice_ready 28 0 0 0 0 0.7 0.8", "slice_go"] {
             s.receive(line, &mut out);
         }
         let whole = s.groups;
