@@ -10,6 +10,7 @@ var _shot: AudioStreamWAV
 var _thud: AudioStreamWAV
 var _clang: AudioStreamWAV
 var _glass: AudioStreamWAV
+var _landed_at := 0
 
 
 func _ready() -> void:
@@ -61,3 +62,13 @@ func hit(stuff: String, distance: float, slower: float) -> void:
 
 func glass(distance: float, slower: float) -> void:
 	_play(_glass, -8.0 - 16.0 * log(maxf(distance, 3.0) / 3.0) / log(10.0), slower)
+
+
+## Something came down. Many small bits together do not need a sound each.
+func landed(weight: float, distance: float, slower: float) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _landed_at < 45:
+		return
+	_landed_at = now
+	var loud := clampf(4.0 * log(weight + 0.2) / log(10.0), -8.0, 6.0)
+	_play(_thud, -14.0 + loud - 16.0 * log(maxf(distance, 3.0) / 3.0) / log(10.0), slower)

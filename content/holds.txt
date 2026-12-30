@@ -6,7 +6,11 @@
 # above, beside        how far the barrel lies above and beside the shoulder (m)
 # scatter              barrel accuracy, radians
 # sights               distance the sights are set to (m)
+# rounds               name:speed at the muzzle (m/s), more than one with commas
+# reach                shoulder to muzzle (m)
 [ak-103]
+rounds = 7.62x39 steel core:718
+reach = 0.86
 mass = 4.1
 rounds_per_minute = 600
 gas_mass = 0.0016

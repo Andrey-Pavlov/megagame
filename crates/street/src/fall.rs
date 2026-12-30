@@ -1,0 +1,401 @@
+//! What happens after a hit: solids fall apart into pieces, joints give way, and
+//! what is no longer held comes down as a loose body.
+
+use crate::{scene::{Solid, SolidId}, world::{Event, Happening, World}};
+use mechanics::{
+    chance::Chance, flight::GRAVITY, loose::{Body, Weight}, pierce::{self, Piece},
+    space::{v3, V3, ZERO},
+};
+
+/// Something hit a solid. Place and direction are where the solid was built.
+pub(crate) struct Blow {
+    pub solid: SolidId,
+    pub at: V3,
+    /// Newton seconds.
+    pub push: V3,
+    pub shatter: bool,
+}
+
+/// How far a joint moves before it breaks: mortar and glue, bolts and clips.
+const GIVE: (f64, f64) = (0.00025, 0.003);
+/// Nothing is thrown faster than this by a hit.
+const FASTEST: f64 = 28.0;
+/// Things lighter than this are dust and only drawn.
+const SPECK: f64 = 0.0015;
+const MOST_BODIES: usize = 220;
+const MOST_AWAKE: usize = 110;
+const SHARDS: usize = 34;
+const HEAVY: f64 = 8.0;
+
+impl World {
+    /// Something changed at this solid: what lies on it must look again.
+    pub(crate) fn touch_up(&mut self, id: SolidId) {
+        if !self.changed.contains(&id) {
+            self.changed.push(id);
+        }
+    }
+
+    fn new_solid(&mut self, like: SolidId, pieces: Vec<Piece>) -> SolidId {
+        let s = &self.scene.solids[like.0];
+        let (name, form, at, body, item) = (s.name.clone(), s.form, s.at, s.body, s.item);
+        let grounded = item == 0;
+        let id = self.scene.add(&name, form, at);
+        self.scene.reshape(id, pieces);
+        let s = &mut self.scene.solids[id.0];
+        (s.body, s.cracked) = (body, 1);
+        s.grounded &= grounded;
+        s.item = item;
+        if body.is_none() {
+            self.scene.into_grid(id);
+            self.loose.scenery_changed();
+        }
+        self.touch_up(id);
+        id
+    }
+
+    /// Bits that a crater throws out. The big ones become real objects.
+    pub(crate) fn throw_chips(&mut self, from: SolidId, mut bits: Vec<Piece>, out: V3, energy: f64, luck: &mut Chance) {
+        let density = self.scene.stuff_of(from).density;
+        let mass = |p: &Piece| p.shape.volume() * density;
+        bits.retain(|b| mass(b) > SPECK);
+        bits.sort_by(|a, b| mass(b).total_cmp(&mass(a)));
+        bits.truncate(3);
+        let all: f64 = bits.iter().map(mass).sum();
+        // About a hundredth of the energy goes into throwing them.
+        let speed = (2.0 * 0.01 * energy / all.max(0.004)).sqrt().min(FASTEST);
+        for b in bits {
+            let id = self.new_solid(from, vec![b]);
+            let parent = self.scene.solids[id.0].body.take();
+            let n = self.come_loose(vec![id], parent);
+            let Some(n) = n else { continue };
+            let turn = |l: &mut Chance| v3(l.next() - 0.5, l.next() - 0.5, l.next() - 0.5);
+            let b = &mut self.loose.bodies[n];
+            let way = parent.map_or(out, |_| b.table.of(out));
+            b.speed += (way + turn(luck) * 0.7) * (speed * (0.5 + luck.next()));
+            b.spin += turn(luck) * 60.0;
+        }
+    }
+
+    /// Takes any flat-sided tool out of a solid, for example a laser beam. The tool
+    /// is placed where the solid was built. Returns true when it hit something.
+    pub fn cut(&mut self, id: SolidId, tool: &mechanics::carve::Tool) -> bool {
+        let mut pieces = self.scene.pieces(id).to_vec();
+        if pierce::cut(&mut pieces, tool, pierce::DUST).is_none() {
+            return false;
+        }
+        self.scene.reshape(id, pieces);
+        self.touch_up(id);
+        self.blows.push(Blow { solid: id, at: ZERO, push: ZERO, shatter: false });
+        true
+    }
+
+    /// These solids are one body from now on.
+    pub(crate) fn come_loose(&mut self, solids: Vec<SolidId>, parent: Option<usize>) -> Option<usize> {
+        let weights: Vec<Weight> = solids.iter().map(|&s| self.scene.weigh(s)).collect();
+        let w = Weight::sum(weights.iter());
+        if w.mass < SPECK {
+            solids.iter().for_each(|&s| self.vanish(s));
+            return None;
+        }
+        let mut parts: Vec<u32> = solids.iter().map(|s| s.0 as u32).collect();
+        // What is inside a tank goes along.
+        let mut wet: Vec<u32> = (0..self.liquids.len()).map(|i| self.liquids[i])
+            .filter(|l| self.scene.solids[l.0].inside.is_some_and(|i| solids.contains(&i))).map(|l| l.0 as u32).collect();
+        parts.append(&mut wet);
+        let mut body = Body::new(parts.clone(), w, &self.scene);
+        if let Some(p) = parent {
+            body = body.like(&self.loose.bodies[p]);
+        }
+        let n = self.loose.add(body);
+        for &p in &parts {
+            self.scene.solids[p as usize].body = Some(n);
+        }
+        if parent.is_none() {
+            self.loose.scenery_changed();
+        }
+        self.moved_to.extend(parts.into_iter().map(|p| (n, SolidId(p as usize))));
+        Some(n)
+    }
+
+    /// Furniture and the like: loose from the start, standing still.
+    pub(crate) fn place_items(&mut self) {
+        for n in 0..self.scene.items.len() {
+            let all: Vec<SolidId> = (0..self.scene.solids.len()).map(SolidId)
+                .filter(|s| self.scene.solids[s.0].item == n as u32 + 1).collect();
+            if let Some(b) = self.come_loose(all, None) {
+                self.loose.bodies[b].asleep = true;
+                self.loose.bodies[b].keep = true;
+            }
+        }
+    }
+
+    fn vanish(&mut self, id: SolidId) {
+        self.scene.cut_loose(id);
+        self.scene.solids[id.0].gone = true;
+        self.loose.scenery_changed();
+        self.touch_up(id);
+    }
+
+    /// Once per millisecond: work out what all hits since then have done.
+    pub(crate) fn settle_damage(&mut self) {
+        if self.blows.is_empty() {
+            return;
+        }
+        let blows = std::mem::take(&mut self.blows);
+        let mut order: Vec<SolidId> = blows.iter().map(|b| b.solid).collect();
+        order.sort();
+        order.dedup();
+        for solid in order {
+            if self.scene.solids[solid.0].gone {
+                continue;
+            }
+            let mine: Vec<&Blow> = blows.iter().filter(|b| b.solid == solid).collect();
+            self.break_up(solid, &mine);
+        }
+    }
+
+    fn break_up(&mut self, solid: SolidId, blows: &[&Blow]) {
+        let s = &self.scene.solids[solid.0];
+        let (body, at, low, high) = (s.body, s.at, s.low, s.high);
+        let stuff = self.scene.stuff_of(solid).clone();
+        let shatter = blows.iter().any(|b| b.shatter);
+        let mut luck = Chance::new((solid.0 as u64) << 20 ^ self.time);
+        let pieces = self.scene.pieces(solid).to_vec();
+        let mut now = vec![solid];
+        if shatter {
+            let d = high - low;
+            let flat = pieces.iter().flat_map(|p| &p.shape.faces).map(|f| (f.normal, area(&f.corners)))
+                .fold((v3(0.0, 1.0, 0.0), 0.0), |b, f| if f.1 > b.1 { f } else { b }).0;
+            let count = (d.length() * d.length() * 40.0).clamp(4.0, SHARDS as f64) as usize;
+            let mut bits = pierce::shards(pieces, flat, count, &mut luck);
+            let first = bits.swap_remove(0);
+            self.scene.reshape(solid, vec![first]);
+            now.extend(bits.into_iter().map(|b| self.new_solid(solid, vec![b])).collect::<Vec<_>>());
+            let middle = (low + high) * 0.5;
+            let middle = body.map_or(middle, |b| self.loose.bodies[b].to_world(middle));
+            let size = self.scene.forms[self.scene.solids[solid.0].form.0].volume * 1e6;
+            let kind = self.scene.forms[self.scene.solids[solid.0].form.0].stuff;
+            self.events.push(Event { what: Happening::Broke, at: middle, way: blows[0].push.unit(), size, stuff: kind, solid: Some(solid) });
+        } else {
+            let groups = pierce::islands(&pieces, stuff.tension <= 0.0);
+            if groups.is_empty() {
+                self.vanish(solid);
+                return;
+            }
+            if groups.len() > 1 {
+                let take = |g: &Vec<usize>| g.iter().map(|&i| pieces[i].clone()).collect::<Vec<_>>();
+                self.scene.reshape(solid, take(&groups[0]));
+                for g in &groups[1..] {
+                    let bits = take(g);
+                    let mass = bits.iter().map(|p| p.shape.volume()).sum::<f64>() * stuff.density;
+                    if mass > SPECK * 0.4 {
+                        now.push(self.new_solid(solid, bits));
+                    }
+                }
+                self.touch_up(solid);
+            }
+        }
+        let others = if shatter { self.scene.cut_loose(solid) } else { self.scene.hold_again(solid, &now) };
+
+        // Which of the parts did each hit push?
+        let mut pushes: Vec<(SolidId, V3, V3)> = vec![];
+        for b in blows {
+            let far: Vec<f64> = now.iter().map(|&n| crate::hold::distance(self.scene.pieces(n), b.at).0).collect();
+            let least = far.iter().fold(f64::MAX, |a, b| a.min(*b));
+            let hit: Vec<SolidId> = now.iter().zip(&far).filter(|(_, d)| **d < least + 0.012).map(|(n, _)| *n).collect();
+            let mass: f64 = hit.iter().map(|&n| self.scene.weigh(n).mass).sum();
+            for n in hit {
+                let m = self.scene.weigh(n).mass;
+                let push = b.push * (m / mass);
+                let push = push * (FASTEST * m / push.length().max(1e-12)).min(1.0);
+                pushes.push((n, b.at + at, push));
+                // Mortar and bolts break when the thing moves too far.
+                let give = if stuff.tension > 0.0 { GIVE.0 } else { GIVE.1 };
+                let force = push.dot(push) / (2.0 * m * give);
+                let holds: f64 = self.scene.solids[n.0].links.iter().map(|l| l.strength).sum();
+                if force > holds {
+                    self.scene.cut_loose(n);
+                } else {
+                    let weaker = 1.0 - 0.8 * force / holds.max(1.0);
+                    self.scene.solids[n.0].links.iter_mut().for_each(|l| l.strength *= weaker);
+                }
+            }
+        }
+        let mut look: Vec<SolidId> = now;
+        look.extend(others);
+        self.let_go(&look, body);
+        for (n, p, push) in pushes {
+            if let Some(b) = self.scene.solids[n.0].body {
+                let b = &mut self.loose.bodies[b];
+                let (at, push) = (b.to_world(p), b.table.of(push));
+                b.push(at, push);
+            }
+        }
+        // Whatever rested on this has to look again.
+        let e = v3(0.03, 0.03, 0.03);
+        match body {
+            None => self.loose.wake_near(low - e, high + e),
+            Some(b) => {
+                let (l, h) = (self.loose.bodies[b].low, self.loose.bodies[b].high);
+                self.loose.wake_near(l - e, h + e);
+            }
+        }
+    }
+
+    /// Everything among these that nothing holds any more comes down.
+    pub(crate) fn let_go(&mut self, look: &[SolidId], body: Option<usize>) {
+        match body {
+            None => {
+                for &id in look {
+                    let s = &self.scene.solids[id.0];
+                    if s.gone || s.body.is_some() || s.liquid_of.is_some() {
+                        continue;
+                    }
+                    if let Some(all) = self.scene.held(id) {
+                        let (mut low, mut high) = (v3(1e9, 1e9, 1e9), v3(-1e9, -1e9, -1e9));
+                        for a in &all {
+                            let s = &self.scene.solids[a.0];
+                            (low, high) = (low.min(s.low), high.max(s.high));
+                        }
+                        self.come_loose(all, None);
+                        self.loose.wake_near(low, high);
+                    }
+                }
+            }
+            Some(b) => {
+                let parts: Vec<u32> = self.loose.bodies[b].parts.iter().copied()
+                    .chain(look.iter().map(|l| l.0 as u32).filter(|l| self.scene.solids[*l as usize].body == Some(b)))
+                    .filter(|p| !self.scene.solids[*p as usize].gone && self.scene.solids[*p as usize].body == Some(b)).collect();
+                self.loose.bodies[b].alive = false;
+                for clump in self.scene.clumps(&parts) {
+                    self.come_loose(clump.into_iter().map(|p| SolidId(p as usize)).collect(), Some(b));
+                }
+            }
+        }
+    }
+
+    pub(crate) fn move_loose(&mut self, dt: f64) {
+        if self.loose.moving() == 0 {
+            return;
+        }
+        self.loose.step(&self.scene, GRAVITY, dt);
+        for t in std::mem::take(&mut self.loose.thuds) {
+            let b = &self.loose.bodies[t.body];
+            if !b.alive || b.parts.is_empty() {
+                continue;
+            }
+            let id = SolidId(b.parts[0] as usize);
+            let stuff = self.scene.stuff_of(id);
+            let kind = self.scene.forms[self.scene.solids[id.0].form.0].stuff;
+            let breaks = b.parts.len() == 1 && stuff.lands > 0.0 && t.speed > stuff.lands;
+            if breaks && self.scene.solids[id.0].cracked < 3 && b.mass > 0.03 {
+                // It lands too hard, and breaks across.
+                let mut pieces = self.scene.pieces(id).to_vec();
+                let s = &mut self.scene.solids[id.0];
+                s.cracked += 1;
+                let mut luck = Chance::new((id.0 as u64) << 8 ^ s.cracked as u64);
+                let d = s.high - s.low;
+                let across = v3(d.x * (luck.next() + 0.3), d.y * (luck.next() + 0.3), d.z * (luck.next() + 0.3)).unit();
+                let middle = b.middle - s.at;
+                let at = b.at;
+                let mass = b.mass;
+                pierce::crack_through(&mut pieces, middle, across);
+                self.scene.reshape(id, pieces);
+                self.touch_up(id);
+                self.blows.push(Blow { solid: id, at: middle, push: ZERO, shatter: false });
+                self.events.push(Event { what: Happening::Landed, at, way: v3(0.0, 1.0, 0.0), size: mass, stuff: kind, solid: Some(id) });
+            } else if t.speed > 1.2 && b.mass > 0.15 {
+                let (at, size) = (t.at, b.mass);
+                self.events.push(Event { what: Happening::Landed, at, way: v3(0.0, 1.0, 0.0), size, stuff: kind, solid: Some(id) });
+                if b.mass > HEAVY && b.parts.len() > 1 {
+                    self.shake(t.body, t.at, t.speed);
+                }
+            }
+        }
+        self.tidy();
+    }
+
+    /// A heavy thing landed: joints near the spot give way.
+    fn shake(&mut self, n: usize, at: V3, speed: f64) {
+        let b = &self.loose.bodies[n];
+        let spot = b.to_built(at);
+        let (mass, parts) = (b.mass, b.parts.clone());
+        let mut broken = false;
+        for p in parts {
+            let id = SolidId(p as usize);
+            let s: &Solid = &self.scene.solids[p as usize];
+            let far = ((s.low + s.high) * 0.5 - spot).length() + 0.15;
+            // The jolt spreads out from the spot.
+            let give = if self.scene.stuff_of(id).tension > 0.0 { GIVE.0 } else { GIVE.1 } * 4.0;
+            let own = s.weight.map_or(1.0, |w| w.mass);
+            let force = own.min(mass) * speed * speed / (2.0 * give) * (0.25 / far).min(1.0).powi(2);
+            let holds: f64 = s.links.iter().map(|l| l.strength).sum();
+            if force > holds && holds > 0.0 {
+                self.scene.cut_loose(id);
+                broken = true;
+            }
+        }
+        if broken {
+            self.let_go(&[], Some(n));
+        }
+    }
+
+    /// Keeps the number of loose things bearable: the smallest ones that lie
+    /// still are cleared away first.
+    fn tidy(&mut self) {
+        let mut alive: Vec<usize> = (0..self.loose.bodies.len()).filter(|&i| self.loose.bodies[i].alive).collect();
+        let awake = alive.iter().filter(|&&i| !self.loose.bodies[i].asleep).count();
+        let extra = (alive.len().max(MOST_BODIES) - MOST_BODIES).max(awake.max(MOST_AWAKE) - MOST_AWAKE);
+        if extra == 0 {
+            return;
+        }
+        let b = &self.loose.bodies;
+        alive.retain(|&i| b[i].mass < 2.0 && !b[i].keep);
+        alive.sort_by(|&i, &j| b[j].asleep.cmp(&b[i].asleep).then(b[i].mass.total_cmp(&b[j].mass)));
+        for i in alive.into_iter().take(extra) {
+            self.loose.bodies[i].alive = false;
+            for p in std::mem::take(&mut self.loose.bodies[i].parts) {
+                self.vanish(SolidId(p as usize));
+            }
+        }
+    }
+
+    /// The first solid on a line, big loose ones included.
+    pub fn look(&self, from: V3, way: V3, most: f64) -> Option<(f64, SolidId)> {
+        let mut best = self.scene.look(from, way, most);
+        for b in self.loose.bodies.iter().filter(|b| b.alive && b.reach > 0.25) {
+            let t = (b.at - from).dot(way).max(0.0);
+            if (from + way * t - b.at).length() > b.reach {
+                continue;
+            }
+            let (a, z) = (b.to_built(from), b.to_built(from + way * most));
+            for &p in &b.parts {
+                let id = SolidId(p as usize);
+                let s = &self.scene.solids[id.0];
+                if s.liquid_of.is_some() {
+                    continue;
+                }
+                for q in self.scene.pieces(id) {
+                    if let Some((f, _)) = q.within(a - s.at, z - s.at) {
+                        if best.map_or(true, |b| f * most < b.0) {
+                            best = Some((f * most, id));
+                        }
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    /// Where a point of a solid is now, and which way something of it points.
+    pub fn now_at(&self, solid: SolidId, built: V3, way: V3) -> (V3, V3) {
+        match self.scene.solids[solid.0].body {
+            Some(b) => (self.loose.bodies[b].to_world(built), self.loose.bodies[b].table.of(way)),
+            None => (built, way),
+        }
+    }
+}
+
+fn area(c: &[V3]) -> f64 {
+    (1..c.len() - 1).fold(ZERO, |s, i| s + (c[i] - c[0]).cross(c[i + 1] - c[0])).length()
+}

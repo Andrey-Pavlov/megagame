@@ -202,11 +202,6 @@ func _on_line(w: PackedStringArray) -> void:
 			var h := {entry = at.call(3), exit = at.call(6), before = float(w[12]), after = float(w[13]), stuck = w[14] == "1",
 				name = solids.solids[int(w[2])].name, stuff = solids.stuffs[solids.stuff_of(int(w[2]))].name}
 			lines.hit(int(w[1]), h)
-			if h.stuff.ends_with("steel"):
-				# Paint chips off around a hole in sheet metal, on both sides.
-				effects.chipped(h.entry, at.call(9))
-				if not h.stuck and h.entry.distance_to(h.exit) < 0.006:
-					effects.chipped(h.exit, -at.call(9))
 			if int(w[1]) == _latest:
 				_last_hits.append(h)
 				# In real time a bullet can be done before the first picture of it.
@@ -266,6 +261,14 @@ func _on_spot(w: PackedStringArray, at: Vector3, way: Vector3) -> void:
 			if glass:
 				sounds.glass(_camera.global_position.distance_to(at), _now.slower)
 		"ground": effects.burst(at, way, size, colour)
+		"struck":
+			hud.hurt = 1.0
+			hud.hurt_text = "A bullet came back and hit you: %d J" % size
+			sounds.landed(60.0, 0.5, _now.slower)
+		"landed":
+			if size > 1.0:
+				effects.burst(at, way, minf(size, 40.0), colour)
+			sounds.landed(size, _camera.global_position.distance_to(at), _now.slower)
 
 
 # ---- from the player ----
@@ -397,6 +400,7 @@ func _process(delta: float) -> void:
 	_send_controls()
 	var begun := Time.get_ticks_usec()
 	solids.refresh()
+	solids.glide(delta)
 	spent.shapes = (Time.get_ticks_usec() - begun) / 1000.0
 	begun = Time.get_ticks_usec()
 	if _me.is_empty():

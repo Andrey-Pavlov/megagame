@@ -65,6 +65,37 @@ impl Tumbler {
         false
     }
 
+    /// A surface pushes back while the body has not sunk in all the way: only its
+    /// lower side is pressed. Shallow hits come off again, steep ones go in.
+    /// `deep` is how far it has sunk in, `thick` how much material there is.
+    #[allow(clippy::too_many_arguments)]
+    pub fn throw_back(&mut self, body: &Body, toughness: f64, facing: V3, deep: f64, thick: f64, most: f64, share: f64, dt: f64) {
+        let full = 2.0 * body.radius;
+        let v = self.speed.length();
+        let outward = self.speed.dot(facing);
+        if deep <= 0.0 || deep >= full || v <= 0.0 || outward >= most {
+            return;
+        }
+        let upright = self.axis.dot(facing).abs();
+        let flank = body.length * full * (1.0 - upright * upright).max(0.0).sqrt() + PI * body.radius * body.radius * upright;
+        let s = deep / full;
+        // A thin sheet tears around the edge before it can push harder.
+        let tears = 2.0 * (body.length + full) * thick * toughness * 0.25;
+        let graze = 1.0 - (outward / v) * (outward / v);
+        let force = (toughness * flank * 4.0 * s * (1.0 - s)).min(tears) * graze * share;
+        let gain = (force * dt / body.mass).min(most - outward);
+        // Never more energy than before: what turns outward comes from the rest.
+        let before = v;
+        self.speed += facing * gain;
+        let now = self.speed.length();
+        if now > before {
+            self.speed = self.speed * (before / now);
+        }
+        // It is pressed mostly near the leading end, which starts it tumbling.
+        let arm = self.speed.unit() * (body.length * 0.08);
+        self.turn += arm.cross(facing * (gain * body.mass)) * (1.0 / body.turn_inertia);
+    }
+
     pub fn drift(&mut self, dt: f64) {
         self.speed.y -= GRAVITY * dt;
         self.at += self.speed * dt;

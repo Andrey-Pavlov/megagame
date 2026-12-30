@@ -15,6 +15,7 @@ pub mod fingerprint;
 pub mod flight;
 pub mod hull;
 pub mod leak;
+pub mod loose;
 pub mod math;
 pub mod plan;
 pub mod rubble;

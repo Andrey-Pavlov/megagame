@@ -1,8 +1,8 @@
 //! Reads the car and the house from the content files and builds their solids.
 
-use crate::scene::{read_stuff, FormId, Scene, StuffId, TankId, Vessel};
+use crate::scene::{read_stuff, FormId, Scene, SolidId, StuffId, TankId, Vessel};
 use mechanics::{
-    carve::{beam, cuboid, Shape}, datafile::{read, Entry}, leak::Tank, pierce::{cut, Piece, DUST},
+    carve::{beam, cuboid, Shape}, datafile::{read, Entry}, leak::Tank, pierce::{cut, plate, Piece, DUST},
     space::{v3, V3, ZERO},
 };
 
@@ -18,21 +18,6 @@ fn list(e: &Entry, key: &str) -> Result<Vec<Vec<f64>>, String> {
 
 fn point(p: &[f64]) -> Option<V3> {
     (p.len() == 3).then(|| v3(p[0], p[1], p[2]))
-}
-
-/// A flat sheet around these corners. All sides stand upright on the sheet.
-fn plate(thick: f64, corners: &[V3]) -> Option<Shape> {
-    let n = (corners[1] - corners[0]).cross(corners[2] - corners[0]).unit();
-    let middle = corners.iter().fold(ZERO, |s, p| s + *p) * (1.0 / corners.len() as f64);
-    let at = n.dot(corners[0]);
-    let mut sides = vec![(n, at + thick / 2.0), (-n, -at + thick / 2.0)];
-    for i in 0..corners.len() {
-        let (a, b) = (corners[i], corners[(i + 1) % corners.len()]);
-        let out = (b - a).cross(n).unit();
-        let out = if out.dot(middle - a) > 0.0 { -out } else { out };
-        sides.push((out, out.dot(a)));
-    }
-    Shape::from_sides(&sides)
 }
 
 fn drum(c: V3, radius: f64, half: f64) -> Vec<(V3, f64)> {
@@ -117,6 +102,15 @@ fn add_parts(s: &mut Scene, entries: &[Entry]) -> Result<(), String> {
             let (pieces, inside) = part(e, *flip)?;
             let form = s.add_form(stuff, pieces);
             let id = s.add(&e.name, form, ZERO);
+            if let Ok(item) = e.text("item") {
+                let item = if *flip > 0.0 { item.to_string() } else { format!("{item} b") };
+                let n = s.items.iter().position(|i| *i == item).unwrap_or_else(|| {
+                    s.items.push(item);
+                    s.items.len() - 1
+                });
+                s.solids[id.0].item = n as u32 + 1;
+                s.solids[id.0].grounded = false;
+            }
             let (Ok(liquid), Some(room)) = (e.text("fill"), inside) else { continue };
             let wanted = e.text("tank")?;
             let t = rooms.iter().position(|r| r.0 == wanted).ok_or(format!("unknown tank '{wanted}'"))?;
@@ -124,6 +118,7 @@ fn add_parts(s: &mut Scene, entries: &[Entry]) -> Result<(), String> {
             let form = s.add_form(s.stuff_id(liquid)?, vec![room.clone()]);
             let id = s.add(liquid, form, ZERO);
             s.solids[id.0].liquid_of = Some(TankId(t));
+            s.solids[id.0].inside = Some(SolidId(id.0 - 1));
             rooms[t].1.push(room);
         }
     }
@@ -264,5 +259,6 @@ pub fn street(materials: &str, car: &str, house: &str) -> Result<Scene, String> 
     add_walls(&mut s, &house)?;
     add_parts(&mut s, &house)?;
     s.sort_into_grid();
+    s.tie_together();
     Ok(s)
 }

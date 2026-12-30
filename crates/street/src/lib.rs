@@ -1,6 +1,8 @@
 //! A street scene: a person with a rifle, a car and a brick house. No graphics.
 
 pub mod build;
+pub mod fall;
+pub mod hold;
 pub mod scene;
 pub mod world;
 
