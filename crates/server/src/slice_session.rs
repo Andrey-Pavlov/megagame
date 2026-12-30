@@ -1,13 +1,15 @@
 //! The sliced car for the screen. The messages are listed in protocol/messages.txt.
 
 use crate::{wire::floats, Scene};
-use mechanics::{lattice::Cell, space::{V3, ZERO}};
+use mechanics::{lattice::Cell, space::{v3, V3, ZERO}};
 use sword::{Content, EventKind, Start, World, STEP};
 
 /// Never catch up more than this. The rest is dropped: slower, not bigger steps.
 const MOST_SECONDS: f64 = 0.05;
 /// The screen draws the car in groups of boxes, so that a cut only renews a few.
 const ROWS: usize = 64;
+/// How many times slower everything moves in blade mode.
+const AIMING: f64 = 40.0;
 
 pub struct SliceSession {
     pub world: World,
@@ -15,6 +17,8 @@ pub struct SliceSession {
     paused: bool,
     /// The car waits at its place until it is let go.
     waiting: bool,
+    /// Blade mode: time nearly stands still while the player aims.
+    aiming: bool,
     owed: f64,
     ticks: Option<f64>,
     said_hello: bool,
@@ -31,7 +35,7 @@ fn group(c: &Cell) -> usize {
 impl SliceSession {
     pub fn new(content: Content) -> SliceSession {
         SliceSession {
-            world: World::new(content), times_slower: 8.0, paused: false, waiting: true, owed: 0.0, ticks: None,
+            world: World::new(content), times_slower: 8.0, paused: false, waiting: true, aiming: false, owed: 0.0, ticks: None,
             said_hello: false, sent_events: 0, drawn: vec![], groups: 0,
         }
     }
@@ -113,7 +117,7 @@ impl SliceSession {
         *out += &format!("slice_pieces {}\n", floats(pieces.iter().flat_map(|(m, p, s)| [*m, p.x, p.y, p.z, s.length()])));
         let at = w.work.at;
         *out += &format!("slice_clock {:.4} {} {} {:.0} {:.0} {:.3} {:.3} {:.3} {:.3}\n",
-            w.time(), (w.awake() && !self.waiting) as u8, (w.cutting() && self.times_slower > 1.0) as u8,
+            w.time(), (w.awake() && !self.waiting) as u8, (self.aiming || w.cutting() && self.times_slower > 1.0) as u8,
             w.work.energy, w.power, at.x, at.y, at.z, w.car.bent());
     }
 }
@@ -146,6 +150,12 @@ impl Scene for SliceSession {
                 *out += &format!("slice_blade {} {}\n", floats(b.low.array().into_iter().chain(b.high.array())), floats([b.width, b.thick]));
                 self.report(0.0, out);
             }
+            ("slice_aim", Some(&[on])) => self.aiming = on != 0.0,
+            ("slice_slash", Some(&[a, b, c, d, e, f, g, h, i])) if self.said_hello => {
+                self.waiting = false;
+                self.world.slash(v3(a, b, c), v3(d, e, f), v3(g, h, i));
+                self.report(0.0, out);
+            }
             ("slice_go", Some(&[])) => self.waiting = false,
             ("pace", Some(&[slower])) => self.times_slower = slower.clamp(1.0, 1000.0),
             ("tick", Some(&[seconds])) => self.ticks = Some(self.ticks.unwrap_or(0.0) + seconds.clamp(0.0, 1.0)),
@@ -163,8 +173,8 @@ impl Scene for SliceSession {
             Some(t) => std::mem::take(t),
             None => seconds,
         };
-        self.owed = (self.owed + seconds).min(MOST_SECONDS.max(STEP * self.times_slower));
-        let cost = |s: &Self| STEP * if s.world.cutting() { s.times_slower } else { 1.0 };
+        self.owed = (self.owed + seconds).min(MOST_SECONDS.max(STEP * self.times_slower.max(AIMING)));
+        let cost = |s: &Self| STEP * if s.aiming { AIMING } else if s.world.cutting() { s.times_slower } else { 1.0 };
         let began = std::time::Instant::now();
         while self.world.awake() && self.owed >= cost(self) {
             self.owed -= cost(self);

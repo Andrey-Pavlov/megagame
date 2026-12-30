@@ -124,3 +124,33 @@ fn no_part_is_stretched_into_a_spike() {
     let all: Vec<_> = runs.into_iter().map(|r| r.join().unwrap()).collect();
     assert!(all.iter().all(|r| r.1 < 2.5), "{all:?}");
 }
+
+/// Free strokes: each one that goes all the way through a parked car makes more
+/// pieces, in any direction, and no weight gets lost. A miss changes nothing.
+#[test]
+fn strokes_cut_again_and_again() {
+    use mechanics::space::v3;
+    let mut w = world(Start { speed: 0.0, ..Start::default() }, 0.3);
+    let eye = v3(-7.0, 1.2, 8.0);
+    assert_eq!(w.slash(eye, v3(-12.0, 5.0, 0.0), v3(-2.0, 5.0, 0.0)), 0);
+    let mut before = w.pieces().len();
+    for (a, b) in [((-7.3, 4.0), (-6.7, -2.0)), ((-12.0, 0.7), (-2.0, 0.9)), ((-11.0, -1.5), (-3.0, 3.0))] {
+        assert!(w.slash(eye, v3(a.0, a.1, 0.0), v3(b.0, b.1, 0.0)) > 5);
+        assert!(w.pieces().len() > before, "{} {before}", w.pieces().len());
+        before = w.pieces().len();
+        for _ in 0..100 {
+            w.step();
+        }
+    }
+    let all = w.car.mass() + w.car.chips + w.glass_lost;
+    assert!((all - whole()).abs() < 0.1, "{all}");
+}
+
+/// A short stroke that ends inside the car leaves a gash, but the car stays in one piece.
+#[test]
+fn a_short_stroke_leaves_a_gash() {
+    use mechanics::space::v3;
+    let mut w = world(Start { speed: 0.0, ..Start::default() }, 0.1);
+    assert!(w.slash(v3(-7.0, 1.2, 8.0), v3(-12.0, 0.8, 0.0), v3(-7.0, 0.8, 0.0)) > 3);
+    assert_eq!(w.pieces().len(), 1);
+}

@@ -60,6 +60,25 @@ impl Tie {
     }
 }
 
+/// Keeps the two points of one axle equally high in the holder, so that a wheel
+/// goes up and down without falling over.
+pub fn level(l: &mut Lattice, a: &Tie, b: &Tie, dt: f64) {
+    if a.torn || b.torn {
+        return;
+    }
+    let up = l.stretch(a.holder.cell).1.flipped().0[1].unit();
+    let rise = |t: &Tie| (l.place(&t.wheel) - l.place(&t.holder)).dot(up);
+    let speed = |t: &Tie| (l.speed(&t.wheel) - l.speed(&t.holder)).dot(up);
+    let light = l.lightness(&a.wheel) + l.lightness(&b.wheel) + l.lightness(&a.holder) + l.lightness(&b.holder);
+    let force = up * (((rise(a) - rise(b)) * 60.0 + speed(a) - speed(b)) * 0.12 / (light * dt));
+    // Opposite pairs at the same places: no push and no turn for the whole.
+    for (t, f) in [(a, force), (b, -force)] {
+        let here = Spot { cell: t.holder.cell, share: shares(l.local(t.holder.cell)(l.place(&t.wheel))) };
+        l.push(&t.wheel, -f);
+        l.push(&here, f);
+    }
+}
+
 /// The lowest points of a round wheel that fills one box, axle along z, on both rims.
 pub fn lowest(l: &Lattice, cell: u32) -> [Spot; 2] {
     let (_, table) = l.stretch(cell);

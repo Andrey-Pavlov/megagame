@@ -100,6 +100,10 @@ down tank id name full pressure
 # angle 0 is nose first. lying 0: the blade stands upright. 1: it lies across the road.
 up slice_ready speed angle offset lean lying height
 up slice_go
+# blade mode: time nearly stands still. A slash runs from the eye between two
+# points, given as nine numbers: eye, first point, second point.
+up slice_aim on
+up slice_slash ex ey ez ax ay az bx by bz
 
 down slice_stuff id name red green blue solidness
 # forget all shapes

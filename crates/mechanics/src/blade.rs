@@ -254,6 +254,84 @@ impl Blade {
     }
 }
 
+/// One clean stroke through everything between two lines of sight: from `eye`
+/// past `a` to past `b`, as far as `reach`. A box is cut when the stroke goes
+/// through its middle part. The stroke wedges the sides apart at `parting` m/s
+/// without giving the whole any push. Returns the boxes that were divided;
+/// the caller has to `join`, and then to `wedge`.
+pub fn slash(l: &mut Lattice, eye: V3, a: V3, b: V3, reach: f64, thick: f64) -> Vec<(u32, u32)> {
+    let (a, b) = ((a - eye).unit(), (b - eye).unit());
+    let n = a.cross(b).unit();
+    let mut divided = vec![];
+    if n == ZERO || (a - b).length() < 0.01 {
+        return divided;
+    }
+    // Flat directions that point out of the wedge on both ends.
+    let (out_a, out_b) = (a.cross(n).unit(), n.cross(b).unit());
+    let out_a = if out_a.dot(b) > 0.0 { -out_a } else { out_a };
+    let out_b = if out_b.dot(a) > 0.0 { -out_b } else { out_b };
+    for cell in 0..l.cells.len() as u32 {
+        let c = &l.cells[cell as usize];
+        if !c.alive {
+            continue;
+        }
+        let (middle, table) = l.stretch(cell);
+        let r = middle - eye;
+        if r.length() > reach || out_a.dot(r) > 0.0 || out_b.dot(r) > 0.0 || r.dot(a + b) < 0.0 {
+            continue;
+        }
+        let local = table.flipped().of(n);
+        let steep = local.length();
+        let half = V3 { x: 0.5, y: 0.5, z: 0.5 };
+        let (local, limit) = (local * (1.0 / steep), (local.dot(half) - n.dot(r)) / steep);
+        let (low, high) = c.reach();
+        let corner = |i: usize| V3 {
+            x: if i & 1 == 1 { high.x } else { low.x },
+            y: if i & 2 == 2 { high.y } else { low.y },
+            z: if i & 4 == 4 { high.z } else { low.z },
+        };
+        let above = (0..8).filter(|i| local.dot(corner(*i)) > limit).count();
+        if above == 0 || above == 8 || steep < 1e-6 {
+            continue;
+        }
+        // A cut that was under way here is finished first, or it would heal.
+        let mut parts = vec![cell];
+        if let Some((m, d)) = c.slit_plane() {
+            let other = l.divide(cell, m, d, thick);
+            divided.push((cell, other));
+            parts.push(other);
+        }
+        for p in parts {
+            if l.cells[p as usize].alive {
+                divided.push((p, l.divide(p, local, limit, thick)));
+            }
+        }
+    }
+    divided
+}
+
+/// Drives the two sides of a stroke apart, each as much as its weight allows.
+pub fn wedge(l: &mut Lattice, divided: &[(u32, u32)], parting: f64) {
+    let mut pushed = std::collections::BTreeSet::new();
+    for (low, high) in divided {
+        let (Some(a), Some(b)) = (l.cells.get(*low as usize), l.cells.get(*high as usize)) else { continue };
+        if !a.alive || !b.alive {
+            continue;
+        }
+        let Some((n, _)) = b.sides.last().copied() else { continue };
+        // Out of the upper half, so it has to move the other way.
+        let out = l.stretch(*high).1.undo().flipped().of(n).unit();
+        let all = a.mass + b.mass;
+        for (cell, way) in [(*low, out * (parting * b.mass / all)), (*high, out * (-parting * a.mass / all))] {
+            for j in l.cells[cell as usize].joints {
+                if pushed.insert(j) {
+                    l.frame.joints[j as usize].speed += way;
+                }
+            }
+        }
+    }
+}
+
 /// Area of a flat convex shape on the near side of a line at depth `d`.
 fn area_up_to(p: &[(f64, f64)], d: f64) -> f64 {
     let mut kept: Vec<(f64, f64)> = vec![];

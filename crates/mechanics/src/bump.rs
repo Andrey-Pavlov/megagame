@@ -4,8 +4,10 @@ use crate::blade::contact;
 use crate::lattice::{shares, Lattice, Spot};
 use crate::space::{v3, V3};
 
-/// How deep pieces may sink before it counts as a mix-up instead of a bump.
-const DEEPEST: f64 = 0.15;
+/// Everything feels this much thicker than it is, so that thin sheets can hold
+/// something, and a point may be this far through before it is let go (metres).
+const SKIN: f64 = 0.012;
+const THROUGH: f64 = 0.05;
 
 /// A point of one piece that is close to a surface of another.
 #[derive(Clone, Copy, Debug)]
@@ -30,13 +32,16 @@ pub fn ground(l: &mut Lattice, s: &Spot, grip: f64, dt: f64) -> bool {
     up > 0.0
 }
 
-/// Looks for places where separate pieces touch. Do this now and then.
+/// Looks for places where separate pieces touch. Do this now and then. Outer
+/// points of one piece are held against the real parts of the other, so things
+/// can lie inside a hollow car.
 pub fn find(l: &Lattice) -> Vec<Touch> {
     if l.bodies < 2 {
         return vec![];
     }
     let alive: Vec<u32> = (0..l.cells.len() as u32).filter(|i| l.cells[*i as usize].alive).collect();
-    let boxes: Vec<(V3, V3)> = alive.iter().map(|i| l.bounds(*i)).collect();
+    let edge = v3(SKIN, SKIN, SKIN);
+    let boxes: Vec<(V3, V3)> = alive.iter().map(|i| l.bounds(*i)).map(|b| (b.0 - edge, b.1 + edge)).collect();
     let apart = |a: &(V3, V3), b: &(V3, V3)| {
         a.0.x > b.1.x || a.0.y > b.1.y || a.0.z > b.1.z || b.0.x > a.1.x || b.0.y > a.1.y || b.0.z > a.1.z
     };
@@ -47,38 +52,45 @@ pub fn find(l: &Lattice) -> Vec<Touch> {
             if l.body[a as usize] == l.body[b as usize] || apart(&boxes[i], &boxes[k]) {
                 continue;
             }
-            let (middle, back, cell) = ready.get_or_insert_with(|| {
+            let (middle, back) = *ready.get_or_insert_with(|| {
                 let (middle, table) = l.stretch(b);
-                (middle, table.undo(), &l.cells[b as usize])
+                (middle, table.undo())
             });
-            for p in &l.cells[a as usize].touch {
+            let cell = &l.cells[b as usize];
+            let local = |p: V3| back.of(p - middle) + v3(0.5, 0.5, 0.5);
+            let other = &l.cells[a as usize];
+            let from = local(l.world(a, (other.low + other.high) * 0.5));
+            for p in &other.touch {
                 let point = Spot { cell: a, share: shares(*p) };
-                let at = l.place(&point);
-                let q = back.of(at - *middle) + v3(0.5, 0.5, 0.5);
-                // The nearest free surface: a cut, or an outside without a neighbour.
-                let mut best = (DEEPEST, None);
-                let mut inside = true;
-                for (n, limit) in &cell.sides {
-                    let steep = back.flipped().of(*n);
-                    let deep = (limit - n.dot(q)) / steep.length();
-                    inside &= deep > 0.0;
-                    if deep < best.0 {
-                        best = (deep, Some((steep.unit(), *n, limit - n.dot(q))));
+                let q = local(l.place(&point));
+                let mut best = (THROUGH + SKIN, None);
+                for (s, (low, high)) in cell.scraps.iter().zip(&cell.boxes) {
+                    let near = 0.3;
+                    if q.x < low.x - near || q.y < low.y - near || q.z < low.z - near || q.x > high.x + near || q.y > high.y + near || q.z > high.z + near {
+                        continue;
+                    }
+                    let centre = (*low + *high) * 0.5;
+                    let ways: Vec<(V3, f64)> = s.shape.faces.iter().map(|f| {
+                        let way = back.flipped().of(f.normal);
+                        let steep = way.length();
+                        (way * (1.0 / steep), (f.limit - f.normal.dot(q)) / steep)
+                    }).collect();
+                    for (f, (out, deep)) in s.shape.faces.iter().zip(&ways) {
+                        // Only sides that face the other piece push it back, so
+                        // nothing is pulled through a thin sheet.
+                        let deep = deep + SKIN;
+                        if deep <= 0.0 || deep >= best.0 || f.normal.dot(from - centre) <= 0.0 {
+                            continue;
+                        }
+                        let holds = ways.iter().all(|(o, d)| *d > if o.dot(*out) < -0.5 { -THROUGH } else { -0.005 });
+                        if holds {
+                            let up = f.limit - f.normal.dot(q);
+                            best = (deep, Some((*out, q + f.normal * up)));
+                        }
                     }
                 }
-                for side in 0..6 {
-                    let axis = side / 2;
-                    let n = V3::axis(axis) * if side % 2 == 1 { 1.0 } else { -1.0 };
-                    let limit = if side % 2 == 1 { cell.high.array()[axis] } else { -cell.low.array()[axis] };
-                    let steep = back.flipped().of(n);
-                    let deep = (limit - n.dot(q)) / steep.length();
-                    inside &= deep > 0.0;
-                    if cell.open[side] && deep < best.0 {
-                        best = (deep, Some((steep.unit(), n, limit - n.dot(q))));
-                    }
-                }
-                if let (true, Some((out, n, off))) = (inside, best.1) {
-                    found.push(Touch { point, face: Spot { cell: b, share: shares(q + n * off) }, out });
+                if let Some((out, on)) = best.1 {
+                    found.push(Touch { point, face: Spot { cell: b, share: shares(on) }, out });
                 }
             }
         }
@@ -91,7 +103,7 @@ pub fn press(l: &mut Lattice, touches: &[Touch], grip: f64, dt: f64) {
         if !l.cells[t.point.cell as usize].alive || !l.cells[t.face.cell as usize].alive {
             continue;
         }
-        let deep = (l.place(&t.face) - l.place(&t.point)).dot(t.out);
+        let deep = (l.place(&t.face) - l.place(&t.point)).dot(t.out) + SKIN;
         if deep <= 0.0 {
             continue;
         }

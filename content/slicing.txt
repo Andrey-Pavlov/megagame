@@ -31,6 +31,7 @@ wheel_weight = 0.4
 # blunt    share of a material's toughness that the edge still has to overcome.
 #          0.1 is about what cutting thin steel sheet with a wedge takes.
 # crush    push of crumpling car against the flat of the blade, pascal (estimate)
+# parting  how fast a stroke in blade mode wedges both sides apart, m/s (chosen)
 [sword]
 height = 3.2
 width = 0.16
@@ -38,3 +39,4 @@ thickness = 0.012
 blunt = 0.1
 crush = 400000
 grip = 0.15
+parting = 2

@@ -2,7 +2,7 @@
 //! start is chosen; the cut and everything after it follow from `mechanics`.
 
 use mechanics::{
-    axle::{lowest, Tie}, bend::BarKind, blade::{Blade, Work}, bump::{self, Touch}, datafile::{self, Entry},
+    axle::{level, lowest, Tie}, bend::BarKind, blade::{self, Blade, Work}, bump::{self, Touch}, datafile::{self, Entry},
     fingerprint::Fingerprint, lattice::{shares, Lattice, Scrap, Spot}, math::{sin_cos, PI}, space::{v3, Turn, V3, ZERO},
 };
 use street::scene::Stuff;
@@ -16,6 +16,9 @@ const LOOK: u64 = 8;
 /// Where the middle of the car starts. The sword stands at 0.
 pub const START_X: f64 = -7.0;
 const LONGEST: f64 = 25.0;
+/// How far a stroke of the player reaches, and how wide a gap it leaves, in metres.
+const SLASH_REACH: f64 = 40.0;
+const SLASH_THICK: f64 = 0.004;
 /// Glass breaks when its surroundings bend more than this share.
 const GLASS_BENDS: f64 = 0.05;
 /// The street car needs a house in its file; this one has nothing in it.
@@ -29,6 +32,7 @@ pub struct Content {
     pub sword: Sword,
     tyre_grip: f64,
     metal_grip: f64,
+    parting: f64,
     /// Part numbers from here on belong to wheels.
     pub body_blocks: u32,
 }
@@ -95,7 +99,11 @@ impl Content {
         if l.cells.len() != body_cells + 4 {
             return Err("[car] needs four wheels".into());
         }
+        l.weld();
         l.join();
+        if l.cells.len() != body_cells + 4 {
+            return Err("[car] has parts that nothing holds".into());
+        }
         let mut ties = vec![];
         let sprung: f64 = l.cells[..body_cells].iter().map(|c| c.mass).sum();
         let balance = l.cells[..body_cells].iter().enumerate()
@@ -124,6 +132,7 @@ impl Content {
         }
         Ok(Content {
             stuffs: scene.stuff, car: l, ties, tyre_grip: e.above_zero("tyre_grip")?, metal_grip: e.above_zero("metal_grip")?,
+            parting: s.number("parting")?,
             body_blocks: 1,
             sword: Sword {
                 height: s.above_zero("height")?, width: s.above_zero("width")?, thick: s.above_zero("thickness")?,
@@ -176,6 +185,12 @@ pub struct Event {
     pub places: Vec<V3>,
 }
 
+/// Is this direction between the two others?
+fn a_between(m: V3, a: V3, b: V3) -> bool {
+    let n = a.cross(b);
+    a.cross(m).dot(n) > 0.0 && m.cross(b).dot(n) > 0.0
+}
+
 pub struct World {
     content: Content,
     pub car: Lattice,
@@ -195,6 +210,9 @@ pub struct World {
     touches: Vec<Touch>,
     quiet: u32,
     pub asleep: bool,
+    /// When it stops at the latest.
+    until: f64,
+    pub slashes: u32,
 }
 
 /// Pieces lighter than this are crumbs, not worth counting (kg).
@@ -213,7 +231,7 @@ impl World {
             },
             toughness: content.stuffs.iter().map(|s| s.toughness).collect(),
             steps: 0, events: vec![], work: Work::default(), power: 0.0, since_cut: 100_000, glass_lost: 0.0, touches: vec![],
-            quiet: 0, asleep: false, content,
+            quiet: 0, asleep: false, until: LONGEST, slashes: 0, content,
         };
         w.begin(Start::default());
         w
@@ -245,6 +263,7 @@ impl World {
             (at(&t.wheel), at(&t.holder))
         }).collect();
         (self.steps, self.power, self.since_cut, self.glass_lost, self.quiet, self.asleep) = (0, 0.0, 100_000, 0.0, 0, false);
+        (self.until, self.slashes) = (LONGEST, 0);
         self.events.clear();
         self.touches.clear();
         self.work = Work::default();
@@ -284,7 +303,7 @@ impl World {
     }
 
     pub fn awake(&self) -> bool {
-        !self.asleep && self.time() < LONGEST
+        !self.asleep && self.time() < self.until
     }
 
     pub fn cutting(&self) -> bool {
@@ -308,14 +327,25 @@ impl World {
         self.events.push(Event { kind, time: self.time(), speed, pieces: pieces.len(), places });
     }
 
+    /// Boxes were divided: which half does each axle hang on now?
+    fn move_ties(&mut self, divided: &[(u32, u32)]) {
+        for (a, b) in divided {
+            for (t, at) in self.ties.iter_mut().zip(&self.tie_at) {
+                t.divided(&self.car, *a, *b, at.0, at.1);
+            }
+        }
+    }
+
     /// After cuts and tears: what hangs together now?
     fn rejoin(&mut self) {
         let before = self.car.body.iter().filter(|b| **b != u32::MAX).max().map_or(0, |b| b + 1);
-        self.car.join();
+        let shared_out = self.car.join();
+        self.move_ties(&shared_out);
         let ties: Vec<(u32, u32)> = self.ties.iter().filter(|t| !t.torn).map(|t| (t.wheel.cell, t.holder.cell)).collect();
         self.car.name_bodies(&ties);
         if self.car.sweep(SPECK) {
-            self.car.join();
+            let shared_out = self.car.join();
+            self.move_ties(&shared_out);
             self.car.name_bodies(&ties);
         }
         if self.car.bodies as u32 > before && self.pieces().len() > self.events.iter().map(|e| e.pieces).max().unwrap_or(1) {
@@ -359,6 +389,33 @@ impl World {
         list
     }
 
+    /// A stroke by the player's own sword, from the eye between two directions.
+    /// It cuts anything. Returns how many boxes it went through.
+    pub fn slash(&mut self, eye: V3, a: V3, b: V3) -> usize {
+        let divided = blade::slash(&mut self.car, eye, a, b, SLASH_REACH, SLASH_THICK);
+        if divided.is_empty() {
+            return 0;
+        }
+        self.move_ties(&divided);
+        let n = (a - eye).cross(b - eye);
+        for t in &mut self.ties {
+            // An axle with its ends on different sides of the stroke is cut too.
+            let (p, q) = (self.car.stretch(t.wheel.cell).0 - eye, self.car.place(&t.holder) - eye);
+            let m = p + (q - p) * (n.dot(p) / (n.dot(p) - n.dot(q)));
+            t.torn |= n.dot(p) * n.dot(q) < 0.0 && a_between(m, a - eye, b - eye);
+        }
+        self.rejoin();
+        blade::wedge(&mut self.car, &divided, self.content.parting);
+        let shattered: Vec<u32> = divided.iter().flat_map(|d| [d.0, d.1]).flat_map(|c| &self.car.cells[c as usize].scraps)
+            .filter(|s| s.shape.faces.iter().any(|f| f.raw)).map(|s| s.part).collect();
+        self.drop_glass(&shattered);
+        self.touches = bump::find(&self.car);
+        (self.asleep, self.quiet) = (false, 0);
+        self.until = self.time() + LONGEST;
+        self.slashes += 1;
+        divided.len()
+    }
+
     pub fn step(&mut self) {
         if !self.awake() {
             return;
@@ -395,17 +452,16 @@ impl World {
                 t.pull(&mut self.car, dt);
                 torn |= t.torn != was;
             }
-            let divided = self.blade.work(&mut self.car, &near, &self.toughness, dt, &mut self.work);
-            for (a, b) in &divided {
-                for (t, at) in self.ties.iter_mut().zip(&self.tie_at) {
-                    t.divided(&self.car, *a, *b, at.0, at.1);
-                }
+            for pair in self.ties.chunks(2) {
+                level(&mut self.car, &pair[0], &pair[1], dt);
             }
+            let divided = self.blade.work(&mut self.car, &near, &self.toughness, dt, &mut self.work);
+            self.move_ties(&divided);
             if !divided.is_empty() || torn {
+                self.rejoin();
                 if torn {
                     self.note(EventKind::WheelOff, vec![]);
                 }
-                self.rejoin();
                 near = self.blade.near(&self.car, STEP);
                 low = self.low_points();
                 self.touches = bump::find(&self.car);
