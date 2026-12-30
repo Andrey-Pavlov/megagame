@@ -23,7 +23,8 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `fingerprint` | One number that shows two runs are identical | multiplayer checks, replays | yes |
 | `math` | Sine, angle and logarithm that are equal on every PC | everything | yes |
 | `carve` | Cuts any solid with any flat-sided tool, exactly (made by the car crash work) | laser, drill, explosions | yes |
-| `pierce` | Holes, dents, torn metal, cracks in glass and craters that a fast body leaves; which parts still hang together; how much of a path runs through a solid | bullets, meteorites, shrapnel, laser | yes |
+| `pierce` | Holes, dents, slivers along the grain of wood, torn metal, cracks in glass and craters that a fast body leaves; which parts still hang together; how much of a path runs through a solid | bullets, meteorites, shrapnel, laser | yes |
+| `blast` | Pressure wave and fragment speed of an explosion, from the weight of explosive and shell | mines, engines that blow up, meteorites | yes |
 | `skin` | The outside of a solid that has been cut, without gaps or hidden seams | everything that is drawn | yes |
 | `loose` | Loose solid objects that fall, turn, hit things, slide, pile up and come to rest | cargo, furniture, wreckage, thrown items | yes |
 | `tumble` | A round body that flies, slows, turns over and gets stuck in 3D | shells, debris, thrown tools | yes |

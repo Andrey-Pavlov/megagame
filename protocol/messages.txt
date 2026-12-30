@@ -35,8 +35,6 @@ down stuff id name
 down piece id body stuff faces_packed
 # joints: x y z each. panels: four joint numbers and 1 for glass. wheels: joint radius width.
 down car_shape joints_packed panels_packed wheels_packed
-# How a kind of bullet looks at each stage of flattening: length:radius pairs.
-down shape kind stage outline...
 down ready
 # back to the pieces that were sent before "ready"
 down restart
@@ -79,6 +77,8 @@ down stuff id name red green blue solidness
 # and how many a hole has laid bare, then all points, then all directions.
 down form id stuff old fresh points directions
 down solid id form name x y z
+# How a kind of bullet looks at each stage of flattening: length:radius pairs.
+down shape kind stage outline...
 down ready
 # A damaged solid gets its own shape, already in its place in the world.
 down mesh solid old fresh points directions

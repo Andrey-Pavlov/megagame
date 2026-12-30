@@ -204,10 +204,10 @@ func _arms() -> void:
 	await _still("2 soft", Vector3(-0.3, 0.75, 1.25), Vector3(-0.1, 0.62, 0.84))
 	s.gun(2)
 	await _frames(30)
-	await _aim(Vector3(-5.5, 1.2, -3.4), 30)
+	await _aim(Vector3(-5.5, 0.2, -3.4), 30)
 	s.trigger(true)
 	for i in 200:
-		var d: Vector3 = (Vector3(-5.5 + 0.055 * i, 1.2 + 0.035 * i, -3.4) - s._me.camera).normalized()
+		var d: Vector3 = (Vector3(-5.5 + 0.03 * i, 0.2 + 0.036 * i, -3.4) - s._me.camera).normalized()
 		s.turn(atan2(-d.x, -d.z) - s._yaw, asin(d.y) - s._pitch)
 		await get_tree().process_frame
 		if i == 90:
@@ -227,6 +227,12 @@ func _arms() -> void:
 	await _still("5 blast")
 	await _frames(100)
 	s.lines.show_lines(false)
+	s.gun(0)
+	await _frames(40)
+	for i in 5:
+		await _pop(Vector3(3.44, 1.0 + 0.16 * i, -4.0))
+	await _frames(40)
+	await _still("7 wood", Vector3(3.0, 1.35, -3.2), Vector3(3.44, 1.3, -3.95))
 	await _still("6 after", Vector3(3.2, 2.2, 5.0), Vector3(0.5, 0.8, -1))
 
 

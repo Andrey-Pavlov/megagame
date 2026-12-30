@@ -361,7 +361,7 @@ mod tests {
         }
         for _ in 0..4000 {
             s.advance(1.0 / 60.0, &mut out);
-            if s.world.bullets.len() >= 4 {
+            if (0..s.world.bullets.len()).filter(|&i| !s.world.is_splinter(street::scene::BulletId(i))).count() >= 4 {
                 s.receive("trigger 0", &mut out);
                 if !s.world.shooting() {
                     break;

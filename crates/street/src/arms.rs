@@ -200,7 +200,7 @@ impl World {
         let mut b = Body::new(vec![id.0 as u32], w, &self.scene);
         let hand = v.shoulder + v.look * 0.35 + v3(0.0, 0.25, 0.0);
         b.keep = true;
-        b.put(hand, (v.look + v3(0.0, 0.22, 0.0)).unit() * self.grenade.throw + self.player.body.speed, side(v.look) * -9.0);
+        b.put(hand, (v.look + v3(0.0, 0.22, 0.0)).unit() * self.grenade.throw + self.player.body.speed, v.look.cross(v3(0.0, 1.0, 0.0)).unit() * -9.0);
         let n = self.loose.add(b);
         self.scene.solids[id.0].body = Some(n);
         self.moved_to.push((n, id));

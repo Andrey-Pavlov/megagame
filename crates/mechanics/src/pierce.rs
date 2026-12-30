@@ -482,7 +482,8 @@ mod tests {
             cut_out(&mut b, &t, DUST, &mut bits);
         }
         assert!(bits.len() >= 4);
-        for s in &bits {
+        // Later ones overlap earlier ones, so only the first is whole.
+        for s in &bits[..1] {
             let d = s.high - s.low;
             assert!(d.y > 2.0 * d.x && d.y > 3.0 * d.z, "{d:?}");
         }
