@@ -13,6 +13,9 @@ var info := ""
 var shot := ""
 var banner := ""
 var problem := ""
+## Fades from 1 to 0 after the player was hit.
+var hurt := 0.0
+var hurt_text := ""
 var show_help := true
 
 var _left: Label
@@ -44,15 +47,18 @@ func _label(preset: int, offset: Vector2, side: int) -> Label:
 	return l
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	hurt = maxf(hurt - delta * 0.5, 0.0)
 	_left.text = info
 	_right.text = shot
 	_help.text = HELP if show_help else "H  help"
-	_banner.text = problem if problem else banner
+	_banner.text = problem if problem else (hurt_text if hurt > 0.0 else banner)
 	queue_redraw()
 
 
 func _draw() -> void:
+	if hurt > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.8, 0.05, 0.02, 0.35 * hurt))
 	if aim == Vector2.ZERO:
 		return
 	for c in [[Color(0, 0, 0, 0.7), 4.0], [Color.WHITE, 2.0]]:

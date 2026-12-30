@@ -5,6 +5,9 @@
 # inset     how much shorter the inner layer is at both ends
 # openings  from:to:bottom:top, measured along the wall's own x or z
 
+# item      parts with the same item name form one loose thing that only stands
+#           there: it can fall over, be thrown about, and break
+
 [wall front]
 line = -4.2,-3.4 4.2,-3.4
 out = 0,1
@@ -82,7 +85,7 @@ material = window glass
 box = -0.13,0.96,-3.467 0.54,2.04,-3.463
 [open door]
 material = wood
-box = 3.42,0.01,-4.66 3.46,2.06,-3.74
+box = 3.42,0.03,-4.66 3.46,2.06,-3.715
 [door step]
 material = concrete
 box = 2.35,0,-3.39 3.5,0.05,-3.0
@@ -98,28 +101,62 @@ plate = 0.04 -4.5,2.62,-3.0 4.5,2.62,-3.0 4.5,4.32,-6.4 -4.5,4.32,-6.4
 [roof back]
 material = roof tile
 plate = 0.04 -4.5,2.62,-9.8 4.5,2.62,-9.8 4.5,4.32,-6.4 -4.5,4.32,-6.4
+# The gables and four beams along the house carry the roof.
 [gable]
 material = wood
-plate = 0.03 -4.15,2.74,-9.38 -4.15,2.74,-3.42 -4.15,4.22,-6.4
+plate = 0.03 -4.10,2.731,-9.42 -4.10,2.731,-3.38 -4.10,2.785,-3.38 -4.10,4.29,-6.4 -4.10,2.785,-9.42
 [gable right]
 material = wood
-plate = 0.03 4.15,2.74,-9.38 4.15,2.74,-3.42 4.15,4.22,-6.4
+plate = 0.03 4.10,2.731,-9.42 4.10,2.731,-3.38 4.10,2.785,-3.38 4.10,4.29,-6.4 4.10,2.785,-9.42
+[roof beam front]
+material = wood
+box = -4.4,3.32,-4.70 4.4,3.405,-4.62
+[roof beam back]
+material = wood
+box = -4.4,3.32,-8.18 4.4,3.405,-8.10
+[ridge beam]
+material = wood
+box = -4.4,4.18,-6.44 4.4,4.275,-6.36
+[roof post a]
+material = wood
+box = -2.04,2.731,-6.44 -1.96,4.18,-6.36
+[roof prop front a]
+material = wood
+box = -2.04,2.731,-4.70 -1.96,3.32,-4.62
+[roof prop back a]
+material = wood
+box = -2.04,2.731,-8.18 -1.96,3.32,-8.10
+[roof post b]
+material = wood
+box = 1.96,2.731,-6.44 2.04,4.18,-6.36
+[roof prop front b]
+material = wood
+box = 1.96,2.731,-4.70 2.04,3.32,-4.62
+[roof prop back b]
+material = wood
+box = 1.96,2.731,-8.18 2.04,3.32,-8.10
 [table top]
 material = wood
+item = table
 box = -1.4,0.72,-6.6 0.4,0.76,-5.6
 [table leg a]
 material = wood
-box = -1.35,0,-6.55 -1.28,0.72,-6.48
+item = table
+box = -1.35,0.0205,-6.55 -1.28,0.72,-6.48
 [table leg b]
 material = wood
-box = 0.28,0,-6.55 0.35,0.72,-6.48
+item = table
+box = 0.28,0.0205,-6.55 0.35,0.72,-6.48
 [table leg c]
 material = wood
-box = -1.35,0,-5.72 -1.28,0.72,-5.65
+item = table
+box = -1.35,0.0205,-5.72 -1.28,0.72,-5.65
 [table leg d]
 material = wood
-box = 0.28,0,-5.72 0.35,0.72,-5.65
+item = table
+box = 0.28,0.0205,-5.72 0.35,0.72,-5.65
 [cupboard]
 material = white wood
-box = -3.6,0,-9.0 -2.7,1.9,-8.5
+item = cupboard
+box = -3.6,0.0205,-9.0 -2.7,1.9,-8.5
 hollow = 0.018

@@ -31,11 +31,11 @@ func _end(text: String, code: int) -> void:
 
 
 ## Turns until the mark is on this point.
-func _aim(target: Vector3, frames := 40) -> void:
+func _aim(target: Vector3, frames := 40, firm := 0.25) -> void:
 	for i in frames:
 		var from: Vector3 = s._me.camera
 		var d := (target - from).normalized()
-		s.turn((atan2(-d.x, -d.z) - s._yaw) * 0.25, (asin(d.y) - s._pitch) * 0.25)
+		s.turn((atan2(-d.x, -d.z) - s._yaw) * firm, (asin(d.y) - s._pitch) * firm)
 		await get_tree().process_frame
 
 
@@ -132,29 +132,34 @@ func _still(title: String, eye := Vector3.ZERO, at := Vector3.ZERO) -> void:
 
 func _stills() -> void:
 	Engine.max_fps = 60
-	await _still("1 start")
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
 	s._script = {stance = [0, 0, 1]}
-	await _aim(Vector3(-0.9, 0.6, 0.83), 60)
-	s.trigger(true)
-	for i in 80:
-		await _aim(Vector3(-0.9 + 0.022 * i, 0.6, 0.83), 1)
-	s.trigger(false)
-	await _frames(90)
-	await _still("2 aim")
 	s.automatic(false)
-	for t in [Vector3(1.38, 0.52, 0.82), Vector3(-1.85, 0.42, 0.82), Vector3(3.85, 1.3, -3.4), Vector3(3.85, 1.3, -3.4)]:
-		await _aim(t, 60)
-		s.trigger(true)
-		await _frames(5)
-		s.trigger(false)
-		await _frames(80)
-	await _still("3 car", Vector3(1.5, 1.3, 3.2), Vector3(0.2, 0.6, 0))
-	await _still("4 wall", Vector3(3.4, 1.5, -2.2), Vector3(3.8, 1.3, -3.4))
-	await _still("5 inside", Vector3(1.9, 1.6, -8.0), Vector3(0.4, 1.1, -3.6))
-	s.lines.show_lines(true)
-	await _still("6 lines", Vector3(5.5, 1.8, 2.4), Vector3(0.6, 0.7, -1.5))
-	await _still("7 hole", Vector3(-0.1, 0.95, 1.9), Vector3(-0.3, 0.75, 0.8))
+	for i in 7:
+		await _pop(Vector3(-0.35 + 0.11 * i, 0.58 + 0.03 * (i % 3), 0.83))
+	for i in 3:
+		await _pop(Vector3(-2.9 + 0.2 * i, 1.3 + 0.2 * (i % 2), -3.4))
+	for i in 24:
+		await _pop(Vector3(3.72 + 0.05 * (i % 6), 1.25 + 0.06 * (i / 6), -3.4))
+	await _pop(Vector3(0.45, 1.2, 0.6))
+	await _frames(60)
+	await _still("1 car", Vector3(1.6, 1.5, 3.2), Vector3(0.2, 0.6, 0))
+	await _still("2 holes", Vector3(-0.3, 0.75, 1.25), Vector3(-0.1, 0.62, 0.84))
+	await _still("3 far side", Vector3(0.0, 1.1, -2.0), Vector3(0.0, 0.7, -0.8))
+	await _still("4 wall", Vector3(3.4, 1.5, -2.5), Vector3(3.8, 1.3, -3.4))
+	await _still("5 inside", Vector3(1.9, 1.6, -6.0), Vector3(3.6, 0.9, -3.6))
+	await _still("6 window", Vector3(-2.4, 1.6, -2.2), Vector3(-2.7, 1.5, -3.4))
+	await _still("7 between", Vector3(-0.5, 1.6, -2.6), Vector3(0.6, 0.0, -1.4))
 	_end("stills done", 0)
+
+
+func _pop(target: Vector3) -> void:
+	await _aim(target, 14, 0.6)
+	s.trigger(true)
+	await _frames(2)
+	s.trigger(false)
+	await _frames(12)
 
 
 ## How long the screen's own work takes per picture, before and while shooting.

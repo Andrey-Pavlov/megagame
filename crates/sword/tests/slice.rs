@@ -2,7 +2,7 @@ use sword::{Content, EventKind, Start, World};
 
 fn world(start: Start, seconds: f64) -> World {
     let f = |n: &str| std::fs::read_to_string(format!("../../content/{n}.txt")).unwrap();
-    let mut w = World::new(Content::load(&f("materials"), &f("street_car"), &f("slicing")).unwrap());
+    let mut w = World::new(Content::load(&f("materials"), &f("slicing_car"), &f("slicing")).unwrap());
     w.begin(start);
     while w.awake() && w.time() < seconds {
         w.step();

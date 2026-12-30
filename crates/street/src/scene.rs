@@ -1,6 +1,7 @@
 //! Everything solid in the street, in lists, and a grid to find it quickly.
 
-use mechanics::{datafile::read, leak::Tank, pierce::Piece, space::{v3, V3}};
+use std::{cell::RefCell, collections::HashMap};
+use mechanics::{datafile::read, leak::Tank, loose::{Place, Weight}, pierce::Piece, space::{v3, V3}};
 
 macro_rules! ids {
     ($($n:ident)*) => {$(
@@ -8,7 +9,7 @@ macro_rules! ids {
         pub struct $n(pub usize);
     )*};
 }
-ids!(StuffId FormId SolidId TankId BulletId);
+ids!(StuffId FormId SolidId TankId BulletId RoundId);
 
 /// What the scene needs to know about a material.
 #[derive(Clone, Debug)]
@@ -20,6 +21,14 @@ pub struct Stuff {
     pub tension: f64,
     pub front: f64,
     pub shatters: bool,
+    /// Strength of a glued or mortared joint, in pascal. Zero: it is bolted.
+    pub bond: f64,
+    /// What one bolt or clip in it carries, in newton.
+    pub bolt: f64,
+    /// Cracks that run out from a hole in a thin pane, or through a block.
+    pub cracks: usize,
+    /// It breaks when it lands faster than this, in m/s. Zero: never.
+    pub lands: f64,
     pub look: [f64; 4],
 }
 
@@ -39,6 +48,10 @@ pub fn read_stuff(text: &str) -> Result<Vec<Stuff>, String> {
                 tension: or_zero("tension")?,
                 front: or_zero("front")?,
                 shatters: e.text("shatters") == Ok("yes"),
+                bond: or_zero("bond")?,
+                bolt: if e.text("bolt").is_ok() { e.number("bolt")? } else { 4000.0 },
+                cracks: or_zero("cracks")? as usize,
+                lands: or_zero("lands")?,
                 look,
                 name: e.name,
             })
@@ -66,6 +79,35 @@ pub struct Solid {
     pub wall_of: Option<TankId>,
     /// The tank whose liquid this is.
     pub liquid_of: Option<TankId>,
+    /// The solid this liquid is in: it goes where that goes.
+    pub inside: Option<SolidId>,
+    /// The loose body it belongs to. None: it stands where it was built.
+    pub body: Option<usize>,
+    /// The box around it, where it was built.
+    pub low: V3,
+    pub high: V3,
+    pub weight: Option<Weight>,
+    pub links: Vec<Link>,
+    /// Stands on the ground.
+    pub grounded: bool,
+    /// Joules taken in since its last crack.
+    pub worn: f64,
+    pub cracked: u8,
+    /// Furniture and other things that only stand there. Zero: part of the car or house.
+    pub item: u32,
+}
+
+/// Holds one solid to another. Both solids keep one.
+#[derive(Clone, Debug)]
+pub struct Link {
+    pub to: SolidId,
+    /// Where it is fixed in this solid, and in the other one.
+    pub here: V3,
+    pub there: V3,
+    /// Newton.
+    pub strength: f64,
+    /// Glued or mortared along a surface. Otherwise it is a bolt or a clip.
+    pub glued: bool,
 }
 
 pub struct Vessel {
@@ -107,7 +149,12 @@ pub struct Scene {
     pub forms: Vec<Form>,
     pub solids: Vec<Solid>,
     pub vessels: Vec<Vessel>,
+    pub items: Vec<String>,
     grid: Grid,
+    /// How two whole forms touch at a certain distance: surface and middle.
+    /// Which solids a search has seen, by the number of that search.
+    pub(crate) marks: RefCell<(u32, Vec<u32>)>,
+    pub(crate) met: RefCell<HashMap<(usize, usize, [i64; 3]), (f64, V3)>>,
 }
 
 impl Scene {
@@ -125,8 +172,10 @@ impl Scene {
     }
 
     pub fn add(&mut self, name: &str, form: FormId, at: V3) -> SolidId {
+        let (low, high) = (self.forms[form.0].low + at, self.forms[form.0].high + at);
         self.solids.push(Solid {
-            name: name.to_string(), form, at, own: None, gone: false, wall_of: None, liquid_of: None,
+            name: name.to_string(), form, at, own: None, gone: false, wall_of: None, liquid_of: None, inside: None,
+            body: None, low, high, weight: None, links: vec![], grounded: low.y < 0.008, worn: 0.0, cracked: 0, item: 0,
         });
         SolidId(self.solids.len() - 1)
     }
@@ -144,12 +193,37 @@ impl Scene {
     }
 
     pub fn bounds(&self, id: SolidId) -> (V3, V3) {
-        let s = &self.solids[id.0];
-        let f = &self.forms[s.form.0];
-        (f.low + s.at, f.high + s.at)
+        (self.solids[id.0].low, self.solids[id.0].high)
     }
 
-    /// Call once after everything has been added. Solids never move.
+    /// New pieces for a solid: everything worked out from them starts afresh.
+    pub fn reshape(&mut self, id: SolidId, pieces: Vec<Piece>) {
+        let far = v3(1e9, 1e9, 1e9);
+        let (low, high) = pieces.iter().fold((far, -far), |(l, h), p| (l.min(p.low), h.max(p.high)));
+        let s = &mut self.solids[id.0];
+        (s.low, s.high, s.weight) = (low + s.at, high + s.at, None);
+        s.grounded = s.low.y < 0.008;
+        s.own = Some(pieces);
+    }
+
+    pub fn weigh(&mut self, id: SolidId) -> Weight {
+        if let Some(w) = self.solids[id.0].weight {
+            return w;
+        }
+        let s = &self.solids[id.0];
+        let mut w = Weight::of(self.pieces(id), s.at, self.stuff_of(id).density);
+        // What is in a tank weighs along with it.
+        if let Some(t) = s.wall_of {
+            let v = &self.vessels[t.0];
+            let k = 1.0 + v.tank.volume() * v.tank.density / w.mass.max(0.1);
+            w.mass *= k;
+            w.turning = w.turning.map(|m| mechanics::space::M3(m.0.map(|r| r * k)));
+        }
+        self.solids[id.0].weight = Some(w);
+        w
+    }
+
+    /// Call once after everything has been added.
     pub fn sort_into_grid(&mut self) {
         let far = v3(1e9, 1e9, 1e9);
         let all = (0..self.solids.len()).map(|i| self.bounds(SolidId(i)));
@@ -159,19 +233,51 @@ impl Scene {
         let d = high - low;
         let size = [n(d.x), n(d.y), n(d.z)];
         let mut g = Grid { low, high, size, cells: vec![vec![]; size[0] * size[1] * size[2]] };
+        g.cells.shrink_to_fit();
+        self.grid = g;
         for i in 0..self.solids.len() {
-            let (l, h) = self.bounds(SolidId(i));
-            // A little wider, because bullets have a size.
-            let (a, b) = (g.place(l - EDGE * 0.1), g.place(h + EDGE * 0.1));
-            for x in a[0]..=b[0] {
-                for y in a[1]..=b[1] {
-                    for z in a[2]..=b[2] {
-                        g.cells[(x * size[1] + y) * size[2] + z].push(i as u32);
+            self.into_grid(SolidId(i));
+        }
+    }
+
+    /// Solids that come later, such as the halves of a broken one.
+    pub fn into_grid(&mut self, id: SolidId) {
+        let (l, h) = self.bounds(id);
+        let g = &mut self.grid;
+        // A little wider, because bullets have a size.
+        let (a, b) = (g.place(l - EDGE * 0.1), g.place(h + EDGE * 0.1));
+        for x in a[0]..=b[0] {
+            for y in a[1]..=b[1] {
+                for z in a[2]..=b[2] {
+                    g.cells[(x * g.size[1] + y) * g.size[2] + z].push(id.0 as u32);
+                }
+            }
+        }
+    }
+
+    /// Solids still standing in their place whose box touches this one.
+    pub fn in_box(&self, low: V3, high: V3, out: &mut Vec<u32>) {
+        let g = &self.grid;
+        if g.cells.is_empty() || low.x > g.high.x || low.y > g.high.y || low.z > g.high.z
+            || high.x < g.low.x || high.y < g.low.y || high.z < g.low.z
+        {
+            return;
+        }
+        let (a, b) = (g.place(low), g.place(high));
+        for x in a[0]..=b[0] {
+            for y in a[1]..=b[1] {
+                for z in a[2]..=b[2] {
+                    for &i in &g.cells[(x * g.size[1] + y) * g.size[2] + z] {
+                        let s = &self.solids[i as usize];
+                        let apart = s.low.x > high.x || s.low.y > high.y || s.low.z > high.z
+                            || s.high.x < low.x || s.high.y < low.y || s.high.z < low.z;
+                        if !apart && !s.gone && s.body.is_none() && s.liquid_of.is_none() && !out.contains(&i) {
+                            out.push(i);
+                        }
                     }
                 }
             }
         }
-        self.grid = g;
     }
 
     pub fn covers(&self, p: V3) -> bool {
@@ -197,7 +303,8 @@ impl Scene {
                 let (l, h) = self.bounds(id);
                 let apart = l.x > high.x || l.y > high.y || l.z > high.z
                     || h.x < low.x || h.y < low.y || h.z < low.z;
-                if !apart && !self.solids[i as usize].gone && !out.contains(&id) {
+                let s = &self.solids[i as usize];
+                if !apart && !s.gone && s.body.is_none() && !out.contains(&id) {
                     out.push(id);
                 }
             }
@@ -255,5 +362,18 @@ impl Scene {
     pub fn left(&self, id: SolidId) -> f64 {
         self.pieces(id).iter().map(|p| p.shape.volume()).sum::<f64>()
             / self.forms[self.solids[id.0].form.0].volume
+    }
+}
+
+impl Place for Scene {
+    fn standing(&self, low: V3, high: V3, out: &mut Vec<u32>) {
+        self.in_box(low, high, out);
+    }
+    fn shape(&self, part: u32) -> (&[Piece], V3) {
+        let id = SolidId(part as usize);
+        (if self.solids[id.0].liquid_of.is_some() { &[] } else { self.pieces(id) }, self.solids[id.0].at)
+    }
+    fn around(&self, part: u32) -> (V3, V3) {
+        self.bounds(SolidId(part as usize))
     }
 }

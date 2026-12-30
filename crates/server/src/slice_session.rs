@@ -201,7 +201,7 @@ mod tests {
         let sizes: Vec<Vec<&str>> = list.lines().filter_map(|l| l.strip_prefix("down ")).map(|l| l.split(' ').collect()).collect();
         let content = Content::load(
             include_str!("../../../content/materials.txt"),
-            include_str!("../../../content/street_car.txt"),
+            include_str!("../../../content/slicing_car.txt"),
             include_str!("../../../content/slicing.txt"),
         );
         let (mut s, mut out) = (SliceSession::new(content.unwrap()), String::new());

@@ -10,7 +10,9 @@ pub const FILES: [&str; 6] = ["materials", "ammo", "weapons", "holds", "street_c
 
 /// Never catch up more than this. The rest is dropped: slower, not bigger steps.
 const MOST_SECONDS: f64 = 0.05;
-const SHAPES_PER_PICTURE: usize = 3;
+/// New shapes per picture: at most this many, and only as long as they are small.
+const SHAPES_PER_PICTURE: usize = 10;
+const PIECES_PER_PICTURE: usize = 300;
 const MOST_STEPS: u32 = 5_000;
 const BETWEEN: f64 = 15.0;
 /// Leaks and tanks are reported this often, in microseconds of the scene.
@@ -30,11 +32,22 @@ pub struct StreetSession {
     trails: Vec<usize>,
     /// Bullets that may still have news.
     first: usize,
+    /// Solids and loose bodies the screen has heard of.
+    solids: usize,
+    bodies: Vec<Told>,
     leaks: Vec<String>,
     puddles: Vec<String>,
     tanks: Vec<String>,
     reported: u64,
     me: String,
+}
+
+/// What the screen knows about a loose body.
+#[derive(Clone, Copy, PartialEq)]
+enum Told {
+    Moving,
+    Asleep,
+    Gone,
 }
 
 struct P(V3);
@@ -54,7 +67,7 @@ impl StreetSession {
         let world = build(&texts)?;
         Ok(StreetSession {
             texts, world, slower: 1.0, owed: 0.0, started: false, film: false, film_time: 0.0, hits: 0, events: 0, trails: vec![],
-            first: 0, leaks: vec![], puddles: vec![], tanks: vec![], reported: 0, me: String::new(),
+            first: 0, solids: 0, bodies: vec![], leaks: vec![], puddles: vec![], tanks: vec![], reported: 0, me: String::new(),
         })
     }
 
@@ -68,7 +81,7 @@ impl StreetSession {
         }
     }
 
-    fn describe(&self, out: &mut String) {
+    fn describe(&mut self, out: &mut String) {
         let s = &self.world.scene;
         for (i, m) in s.stuff.iter().enumerate() {
             let [r, g, b, a] = m.look;
@@ -85,11 +98,46 @@ impl StreetSession {
             }
         }
         out.push_str("ready\n");
+        self.solids = s.solids.len();
     }
 
     fn remesh(&mut self, out: &mut String) {
+        // Halves of broken solids come first, so that everything later is known.
+        for (i, o) in self.world.scene.solids.iter().enumerate().skip(self.solids) {
+            let _ = writeln!(out, "solid {i} {} {} {}", o.form.0, o.name.replace(' ', "_"), P(o.at));
+        }
+        self.solids = self.world.scene.solids.len();
+        for (body, solid) in std::mem::take(&mut self.world.moved_to) {
+            while self.bodies.len() <= body {
+                let b = &self.world.loose.bodies[self.bodies.len()];
+                let _ = writeln!(out, "loose {} {}", self.bodies.len(), P(b.middle));
+                self.bodies.push(Told::Moving);
+            }
+            if self.world.scene.solids[solid.0].liquid_of.is_none() {
+                let _ = writeln!(out, "join {body} {}", solid.0);
+            }
+        }
+        for (i, told) in self.bodies.iter_mut().enumerate() {
+            let b = &self.world.loose.bodies[i];
+            let now = if !b.alive { Told::Gone } else if b.asleep { Told::Asleep } else { Told::Moving };
+            if now == Told::Gone && *told != now {
+                let _ = writeln!(out, "drop {i}");
+            } else if now == Told::Moving || now != *told {
+                let t = b.turn;
+                let _ = writeln!(out, "pose {i} {:.4} {:.4} {:.4} {:.4} {:.4} {:.4} {:.4} {}", b.at.x, b.at.y, b.at.z,
+                    t.v.x, t.v.y, t.v.z, t.w, b.asleep as u8);
+            }
+            *told = now;
+        }
         // A few per picture: nobody sees the difference, and no picture has to wait.
-        let now = self.world.changed.len().min(SHAPES_PER_PICTURE);
+        let (mut now, mut size) = (0, 0);
+        for id in &self.world.changed {
+            size += self.world.scene.pieces(*id).len();
+            if now >= SHAPES_PER_PICTURE || now > 0 && size > PIECES_PER_PICTURE {
+                break;
+            }
+            now += 1;
+        }
         for id in self.world.changed.drain(..now).collect::<Vec<_>>() {
             let s = &self.world.scene;
             if s.solids[id.0].gone {
@@ -120,7 +168,7 @@ impl StreetSession {
             let b = &w.bullets[i];
             let fate = match b.fate { Fate::Flying => "flying", Fate::Stuck => "stuck", Fate::Gone => "gone" };
             let _ = writeln!(out, "round {i} {} {} {:.1} {:.1} {fate}", P(b.t.at), P(b.t.axis),
-                b.t.speed.length(), b.t.energy(&w.ammo[w.rifle.ammo].body));
+                b.t.speed.length(), w.energy(b));
             for (at, speed) in &b.trail[self.trails[i].min(b.trail.len())..] {
                 let _ = writeln!(out, "trail {i} {} {speed:.1}", P(*at));
             }
@@ -140,6 +188,8 @@ impl StreetSession {
                 Happening::Chips => "chips",
                 Happening::Broke => "broke",
                 Happening::Ground => "ground",
+                Happening::Struck => "struck",
+                Happening::Landed => "landed",
             };
             let _ = writeln!(out, "spot {what} {} {} {} {} {:.3}", e.stuff.0, e.solid.map_or(-1, |s| s.0 as i64),
                 P(e.at), P(e.way), e.size);
@@ -159,7 +209,8 @@ impl StreetSession {
             for (i, l) in w.leaks.iter().enumerate() {
                 let (speed, flow) = w.stream(l);
                 let stuff = w.scene.vessels[l.tank.0].liquid.0;
-                news(&mut self.leaks, i, format!("leak {i} {stuff} {} {} {speed:.2} {flow:.7} {:.2}\n", P(l.at), P(l.way), l.free));
+                let (at, way) = w.now_at(l.solid, l.at, l.way);
+                news(&mut self.leaks, i, format!("leak {i} {stuff} {} {} {speed:.2} {flow:.7} {:.2}\n", P(at), P(way), l.free));
             }
             for (i, p) in w.puddles.iter().enumerate() {
                 let line = format!("puddle {i} {} {:.3} {:.3} {:.2}\n", p.liquid.0, p.at.x, p.at.z, p.radius());

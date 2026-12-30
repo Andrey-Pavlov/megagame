@@ -18,6 +18,7 @@ var _forms := {}          # id -> {stuff, points, normals, old, fresh}
 var _blocks := {}         # key -> {node, parts: {solid -> {points, normals, colours}}}
 var _waiting := {}        # keys of blocks to put together again, oldest first
 var _paint := {}
+var _bodies := {}         # id -> {node, middle, solids, asleep, to}
 
 
 func _init() -> void:
@@ -37,7 +38,7 @@ func _init() -> void:
 func clear() -> void:
 	for c in get_children():
 		c.queue_free()
-	for d in [stuffs, solids, _forms, _blocks, _waiting]:
+	for d in [stuffs, solids, _forms, _blocks, _waiting, _bodies]:
 		d.clear()
 	damaged = 0
 
@@ -53,6 +54,11 @@ func receive(w: PackedStringArray) -> bool:
 		"ready": _build()
 		"mesh": _change(int(w[1]), _unpack(w, 2))
 		"gone": _change(int(w[1]), {})
+		"loose": _loosen(int(w[1]), vec(w, 2))
+		"join": _join(int(w[1]), int(w[2]))
+		"pose":
+			_pose(int(w[1]), Transform3D(Basis(Quaternion(float(w[5]), float(w[6]), float(w[7]), float(w[8])).normalized()), vec(w, 2)), w[9] == "1")
+		"drop": _drop(int(w[1]))
 		_: return false
 	return true
 
@@ -147,19 +153,8 @@ func _change(id: int, shape: Dictionary) -> void:
 
 func _put(id: int, shape: Dictionary) -> void:
 	var s: Dictionary = solids[id]
-	var kind: String = stuffs[stuff_of(id)].kind
-	if not s.has("block"):
-		if shape.is_empty():
-			return
-		var middle: Vector3 = shape.points[0] if shape.points.size() else s.at
-		s.block = [kind, Vector3i((middle / BLOCK).floor())]
-	if not _blocks.has(s.block):
-		var n := MeshInstance3D.new()
-		add_child(n)
-		_blocks[s.block] = {node = n, parts = {}}
-	var parts: Dictionary = _blocks[s.block].parts
 	if shape.is_empty() or shape.points.is_empty():
-		parts.erase(id)
+		s.erase("part")
 	else:
 		var colours := _colours(shape, stuff_of(id))
 		if s.has("tone") and shape.old:
@@ -169,8 +164,100 @@ func _put(id: int, shape: Dictionary) -> void:
 			first.fill(c)
 			first.append_array(colours.slice(shape.old))
 			colours = first
-		parts[id] = {points = shape.points, normals = shape.normals, colours = colours}
+		s.part = {points = shape.points, normals = shape.normals, colours = colours}
+	_show(id)
+
+
+## Draws a solid where it belongs now: in a block, or with its loose body.
+func _show(id: int) -> void:
+	var s: Dictionary = solids[id]
+	var body: Dictionary = _bodies.get(s.get("body", -1), {})
+	if s.has("node"):
+		s.node.queue_free()
+		s.erase("node")
+	if s.has("block"):
+		_blocks[s.block].parts.erase(id)
+		_waiting[s.block] = true
+		s.erase("block")
+	if not s.has("part"):
+		return
+	var kind: String = stuffs[stuff_of(id)].kind
+	if not body.is_empty() and not body.asleep:
+		var n := MeshInstance3D.new()
+		n.mesh = _mesh(s.part.points, s.part.normals, s.part.colours, kind)
+		n.position = -body.middle
+		# Small bits need no shadow of their own.
+		if s.part.points.size() and AABB(s.part.points[0], Vector3.ZERO).expand(s.part.points[-1]).get_longest_axis_size() < 0.04:
+			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		body.node.add_child(n)
+		s.node = n
+		return
+	var part: Dictionary = s.part
+	if not body.is_empty():
+		# Lies still: it becomes part of the scenery again, which is quick to draw.
+		var place: Transform3D = body.to * Transform3D(Basis(), -body.middle)
+		part = {points = place * part.points, normals = Transform3D(place.basis, Vector3.ZERO) * part.normals, colours = part.colours}
+	s.block = [kind, Vector3i((part.points[0] / BLOCK).floor())]
+	if not _blocks.has(s.block):
+		var n := MeshInstance3D.new()
+		add_child(n)
+		_blocks[s.block] = {node = n, parts = {}}
+	_blocks[s.block].parts[id] = part
 	_waiting[s.block] = true
+
+
+# ---- loose bodies ----
+
+func _loosen(id: int, middle: Vector3) -> void:
+	var n := Node3D.new()
+	n.position = middle
+	add_child(n)
+	_bodies[id] = {node = n, middle = middle, solids = [], asleep = false, to = Transform3D(Basis(), middle), fresh = true}
+
+
+func _join(id: int, solid: int) -> void:
+	var s: Dictionary = solids[solid]
+	s.body = id
+	_bodies[id].solids.append(solid)
+	if s.get("group"):
+		s.group.set_instance_transform(s.index, HIDDEN)
+		s.group = null
+		var shape: Dictionary = _forms[s.form].duplicate()
+		shape.points = Transform3D(Basis(), s.at) * shape.points
+		_put(solid, shape)
+	elif s.has("part"):
+		_show(solid)
+
+
+func _pose(id: int, to: Transform3D, asleep: bool) -> void:
+	var b: Dictionary = _bodies[id]
+	b.to = to
+	if b.fresh:
+		b.fresh = false
+		b.node.transform = to
+	if b.asleep != asleep:
+		b.asleep = asleep
+		b.node.transform = to
+		for s in b.solids:
+			if solids[s].get("body") == id:
+				_show(s)
+
+
+func _drop(id: int) -> void:
+	_bodies[id].node.queue_free()
+	for s in _bodies[id].solids:
+		if solids[s].get("body") == id:
+			solids[s].erase("node")
+			solids[s].erase("body")
+	_bodies.erase(id)
+
+
+## Loose things glide between the places the simulation reports.
+func glide(delta: float) -> void:
+	var near := 1.0 - exp(-40.0 * delta)
+	for b in _bodies.values():
+		if not b.asleep:
+			b.node.transform = b.node.transform.interpolate_with(b.to, near)
 
 
 ## Puts changed blocks together again, a few per picture.
