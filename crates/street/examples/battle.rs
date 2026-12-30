@@ -21,10 +21,13 @@ fn main() {
         let end = w.time + 16_000;
         let f = Instant::now();
         while w.time < end {
-            let s = Instant::now();
+            let (s, was) = (Instant::now(), w.spent);
             w.step();
             let ms = s.elapsed().as_secs_f64() * 1e3;
             steps.push(ms);
+            if ms > 12.0 {
+                println!("{} ms: {ms:.0} = bullets {:.0} damage {:.0} falling {:.0} people {:.0} air {:.0}", w.time / 1000, (w.spent[0] - was[0]) * 1e3, (w.spent[1] - was[1]) * 1e3, (w.spent[2] - was[2]) * 1e3, (w.spent[3] - was[3]) * 1e3, (w.spent[4] - was[4]) * 1e3);
+            }
             if ms > 4.0 {
                 slow.insert(w.time / 1000, ms);
             }

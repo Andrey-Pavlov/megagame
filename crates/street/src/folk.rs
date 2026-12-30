@@ -618,6 +618,12 @@ impl World {
             let f = &mut self.folk.all[o.who];
             if o.main && f.vitals.there[o.part] {
                 f.vitals.hit(&self.folk.plan, &Path { part: o.part, from, to, radius, energy, through: !h.stuck });
+                if self.folk.plan.parts[o.part].job == mechanics::vitals::Job::Head {
+                    f.vitals.smeared = (f.vitals.smeared + 0.6).min(1.0);
+                }
+            }
+            if f.vitals.felt() < 0.85 {
+                self.say(o.who, Shout::Hit);
             }
             let ml = (energy / 60.0).clamp(1.0, 25.0);
             self.bleed_event(h.entry, h.facing, ml * 0.4);
@@ -635,6 +641,18 @@ impl World {
     fn bleed_event(&mut self, at: V3, way: V3, ml: f64) {
         let Some(stuff) = self.folk.blood else { return };
         self.events.push(Event { what: Happening::Blood, at, way, size: ml, stuff, solid: None });
+        // Whoever stands in front of it gets it in the face.
+        for who in 0..if ml > 4.0 { self.folk.all.len() } else { 0 } {
+            if (self.folk.all[who].body.feet - at).length() > 3.0 {
+                continue;
+            }
+            let to = self.on_body(who, 2, v3(0.0, 1.65, -0.09)) - at;
+            let far = to.length();
+            if far > 0.25 && far < 1.5 && to.dot(way) > 0.75 * far {
+                let v = &mut self.folk.all[who].vitals;
+                v.smeared = (v.smeared + 0.03 * ml / (0.4 + far)).min(1.0);
+            }
+        }
     }
 
     /// Blood that flies from here lands on a wall or on the ground.
@@ -695,14 +713,33 @@ impl World {
                 self.drop_blood(v3(spot.x + 0.1 * (luck.next() - 0.5), 0.0, spot.z + 0.1 * (luck.next() - 0.5)), ml);
             }
         }
+        // Thick smoke makes eyes water until little is left to see.
+        let eyes = self.on_body(who, 2, v3(0.0, 1.65, -0.09));
+        let h = &self.air.haze;
+        if let Some(c) = h.busy.and_then(|_| h.place(eyes.array())) {
+            let i = h.index(c);
+            let thick = h.carried[0][i] as f64 * 8000.0 + h.carried[1][i] as f64 * 300.0;
+            let v = &mut self.folk.all[who].vitals;
+            v.smeared = (v.smeared + (thick * 0.25).min(1.2) * dt).min(0.9);
+        }
         let f = &mut self.folk.all[who];
         f.voice = f.vitals.voice(&self.folk.plan);
         // Too hard a push, or fainting: down.
         let thrown = f.body.speed.length() > 5.5 && f.vitals.stunned > 0.8;
         if !f.limp && (!f.vitals.awake || thrown) {
+            let (side, at, gone) = (f.side, f.body.feet, !f.vitals.awake);
             self.collapse(who);
+            let mate = (1..self.folk.all.len()).filter(|&i| i != who && self.folk.all[i].side == side && self.folk.all[i].vitals.awake)
+                .map(|i| ((self.folk.all[i].body.feet - at).length(), i)).filter(|m| m.0 < 15.0).min_by(|a, b| a.0.total_cmp(&b.0));
+            if let (Some((_, i)), true) = (mate, gone) {
+                self.say(i, Shout::ManDown);
+            }
         } else if self.folk.all[who].limp {
             self.get_up(who);
+        }
+        let v = &self.folk.all[who].vitals;
+        if v.awake && v.losing(&self.folk.plan).0 > 0.25 && luck.next() < 0.012 {
+            self.say(who, Shout::Medic);
         }
     }
 

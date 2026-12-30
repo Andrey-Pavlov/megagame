@@ -11,6 +11,16 @@ F  debug lines      V  bullet camera
 T  fire on / off      Y  smoke and dust on / off
 R  repair everything      L  picture quality      H  hide this help      Esc  free the mouse"""
 
+const BATTLE_HELP := """W A S D  walk      Shift  run      C  crouch      Ctrl  lie down
+Left mouse  fire      Right mouse  aim      X  automatic / single shots
+R  reload, clear a jam      1  rifle      2  pistol      U  take a weapon      G  grenade
+E  into cover: aim to lean out, S or E to leave
+Space  jump, or with A, S or D: dodge
+Z  hold: stop bleeding, yours or a friend's at your feet
+Q  slow motion      Mouse wheel  how slow      M  danger sense on / off
+N  new battle      L  picture quality      T  fire      Y  smoke      H  hide this      Esc  free the mouse"""
+
+var help := HELP
 var aim := Vector2.ZERO
 var info := ""
 var shot := ""
@@ -54,7 +64,7 @@ func _process(delta: float) -> void:
 	hurt = maxf(hurt - delta * 0.5, 0.0)
 	_left.text = info
 	_right.text = shot
-	_help.text = HELP if show_help else "H  help"
+	_help.text = help if show_help else "H  help"
 	_banner.text = problem if problem else (hurt_text if hurt > 0.0 else banner)
 	queue_redraw()
 

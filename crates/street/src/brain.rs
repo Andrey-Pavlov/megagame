@@ -21,6 +21,7 @@ const KNOWN: Facts = 64;
 const WON: Facts = 256;
 const BEHIND: Facts = 512;
 const FRESH: Facts = 1024;
+const MOVED: Facts = 2048;
 
 /// How well somebody was trained, and how much they have been through.
 #[derive(Clone, Debug)]
@@ -66,6 +67,8 @@ pub struct Mind {
     pub plan: Vec<&'static str>,
     pub path: Vec<[f64; 2]>,
     pub spot: Option<Spot>,
+    /// Since when this place is held.
+    pub here: u64,
     pub target: Option<usize>,
     pub sees: bool,
     pub since: u64,
@@ -91,7 +94,7 @@ pub struct Mind {
 impl Mind {
     pub fn new(who: usize, grenades: u32) -> Mind {
         Mind {
-            act: Act::Wait, plan: vec![], path: vec![], spot: None, target: None, sees: false, since: 0, think_at: (who as u64 * 37 % 200) * TICK, out: false,
+            act: Act::Wait, plan: vec![], path: vec![], spot: None, here: 0, target: None, sees: false, since: 0, think_at: (who as u64 * 37 % 200) * TICK, out: false,
             turn_at: 0, aim_at: ZERO, error: 0.08, burst: 0, shoot_at: 0, pinned: 0, grenades, flanks: false, stuck: 0.0, seen_from: 0, said: 0, fires: false,
         }
     }
@@ -211,6 +214,10 @@ impl World {
                 if far < 4.0 {
                     continue;
                 }
+                // On the way forward the old place is no answer.
+                if ideal < gap(me, threat) - 3.0 && (far > gap(me, threat) - 3.0 || gap(p, me) < 4.0) && !aside || aside && gap(p, me) < 4.0 {
+                    continue;
+                }
                 let mut score = gap(p, me) + 0.6 * (far - ideal).abs();
                 if aside {
                     let c = ((p[0] - threat[0]) * line[0] + (p[1] - threat[1]) * line[1]) / far.max(0.1);
@@ -220,7 +227,7 @@ impl World {
             }
         }
         list.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        list.into_iter().take(60).find_map(|(_, i)| self.hides(map.middle(i), threat))
+        list.into_iter().take(150).find_map(|(_, i)| self.hides(map.middle(i), threat))
     }
 
     /// Sends somebody somewhere, around walls and out of sight where possible.
@@ -228,9 +235,20 @@ impl World {
         let f = &self.folk.all[who];
         let foes: Vec<[f64; 2]> = self.folk.known[1 - f.side as usize].iter().enumerate()
             .filter(|(i, k)| k.time > 0 && self.time < k.time + 6_000_000 && self.folk.all[*i].vitals.awake).map(|(_, k)| flat(k.at)).take(2).collect();
-        let way = self.folk.map.way(flat(f.body.feet), to, |i| {
-            let p = self.folk.map.middle(i);
-            foes.iter().filter(|e| gap(**e, p) < 40.0 && self.over_map(**e, STANDING, p, 1.0)).count() as f64 * 0.8
+        // Who can see a place is looked up once per block of four by four squares.
+        let map = &self.folk.map;
+        let wide = map.size[0] / 4 + 1;
+        let seen = std::cell::RefCell::new(vec![f32::NAN; wide * (map.size[1] / 4 + 1)]);
+        let way = map.way(flat(f.body.feet), to, |i| {
+            let (x, z) = (i % map.size[0] / 4, i / map.size[0] / 4);
+            let known = seen.borrow()[z * wide + x];
+            if !known.is_nan() {
+                return known as f64;
+            }
+            let p = [map.low[0] + (x as f64 * 4.0 + 2.0) * map.cell, map.low[1] + (z as f64 * 4.0 + 2.0) * map.cell];
+            let cost = foes.iter().filter(|e| gap(**e, p) < 40.0 && self.over_map(**e, STANDING, p, 1.0)).count() as f64 * 0.8;
+            seen.borrow_mut()[z * wide + x] = cost as f32;
+            cost
         });
         let ok = way.is_some();
         self.folk.all[who].mind.path = way.unwrap_or_default();
@@ -488,22 +506,29 @@ impl World {
         for (on, bit) in [(hidden, HIDDEN), (sees, SEES), (loaded, LOADED), (covered, PINS), (dug, DUG_IN), (m.grenades > 0, GRENADE), (known.is_some(), KNOWN), (sees || hot && now < m.seen_from + 5_000_000, FRESH), (m.flanks && hidden, BEHIND)] {
             facts |= if on { bit } else { 0 };
         }
+        // Shooting from the same place for long brings nothing: somebody has to move
+        // while the others keep shooting.
+        let ideal = if self.guns[f.gun].reach < 0.7 { 13.0 } else { 20.0 };
+        let stayed = now.saturating_sub(m.here) as f64 * 1e-6;
+        let bored = ((stayed - 5.0) / 7.0).clamp(0.0, 1.0) * (0.4 + skill.cunning) * if far > ideal { 9.0 } else { 3.0 };
+        let moving = self.folk.all.iter().enumerate().filter(|(i, o)| *i != who && o.side as usize == side && !o.limp && o.mind.act == Act::Go && !o.mind.path.is_empty()).count();
+        let crowded = if moving > 2 { 6.0 } else { 0.0 };
         let wounded = f.vitals.felt() + 2.0 * (1.0 - f.vitals.oxygen);
         let risk = 2.0 + 4.0 * wounded + if pinned { 9.0 } else { 0.0 };
         let a = |name, needs, forbids, gives, ends, cost| Action { name, needs, forbids, gives, ends, cost };
         let actions = [
-            a("shoot from cover", HIDDEN | LOADED | FRESH, 0, WON, 0, 2.0 + if pinned { 3.0 } else { 0.0 }),
+            a("shoot from cover", HIDDEN | LOADED | FRESH, 0, WON, 0, 2.0 + bored + if pinned { 3.0 } else { 0.0 }),
+            a("shoot from the new place", MOVED | HIDDEN | LOADED | FRESH, 0, WON, 0, 1.5),
             a("shoot now", SEES | LOADED, HIDDEN, WON, 0, 1.0 + risk * if far < 12.0 { 0.6 } else { 1.6 }),
             a("reload", 0, LOADED, LOADED, 0, if hidden { 1.0 } else { 4.0 }),
             a("take cover", KNOWN, HIDDEN, HIDDEN, SEES, 2.5),
-            a("go around", KNOWN | PINS, BEHIND, HIDDEN | BEHIND | FRESH, SEES, 5.0 - 3.0 * skill.cunning + 4.0 * around as f64 + 2.0 * wounded),
-            a("shoot from the side", BEHIND | LOADED | FRESH, 0, WON, 0, 0.5),
+            a("go around", KNOWN | PINS, BEHIND, HIDDEN | BEHIND | FRESH | MOVED, SEES, crowded + 5.0 - 3.0 * skill.cunning + 4.0 * around as f64 + 2.0 * wounded),
+            a("shoot from the side", BEHIND | LOADED | FRESH, 0, WON, 0, 0.5 + bored),
             a("throw a grenade", GRENADE | DUG_IN | KNOWN, 0, WON, 0, if (9.0..26.0).contains(&far) && !self.friend_near(side, threat) { 5.5 - 3.0 * skill.cunning } else { 99.0 }),
             a("keep them down", FRESH | LOADED, 0, WON, 0, if around > 0 && hot { 5.0 } else { 14.0 }),
-            a("move up", KNOWN, 0, HIDDEN | FRESH, 0, if hot { 8.0 } else { 1.5 } + 4.0 * wounded),
+            a("move up", KNOWN, 0, HIDDEN | FRESH | MOVED, 0, crowded + if !hot { 1.5 } else if covered && !pinned { 3.5 } else { 8.0 } + 4.0 * wounded),
             a("search", 0, KNOWN, KNOWN | FRESH | HIDDEN, 0, 3.0),
         ];
-        let ideal = if self.guns[f.gun].reach < 0.7 { 13.0 } else { 20.0 };
         let Some(steps) = plan(facts, WON, &actions) else { return };
         let first = steps.first().map_or("", |s| actions[*s].name);
         self.folk.all[who].mind.plan = steps.iter().map(|s| actions[*s].name).collect();
@@ -527,7 +552,7 @@ impl World {
                 m.flanks = aside && spot.is_some();
                 match spot {
                     Some(s) => {
-                        (m.spot, m.act, m.out) = (Some(s), Act::Go, false);
+                        (m.spot, m.act, m.out, m.here) = (Some(s), Act::Go, false, now);
                         if !self.send(who, s.at) {
                             let m = &mut self.folk.all[who].mind;
                             (m.spot, m.act) = (None, Act::Shoot);

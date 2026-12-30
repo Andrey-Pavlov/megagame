@@ -560,7 +560,7 @@ spring = 0
 bounce = 0
 closes = 0.55
 bursts = 6000000
-look = 0.27 0.33 0.22 1
+look = 0.34 0.41 0.27 1
 [grey cloth body]
 density = 1040
 toughness = 500000
@@ -568,7 +568,7 @@ spring = 0
 bounce = 0
 closes = 0.55
 bursts = 6000000
-look = 0.23 0.25 0.28 1
+look = 0.33 0.35 0.39 1
 [brown cloth body]
 density = 1040
 toughness = 500000
@@ -576,7 +576,7 @@ spring = 0
 bounce = 0
 closes = 0.55
 bursts = 6000000
-look = 0.42 0.33 0.23 1
+look = 0.50 0.38 0.25 1
 [dark cloth body]
 density = 1040
 toughness = 500000
@@ -584,7 +584,7 @@ spring = 0
 bounce = 0
 closes = 0.55
 bursts = 6000000
-look = 0.17 0.17 0.18 1
+look = 0.27 0.26 0.25 1
 [bone]
 density = 1850
 toughness = 160000000
@@ -622,11 +622,11 @@ spring = 0
 bounce = 0
 closes = 0.55
 bursts = 6000000
-look = 0.07 0.07 0.08 1
+look = 0.13 0.13 0.15 1
 [vest]
 density = 1100
 toughness = 260000000
 spring = 0
 bounce = 0
 closes = 0.6
-look = 0.20 0.22 0.16 1
+look = 0.29 0.31 0.22 1

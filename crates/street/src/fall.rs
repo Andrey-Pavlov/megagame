@@ -274,6 +274,7 @@ impl World {
             let mass: f64 = hit.iter().map(|&n| self.scene.weigh(n).mass).sum();
             for n in hit {
                 let m = self.scene.weigh(n).mass;
+                let grown = self.scene.solids[n.0].owner.is_some();
                 let push = b.push * (m / mass);
                 let push = push * (FASTEST * m / push.length().max(1e-12)).min(1.0);
                 pushes.push((n, b.at + at, push));
@@ -281,6 +282,10 @@ impl World {
                 let give = if stuff.tension > 0.0 { GIVE.0 } else { GIVE.1 };
                 let force = push.dot(push) / (2.0 * m * give);
                 let holds: f64 = self.scene.solids[n.0].links.iter().map(|l| l.strength).sum();
+                // Flesh and bone are grown together: only what is cut away comes off.
+                if grown {
+                    continue;
+                }
                 if force > holds {
                     self.scene.cut_loose(n);
                 } else {
@@ -346,9 +351,11 @@ impl World {
                     .chain(look.iter().map(|l| l.0 as u32).filter(|l| self.scene.solids[*l as usize].body == Some(b)))
                     .filter(|p| !self.scene.solids[*p as usize].gone && self.scene.solids[*p as usize].body == Some(b)).collect();
                 let mut clumps = self.scene.clumps(&parts);
-                // A big thing that loses a little stays the same body.
+                // A big thing that loses a little stays the same body, and so does
+                // the part of somebody that still has its flesh.
+                let own = self.keep_together(&mut clumps);
                 let most = (0..clumps.len()).max_by_key(|&i| clumps[i].len());
-                if let Some(i) = most.filter(|&i| clumps[i].len() > BIG && clumps[i].len() * 20 > parts.len() * 19) {
+                if let Some(i) = own.or(most.filter(|&i| clumps[i].len() > BIG && clumps[i].len() * 20 > parts.len() * 19)) {
                     let rest = clumps.swap_remove(i);
                     let mut old = std::mem::take(&mut self.loose.bodies[b].parts);
                     old.sort();
@@ -367,6 +374,26 @@ impl World {
                 }
             }
         }
+    }
+
+    /// Which clump carries a part of somebody? Broken bones that still sit in its
+    /// flesh go with it.
+    fn keep_together(&self, clumps: &mut Vec<Vec<u32>>) -> Option<usize> {
+        let owner = |p: u32| self.scene.solids[p as usize].owner;
+        let mut own = clumps.iter().position(|c| c.iter().any(|&p| owner(p).is_some_and(|o| o.main)))?;
+        let flesh = SolidId(*clumps[own].iter().find(|&&p| owner(p).is_some_and(|o| o.main)).unwrap() as usize);
+        for i in (0..clumps.len()).rev().filter(|&i| i != own).collect::<Vec<_>>() {
+            let inside = clumps[i].iter().all(|&p| {
+                let s = &self.scene.solids[p as usize];
+                s.owner.is_some_and(|o| !o.flesh) && crate::hold::distance(self.scene.pieces(flesh), (s.low + s.high) * 0.5 - s.at).0 < 0.02
+            });
+            if inside {
+                let more = clumps.remove(i);
+                own -= usize::from(i < own);
+                clumps[own].extend(more);
+            }
+        }
+        Some(own)
     }
 
     pub(crate) fn move_loose(&mut self, dt: f64) {

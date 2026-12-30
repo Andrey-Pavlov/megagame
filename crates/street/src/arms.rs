@@ -481,7 +481,10 @@ impl World {
             let hurt = self.scene.solids[b.parts[0] as usize].owner.filter(|_| b.group != 0);
             if let Some(o) = hurt.filter(|o| o.part == 1) {
                 let kpa = echo * blast::pressure(charge, (far - b.reach * 0.5).max(0.05)) * if blocked { 0.3 } else { 1.0 };
-                self.folk.all[o.who].vitals.blast(&self.folk.plan, kpa);
+                let v = &mut self.folk.all[o.who].vitals;
+                v.blast(&self.folk.plan, kpa);
+                // Dirt in the face.
+                v.smeared = (v.smeared + (kpa - 20.0).max(0.0) / 160.0).min(1.0);
             }
             if push / self.loose.bodies[i].mass < 0.1 {
                 return;

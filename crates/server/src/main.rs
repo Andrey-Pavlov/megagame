@@ -9,6 +9,7 @@ mod ships_session;
 mod slice_session;
 mod wire;
 mod pack;
+mod crowd;
 mod street_session;
 
 use crash_session::CrashSession;
@@ -57,6 +58,10 @@ fn load(folder: &str, scene: &str) -> Result<Box<dyn Scene>, String> {
         "" | "gel" => Ok(Box::new(Session::new(Content::load(&file("materials")?, &file("ammo")?, &file("weapons")?)?)?)),
         "street" => {
             let texts = street_session::FILES.iter().map(|n| file(n)).collect::<Result<Vec<_>, _>>()?;
+            Ok(Box::new(street_session::StreetSession::new(texts)?))
+        }
+        "battle" => {
+            let texts = street_session::FILES.iter().chain(&street_session::BATTLE).map(|n| file(n)).collect::<Result<Vec<_>, _>>()?;
             Ok(Box::new(street_session::StreetSession::new(texts)?))
         }
         "ships" => Ok(Box::new(ships_session::ShipsSession::new(ships::Content::load(&file("ships")?)?))),

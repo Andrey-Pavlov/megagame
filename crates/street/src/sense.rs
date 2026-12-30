@@ -99,7 +99,8 @@ impl World {
     pub fn wants_slow(&self) -> f64 {
         self.dangers.iter().map(|d| match d.what {
             // About a second for a bullet that will hit, and less for one that will not.
-            Threat::Bullet(_) => (if d.miss < 0.30 { 0.9 } else { 0.35 } / d.time.max(0.008)).clamp(2.0, 60.0),
+            Threat::Bullet(_) if d.miss < 0.30 => (0.8 / d.time.max(0.008)).clamp(2.0, 60.0),
+            Threat::Bullet(_) => (0.2 / d.time.max(0.008)).clamp(1.5, 5.0),
             Threat::Aimed(_) => 3.5,
             Threat::Fuse(_) => if d.time < 0.35 { 6.0 } else { 1.0 },
         }).fold(1.0, f64::max)
