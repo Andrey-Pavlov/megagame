@@ -10,6 +10,7 @@ var _paint := ShaderMaterial.new()
 var _lights: Array[OmniLight3D] = []
 var _bright: Array[float] = [0.0, 0.0, 0.0]
 var _places := PackedVector3Array()
+var _leans := PackedVector2Array()
 var _powers := PackedFloat32Array()
 var _time := 0.0
 
@@ -58,21 +59,22 @@ func air(from: ShaderMaterial) -> void:
 
 func quality(level: int) -> void:
 	for i in LIGHTS:
-		_lights[i].light_energy = 0.0
-		_lights[i].set_meta("off", i >= [3, 1, 0][level])
+		_lights[i].set_meta("off", i >= [3, 3, 2, 1, 1, 0][level])
 
 
 func clear() -> void:
 	_places.clear()
 	_powers.clear()
+	_leans.clear()
 	multimesh.visible_instance_count = 0
 
 
 func burn(w: PackedStringArray) -> void:
 	clear()
-	for i in range(1, w.size() - 3, 4):
+	for i in range(1, w.size() - 5, 6):
 		_places.append(Vector3(float(w[i]), float(w[i + 1]), float(w[i + 2])))
 		_powers.append(float(w[i + 3]))
+		_leans.append(Vector2(float(w[i + 4]), float(w[i + 5])))
 	var n := mini(_places.size(), MOST)
 	multimesh.visible_instance_count = n
 	for i in n:
@@ -81,8 +83,8 @@ func burn(w: PackedStringArray) -> void:
 		var phase := fposmod(sin(at.snapped(Vector3.ONE * 0.35).dot(Vector3(12.9, 78.2, 37.7))) * 43758.5, 1.0)
 		var tall := clampf(0.27 * pow(_powers[i], 0.4), 0.12, 3.0)
 		var wide := clampf(tall * 0.62, 0.14, 0.75)
-		multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(wide, tall, wide)), at - Vector3(0, tall * 0.08, 0)))
-		multimesh.set_instance_custom_data(i, Color(phase, wide, tall, 0.0))
+		multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY, at - Vector3(0, tall * 0.08, 0)))
+		multimesh.set_instance_custom_data(i, Color(phase + 2.0 * roundf(_leans[i].x * 20.0 + 40.0), wide, tall, _leans[i].y))
 
 
 ## How well the fire is heard from here.

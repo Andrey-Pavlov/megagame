@@ -662,3 +662,93 @@ fn cloth_hangs_moves_and_gets_holes() {
     let shirt = w.drapes[4].cloth.bounds();
     assert!(shirt.1.y < 1.3, "{shirt:?}");
 }
+
+/// A grenade under the wooden ceiling bends boards until they snap into several
+/// jagged parts, and some of those parts stay hanging from their nails.
+#[test]
+fn blasts_bend_and_snap_wood() {
+    let run = || {
+        let mut w = world();
+        let whole = w.scene.solids.len();
+        w.explode(v3(0.0, 1.6, -4.6), V3::default());
+        let mut bent = 0;
+        while w.time < 1_000_000 {
+            w.step();
+            bent = bent.max(w.bending());
+        }
+        (whole, bent, w)
+    };
+    let (whole, bent, w) = run();
+    let parts: Vec<_> = w.scene.solids[whole..].iter().filter(|s| s.name == "ceiling board").collect();
+    let held = parts.iter().filter(|s| !s.links.is_empty()).count();
+    assert!(bent > 0 && parts.len() > 8 && held > 0, "{bent} bent, {} parts, {held} held", parts.len());
+    assert_eq!(w.fingerprint(), run().2.fingerprint());
+}
+
+/// A blast in smoke clears the air around it at once, and a blast beside a small
+/// fire blows its flames out.
+#[test]
+fn blasts_push_smoke_and_blow_out_flames() {
+    use mechanics::haze::SOOT;
+    let near = |w: &World, at: V3| {
+        let h = &w.air.haze;
+        let c = h.place([at.x, at.y, at.z]).unwrap();
+        h.carried[SOOT][h.index(c)] as f64
+    };
+    let at = v3(0.0, 1.4, -6.0);
+    let smoky = |blast: bool| {
+        let mut w = world();
+        for i in 0..5 {
+            for k in 0..5 {
+                for j in 0..5 {
+                    w.air.haze.add([-0.8 + 0.4 * i as f64, 0.6 + 0.4 * j as f64, -6.8 + 0.4 * k as f64], SOOT, 0.001);
+                }
+            }
+        }
+        if blast {
+            w.air.haze.blast([at.x, at.y, at.z], 4.0);
+        }
+        wait(&mut w, 0.3);
+        near(&w, at)
+    };
+    let (calm, blown) = (smoky(false), smoky(true));
+    assert!(blown < calm * 0.5, "{calm} {blown}");
+
+    let burning = |blast: bool| {
+        let mut w = world();
+        let (low, high) = w.drapes[0].cloth.bounds();
+        let c = (low + high) * 0.5;
+        w.scorch(v3(c.x, low.y + 0.1, c.z), 1.2e5);
+        wait(&mut w, 3.0);
+        assert!(alight(&w) > 0);
+        if blast {
+            w.explode(v3(c.x, 0.8, c.z - 1.2), V3::default());
+        }
+        wait(&mut w, 0.5);
+        alight(&w)
+    };
+    let (calm, blown) = (burning(false), burning(true));
+    assert!(blown * 2 < calm, "{calm} {blown}");
+}
+
+/// With fire switched off nothing can burn, and with smoke and dust switched off
+/// the air stays clear, whatever is shot, lit or blown up.
+#[test]
+fn fire_and_fog_can_be_switched_off() {
+    let mut w = world();
+    w.command(Command::Fire(false));
+    w.command(Command::Fog(false));
+    let (low, high) = w.drapes[0].cloth.bounds();
+    w.scorch(v3((low.x + high.x) * 0.5, low.y + 0.1, (low.z + high.z) * 0.5), 1.2e5);
+    w.explode(v3(-0.4, 0.5, -6.6), V3::default());
+    wait(&mut w, 2.0);
+    let hanging: f64 = (0..3).map(|k| w.air.haze.total(k)).sum();
+    assert!(!w.burning() && alight(&w) == 0 && hanging < 1e-9, "{} alight, {hanging} kg", alight(&w));
+    // Switched on again both work as before.
+    w.command(Command::Fire(true));
+    w.command(Command::Fog(true));
+    w.scorch(v3((low.x + high.x) * 0.5, low.y + 0.1, (low.z + high.z) * 0.5), 1.2e5);
+    w.explode(v3(2.0, 0.5, -6.6), V3::default());
+    wait(&mut w, 0.5);
+    assert!((0..3).map(|k| w.air.haze.total(k)).sum::<f64>() > 1e-6);
+}

@@ -8,6 +8,7 @@ B  change bullets: hard / soft hollow point
 Q  slow motion on / off      Mouse wheel  how slow
 F  debug lines      V  bullet camera
 1  nearby (12 m)      2  100 m      3  200 m
+T  fire on / off      Y  smoke and dust on / off
 R  repair everything      L  picture quality      H  hide this help      Esc  free the mouse"""
 
 var aim := Vector2.ZERO

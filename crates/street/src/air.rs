@@ -14,7 +14,7 @@ const WIND: [f64; 2] = [0.55, 0.12];
 /// Boxes whose walls are looked at again per tick, after something broke.
 const LOOKS: usize = 90;
 /// Share of what a hit crushes that is fine enough to hang in the air.
-const FINE: f64 = 0.05;
+const FINE: f64 = 0.018;
 /// Kilograms of smoke from one gram of explosive, and joules.
 const BLAST_SOOT: f64 = 0.00007;
 const BLAST_HEAT: f64 = 1200.0;
@@ -128,7 +128,22 @@ impl World {
                 self.air.haze.add(p, DUST, grams * 0.0005 / 6.0);
             }
         }
+        self.air.haze.blast(at.array(), 6.5 * charge.powf(1.0 / 3.0));
         self.air.haze.burst(at.array(), 9.0, 3.2);
+    }
+
+    /// Smoke, dust and steam can be left out, for a slow PC or a clear view.
+    pub(crate) fn allow_fog(&mut self, on: bool) {
+        for kind in [SOOT, DUST, STEAM] {
+            self.air.haze.without[kind] = !on;
+            if !on {
+                self.air.haze.clear(kind);
+            }
+        }
+    }
+
+    pub fn foggy(&self) -> bool {
+        !self.air.haze.without[SOOT]
     }
 
     pub(crate) fn move_air(&mut self) {

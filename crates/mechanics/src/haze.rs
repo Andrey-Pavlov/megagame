@@ -29,6 +29,24 @@ const FADES: [f32; KINDS] = [0.0, 0.0, 0.16, 0.10, 0.0];
 const NOTHING: [f32; KINDS] = [2e-6, 6e-6, 2e-5, 0.4, 3e-3];
 const FASTEST: f32 = 9.0;
 
+/// Air that a blast is pushing away.
+#[derive(Clone, Copy)]
+struct Gust {
+    at: [f64; 3],
+    reach: f64,
+    /// Steps it still lasts.
+    left: usize,
+}
+
+const GUST_STEPS: usize = 5;
+
+impl Gust {
+    fn speed(&self, far: f64) -> f64 {
+        let near = (1.0 - far / self.reach).max(0.0);
+        45.0 * near * near * (self.left as f64 / GUST_STEPS as f64)
+    }
+}
+
 pub struct Haze {
     pub low: [f64; 3],
     pub cell: f64,
@@ -43,8 +61,12 @@ pub struct Haze {
     /// Boxes from and up to which something happens. Empty when all is calm.
     pub busy: Option<([usize; 3], [usize; 3])>,
     spare: Vec<f32>,
-    /// Any oxygen used up at all?
-    burnt: bool,
+    spares: [Vec<f32>; KINDS],
+    /// Which kinds are in the air at all.
+    any: [bool; KINDS],
+    /// Kinds that are left out. Heat and used-up oxygen always count.
+    pub without: [bool; KINDS],
+    gusts: Vec<Gust>,
 }
 
 impl Haze {
@@ -56,7 +78,7 @@ impl Haze {
             open: [many(1.0), many(1.0), many(1.0)],
             flow: [many(wind[0] as f32), many(0.0), many(wind[1] as f32)],
             carried: std::array::from_fn(|_| many(0.0)),
-            press: many(0.0), wind: [wind[0] as f32, wind[1] as f32], busy: None, spare: many(0.0), burnt: false,
+            press: many(0.0), wind: [wind[0] as f32, wind[1] as f32], busy: None, spare: many(0.0), spares: Default::default(), any: [false; KINDS], without: [false; KINDS], gusts: vec![],
         }
     }
 
@@ -116,12 +138,12 @@ impl Haze {
 
     /// Adds kilograms of something (or, for heat, joules) in the box at a point.
     pub fn add(&mut self, at: [f64; 3], kind: usize, amount: f64) {
-        let Some(c) = self.place(at) else { return };
+        let Some(c) = self.place(at).filter(|_| !self.without[kind]) else { return };
         let volume = self.cell * self.cell * self.cell;
         let i = self.index(c);
         let more = if kind == HEAT { amount / (volume * 1.2 * 1005.0) } else { amount / volume };
         self.carried[kind][i] = (self.carried[kind][i] + more as f32).min(if kind == HEAT { 1500.0 } else { 10.0 });
-        self.burnt |= kind == SPENT;
+        self.any[kind] = true;
         self.wake(c, c);
     }
 
@@ -223,6 +245,7 @@ impl Haze {
                 }
             }
         }
+        self.blow_out(dt);
         self.even_out((a, b), 1.5);
         // The moving air takes its own speed along, and rubs a little.
         let quick = self.carry_speed(a, b, dt, h);
@@ -267,46 +290,135 @@ impl Haze {
     }
 
     fn carry(&mut self, a: [usize; 3], b: [usize; 3], dt: f32, h: f32) {
+        let mut spares = std::mem::take(&mut self.spares);
+        let kinds: Vec<usize> = (0..KINDS).filter(|&k| self.any[k]).collect();
+        let me = &*self;
+        let mut work: Vec<(usize, &mut Vec<f32>)> = spares.iter_mut().enumerate().filter(|(k, _)| kinds.contains(k)).collect();
+        // Every kind moves by itself, so they can be done at the same time, and
+        // the result is the same as one after the other.
+        if (0..3).map(|k| b[k] - a[k]).product::<usize>() > 6000 && work.len() > 1 {
+            std::thread::scope(|s| {
+                let mine = work.pop();
+                for (k, new) in work {
+                    s.spawn(move || me.carry_one(k, new, a, b, dt, h));
+                }
+                if let Some((k, new)) = mine {
+                    me.carry_one(k, new, a, b, dt, h);
+                }
+            });
+        } else {
+            work.into_iter().for_each(|(k, new)| me.carry_one(k, new, a, b, dt, h));
+        }
+        for k in kinds {
+            std::mem::swap(&mut self.carried[k], &mut spares[k]);
+        }
+        self.spares = spares;
+    }
+
+    fn carry_one(&self, kind: usize, new: &mut Vec<f32>, a: [usize; 3], b: [usize; 3], dt: f32, h: f32) {
         let (s, nx) = (self.stride(), self.size[0]);
         let mix = MIXES * dt / (h * h);
-        for kind in 0..KINDS {
-            let mut new = std::mem::take(&mut self.spare);
-            if kind == SPENT && !self.burnt {
-                self.spare = new;
-                continue;
+        let old = &self.carried[kind];
+        new.clear();
+        new.extend_from_slice(old);
+        for axis in 0..3 {
+            let sinks = if axis == 1 { SINKS[kind] } else { 0.0 };
+            let begin: [usize; 3] = std::array::from_fn(|k| if k == axis && a[k] > 0 { a[k] - 1 } else { a[k] });
+            for y in begin[1]..b[1] {
+                for z in begin[2]..b[2] {
+                    let row = (y * self.size[2] + z) * nx;
+                    for i in row + begin[0]..row + b[0] {
+                        let (here, there) = (old[i], old[i + s[axis]]);
+                        let open = self.open[axis][i];
+                        if open <= 0.0 || here + there <= 0.0 {
+                            continue;
+                        }
+                        let c = ((self.flow[axis][i] - sinks) * dt / h).clamp(-0.3, 0.3);
+                        let goes = open * (if c > 0.0 { c * here } else { c * there } + mix * (here - there));
+                        new[i] -= goes;
+                        new[i + s[axis]] += goes;
+                    }
+                }
             }
-            new.copy_from_slice(&self.carried[kind]);
-            let old = &self.carried[kind];
-            for axis in 0..3 {
-                let sinks = if axis == 1 { SINKS[kind] } else { 0.0 };
-                let begin: [usize; 3] = std::array::from_fn(|k| if k == axis && a[k] > 0 { a[k] - 1 } else { a[k] });
-                for y in begin[1]..b[1] {
-                    for z in begin[2]..b[2] {
-                        let row = (y * self.size[2] + z) * nx;
-                        for i in row + begin[0]..row + b[0] {
-                            let (here, there) = (old[i], old[i + s[axis]]);
-                            let open = self.open[axis][i];
-                            if open <= 0.0 || here + there <= 0.0 {
-                                continue;
+        }
+        // On the ground it settles for good.
+        let settled = 1.0 - SINKS[kind] * dt / h;
+        for i in 0..if a[1] == 0 { s[1] } else { 0 } {
+            new[i] *= settled;
+        }
+        if FADES[kind] > 0.0 {
+            let left = 1.0 - FADES[kind] * dt;
+            new.iter_mut().for_each(|v| *v *= left);
+        }
+    }
+
+    /// A blast pushes the air itself out, and all that hangs in it. This goes on
+    /// for a few steps: `reach` metres far, quickest close by.
+    pub fn blast(&mut self, at: [f64; 3], reach: f64) {
+        self.gusts.push(Gust { at, reach, left: GUST_STEPS });
+        let r = (reach / self.cell) as usize + 1;
+        if let Some(c) = self.place(at) {
+            self.wake(std::array::from_fn(|k| c[k].saturating_sub(r).max((k != 1) as usize)), std::array::from_fn(|k| (c[k] + r).min(self.size[k] - 2)));
+        }
+    }
+
+    pub fn gusty(&self) -> bool {
+        !self.gusts.is_empty()
+    }
+
+    /// Speed that blasts give the air here now, in metres per second.
+    pub fn gust(&self, p: [f64; 3]) -> [f64; 3] {
+        let mut sum = [0.0; 3];
+        for g in &self.gusts {
+            let d: [f64; 3] = std::array::from_fn(|k| p[k] - g.at[k]);
+            let far = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(0.1);
+            let v = g.speed(far);
+            (0..3).for_each(|k| sum[k] += v * d[k] / far);
+        }
+        sum
+    }
+
+    /// Moves everything outwards, from box to box, only where there is a way.
+    fn blow_out(&mut self, dt: f32) {
+        const TIMES: usize = 6;
+        for g in std::mem::take(&mut self.gusts) {
+            let Some(c) = self.place(g.at) else { continue };
+            let r = (g.reach / self.cell) as usize + 1;
+            let a: [usize; 3] = std::array::from_fn(|k| c[k].saturating_sub(r).max((k != 1) as usize));
+            let b: [usize; 3] = std::array::from_fn(|k| (c[k] + r).min(self.size[k] - 2));
+            let s = self.stride();
+            let mut ways: Vec<(usize, usize, f32)> = vec![];
+            for y in a[1]..=b[1] {
+                for z in a[2]..=b[2] {
+                    for x in a[0]..=b[0] {
+                        let (m, i) = (self.middle([x, y, z]), self.index([x, y, z]));
+                        for axis in 0..3 {
+                            let mut d: [f64; 3] = std::array::from_fn(|k| m[k] - g.at[k]);
+                            d[axis] += self.cell * 0.5;
+                            let far = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(self.cell * 0.5);
+                            let v = g.speed(far) * d[axis] / far;
+                            let part = (v as f32 * dt / self.cell as f32 / TIMES as f32).clamp(-0.16, 0.16) * self.open[axis][i];
+                            if part != 0.0 {
+                                ways.push(if part > 0.0 { (i, i + s[axis], part) } else { (i + s[axis], i, -part) });
                             }
-                            let c = ((self.flow[axis][i] - sinks) * dt / h).clamp(-0.3, 0.3);
-                            let goes = open * (if c > 0.0 { c * here } else { c * there } + mix * (here - there));
-                            new[i] -= goes;
-                            new[i + s[axis]] += goes;
                         }
                     }
                 }
             }
-            // On the ground it settles for good.
-            let settled = 1.0 - SINKS[kind] * dt / h;
-            for i in 0..if a[1] == 0 { s[1] } else { 0 } {
-                new[i] *= settled;
+            for kind in (0..KINDS).filter(|&k| self.any[k]).collect::<Vec<_>>() {
+                let v = &mut self.carried[kind];
+                let mut goes = vec![0.0f32; ways.len()];
+                for _ in 0..TIMES {
+                    ways.iter().zip(&mut goes).for_each(|(w, g)| *g = v[w.0] * w.2);
+                    ways.iter().zip(&goes).for_each(|(w, g)| {
+                        v[w.0] -= g;
+                        v[w.1] += g;
+                    });
+                }
             }
-            if FADES[kind] > 0.0 {
-                let left = 1.0 - FADES[kind] * dt;
-                new.iter_mut().for_each(|v| *v *= left);
+            if g.left > 1 {
+                self.gusts.push(Gust { left: g.left - 1, ..g });
             }
-            self.spare = std::mem::replace(&mut self.carried[kind], new);
         }
     }
 
@@ -314,6 +426,7 @@ impl Haze {
     fn look_around(&mut self, a: [usize; 3], b: [usize; 3]) {
         let nx = self.size[0];
         let (mut low, mut high) = ([usize::MAX; 3], [0; 3]);
+        let mut any = [false; KINDS];
         for y in a[1]..(b[1] + 1).min(self.size[1]) {
             for z in a[2] - 1..(b[2] + 1).min(self.size[2]) {
                 let row = (y * self.size[2] + z) * nx;
@@ -326,6 +439,7 @@ impl Haze {
                         if edge || *v < NOTHING[k] * 0.1 {
                             *v = 0.0;
                         }
+                        any[k] |= *v > 0.0;
                         some |= *v > NOTHING[k];
                     }
                     if some {
@@ -342,12 +456,19 @@ impl Haze {
             self.flow[0][i] = self.wind[0];
             self.flow[2][i] = self.wind[1];
         }
+        self.any = any;
         self.busy = None;
         if low[0] != usize::MAX {
             self.wake(low, high);
         } else {
             self.press.fill(0.0);
         }
+    }
+
+    /// Takes everything of one kind out of the air.
+    pub fn clear(&mut self, kind: usize) {
+        self.carried[kind].fill(0.0);
+        self.any[kind] = false;
     }
 
     /// Kilograms of something in all the air.
@@ -442,5 +563,34 @@ mod tests {
             }
         }
         assert!(m[1] / all > 0.8 && m[0] / all > 2.8, "{} {}", m[0] / all, m[1] / all);
+    }
+
+    /// A blast clears the smoke around it and heaps it up further away; it does
+    /// not make or lose any, and none goes through a wall.
+    #[test]
+    fn a_blast_pushes_smoke_away() {
+        let mut h = Haze::new([0.0; 3], 0.35, [30, 12, 30], [0.0, 0.0]);
+        for y in 0..11 {
+            for z in 0..29 {
+                h.set_open([20, y, z], 0, 0.0);
+            }
+        }
+        for y in 0..5 {
+            for z in 8..22 {
+                for x in 8..21 {
+                    h.add(h.middle([x, y, z]), SOOT, 0.001);
+                }
+            }
+        }
+        let (all, i) = (h.total(SOOT), h.index([15, 1, 15]));
+        let before = h.carried[SOOT][i];
+        h.blast(h.middle([15, 1, 15]), 4.0);
+        for _ in 0..5 {
+            h.step(0.05);
+        }
+        assert!(h.carried[SOOT][i] < before * 0.4, "{} {before}", h.carried[SOOT][i]);
+        assert!(h.carried[SOOT].iter().fold(0.0f32, |a, b| a.max(*b)) > before * 1.3);
+        assert!((h.total(SOOT) - all).abs() < all * 0.02, "{} {all}", h.total(SOOT));
+        assert_eq!(h.carried[SOOT][h.index([22, 1, 15])], 0.0);
     }
 }
