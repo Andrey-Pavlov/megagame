@@ -86,6 +86,9 @@ fn read_sheet(text: &str, metals: &[Metal]) -> Result<(u8, f64), String> {
     Ok((metal as u8, thick.parse::<f64>().ok().filter(|t| *t > 0.0).ok_or_else(bad)?))
 }
 
+/// Thickness of the inner walls of an armoured part, compared with its outside.
+const SPLINTER_WALL: f64 = 0.4;
+
 /// `fine` splits every square into that many parts each way, for more detail.
 /// `dt` is the step that will be used.
 pub fn build(e: &Entry, rules: &Rules, metals: Vec<Metal>, fine: usize, dt: f64) -> Result<Built, String> {
@@ -114,6 +117,9 @@ pub fn build(e: &Entry, rules: &Rules, metals: Vec<Metal>, fine: usize, dt: f64)
     // An outer belt of another material: "ceramic 0.05", from square to square.
     let belt = if e.text("belt").is_ok() { Some(sheet(e, "belt", &metals)?) } else { None };
     let belt_at: Vec<usize> = e.text("belt_at").unwrap_or("").split_whitespace().filter_map(|w| w.parse().ok()).collect();
+    // Armour only over rooms that matter: "armour 0.1", and their letters.
+    let armour = if e.text("armour").is_ok() { Some(sheet(e, "armour", &metals)?) } else { None };
+    let armoured = e.text("armour_rooms").unwrap_or("").to_string();
     let window = sheet(e, "window", &metals)?;
     let letter = |x: usize, y: usize, z: usize| decks[y][z][x];
 
@@ -215,6 +221,10 @@ pub fn build(e: &Entry, rules: &Rules, metals: Vec<Metal>, fine: usize, dt: f64)
                             }
                         }
                     }
+                    // Inner walls of an armoured box stop splinters.
+                    if let (Some((m, t)), true) = (armour, kind != Part::Hull && is(&armoured, front) != is(&armoured, back)) {
+                        (metal, thick) = (m, t * SPLINTER_WALL);
+                    }
                     if kind == Part::Hull {
                         thick *= along(&thicker, x as f64);
                         if let (Some(belt), [from, to, deck], true) = (belt, &belt_at[..], axis == 2) {
@@ -223,6 +233,9 @@ pub fn build(e: &Entry, rules: &Rules, metals: Vec<Metal>, fine: usize, dt: f64)
                             }
                         }
                         metal = bow.filter(|_| x as f64 >= bow_from).unwrap_or(metal);
+                        if let (Some(plate), true) = (armour, is(&armoured, inner)) {
+                            (metal, thick) = plate;
+                        }
                     }
                     let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
                     let mut first = None;

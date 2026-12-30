@@ -220,6 +220,33 @@ impl Rooms {
         r.water += water;
     }
 
+    /// Lets gas out of a store into a room through a pipe this wide (square
+    /// metres), until the room has the pressure `full`. Gives kilograms.
+    pub fn pipe(&mut self, store: u32, to: u32, area: f64, full: f64, dt: f64) -> f64 {
+        let (high, low) = (self.pressure(store), self.pressure(to));
+        if low >= full || high <= low {
+            return 0.0;
+        }
+        let from = &self.rooms[store as usize];
+        // Fast gas in a pipe: 0.0404 is the textbook number for air.
+        let gas = (0.0404 * high * area / from.heat.sqrt() * dt).min(0.1 * from.gas);
+        let (warm, before) = (from.heat, (self.rooms[to as usize].gas, self.rooms[to as usize].heat));
+        self.carry(store, to, gas, 0.0);
+        // In a long pipe the gas takes on the heat of the metal again.
+        let r = &mut self.rooms[to as usize];
+        r.heat = (before.0 * before.1 + gas * warm) / (before.0 + gas).max(1e-12);
+        gas
+    }
+
+    /// Takes heat out of a room, in joule. Who takes more than the fire makes puts it out.
+    pub fn douse(&mut self, room: u32, heat: f64, dt: f64) {
+        let r = &mut self.rooms[room as usize];
+        r.heat = (r.heat - heat / (WARMS * r.gas.max(1.0))).max(293.0f64.min(r.heat));
+        if r.fire * dt < heat && r.heat < SELF_LIGHTS {
+            r.burning = false;
+        }
+    }
+
     /// Kilograms of gas, fuel and water in all rooms.
     pub fn total(&self) -> [f64; 3] {
         self.rooms.iter().fold([0.0; 3], |[g, f, w], r| [g + r.gas, f + r.fuel + r.mist, w + r.water])
@@ -306,6 +333,27 @@ mod tests {
         }
         let (a, b) = (r.pressure(0), r.pressure(1));
         assert!((a - b).abs() < 0.02 * a && (r.total()[0] - before).abs() < 1e-6 * before, "{a} {b}");
+    }
+
+    /// Oxygen from a store fills an empty room up to normal pressure and no
+    /// further, and none gets lost. People can put out a small fire, not a big one.
+    #[test]
+    fn stores_and_extinguishers_work() {
+        let mut r = rooms(vec![Room::with_gas(200.0, 6.0 * NORMAL, 1.0), Room::with_gas(100.0, 0.1 * NORMAL, 0.23)]);
+        let before = r.total()[0];
+        (0..5000).for_each(|_| { r.pipe(0, 1, 0.015, NORMAL, DT); });
+        assert!((r.pressure(1) / NORMAL - 1.0).abs() < 0.05 && r.rooms[1].oxygen_share() > 0.8, "{} {}", r.pressure(1), r.rooms[1].heat);
+        assert!((r.total()[0] - before).abs() < 1e-6 * before);
+        for (fuel, out) in [(0.3, true), (300.0, false)] {
+            let mut r = rooms(vec![Room::with_gas(300.0, NORMAL, 0.23)]);
+            r.rooms[0].fuel = fuel;
+            r.spark(0);
+            for _ in 0..200 {
+                r.step(DT);
+                r.douse(0, 4e6 * DT, DT);
+            }
+            assert_eq!(!r.rooms[0].burning, out, "{fuel}");
+        }
     }
 
     /// Fuel mist in air explodes to several times normal pressure. The same

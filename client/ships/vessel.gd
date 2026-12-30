@@ -10,6 +10,8 @@ var names := {}
 var kinds := {}
 var tanks := {}
 var boxes := {}
+## Rooms with armour on the outside.
+var armoured := {}
 var values := PackedFloat32Array()
 var state := {}
 var streams := PackedFloat32Array()
@@ -90,6 +92,9 @@ func shape(plates: PackedInt32Array, looks: PackedInt32Array, homes: PackedVecto
 		if homes[i].x > homes[_bow_joint].x + 0.01:
 			_bow_joint = i
 	var count := plates.size() / 4
+	for i in count:
+		if looks[i * 4] == 1 and looks[i * 4 + 1] == 0:
+			armoured[mini(looks[i * 4 + 2], looks[i * 4 + 3])] = true
 	var points := PackedVector3Array()
 	var ids := PackedVector2Array()
 	var patches := PackedVector2Array()
@@ -250,6 +255,11 @@ func draw_at(time: float, slide: float) -> void:
 		else:
 			_torn_picture.update(image)
 		_debris.multimesh.visible_instance_count = mini(_torn_total, DEBRIS)
+
+
+## Whether anything has shot through it.
+func pierced() -> bool:
+	return not _holes.is_empty()
 
 
 func torn_count() -> int:
