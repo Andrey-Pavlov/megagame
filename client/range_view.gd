@@ -1,5 +1,5 @@
 extends Control
-## Draws what the simulation reports. It never works anything out for itself.
+## The flat view. Draws what the simulation reports. It never works anything out for itself.
 
 const INK := Color("1b2529")
 const SOFT := Color("55666c")
@@ -28,67 +28,9 @@ const EVENT_TEXT := {
 	"stopped_in_block": "stops",
 }
 
-## One entry per block: distance, thickness, slice, height, bullet, slices, events, trail.
-var _blocks: Array[Dictionary] = []
-var _hits: Array[int] = []
-var _time := 0.0
-var _awake := false
-var _slow := false
-var _problem := ""
+var state: Node
 var _scale := 800.0
 var _zero := Vector2.ZERO
-
-
-func receive(w: PackedStringArray) -> void:
-	match w[0]:
-		"clear":
-			_blocks = []
-			_hits = []
-		"block":
-			_blocks.append({distance = float(w[2]), thickness = float(w[3]), slice = float(w[4]),
-				height = float(w[5]), bullet = {}, slices = {}, events = [], trail = PackedVector2Array()})
-		"clock":
-			_time = float(w[1])
-			_awake = w[2] == "1"
-			_slow = w[3] == "1"
-		"bullet":
-			var b := _blocks[int(w[1])]
-			b.bullet = {x = float(w[2]), y = float(w[3]), angle = float(w[4]), tilt = float(w[5]),
-				speed = float(w[6]), energy = float(w[7]), flight = w[8]}
-			if b.bullet.x < 0.0:
-				b.trail.append(Vector2(b.bullet.x, b.bullet.y))
-		"slice":
-			_blocks[int(w[1])].slices[int(w[2])] = {centre = float(w[3]), radius = float(w[4]),
-				cut = float(w[5]), widest = float(w[6]), energy = float(w[7])}
-		"event":
-			var id := int(w[2])
-			if id >= 0:
-				_blocks[id].events.append({kind = w[1], time = float(w[3]), depth = float(w[4]),
-					speed = float(w[5]), energy = float(w[6])})
-			if w[1] == "entered_block":
-				_hits.append(id)
-		"problem":
-			show_problem(w[1].replace("_", " "))
-	queue_redraw()
-
-
-func show_problem(text: String) -> void:
-	# A named content problem says more than "the program stopped" after it.
-	if _problem == "":
-		_problem = text
-	queue_redraw()
-
-
-func _find(b: Dictionary, kind: String) -> Dictionary:
-	for e in b.events:
-		if e.kind == kind:
-			return e
-	return {}
-
-
-## Every bullet hit its block and came out of it.
-func all_went_through() -> bool:
-	return _blocks.all(func(b): return not _find(b, "left_block").is_empty())
 
 
 func _at(x: float, y: float) -> Vector2:
@@ -103,13 +45,13 @@ func _text(pos: Vector2, text: String, font_size := 16, color := INK, centred :=
 
 
 func _draw() -> void:
-	if _problem != "":
+	if state.problem != "":
 		_text(Vector2(24, 40), "Gel test", 26)
-		draw_multiline_string(get_theme_default_font(), Vector2(24, 80), _problem,
+		draw_multiline_string(get_theme_default_font(), Vector2(24, 80), state.problem,
 			HORIZONTAL_ALIGNMENT_LEFT, size.x - 48, 18, -1, CUT)
-	elif _blocks.size() == 1:
-		_draw_one(_blocks[0])
-	elif _blocks.size() > 1:
+	elif state.blocks.size() == 1:
+		_draw_one(state.blocks[0])
+	elif state.blocks.size() > 1:
 		_draw_lanes()
 
 
@@ -117,12 +59,12 @@ func _draw_one(b: Dictionary) -> void:
 	_scale = size.x / (LEFT_OF_MUZZLE + b.distance + b.thickness + RIGHT_OF_GEL)
 	_zero = Vector2((LEFT_OF_MUZZLE + b.distance) * _scale, size.y * 0.47)
 	_text(Vector2(24, 40), "AK-103 into %d cm of ballistic gel" % roundi(b.thickness * 100), 26)
-	var line := "%.2f ms" % (_time * 1000.0)
+	var line := "%.2f ms" % (state.time * 1000.0)
 	if not b.bullet.is_empty():
 		if b.bullet.flight == "flying":
 			line += "     bullet %d m/s, %d J" % [roundi(b.bullet.speed), roundi(b.bullet.energy)]
 		else:
-			line += "     the gel is still moving" if _awake else "     finished"
+			line += "     the gel is still moving" if state.awake else "     finished"
 	_text(Vector2(24, 70), line, 18, SOFT)
 	_draw_rifle(-b.distance)
 	draw_rect(Rect2(_at(-0.03, -b.height / 2), Vector2(b.thickness + 0.06, 0.012) * _scale), SOFT)
@@ -142,32 +84,31 @@ func _draw_one(b: Dictionary) -> void:
 ## One lane per distance. All flight paths share one scale; the gel is enlarged.
 func _draw_lanes() -> void:
 	_text(Vector2(24, 40), "AK-103 into gel: one shot per second, farthest first", 26)
-	_text(Vector2(24, 70), "%.2f s" % _time, 22, INK)
-	if _slow:
+	_text(Vector2(24, 70), "%.2f s" % state.time, 22, INK)
+	if state.slow:
 		_text(Vector2(110, 70), "slow motion", 18, CUT)
-	elif not _awake and not _hits.is_empty():
+	elif not state.awake and not state.hits.is_empty():
 		_text(Vector2(110, 70), "finished", 18, SOFT)
 
 	var gel_x := size.x * LANE_GEL
 	var farthest := 0.0
 	var thickest := 0.0
-	for b in _blocks:
+	for b in state.blocks:
 		farthest = maxf(farthest, b.distance)
 		thickest = maxf(thickest, b.thickness)
-	var lane := (size.y - LANES_TOP - 34) / _blocks.size()
-	var gel_scale := minf((lane - 8) / _blocks[0].height, (size.x - gel_x - 200) / thickest)
+	var lane: float = (size.y - LANES_TOP - 34) / state.blocks.size()
+	var gel_scale := minf((lane - 8) / state.blocks[0].height, (size.x - gel_x - 200) / thickest)
 	var track := (gel_x - LANE_LEFT) / farthest
 
-	for i in _blocks.size():
-		var b := _blocks[i]
-		var y := LANES_TOP + lane * (i + 0.5)
+	for i in state.blocks.size():
+		var b: Dictionary = state.blocks[i]
+		var y: float = LANES_TOP + lane * (i + 0.5)
 		_scale = gel_scale
 		_zero = Vector2(gel_x, y)
 		var muzzle := Vector2(gel_x - b.distance * track, y)
 		draw_line(muzzle, Vector2(gel_x, y), Color(SOFT, 0.35), 1.0)
-		_draw_small_rifle(muzzle, not _find(b, "fired").is_empty())
-		var name_text := "%d m" % roundi(b.distance) if b.distance < 1000 else "%.0f km" % (b.distance / 1000)
-		_text(Vector2(24, y + 7), name_text, 20)
+		_draw_small_rifle(muzzle, not state.find(b, "fired").is_empty())
+		_text(Vector2(24, y + 7), state.distance_name(b), 20)
 		_draw_gel(b)
 
 		var path := PackedVector2Array()
@@ -183,29 +124,25 @@ func _draw_lanes() -> void:
 			else:
 				_draw_bullet(b)
 		_draw_result(b, i, Vector2(gel_x + thickest * gel_scale + 18, y))
-	_draw_ruler(_blocks[-1], 0.0)
+	_draw_ruler(state.blocks[-1], 0.0)
 
 
 func _draw_result(b: Dictionary, id: int, pos: Vector2) -> void:
-	var fired := _find(b, "fired")
-	var hit := _find(b, "entered_block")
+	var fired: Dictionary = state.find(b, "fired")
+	var hit: Dictionary = state.find(b, "entered_block")
 	if fired.is_empty():
 		return
 	if hit.is_empty():
 		_text(pos + Vector2(0, -6), "fired at %.0f s" % fired.time, 15, SOFT)
 		return
-	_text(pos + Vector2(0, -20), "Hit %d of %d, flew %s" % [_hits.find(id) + 1, _blocks.size(), _short_time(hit.time - fired.time)], 15)
+	_text(pos + Vector2(0, -20), "Hit %d of %d, flew %s" % [state.hits.find(id) + 1, state.blocks.size(), state.short_time(hit.time - fired.time)], 15)
 	_text(pos + Vector2(0, 0), "arrives %d m/s, %d J" % [roundi(hit.speed), roundi(hit.energy)], 15, SOFT)
-	var out := _find(b, "left_block")
-	var stop := _find(b, "stopped_in_block")
+	var out: Dictionary = state.find(b, "left_block")
+	var stop: Dictionary = state.find(b, "stopped_in_block")
 	if not out.is_empty():
 		_text(pos + Vector2(0, 20), "leaves %d m/s, %d J" % [roundi(out.speed), roundi(out.energy)], 15, SOFT)
 	elif not stop.is_empty():
 		_text(pos + Vector2(0, 20), "stops at %d cm" % roundi(stop.depth * 100), 15, SOFT)
-
-
-func _short_time(seconds: float) -> String:
-	return "%.2f s" % seconds if seconds >= 0.1 else "%.0f ms" % (seconds * 1000)
 
 
 func _draw_small_rifle(muzzle: Vector2, fired: bool) -> void:

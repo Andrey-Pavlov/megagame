@@ -6,14 +6,20 @@ const DISTANCES := [1000, 500, 250, 100, 10, 1]
 const ONE_SHOT_DISTANCE := 0.5
 
 @onready var link: Node = $Link
-@onready var view: Control = $View
+@onready var state: Node = $State
+@onready var flat: Control = $View
+@onready var overlay: Control = $Overlay
+@onready var range_3d: Node3D = $Range3D
 
 var _wobble: HSlider
 var _thickness: HSlider
 var _pause: Button
 var _six := true
+var _in_3d := true
+var _stale := false
 var _speed_buttons := {}
 var _mode_buttons: Array[Button] = []
+var _view_buttons: Array[Button] = []
 ## Remembered for each view: [one shot, six distances].
 var _pace := [1000, 1]
 var _test := "--selftest" in OS.get_cmdline_user_args()
@@ -21,12 +27,39 @@ var _test := "--selftest" in OS.get_cmdline_user_args()
 
 func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color("dfe5e4"))
+	flat.state = state
+	overlay.state = state
+	overlay.range_3d = range_3d
+	range_3d.state = state
+	state.changed.connect(func(): _stale = true)
 	_build_controls()
+	_show_3d("--flat" not in OS.get_cmdline_user_args())
 	link.connected.connect(_on_connected)
 	link.line_received.connect(_on_line)
 	link.failed.connect(_on_failed)
 	if _test:
 		get_tree().create_timer(40).timeout.connect(func(): _finish_test("too slow", 1))
+
+
+## The 3D view costs nothing while the flat view is shown.
+func _show_3d(on: bool) -> void:
+	_in_3d = on
+	get_viewport().disable_3d = not on
+	range_3d.visible = on
+	overlay.visible = on
+	flat.visible = not on
+	_view_buttons[int(on)].button_pressed = true
+	_stale = true
+
+
+func _process(_delta: float) -> void:
+	if _stale:
+		_stale = false
+		if _in_3d:
+			range_3d.refresh()
+			overlay.queue_redraw()
+		else:
+			flat.queue_redraw()
 
 
 func _on_connected() -> void:
@@ -39,21 +72,23 @@ func _on_connected() -> void:
 
 
 func _on_failed(reason: String) -> void:
-	view.show_problem(reason)
+	state.show_problem(reason)
 	if _test:
 		_finish_test(reason, 1)
 
 
 func _on_line(words: PackedStringArray) -> void:
-	view.receive(words)
+	state.receive(words)
 	if _test and words[0] == "event" and words[1] == "block_settled":
-		if not view.all_went_through():
+		if not state.all_went_through():
 			_finish_test("a bullet did not go through", 1)
+		elif not range_3d.matches_state():
+			_finish_test("the 3D picture differs from the simulation", 1)
 		elif _six:
 			_pace[0] = 250
 			_show_mode(false)
 		else:
-			_finish_test("six distances and one shot, all bullets went through", 0)
+			_finish_test("six distances and one shot went through, and the 3D picture matches", 0)
 
 
 func _finish_test(text: String, code: int) -> void:
@@ -71,6 +106,8 @@ func _fire() -> void:
 
 
 func _show_mode(six: bool) -> void:
+	if six != _six:
+		overlay.select(-1)
 	_six = six
 	_set_pace(_pace[int(six)])
 	_fire()
@@ -102,7 +139,7 @@ func _build_controls() -> void:
 	panel.offset_top = -92
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 22)
+	row.add_theme_constant_override("separation", 18)
 	panel.add_child(row)
 
 	var shoot := _button("Fire", 100)
@@ -115,16 +152,21 @@ func _build_controls() -> void:
 	row.add_child(_pause)
 
 	var modes := _choice(_column(row, "Test"))
-	var six := _toggle(modes, "Six distances", 124)
+	var six := _toggle(modes, "Six distances", 118)
 	var one := _toggle(modes, "One shot", 88)
 	six.pressed.connect(_show_mode.bind(true))
 	one.pressed.connect(_show_mode.bind(false))
 	_mode_buttons = [one, six]
 
-	_wobble = _slider(row, "Wobble on arrival", 0.0, 4.0, 0.1, 0.2, "%.1f°")
-	_thickness = _slider(row, "Gel thickness", 10, 100, 5, 50, "%d cm")
+	var views := _choice(_column(row, "View"))
+	_view_buttons = [_toggle(views, "2D", 40), _toggle(views, "3D", 40)]
+	_view_buttons[0].pressed.connect(_show_3d.bind(false))
+	_view_buttons[1].pressed.connect(_show_3d.bind(true))
 
-	var speeds := _choice(_column(row, "Slow motion at the gel"))
+	_wobble = _slider(row, "Wobble", 0.0, 4.0, 0.1, 0.2, "%.1f°")
+	_thickness = _slider(row, "Gel", 10, 100, 5, 50, "%d cm")
+
+	var speeds := _choice(_column(row, "Slow motion at gel"))
 	for slower in SPEEDS:
 		var b := _toggle(speeds, "Off" if slower == 1 else "%d×" % slower, 56)
 		b.pressed.connect(_set_pace.bind(slower))
