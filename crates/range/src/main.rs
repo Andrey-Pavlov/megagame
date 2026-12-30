@@ -32,7 +32,7 @@ fn six(w: &mut World) -> Result<(), String> {
     w.command(Command::Clear);
     for (i, distance) in [1000.0, 500.0, 250.0, 100.0, 10.0, 1.0].into_iter().enumerate() {
         w.command(Command::AddBlock { material, thickness: 0.5, distance });
-        let wobble = 0.2_f64.to_radians();
+        let wobble = 0.3_f64.to_radians();
         w.command(Command::Fire { weapon, block: BlockId(i), wobble, at: i as f64 });
     }
     w.run();
@@ -85,7 +85,7 @@ fn main() -> Result<(), String> {
         Some(t) => t.parse::<f64>().map_err(|_| format!("'{t}' is not a number")),
         None => Ok(default),
     };
-    shoot(&mut w, number(0, 50.0)?, number(1, 0.25)?)?;
+    shoot(&mut w, number(0, 50.0)?, number(1, 0.3)?)?;
     println!("AK-103 into {:.0} cm of ballistic gel\n", w.blocks[0].thickness * 100.0);
     for e in &w.events {
         let what = match e.kind {

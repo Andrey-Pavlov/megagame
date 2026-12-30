@@ -218,7 +218,7 @@ func _update_lane(lane: Dictionary, b: Dictionary) -> void:
 		var e: Dictionary = b.events[lane.events]
 		lane.events += 1
 		if EVENT_TEXT.has(e.kind):
-			var up: float = b.height / 2 + (0.09 if e.kind == "started_tumbling" else 0.035)
+			var up: float = b.height / 2 + {"started_tumbling": 0.16, "turned_sideways": 0.10}.get(e.kind, 0.04)
 			_label(lane.root, "%s\n%.0f cm, %.0f m/s" % [EVENT_TEXT[e.kind], e.depth * 100, e.speed],
 				Vector3(clampf(e.depth, 0, b.thickness), up, 0), 0.022)
 
@@ -242,7 +242,7 @@ func look_at_lane(index: int) -> void:
 		_look_at += Vector3(_lanes[0].thickness / 2, 0.0, 0)
 		_turn = -30
 		_tilt = 20
-		_away = 2.7 + _lanes[0].thickness * 0.7
+		_away = 3.1 + _lanes[0].thickness * 0.9
 	else:
 		_look_at = _lanes[index].root.position + Vector3(_lanes[index].thickness / 2, 0.08, 0)
 		_turn = -20

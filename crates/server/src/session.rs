@@ -8,7 +8,7 @@ use sim::{
 /// Never catch up more than this much time or this many steps at once. The rest
 /// is dropped, so a slow PC gets slower motion, not bigger steps.
 const MOST_SECONDS: f64 = 0.05;
-const MOST_STEPS: u32 = 20_000;
+const MOST_STEPS: u32 = 8_000;
 const MOST_BLOCKS: usize = 20;
 
 pub struct Session {
@@ -113,7 +113,7 @@ impl Session {
                     (self.world.tilt(id), self.world.speed(id), self.world.energy(id));
                 *out += &format!(
                     "bullet {} {:.5} {:.5} {:.4} {tilt:.4} {speed:.2} {energy:.2} {flight}\n",
-                    p.target.0, p.x, p.y, p.angle
+                    p.target.0, p.at.x, p.at.y, p.angle
                 );
             }
             for (b, block) in self.world.blocks.iter().enumerate() {

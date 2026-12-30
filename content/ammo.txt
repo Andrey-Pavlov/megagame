@@ -1,14 +1,10 @@
 # Bullets. Units: metres, kilograms.
-# drag_* is how much gel slows the bullet point first, sideways, base first.
-# air_drag is how much air slows it, as speed:value pairs. It is the standard
-# "G1" curve, scaled for the published ballistic coefficient of 0.27.
+# outline   distance from the base:radius, from base to tip. Everything about
+#           how a material pushes and turns the bullet follows from this shape.
+# air_drag  how much air slows it, as speed:value pairs. It is the standard
+#           "G1" curve, scaled for the published ballistic coefficient of 0.27.
 
 [7.62x39 steel core]
 mass = 0.0079
-diameter = 0.00792
-length = 0.0268
-turn_inertia = 0.00000036
-drag_nose = 0.11
-drag_side = 0.45
-drag_base = 0.6
+outline = 0:0.0031 0.0038:0.00396 0.0139:0.00396 0.0182:0.0033 0.0230:0.0017 0.0262:0.0005 0.0268:0.0003
 air_drag = 0:0.174 136:0.140 170:0.135 204:0.135 238:0.144 272:0.169 306:0.227 323:0.271 340:0.319 357:0.360 374:0.390 408:0.424 476:0.439 544:0.430 612:0.412 680:0.394 850:0.358 1020:0.341

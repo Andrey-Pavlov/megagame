@@ -20,6 +20,27 @@ pub fn sin_cos(a: f64) -> (f64, f64) {
     }
 }
 
+/// Natural logarithm, for numbers above zero.
+pub fn ln(mut v: f64) -> f64 {
+    let mut twos = 0.0;
+    while v > 1.5 {
+        v /= 2.0;
+        twos += 1.0;
+    }
+    while v < 0.75 {
+        v *= 2.0;
+        twos -= 1.0;
+    }
+    let t = (v - 1.0) / (v + 1.0);
+    let (q, mut sum) = (t * t, 0.0);
+    let mut k = 19;
+    while k > 0 {
+        sum = 1.0 / k as f64 + q * sum;
+        k -= 2;
+    }
+    2.0 * t * sum + twos * std::f64::consts::LN_2
+}
+
 /// Angle from -PI to PI for a unit vector.
 pub fn angle_of(sin: f64, cos: f64) -> f64 {
     // Halve twice, so the series below converges quickly.
@@ -45,6 +66,15 @@ pub fn angle_of(sin: f64, cos: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Our own logarithm agrees with the standard library.
+    #[test]
+    fn logarithm_is_accurate() {
+        for i in 1..2000 {
+            let v = i as f64 * 0.37;
+            assert!((ln(v) - v.ln()).abs() < 1e-12 && (ln(1.0 / v) + v.ln()).abs() < 1e-12);
+        }
+    }
 
     /// Our own angle maths agrees with the standard library.
     #[test]

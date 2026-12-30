@@ -47,10 +47,15 @@ Clients slide objects between the last two known positions, so movement looks sm
 ## Bullets
 
 - Air slows a bullet and gravity pulls it down, so distance changes flight time and impact energy.
-- In a soft material a bullet slowly turns over. Flying sideways, it loses energy fast and tears a wide cavity.
-- How far it travels before turning depends on its wobble on arrival and on the material.
+- In a soft material, pressure on each piece of the bullet's surface slows it, bends its path and turns it over. Nothing is set per bullet except its outline and mass.
+- Spin keeps a bullet straight in air. In gel it is far too weak.
 - The energy a bullet loses is always the energy the material receives.
 - Bullets, weapons and materials are described in the `content` text files.
+
+## Reusable mechanics
+
+- General rules live in their own library, `crates/mechanics`, which knows nothing about a particular game.
+- Mechanics that are no longer used stay in the library, with their tests. `MECHANICS.md` lists them all.
 
 ## Levels of detail
 

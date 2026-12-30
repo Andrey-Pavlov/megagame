@@ -39,7 +39,8 @@ func receive(w: PackedStringArray) -> void:
 			blocks[int(w[1])].slices[int(w[2])] = {centre = float(w[3]), radius = float(w[4]),
 				cut = float(w[5]), widest = float(w[6]), energy = float(w[7])}
 			blocks[int(w[1])].fresh[int(w[2])] = true
-			if w[2] == "0" and blocks[int(w[1])].trail[-1].x < 0.0:
+			var trail: PackedVector2Array = blocks[int(w[1])].trail
+			if w[2] == "0" and not trail.is_empty() and trail[-1].x < 0.0:
 				blocks[int(w[1])].trail.append(Vector2(0, float(w[3])))
 		"event":
 			var id := int(w[2])

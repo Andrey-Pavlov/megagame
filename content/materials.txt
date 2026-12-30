@@ -1,32 +1,20 @@
 # Materials a bullet can pass through. Units: metres, kilograms, seconds.
+# Nothing here is about a particular bullet or shot.
 #
 # density    kg per cubic metre
-# toughness  pressure needed to push through at any speed (pascal)
-# tumble     how strongly it turns a bullet around (0 = not at all)
-# turn_drag  how quickly it calms a turning bullet
+# toughness  extra pressure needed to push through at any speed (pascal)
 # spring     how hard it pulls a cavity shut again (pascal)
-# inertia    how much surrounding material moves with a cavity
 # bounce     share of closing speed left after a cavity snaps shut
-# lift       how strongly a tilted bullet is pushed sideways
 
 [air]
 density = 1.2
 toughness = 0
-tumble = 0
-turn_drag = 0
 spring = 0
-inertia = 1
 bounce = 0
-lift = 0
 
-# tumble, turn_drag and lift are tuned so the shot matches published gel tests.
-# spring and inertia are estimates: no source checked yet.
+# Density is known. The other three are estimates: no source checked yet.
 [ballistic gel]
 density = 1040
 toughness = 150000
-tumble = 0.40
-turn_drag = 0.004
 spring = 950000
-inertia = 2
 bounce = 0.35
-lift = 0.35

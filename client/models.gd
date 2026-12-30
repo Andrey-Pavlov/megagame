@@ -62,8 +62,8 @@ static func rifle() -> ArrayMesh:
 
 ## The bullet, 26.8 mm long, pointing along +x with its middle at zero.
 static func bullet() -> ArrayMesh:
-	const PROFILE := [[-0.5, 0.0], [-0.5, 0.78], [-0.36, 1.0], [0.02, 1.0], [0.18, 0.82],
-		[0.36, 0.42], [0.47, 0.12], [0.5, 0.0]]
+	const PROFILE := [[-0.5, 0.0], [-0.5, 0.78], [-0.36, 1.0], [0.02, 1.0], [0.18, 0.83],
+		[0.36, 0.43], [0.48, 0.13], [0.5, 0.0]]
 	const SIDES := 14
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)

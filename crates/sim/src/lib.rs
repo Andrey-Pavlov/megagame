@@ -2,10 +2,15 @@
 //! World state lives in lists; things refer to each other by ID.
 
 pub mod content;
-mod math;
 
-use content::{Ammo, Content};
-use math::{sin_cos, PI};
+use content::Content;
+use mechanics::{
+    cavity::Hole,
+    fingerprint::Fingerprint,
+    flight::{self, Mover},
+    math::{angle_of, sin_cos, PI},
+    solid::Body,
+};
 
 /// One fixed step: a millionth of a second. A bullet moves under 1 mm per step.
 /// This fine step only runs while a bullet is near a block or gel is moving.
@@ -13,7 +18,6 @@ pub const STEP: f64 = 1e-6;
 /// Bullets far from their block use one step per millisecond: this many fine steps.
 pub const FAR_STEPS: u64 = 1000;
 const FAR_STEP: f64 = 1e-3;
-const GRAVITY: f64 = 9.81;
 /// The gel is tracked in slices this thick.
 pub const SLICE: f64 = 0.005;
 pub const BLOCK_HEIGHT: f64 = 0.2;
@@ -91,11 +95,8 @@ pub struct Projectile {
     /// Close enough to the block to need fine steps.
     near: bool,
     wobble: f64,
-    /// Position; the front of the block is x = 0.
-    pub x: f64,
-    pub y: f64,
-    pub vx: f64,
-    pub vy: f64,
+    /// Position and speed; the front of the block is x = 0.
+    pub at: Mover,
     /// Direction the point faces, in radians.
     pub angle: f64,
     pub turn_rate: f64,
@@ -114,21 +115,16 @@ pub struct Slice {
     pub centre: f64,
     /// Radius of the hole the bullet itself cut.
     pub cut: f64,
-    /// Cavity radius squared, and how fast that changes. In this form the
-    /// cavity grows and shrinks like a ball thrown upwards.
-    area: f64,
-    area_rate: f64,
+    pub hole: Hole,
     /// Largest radius so far.
     pub widest: f64,
     /// Energy taken from the bullet (joules).
     pub energy: f64,
-    /// Has snapped shut at least once.
-    closed: bool,
 }
 
 impl Slice {
     pub fn radius(&self) -> f64 {
-        self.area.sqrt()
+        self.hole.radius()
     }
 }
 
@@ -176,13 +172,13 @@ impl World {
     }
 
     pub fn speed(&self, id: ProjectileId) -> f64 {
-        let p = &self.projectiles[id.0];
-        (p.vx * p.vx + p.vy * p.vy).sqrt()
+        self.projectiles[id.0].at.speed()
     }
 
+    /// Energy of moving and of turning end over end.
     pub fn energy(&self, id: ProjectileId) -> f64 {
-        let v = self.speed(id);
-        0.5 * self.content.ammo[self.projectiles[id.0].ammo.0].mass * v * v
+        let p = &self.projectiles[id.0];
+        p.energy(&self.content.ammo[p.ammo.0].body)
     }
 
     /// Angle between where the bullet points and where it is going.
@@ -227,7 +223,8 @@ impl World {
                 // Triggers are pulled on a whole millisecond, never in the past.
                 let wanted = (at.clamp(0.0, MAX_DELAY) / FAR_STEP).round() as u64 * FAR_STEPS;
                 let start = wanted.max(self.steps.div_ceil(FAR_STEPS) * FAR_STEPS);
-                let (s, c) = sin_cos(self.aim(weapon, self.blocks[block.0].distance));
+                let distance = self.blocks[block.0].distance;
+                let (s, c) = sin_cos(self.aim(weapon, distance));
                 let speed = self.content.weapons[weapon.0].muzzle_speed;
                 self.projectiles.push(Projectile {
                     ammo: self.content.weapons[weapon.0].ammo,
@@ -235,10 +232,7 @@ impl World {
                     start,
                     near: false,
                     wobble: wobble.clamp(0.0, MAX_WOBBLE),
-                    x: -self.blocks[block.0].distance,
-                    y: 0.0,
-                    vx: speed * c,
-                    vy: speed * s,
+                    at: Mover { x: -distance, y: 0.0, vx: speed * c, vy: speed * s },
                     angle: 0.0,
                     turn_rate: 0.0,
                     flight: Flight::Waiting,
@@ -266,18 +260,8 @@ impl World {
     /// The upward angle at which the bullet lands on the middle of the block.
     fn aim(&self, weapon: WeaponId, distance: f64) -> f64 {
         let w = &self.content.weapons[weapon.0];
-        let (ammo, air) = (&self.content.ammo[w.ammo.0], self.content.materials[self.air.0].density);
-        let mut angle = 0.0;
-        for _ in 0..12 {
-            let (s, c) = sin_cos(angle);
-            let (mut x, mut y, mut vx, mut vy) =
-                (-distance, 0.0, w.muzzle_speed * c, w.muzzle_speed * s);
-            while x + vx * FAR_STEP < 0.0 && vx > 1.0 {
-                fly(ammo, air, FAR_STEP, &mut x, &mut y, &mut vx, &mut vy);
-            }
-            angle -= (y - x / vx * vy) / distance;
-        }
-        angle
+        let air = self.content.materials[self.air.0].density;
+        flight::aim(&self.content.ammo[w.ammo.0].flyer(), air, w.muzzle_speed, distance, FAR_STEP)
     }
 
     fn fine(&self) -> bool {
@@ -294,7 +278,7 @@ impl World {
     pub fn impact(&self) -> bool {
         self.projectiles.iter().any(|p| p.flight == Flight::Flying && p.near)
             || self.blocks.iter().any(|b| {
-                b.moving && b.slices.iter().any(|s| s.area_rate != 0.0 && !s.closed)
+                b.moving && b.slices.iter().any(|s| s.hole.moving() && !s.hole.closed)
             })
     }
 
@@ -331,7 +315,7 @@ impl World {
             if p.flight == Flight::Flying && !p.near {
                 let ammo = &self.content.ammo[p.ammo.0];
                 let air = self.content.materials[self.air.0].density;
-                fly(ammo, air, FAR_STEP, &mut p.x, &mut p.y, &mut p.vx, &mut p.vy);
+                p.at.fly(&ammo.flyer(), air, FAR_STEP);
                 p.follow_path();
                 p.check_near();
             } else if p.flight == Flight::Waiting && p.start <= self.steps {
@@ -354,24 +338,24 @@ impl World {
         let thickness = block.thickness;
         let within = |x: f64, y: f64| x >= 0.0 && x < thickness && y.abs() <= BLOCK_HEIGHT / 2.0;
         let a = &self.content.ammo[p.ammo.0];
-        let inside = within(p.x, p.y);
+        let inside = within(p.at.x, p.at.y);
         if !inside {
             let air = self.content.materials[self.air.0].density;
-            fly(a, air, STEP, &mut p.x, &mut p.y, &mut p.vx, &mut p.vy);
+            p.at.fly(&a.flyer(), air, STEP);
             if p.upset {
                 p.angle += p.turn_rate * STEP;
             } else {
                 p.follow_path();
             }
-            let past = p.x > thickness || p.upset;
-            p.inside = within(p.x, p.y);
+            let past = p.at.x > thickness || p.upset;
+            p.inside = within(p.at.x, p.at.y);
             if p.inside {
                 p.upset = true;
                 self.log(EventKind::EnteredBlock, Some(id));
             } else if past
-                && (p.x > thickness + RANGE_END
-                    || p.x < -RANGE_END
-                    || p.y.abs() > BLOCK_HEIGHT / 2.0 + RANGE_END)
+                && (p.at.x > thickness + RANGE_END
+                    || p.at.x < -RANGE_END
+                    || p.at.y.abs() > BLOCK_HEIGHT / 2.0 + RANGE_END)
             {
                 p.flight = Flight::Gone;
             }
@@ -379,47 +363,34 @@ impl World {
         }
         let m = &self.content.materials[block.material.0];
 
-        let (tilt, s, c) = tilt_parts(p, v);
-        let s_abs = s.abs();
-        let front = PI * 0.25 * a.diameter * a.diameter;
-        // The pointed tip makes the side smaller than a plain rectangle.
-        let side = 0.8 * a.diameter * a.length;
-        let end_drag = if c >= 0.0 { a.drag_nose } else { a.drag_base };
-        let push = 0.5 * m.density * v * v;
-
-        let drag_area = end_drag * front * c * c + a.drag_side * side * s * s;
-        let facing_area = front * c.abs() + side * s_abs;
-        let drag = push * drag_area + m.toughness * facing_area;
-        let lift = push * m.lift * side * 2.0 * s * c;
-
-        // Drag can slow a bullet to a halt, never throw it backwards.
-        let slow = (drag / a.mass * STEP).min(v);
-        let bend = lift / a.mass * STEP;
-        let (dx, dy) = (p.vx / v, p.vy / v);
-        p.vx += -dx * slow - dy * bend;
-        p.vy += -dy * slow + dx * bend;
-
-        // Gel pushes a tilted bullet further over until it flies base first.
-        let twist = push * front * a.length * m.tumble * s
-            - m.turn_drag * m.density * v * a.length * a.length * a.length * a.length * p.turn_rate;
-        p.turn_rate += twist / a.turn_inertia * STEP;
+        let body = &a.body;
+        let before = p.energy(body);
+        let (tilt, _, c) = tilt_parts(p, v);
+        // The gel pushes on every part of the surface that moves into it. That
+        // alone slows, bends and turns the bullet.
+        let (sin, cos) = sin_cos(p.angle);
+        let (along, across) = (p.at.vx * cos + p.at.vy * sin, p.at.vy * cos - p.at.vx * sin);
+        let push = body.push(m.density, m.toughness, along, across, p.turn_rate);
+        p.at.vx += (push.along * cos - push.across * sin) / body.mass * STEP;
+        p.at.vy += (push.along * sin + push.across * cos) / body.mass * STEP;
+        p.turn_rate += push.torque / body.turn_inertia * STEP;
         p.angle += p.turn_rate * STEP;
 
-        let (old_x, old_y) = (p.x, p.y);
-        p.x += p.vx * STEP;
-        p.y += p.vy * STEP;
+        let (old_x, old_y) = (p.at.x, p.at.y);
+        p.at.x += p.at.vx * STEP;
+        p.at.y += p.at.vy * STEP;
 
-        let after = (p.vx * p.vx + p.vy * p.vy).sqrt();
-        let lost = 0.5 * a.mass * (v * v - after * after);
+        let lost = (before - p.energy(body)).max(0.0);
+        let after = p.at.speed();
         let stopped = after < STOP_SPEED;
         if stopped {
-            p.vx = 0.0;
-            p.vy = 0.0;
+            p.at.vx = 0.0;
+            p.at.vy = 0.0;
             p.turn_rate = 0.0;
             p.flight = Flight::Stopped;
         }
 
-        p.inside = within(p.x, p.y);
+        p.inside = within(p.at.x, p.at.y);
         let left = !p.inside;
         let tumbles = !p.tumbling && tilt.abs() > TUMBLE_ANGLE;
         p.tumbling |= tumbles;
@@ -427,16 +398,14 @@ impl World {
         p.sideways |= turns;
 
         let n = ((old_x / SLICE) as usize).min(block.slices.len() - 1);
-        let cut = (0.5 * (a.diameter * c.abs() + a.length * s_abs)).min(a.length / 2.0);
+        // Half the height of the bullet as seen from the front.
+        let cut = body.radius * c.abs() + body.length / 2.0 * (1.0 - c * c).max(0.0).sqrt();
+        let cut = cut.min(body.length / 2.0);
         let slice = &mut block.slices[n];
         slice.centre = old_y;
         slice.cut = slice.cut.max(cut);
-        slice.area = slice.area.max(cut * cut);
         slice.energy += lost;
-        slice.closed = false;
-        // Energy lost by the bullet throws the gel outwards.
-        let k = PI * m.density * m.inertia * 0.25;
-        slice.area_rate = (slice.area_rate * slice.area_rate + lost / SLICE / k).sqrt();
+        slice.hole.hit(&m.soft(), lost / SLICE, slice.cut);
         block.moving = true;
 
         let who = Some(id);
@@ -456,27 +425,15 @@ impl World {
 
     fn move_cavity(&mut self, id: BlockId) {
         let block = &mut self.blocks[id.0];
-        let m = &self.content.materials[block.material.0];
-        let pull = 2.0 * m.spring / (m.density * m.inertia);
+        let soft = self.content.materials[block.material.0].soft();
         let mut moving = false;
         for s in &mut block.slices {
-            if s.area_rate == 0.0 {
+            if !s.hole.moving() {
                 continue;
             }
-            s.area_rate -= pull * STEP;
-            s.area += s.area_rate * STEP;
-            let floor = s.cut * s.cut;
-            if s.area <= floor {
-                s.area = floor;
-                s.closed = true;
-                s.area_rate = -s.area_rate * m.bounce;
-                // Too weak to open visibly again (under a tenth of a square cm).
-                if s.area_rate * s.area_rate < 2.0 * pull * 1e-5 {
-                    s.area_rate = 0.0;
-                }
-            }
-            s.widest = s.widest.max(s.area.sqrt());
-            moving |= s.area_rate != 0.0;
+            s.hole.step(&soft, s.cut, STEP);
+            s.widest = s.widest.max(s.radius());
+            moving |= s.hole.moving();
         }
         block.moving = moving;
     }
@@ -485,7 +442,7 @@ impl World {
         let (block, depth, speed, energy) = match who {
             Some(id) => {
                 let p = &self.projectiles[id.0];
-                (Some(p.target), p.x, self.speed(id), self.energy(id))
+                (Some(p.target), p.at.x, self.speed(id), self.energy(id))
             }
             None => (None, 0.0, 0.0, 0.0),
         };
@@ -498,61 +455,44 @@ impl World {
 
     /// One number for the whole state. Equal runs give equal numbers.
     pub fn fingerprint(&self) -> u64 {
-        let mut h: u64 = 0xcbf29ce484222325;
-        let mut add = |v: f64| {
-            for b in v.to_bits().to_le_bytes() {
-                h = (h ^ b as u64).wrapping_mul(0x100000001b3);
-            }
-        };
-        add(self.steps as f64);
+        let mut f = Fingerprint::default();
+        f.add(&[self.steps as f64]);
         for p in &self.projectiles {
-            for v in [p.x, p.y, p.vx, p.vy, p.angle, p.turn_rate] {
-                add(v);
-            }
+            f.add(&[p.at.x, p.at.y, p.at.vx, p.at.vy, p.angle, p.turn_rate]);
         }
         for s in self.blocks.iter().flat_map(|b| &b.slices) {
-            for v in [s.centre, s.cut, s.area, s.area_rate, s.widest, s.energy] {
-                add(v);
-            }
+            f.add(&[s.centre, s.cut, s.hole.area, s.hole.rate, s.widest, s.energy]);
         }
         for e in &self.events {
-            for v in [e.kind as u8 as f64, e.time, e.depth, e.speed, e.energy] {
-                add(v);
-            }
+            f.add(&[e.kind as u8 as f64, e.time, e.depth, e.speed, e.energy]);
         }
-        h
+        f.number()
     }
 }
 
 impl Projectile {
+    fn energy(&self, body: &Body) -> f64 {
+        0.5 * body.mass * self.at.speed() * self.at.speed()
+            + 0.5 * body.turn_inertia * self.turn_rate * self.turn_rate
+    }
+
     /// Would the next far step reach the block?
     fn check_near(&mut self) {
-        self.near = self.x + self.vx * FAR_STEP * 1.1 >= 0.0;
+        self.near = self.at.x + self.at.vx * FAR_STEP * 1.1 >= 0.0;
     }
 
     /// In flight the spin keeps the point along the path, off by the wobble.
     fn follow_path(&mut self) {
-        let v = (self.vx * self.vx + self.vy * self.vy).sqrt();
-        self.angle = math::angle_of(self.vy / v, self.vx / v) + self.wobble;
+        let v = self.at.speed();
+        self.angle = angle_of(self.at.vy / v, self.at.vx / v) + self.wobble;
     }
-}
-
-/// One step through air: slowed by drag, pulled down by gravity.
-fn fly(a: &Ammo, air: f64, dt: f64, x: &mut f64, y: &mut f64, vx: &mut f64, vy: &mut f64) {
-    let v = (*vx * *vx + *vy * *vy).sqrt();
-    let front = PI * 0.25 * a.diameter * a.diameter;
-    let slow = 0.5 * air * v * a.drag_in_air(v) * front / a.mass * dt;
-    *vx -= *vx * slow;
-    *vy -= *vy * slow + GRAVITY * dt;
-    *x += *vx * dt;
-    *y += *vy * dt;
 }
 
 /// Tilt, and its sine and cosine, measured against the direction of travel.
 fn tilt_parts(p: &Projectile, v: f64) -> (f64, f64, f64) {
     let (s, c) = sin_cos(p.angle);
-    let (dx, dy) = (p.vx / v, p.vy / v);
+    let (dx, dy) = (p.at.vx / v, p.at.vy / v);
     let sin = s * dx - c * dy;
     let cos = c * dx + s * dy;
-    (math::angle_of(sin, cos), sin, cos)
+    (angle_of(sin, cos), sin, cos)
 }

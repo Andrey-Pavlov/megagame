@@ -17,6 +17,7 @@ var _pause: Button
 var _six := true
 var _in_3d := true
 var _stale := false
+var _close_up := "--close" in OS.get_cmdline_user_args()
 var _speed_buttons := {}
 var _mode_buttons: Array[Button] = []
 var _view_buttons: Array[Button] = []
@@ -57,6 +58,9 @@ func _process(_delta: float) -> void:
 		_stale = false
 		if _in_3d:
 			range_3d.refresh()
+			if _close_up and state.blocks.size() == DISTANCES.size():
+				_close_up = false
+				overlay.select(3)
 			overlay.queue_redraw()
 		else:
 			flat.queue_redraw()
@@ -163,7 +167,7 @@ func _build_controls() -> void:
 	_view_buttons[0].pressed.connect(_show_3d.bind(false))
 	_view_buttons[1].pressed.connect(_show_3d.bind(true))
 
-	_wobble = _slider(row, "Wobble", 0.0, 4.0, 0.1, 0.2, "%.1f°")
+	_wobble = _slider(row, "Wobble", 0.0, 5.0, 0.1, 0.3, "%.1f°")
 	_thickness = _slider(row, "Gel", 10, 100, 5, 50, "%d cm")
 
 	var speeds := _choice(_column(row, "Slow motion at gel"))
