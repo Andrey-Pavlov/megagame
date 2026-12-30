@@ -1,6 +1,6 @@
 //! Reads the car and the house from the content files and builds their solids.
 
-use crate::scene::{read_stuff, FormId, Scene, SolidId, StuffId, TankId, Vessel};
+use crate::scene::{read_stuff, FormId, Link, Scene, SolidId, StuffId, TankId, Vessel};
 use mechanics::{
     carve::{beam, cuboid, Shape}, datafile::{read, Entry}, leak::Tank, pierce::{cut, plate, Piece, DUST},
     space::{v3, V3, ZERO},
@@ -279,14 +279,128 @@ fn add_walls(s: &mut Scene, entries: &[Entry]) -> Result<(), String> {
     Ok(())
 }
 
-pub fn street(materials: &str, car: &str, house: &str) -> Result<Scene, String> {
+/// Houses out of concrete panels: walls with a window or a door per bay, a row of
+/// columns inside, and a slab over every storey.
+fn add_buildings(s: &mut Scene, entries: &[Entry]) -> Result<(), String> {
+    const SLAB: f64 = 0.18;
+    const SILL: f64 = 0.95;
+    const HEAD: f64 = 2.15;
+    let concrete = s.stuff_id("concrete")?;
+    let mut kinds = Kinds(vec![]);
+    for e in entries.iter().filter(|e| e.name.starts_with("building ")) {
+        let bad = || format!("[{}] cannot build this", e.name);
+        let f = list(e, "floor")?;
+        let [a, b] = &f[..] else { return Err(bad()) };
+        let (Some((&x0, &z0)), Some((&x1, &z1))) = (a.first().zip(a.get(1)), b.first().zip(b.get(1))) else { return Err(bad()) };
+        let (storeys, high) = (e.above_zero("storeys")? as usize, e.above_zero("storey")?);
+        let (thick, bay) = (e.above_zero("panel")?, e.above_zero("bay")?);
+        let doors: Vec<(&str, usize)> = e.text("doors")?.split_whitespace().filter_map(|w| w.split_once(':')).filter_map(|(s, n)| Some((s, n.parse().ok()?))).collect();
+        let mut block = |s: &mut Scene, name: &str, low: V3, high: V3| {
+            let form = kinds.form(s, concrete, high - low, None);
+            s.add(name, form, low);
+        };
+        let count = |l: f64| (l / bay).round().max(1.0) as usize;
+        for floor in 0..storeys {
+            let y = floor as f64 * high;
+            let top = y + high - SLAB;
+            for (side, along_x, face) in [("north", true, z0), ("south", true, z1 - thick), ("west", false, x0), ("east", false, x1 - thick)] {
+                let (from, to) = if along_x { (x0, x1) } else { (z0 + thick, z1 - thick) };
+                let n = count(to - from);
+                let wide = (to - from) / n as f64;
+                for k in 0..n {
+                    let u = from + k as f64 * wide;
+                    let mut part = |name: &str, a: f64, b: f64, l: f64, h: f64| {
+                        let (p, q) = if along_x { (v3(a, l, face), v3(b, h, face + thick)) } else { (v3(face, l, a), v3(face + thick, h, b)) };
+                        block(s, name, p, q);
+                    };
+                    let door = floor == 0 && doors.contains(&(side, k));
+                    let pier = if door { (wide - 1.3) / 2.0 } else { wide * 0.24 };
+                    part("wall panel", u, u + pier, y, top);
+                    part("wall panel", u + wide - pier, u + wide, y, top);
+                    part("wall panel", u + pier, u + wide - pier, y + HEAD, top);
+                    if !door {
+                        part("wall panel", u + pier, u + wide - pier, y, y + SILL);
+                    }
+                }
+            }
+            let n = count(x1 - x0);
+            let wide = (x1 - x0) / n as f64;
+            let m = (z0 + z1) / 2.0;
+            for k in 0..n {
+                let x = x0 + k as f64 * wide;
+                block(s, "floor slab", v3(x, top, z0), v3(x + wide, top + SLAB, z1));
+                if k > 0 {
+                    block(s, "column", v3(x - 0.15, y, m - 0.15), v3(x + 0.15, top, m + 0.15));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The same car again somewhere else, in another colour, with tanks of its own.
+fn copy_car(s: &mut Scene, count: (usize, usize), by: V3, paint: StuffId) {
+    let (solids, vessels, items) = (s.solids.len(), s.vessels.len(), s.items.len());
+    let body = s.stuff_id("body steel").ok();
+    for t in 0..count.1 {
+        let v = &s.vessels[t];
+        let new = Vessel { name: v.name.clone(), liquid: v.liquid, tank: v.tank.clone(), middle: v.middle + by, splash: v.splash };
+        s.vessels.push(new);
+    }
+    let mut forms: Vec<(FormId, FormId)> = vec![];
+    let mut most = 0;
+    for i in 0..count.0 {
+        let o = &s.solids[i];
+        let (name, form, at, links, item) = (o.name.clone(), o.form, o.at, o.links.clone(), o.item);
+        let tank = |t: Option<TankId>| t.map(|t| TankId(t.0 + vessels));
+        let (wall, liquid, inside) = (tank(o.wall_of), tank(o.liquid_of), o.inside.map(|i| SolidId(i.0 + solids)));
+        let form = if Some(s.forms[form.0].stuff) == body && Some(paint) != body {
+            forms.iter().find(|f| f.0 == form).map(|f| f.1).unwrap_or_else(|| {
+                let pieces = s.forms[form.0].pieces.clone();
+                let new = s.add_form(paint, pieces);
+                forms.push((form, new));
+                new
+            })
+        } else {
+            form
+        };
+        let id = s.add(&name, form, at + by);
+        let n = &mut s.solids[id.0];
+        (n.wall_of, n.liquid_of, n.inside) = (wall, liquid, inside);
+        n.links = links.into_iter().filter(|l| l.to.0 < count.0).map(|l| Link { to: SolidId(l.to.0 + solids), here: l.here + by, there: l.there + by, ..l }).collect();
+        if item > 0 {
+            n.item = item + items as u32;
+            n.grounded = false;
+            most = most.max(item as usize);
+        }
+    }
+    for i in 0..most {
+        let name = format!("{} {items}", s.items[i]);
+        s.items.push(name);
+    }
+}
+
+pub fn street(materials: &str, car: &str, house: &str, city: &str) -> Result<Scene, String> {
     let mut s = Scene::default();
     s.stuff = read_stuff(materials)?;
     add_parts(&mut s, &read(car)?)?;
+    let one = (s.solids.len(), s.vessels.len());
     let house = read(house)?;
     add_walls(&mut s, &house)?;
     add_parts(&mut s, &house)?;
+    let city = read(city)?;
+    add_buildings(&mut s, &city)?;
+    add_parts(&mut s, &city)?;
     s.sort_into_grid();
     s.tie_together();
+    for e in city.iter().filter(|e| e.name.starts_with("car ")) {
+        let p = list(e, "place")?;
+        let Some([x, z]) = p.first().map(|p| &p[..]) else { return Err(format!("[{}] cannot read 'place'", e.name)) };
+        let paint = s.stuff_id(e.text("paint")?)?;
+        copy_car(&mut s, one, v3(*x, 0.0, *z), paint);
+    }
+    if !city.is_empty() {
+        s.sort_into_grid();
+    }
     Ok(s)
 }

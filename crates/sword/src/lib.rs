@@ -146,7 +146,7 @@ fn kind(e: &Entry, key: &str) -> Result<BarKind, String> {
 
 impl Content {
     pub fn load(materials: &str, car: &str, slicing: &str, handbook: &str) -> Result<Content, String> {
-        let scene = street::build::street(materials, car, NO_HOUSE)?;
+        let scene = street::build::street(materials, car, NO_HOUSE, "")?;
         let entries = datafile::read(slicing)?;
         let find = |name: &str| entries.iter().find(|e| e.name == name).ok_or(format!("there is no [{name}]"));
         let (e, s) = (find("car")?, find("sword")?);

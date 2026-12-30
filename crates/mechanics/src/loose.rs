@@ -13,6 +13,10 @@ pub trait Place {
     fn parts_near(&self, _body: usize, _low: V3, _high: V3, _out: &mut Vec<u32>) -> bool {
         false
     }
+    /// How high the ground is here.
+    fn floor(&self, _x: f64, _z: f64) -> f64 {
+        0.0
+    }
     /// The box around a part, where it was built.
     fn around(&self, part: u32) -> (V3, V3);
 }
@@ -108,6 +112,8 @@ pub struct Tie {
 
 #[derive(Default)]
 pub struct Loose {
+    bunches: Vec<(V3, V3)>,
+    bunched: usize,
     pub bodies: Vec<Body>,
     pub thuds: Vec<Thud>,
     pub ties: Vec<Tie>,
@@ -352,6 +358,11 @@ impl Body {
     }
 }
 
+/// Bodies per box when looking for near ones, and how far they can move before the
+/// boxes are drawn again.
+const BUNCH: usize = 11;
+const MOVED: f64 = 0.25;
+
 fn apart(al: V3, ah: V3, bl: V3, bh: V3) -> bool {
     al.x > bh.x || al.y > bh.y || al.z > bh.z || bl.x > ah.x || bl.y > ah.y || bl.z > ah.z
 }
@@ -382,10 +393,30 @@ impl Loose {
 
     /// Living bodies whose box touches this one.
     pub fn near(&self, low: V3, high: V3) -> Vec<usize> {
-        (0..self.bodies.len()).filter(|&i| {
+        let mut out = vec![];
+        let mut look = |i: usize| {
             let b = &self.bodies[i];
-            b.alive && !apart(low, high, b.low, b.high)
-        }).collect()
+            if b.alive && !apart(low, high, b.low, b.high) {
+                out.push(i);
+            }
+        };
+        // Whole bunches at once: the boxes around them are a moment old.
+        let e = crate::space::v3(MOVED, MOVED, MOVED);
+        for (n, (l, h)) in self.bunches.iter().enumerate() {
+            if !apart(low - e, high + e, *l, *h) {
+                (n * BUNCH..((n + 1) * BUNCH).min(self.bunched)).for_each(&mut look);
+            }
+        }
+        (self.bunched..self.bodies.len()).for_each(look);
+        out
+    }
+
+    /// Call after things moved: draws a box around every few bodies.
+    pub fn bunch(&mut self) {
+        self.bunched = self.bodies.len();
+        self.bunches.clear();
+        self.bunches.extend(self.bodies.chunks(BUNCH).map(|c| c.iter().filter(|b| b.alive).fold(
+            (crate::space::v3(9e9, 9e9, 9e9), crate::space::v3(-9e9, -9e9, -9e9)), |(l, h), b| (l.min(b.low), h.max(b.high)))));
     }
 
     pub fn moving(&self) -> usize {
@@ -523,6 +554,8 @@ impl Loose {
             let o = &self.bodies[j];
             j != i && (o.group == 0 || o.group != me.group) && o.mass.max(me.mass) > LIGHT && !apart(low, high, o.low, o.high)
         }).collect();
+        // Rims are low: only near the ground is it worth looking closer.
+        let ground = if low.y < 0.0 { 0.0 } else { place.floor(me.at.x, me.at.z).max(0.0) };
         let mut clear = vec![];
         let mut whose = vec![];
         let mut few = vec![];
@@ -531,7 +564,7 @@ impl Loose {
             let to = me.at + me.table.of(f.at);
             let from = f.clear;
             // The ground first.
-            let mut best: Option<(V3, f64, Option<usize>)> = (to.y < 0.0).then_some((V3::axis(1), -to.y, None));
+            let mut best: Option<(V3, f64, Option<usize>)> = (to.y < ground).then(|| (V3::axis(1), place.floor(to.x, to.z) - to.y, None)).filter(|b| b.1 > 0.0);
             let (l, h) = (from.min(to), from.max(to));
             // Many things around: look only at the few close to this feeler.
             let list = if near.len() > 160 {

@@ -35,7 +35,7 @@ const FALL_TICK: u64 = 4_000;
 const LEAP: u64 = 10;
 const LOOK_AROUND: u64 = 100;
 
-pub(crate) const LEGS: Legs = Legs { grip: 18.0, jump: 3.0 };
+pub(crate) const LEGS: Legs = Legs { grip: 11.0, jump: 3.0 };
 const BODY_RADIUS: f64 = 0.28;
 /// Splinters with fewer joules than this do no harm to anything solid.
 const SPENT: f64 = 14.0;
@@ -87,6 +87,20 @@ pub enum Command {
     Gun(usize),
     Load(usize),
     Throw,
+    Prone(bool),
+    /// A quick jump aside.
+    Dodge,
+    /// Into cover, and out again.
+    Cover,
+    Reload,
+    /// The other weapon: 0 rifle, 1 sidearm.
+    Swap(usize),
+    /// First aid, as long as the key is held.
+    Aid(bool),
+    /// Takes the weapon at one's feet.
+    Take,
+    /// Warn of danger and slow time down for it?
+    Sense(bool),
     /// May things burn, and may smoke and dust hang in the air?
     Fire(bool),
     Fog(bool),
@@ -125,7 +139,12 @@ pub struct Rifle {
     pub grips: ((f64, f64), (f64, f64)),
     /// From the shoulder to the muzzle.
     pub reach: f64,
-    cycle: u64,
+    pub cycle: u64,
+    /// Rounds in one magazine.
+    pub magazine: u32,
+    /// Degrees per shot, and the chance of a jam while it is cool.
+    pub heat: f64,
+    pub jams: f64,
     gas_push: f64,
     /// Kilograms of gas per shot.
     powder: f64,
@@ -150,13 +169,22 @@ pub struct Player {
     pub aim: bool,
     /// 0 standing, 1 crouched.
     pub low: f64,
+    pub low_rate: f64,
+    /// 0 on the feet, 1 on the belly.
+    pub down: f64,
+    down_rate: f64,
+    pub prone: bool,
     jump: bool,
-    trigger: bool,
+    pub trigger: bool,
     pub automatic: bool,
     fresh: bool,
     ready_at: u64,
     pub recoil: Recoil,
     kicks: Vec<(u64, f64)>,
+    pub dodge_at: u64,
+    pub dodging: u64,
+    pub cover: Option<crate::brain::Spot>,
+    pub aiding: bool,
 }
 
 /// Where the camera and the rifle are.
@@ -213,6 +241,8 @@ pub struct Bullet {
     /// Speed straight down when it hit the ground.
     dug: f64,
     pub fate: Fate,
+    /// Who fired it.
+    pub by: Option<usize>,
     pub born: u64,
     /// It has touched something, so spin no longer holds it straight.
     pub upset: bool,
@@ -264,6 +294,13 @@ pub enum Happening {
     Splat,
     /// Somebody let go of a weapon. Size: which one.
     Dropped,
+    /// A weapon that stopped working, and one that was handled.
+    Jammed,
+    Handled,
+    /// Something hit a weapon. Size: 1 when it is broken for good.
+    Clang,
+    /// A hole in the ground. `way`: radius and depth. Size: cubic centimetres.
+    Crater,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -331,6 +368,8 @@ pub struct World {
     pub hits: Vec<Hit>,
     pub fire: crate::fire::Fire,
     pub folk: crate::folk::Folk,
+    pub dangers: Vec<crate::sense::Danger>,
+    pub senseless: bool,
     pub drapes: Vec<crate::drapes::Drape>,
     pub(crate) resting: Vec<crate::rest::Resting>,
     /// Spent bullets that moved since the last look.
@@ -455,6 +494,9 @@ fn read_guns(holds: &str, ammo: &str, air: f64) -> Result<(Vec<Rifle>, Vec<Round
                 body_inertia: 6.0,
             },
             cycle: (60e6 / e.above_zero("rounds_per_minute")? / TICK as f64).round() as u64 * TICK,
+            magazine: e.number("magazine")? as u32,
+            heat: e.number("heat")?,
+            jams: e.number("jams")?,
             gas_push: gas,
             powder: e.number("gas_mass")?,
             bolt_push: bolt,
@@ -470,10 +512,15 @@ fn read_guns(holds: &str, ammo: &str, air: f64) -> Result<(Vec<Rifle>, Vec<Round
 
 impl World {
     pub fn new(materials: &str, ammo: &str, weapons: &str, holds: &str, car: &str, house: &str) -> Result<World, String> {
+        World::with_city(materials, ammo, weapons, holds, car, house, "")
+    }
+
+    /// The same street, but with more of the city around it.
+    pub fn with_city(materials: &str, ammo: &str, weapons: &str, holds: &str, car: &str, house: &str, city: &str) -> Result<World, String> {
         let content = Content::load(materials, ammo, weapons)?;
         let air = content.materials[content.material_id("air")?.0].density;
         let (guns, rounds, grenade) = read_guns(holds, ammo, air)?;
-        let mut scene = crate::build::street(materials, car, house)?;
+        let mut scene = crate::build::street(materials, car, house, city)?;
         let mut rounds = rounds;
         let splinters = scene.stuff.iter().map(|m| (m.splinters > 0 && m.splinter.len() > 1).then(|| {
             let volume: f64 = m.splinter.windows(2).map(|w| PI * (w[1].0 - w[0].0) * (w[0].1 + w[1].1).powi(2) / 4.0).sum();
@@ -516,15 +563,17 @@ impl World {
             player: Player {
                 body: Walker { grounded: true, ..Default::default() },
                 yaw: 0.0, pitch: 0.0, ahead: 0.0, side: 0.0,
-                sprint: false, crouch: false, aim: false, low: 0.0, jump: false,
+                sprint: false, crouch: false, aim: false, low: 0.0, low_rate: 0.0, down: 0.0, down_rate: 0.0, prone: false, jump: false,
                 trigger: false, automatic: true, fresh: false, ready_at: 0,
-                recoil: Recoil::default(), kicks: vec![],
+                recoil: Recoil::default(), kicks: vec![], dodge_at: 0, dodging: 0, cover: None, aiding: false,
             },
             bullets: vec![],
             live: vec![],
             hits: vec![],
             fire,
             folk: Default::default(),
+            dangers: vec![],
+            senseless: false,
             drapes,
             resting: vec![],
             shifted: vec![],
@@ -553,12 +602,28 @@ impl World {
                 p.pitch = ok(pitch).clamp(-1.4, 1.4);
             }
             Command::Stance { sprint, crouch, aim } => (p.sprint, p.crouch, p.aim) = (sprint, crouch, aim),
-            Command::Jump => p.jump = true,
+            Command::Jump => (p.jump, p.prone, p.cover) = (!p.prone, false, None),
+            Command::Prone(on) => (p.prone, p.cover) = (on, None),
+            Command::Dodge => self.dodge(),
+            Command::Cover => self.take_cover(),
+            Command::Reload if !self.folk.all.is_empty() => self.reload(0),
+            Command::Swap(n) if !self.folk.all.is_empty() => self.swap(0, n),
+            Command::Reload | Command::Swap(_) => {}
+            Command::Aid(on) => p.aiding = on,
+            Command::Take => {
+                let feet = p.body.feet;
+                if let Some(l) = self.lying_near(feet, 2.2).filter(|_| !self.folk.all.is_empty()) {
+                    self.pick_up(0, l);
+                }
+            }
+            Command::Sense(on) => self.senseless = !on,
             Command::Trigger(on) => {
                 p.fresh |= on && !p.trigger;
                 p.trigger = on;
             }
             Command::Automatic(on) => p.automatic = on,
+            // In a battle there is only what one carries.
+            Command::Gun(_) | Command::Load(_) | Command::Teleport(_) if !self.folk.all.is_empty() => {}
             Command::Gun(n) if n < self.guns.len() => {
                 self.gun = n;
                 p.ready_at = p.ready_at.max(self.time + 300 * TICK);
@@ -572,7 +637,7 @@ impl World {
             Command::Fire(on) => self.allow_fire(on),
             Command::Fog(on) => self.allow_fog(on),
             Command::Teleport(d) => {
-                p.body = Walker { feet: v3(0.0, 0.0, ok(d).clamp(3.0, 400.0)), speed: ZERO, grounded: true };
+                p.body = Walker { feet: v3(0.0, 0.0, ok(d).clamp(3.0, 400.0)), speed: ZERO, grounded: true, floor: 0.0 };
                 (p.yaw, p.pitch) = (0.0, 0.0);
                 // From far away, look at the car and not over it.
                 p.pitch = -0.04 * (12.0 / d.max(12.0));
@@ -644,6 +709,7 @@ impl World {
             if self.time % (4 * TICK) == 0 {
                 self.clear_ashes();
             }
+            self.hit_weapons();
             self.treat_hits();
             self.settle_damage();
             self.mend_folk();
@@ -655,9 +721,13 @@ impl World {
             if self.time % crate::folk::POSE_TICK == 0 {
                 self.move_folk();
             }
+            if self.time % crate::sense::SENSE_TICK == 0 && !self.folk.all.is_empty() {
+                self.sense();
+            }
             let walked = Instant::now();
             if self.time % FALL_TICK == 0 {
                 self.move_loose(FALL_TICK as f64 * 1e-6);
+                self.loose.bunch();
             }
             self.spent[1] += (settled - begun).as_secs_f64();
             self.spent[2] += walked.elapsed().as_secs_f64();
@@ -702,7 +772,7 @@ impl World {
         let (sy, cy) = sin_cos(p.yaw);
         let right = v3(cy, 0.0, -sy);
         let me = self.folk.all.first();
-        let height = 1.0 - 0.32 * p.low - me.map_or(0.0, |f| f.down * (0.72 - 0.32 * p.low));
+        let height = 1.0 - 0.32 * p.low - p.down * (0.80 - 0.32 * p.low);
         // Somebody who fell sees the world from where the head is.
         let neck = match me.filter(|f| f.limp) {
             Some(_) => self.on_body(0, 2, v3(0.0, 1.6, 0.0)) + v3(0.0, 0.25, 0.0),
@@ -755,15 +825,33 @@ impl World {
 
     fn move_player(&mut self) {
         let dt = TICK as f64 * 1e-6;
+        let cover = self.covered(dt);
+        let me = self.folk.all.first();
+        let left = me.map_or(1.0, |f| if f.aids.is_some() || f.limp { 0.0 } else { f.vitals.pace() });
+        let falls = me.is_some_and(|f| !f.vitals.can_stand());
+        let floor = if self.scene.craters.all.is_empty() { 0.0 } else { self.scene.craters.floor(self.player.body.feet.x, self.player.body.feet.z) };
         let p = &mut self.player;
         let (sy, cy) = sin_cos(p.yaw);
         let wish = v3(-sy, 0.0, -cy) * p.ahead + v3(cy, 0.0, -sy) * p.side;
         let l = wish.length();
-        let left = self.folk.all.first().map_or(1.0, |f| if f.down > 0.5 { 0.12 } else if f.aids.is_some() || f.limp { 0.0 } else { f.vitals.pace() });
-        let pace = left * if p.crouch || p.aim { 1.6 } else if p.sprint { 6.2 } else { 3.4 };
-        let wish = if l > 1.0 { wish * (pace / l) } else { wish * pace };
-        p.body.step(&LEGS, wish, std::mem::take(&mut p.jump) && left > 0.6, dt);
-        p.low = if p.crouch { (p.low + 5.0 * dt).min(1.0) } else { (p.low - 5.0 * dt).max(0.0) };
+        let pace = left * if p.down > 0.4 { 0.55 } else if p.crouch || p.aim { 1.6 } else if p.sprint { 6.2 } else { 3.4 };
+        let mut wish = if l > 1.0 { wish * (pace / l) } else { wish * pace };
+        let mut low = f64::from(p.crouch);
+        if let Some((go, how)) = cover {
+            (wish, low) = (go * left, how);
+        }
+        // A dodge carries on by itself for a moment.
+        if self.time < p.dodging {
+            wish = p.body.speed;
+        }
+        p.body.floor = floor;
+        p.body.step(&LEGS, wish, std::mem::take(&mut p.jump) && left > 0.6 && p.down < 0.3, dt);
+        // A body has weight: it needs about half a second to crouch, and more than a
+        // second to lie down or get up.
+        crate::folk::ease(&mut p.low, &mut p.low_rate, low, 9.0, dt);
+        p.low = p.low.clamp(0.0, 1.8);
+        let flat = p.prone || falls;
+        crate::folk::ease(&mut p.down, &mut p.down_rate, f64::from(flat), if falls { 7.0 } else if flat { 3.8 } else { 3.0 }, dt);
         if self.time % FEET_TICK == 0 {
             let (mut body, top) = (p.body, 1.75 - 0.5 * p.low);
             self.keep_feet(&mut body, top);
@@ -828,12 +916,15 @@ impl World {
     fn fire(&mut self) {
         let v = self.view();
         let (gun, load) = (self.gun, self.rifle().loaded);
-        let kicks = self.let_fly(v.muzzle, v.barrel, gun, load);
+        if !self.folk.all.is_empty() && !self.use_round(0) {
+            return;
+        }
+        let kicks = self.let_fly(Some(0), v.muzzle, v.barrel, gun, load);
         self.player.kicks.extend(kicks);
     }
 
     /// One shot, whoever fires it. Gives the pushes of the weapon: when and how hard.
-    pub(crate) fn let_fly(&mut self, muzzle: V3, barrel: V3, gun: usize, load: usize) -> Vec<(u64, f64)> {
+    pub(crate) fn let_fly(&mut self, by: Option<usize>, muzzle: V3, barrel: V3, gun: usize, load: usize) -> Vec<(u64, f64)> {
         let r = &self.guns[gun];
         let Some(&id) = r.rounds.get(load) else { return vec![] };
         let round = &self.rounds[id.0];
@@ -855,6 +946,12 @@ impl World {
         self.events.push(Event { what: Happening::Shot, at: muzzle, way, size: 0.0, stuff: self.soil, solid: None });
         self.gun_smoke(muzzle, powder);
         self.launch(id, Tumbler { at: muzzle, speed: way * speed, axis, turn: ZERO }, false);
+        if let Some(b) = self.bullets.last_mut() {
+            b.by = by;
+        }
+        if let Some(by) = by.filter(|b| *b < self.folk.all.len()) {
+            self.heed(by, muzzle, way);
+        }
         kicks.to_vec()
     }
 
@@ -871,6 +968,7 @@ impl World {
             struck: false,
             dug: 0.0,
             fate: Fate::Flying,
+            by: None,
             born: self.time,
             upset,
             free: 0.0,

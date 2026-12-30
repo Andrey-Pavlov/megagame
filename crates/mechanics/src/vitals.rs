@@ -206,6 +206,13 @@ pub struct Vitals {
     pub awake: bool,
     pub alive: bool,
     dark: f64,
+    /// Hearing of both ears together, 1 is good, and seconds of ringing left.
+    pub hearing: f64,
+    pub ringing: f64,
+    /// Share of pain this person feels. Many wounded soldiers feel little at first.
+    pub feels: f64,
+    /// Blood, dirt or smoke in the eyes: 1 is blind. It wears off.
+    pub smeared: f64,
 }
 
 /// The shortest way between two stretches of line.
@@ -224,7 +231,7 @@ impl Vitals {
         Vitals {
             blood: plan.blood, full: plan.blood, bleeds: vec![], torn: vec![0.0; plan.organs.len()], there: vec![true; plan.parts.len()],
             arms: [1.0; 2], legs: [1.0; 2], sight: 1.0, pain: 0.0, adrenaline: 0.0, agony: 0.0, oxygen: 1.0, air: [1.0; 2],
-            stunned: 0.0, awake: true, alive: true, dark: 0.0,
+            stunned: 0.0, awake: true, alive: true, dark: 0.0, hearing: 1.0, ringing: 0.0, feels: 1.0, smeared: 0.0,
         }
     }
 
@@ -321,12 +328,22 @@ impl Vitals {
         self.work_out(plan);
     }
 
-    /// A pressure wave: lungs and ears suffer first. `push` in pascal seconds.
-    pub fn blast(&mut self, plan: &Plan, push: f64) {
-        // Around 200 Pa·s starts to hurt lungs, 800 kills half of the people.
-        let much = ((push - 180.0) / 900.0).clamp(0.0, 1.0);
-        self.stunned = (self.stunned + push / 60.0).min(6.0);
+    /// A pressure wave, in kilopascal: ears suffer first, then lungs. The limits are
+    /// those for short pulses: ears from 34, half of them torn at 103, lungs from
+    /// 207 and badly at 552.
+    pub fn blast(&mut self, plan: &Plan, pressure: f64) {
+        if pressure < 8.0 {
+            return;
+        }
+        self.stunned = (self.stunned + pressure / 90.0).min(5.0);
+        self.ringing = (self.ringing + pressure / 4.0).min(45.0);
         self.adrenaline = 1.0;
+        if pressure > 34.0 {
+            let torn = (0.5 * crate::math::ln(pressure / 34.0) / 1.108).min(1.0);
+            self.hearing = self.hearing.min(1.0 - 0.85 * torn);
+            self.pain += 0.15 * torn;
+        }
+        let much = ((pressure - 207.0) / 345.0).clamp(0.0, 1.0);
         if much > 0.0 {
             for (i, o) in plan.organs.iter().enumerate().filter(|(_, o)| o.kind == Kind::Lung) {
                 self.torn[i] = (self.torn[i] + much).min(1.0);
@@ -335,6 +352,20 @@ impl Vitals {
             self.pain += 0.4 * much;
         }
         self.work_out(plan);
+    }
+
+    /// How clear somebody can speak: a broken jaw or an open throat leaves noises.
+    pub fn speech(&self, plan: &Plan) -> f64 {
+        plan.organs.iter().zip(&self.torn).fold(1.0, |s, (o, t)| s * match o.kind {
+            Kind::Windpipe => 1.0 - t,
+            Kind::Bone if o.name == "jaw" => 1.0 - 0.9 * t,
+            _ => 1.0,
+        })
+    }
+
+    /// How much is heard now.
+    pub fn hears(&self) -> f64 {
+        self.hearing / (1.0 + 0.4 * self.ringing)
     }
 
     /// What still works follows from what is torn.
@@ -422,6 +453,8 @@ impl Vitals {
         self.adrenaline = (self.adrenaline - dt / 90.0).max(0.0);
         self.agony = (self.agony - self.agony * dt / 6.0).max(self.nerve_pain(plan) * 0.5);
         self.stunned = (self.stunned - dt).max(0.0);
+        self.ringing = (self.ringing - dt).max(0.0);
+        self.smeared = (self.smeared - dt / 9.0).max(0.0);
         let brain = plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Brain).map(|(_, t)| *t).fold(0.0, f64::max);
         // Nobody wakes up at the same point where they fainted.
         self.awake = self.alive && brain < 0.3 && self.oxygen > if self.awake { 0.25 } else { 0.5 };
@@ -434,7 +467,7 @@ impl Vitals {
 
     /// Pain that gets through. Right after a hit adrenaline hides much of it.
     pub fn felt(&self) -> f64 {
-        if self.awake { (self.pain * (1.0 - 0.65 * self.adrenaline) + self.agony).min(2.0) } else { 0.0 }
+        if self.awake { (self.pain * self.feels * (1.0 - 0.65 * self.adrenaline) + self.agony).min(2.0) } else { 0.0 }
     }
 
     /// How many times slower somebody reacts.
@@ -595,5 +628,24 @@ mod tests {
         let mut v = Vitals::new(&p);
         v.hit(&p, &Path { part: n.part, from: n.a + v3(0.0, -0.1, -0.1), to: n.a + v3(0.0, -0.1, 0.1), radius: 0.006, energy: 300.0, through: true });
         assert!(v.voice(&p) == Voice::Scream && v.slowness() > 1.8 && v.arms[0] < 0.1 && v.arms[1] == 1.0, "{:?} {}", v.voice(&p), v.slowness());
+    }
+
+    /// A grenade at three metres leaves ringing ears and whole lungs; right beside
+    /// it eardrums and lungs tear. A broken jaw takes the words away.
+    #[test]
+    fn blasts_hurt_ears_before_lungs() {
+        let p = plan();
+        let near = |far: f64| {
+            let mut v = Vitals::new(&p);
+            v.blast(&p, crate::blast::pressure(0.11, far));
+            v
+        };
+        let (far, close) = (near(3.0), near(0.4));
+        assert!(far.ringing > 3.0 && far.hearing == 1.0 && far.torn.iter().all(|t| *t == 0.0), "{far:?}");
+        assert!(close.hearing < 0.5 && close.torn.iter().any(|t| *t > 0.5));
+        let mut v = Vitals::new(&p);
+        let i = p.organs.iter().position(|o| o.name == "jaw").unwrap();
+        v.torn[i] = 1.0;
+        assert!(v.speech(&p) < 0.2 && v.awake);
     }
 }

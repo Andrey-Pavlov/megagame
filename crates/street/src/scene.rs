@@ -184,6 +184,8 @@ pub struct Scene {
     pub solids: Vec<Solid>,
     pub vessels: Vec<Vessel>,
     pub items: Vec<String>,
+    /// Holes that explosions dug.
+    pub craters: mechanics::craters::Craters,
     grid: Grid,
     /// How two whole forms touch at a certain distance: surface and middle.
     /// Which solids a search has seen, by the number of that search.
@@ -453,6 +455,9 @@ impl Place for Scene {
     fn shape(&self, part: u32) -> (&[Piece], V3) {
         let id = SolidId(part as usize);
         (if self.solids[id.0].liquid_of.is_some() { &[] } else { self.pieces(id) }, self.solids[id.0].at)
+    }
+    fn floor(&self, x: f64, z: f64) -> f64 {
+        if self.craters.all.is_empty() { 0.0 } else { self.craters.floor(x, z) }
     }
     fn parts_near(&self, body: usize, low: V3, high: V3, out: &mut Vec<u32>) -> bool {
         self.in_box_of(low, high, Some(body), out);

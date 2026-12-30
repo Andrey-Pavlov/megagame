@@ -9,8 +9,13 @@
 # sway                 how far it wanders in the hands (radians)
 # rounds               name:speed at the muzzle (m/s), more than one with commas
 # reach                shoulder to muzzle (m)
+# magazine             rounds in it; heat: degrees the barrel gains per shot;
+#                      jams: chance per shot while it is clean and cool
 # grips                right and left hand: along the barrel from the muzzle, above it
 [ak-103]
+magazine = 30
+heat = 2.2
+jams = 0.0004
 rounds = 7.62x39 steel core:718, 7.62x39 hollow point:715
 reach = 0.86
 grips = -0.655,-0.065 -0.33,-0.03
@@ -33,6 +38,9 @@ sway = 0.0011
 # The Vector's bolt drives a weight down instead of back, and the barrel lies low,
 # in line with the hand. That is why it climbs so little.
 [kriss vector]
+magazine = 25
+heat = 1.5
+jams = 0.0010
 rounds = .45 full jacket:270, .45 hollow point:270
 reach = 0.60
 grips = -0.335,-0.075 -0.135,-0.085
@@ -54,6 +62,9 @@ sights = 50
 sway = 0.0011
 # It never runs out, and it cuts through everything in its line.
 [laser cutter]
+magazine = 0
+heat = 0
+jams = 0
 rounds = beam
 reach = 0.80
 grips = -0.56,-0.10 -0.27,-0.09
@@ -73,6 +84,29 @@ scatter = 0
 speed_scatter = 0
 sights = 100
 sway = 0
+[pistol .45]
+magazine = 8
+heat = 1.6
+jams = 0.0008
+rounds = .45 full jacket:253, .45 hollow point:253
+reach = 0.66
+grips = -0.15,-0.055 -0.145,-0.075
+mass = 1.1
+rounds_per_minute = 360
+gas_mass = 0.0004
+gas_speed = 900
+brake = 0.0
+bolt_mass = 0.35
+bolt_speed = 4.5
+bolt_back = 0.03
+arms_mass = 1.6
+turning_weight = 0.30
+above = 0.030
+beside = 0.004
+scatter = 0.0020
+speed_scatter = 4
+sights = 25
+sway = 0.0020
 # charge   kilograms of explosive, as TNT      shell    kilograms around it
 # filling  Gurney speed of the explosive (m/s)
 # fuse     seconds      throw    m/s

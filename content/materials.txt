@@ -615,3 +615,18 @@ bounce = 0
 splinter = 0:0.0004 0.001:0.0012 0.003:0.0012 0.0045:0.0004
 splinters = 2
 look = 0.22 0.25 0.19 1
+[black cloth body]
+density = 1040
+toughness = 500000
+spring = 0
+bounce = 0
+closes = 0.55
+bursts = 6000000
+look = 0.07 0.07 0.08 1
+[vest]
+density = 1100
+toughness = 260000000
+spring = 0
+bounce = 0
+closes = 0.6
+look = 0.20 0.22 0.16 1

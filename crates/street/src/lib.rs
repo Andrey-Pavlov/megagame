@@ -2,14 +2,17 @@
 
 pub mod air;
 pub mod arms;
+pub mod brain;
 pub mod build;
 pub mod drapes;
 pub mod fall;
 pub mod fire;
 pub mod folk;
 pub mod hold;
+pub mod kit;
 mod rest;
 pub mod scene;
+pub mod sense;
 pub mod wood;
 pub mod world;
 

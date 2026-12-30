@@ -4,18 +4,20 @@
 //! them.
 
 use crate::{
+    brain::{Act, Known, Mind, Skill},
     build::list,
+    kit::{Arm, Busy, Lying},
     scene::{Link, SolidId, StuffId},
     world::{Event, Happening, World, TICK},
 };
 use mechanics::{
     chance::Chance, datafile::{read, Entry}, loose::{Body, Tie, Weight}, math::{sin_cos, PI}, pierce::{self, Piece},
-    carve::{Shape, Tool}, recoil::Recoil, space::{side, v3, Turn, V3, ZERO}, vitals::{Path, Plan, Vitals, Voice}, walker::Walker,
+    carve::{Shape, Tool}, recoil::Recoil, space::{side, v3, Turn, V3, ZERO}, vitals::{Path, Plan, Vitals, Voice}, walker::Walker, roads::Roads,
 };
 
 pub const POSE_TICK: u64 = 4 * TICK;
 const LIVE_TICK: u64 = 50 * TICK;
-const UP: V3 = v3(0.0, 1.0, 0.0);
+pub(crate) const UP: V3 = v3(0.0, 1.0, 0.0);
 /// Upper arm and lower arm to the grip, thigh and shin.
 const ARM: (f64, f64) = (0.29, 0.34);
 const LEG: (f64, f64) = (0.43, 0.41);
@@ -43,6 +45,27 @@ pub struct Kind {
     /// Forms per part: flesh, bone, armour.
     parts: Vec<Vec<(crate::scene::FormId, bool)>>,
     pub armor: bool,
+    pub skill: Skill,
+    /// Weapons with their magazines.
+    pub arms: Vec<Arm>,
+    pub grenades: u32,
+}
+
+/// What people call to each other.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shout {
+    Contact,
+    Flank,
+    Grenade,
+    Throwing,
+    Reload,
+    Covering,
+    Pinned,
+    Advance,
+    Helping,
+    Hit,
+    ManDown,
+    Medic,
 }
 
 pub struct Fighter {
@@ -51,14 +74,24 @@ pub struct Fighter {
     pub body: Walker,
     pub yaw: f64,
     pub pitch: f64,
-    /// 0 standing, 1 crouched.
+    /// 0 standing, 1 crouched, 1.7 as small as possible behind something.
     pub low: f64,
     /// 0 on the feet, 1 on the belly.
     pub down: f64,
+    /// How low the legs are asked to go, and how fast it changes.
+    pub low_wish: f64,
+    pub low_rate: f64,
+    pub prone: bool,
+    pub down_rate: f64,
     pub lean: f64,
     pub gun: usize,
     pub load: usize,
     pub armed: bool,
+    pub arms: Vec<Arm>,
+    /// Which of them is in the hands.
+    pub held: usize,
+    pub busy: Option<(Busy, f64)>,
+    pub mind: Mind,
     pub barrel: V3,
     pub shoulder: V3,
     pub vitals: Vitals,
@@ -90,6 +123,15 @@ pub struct Folk {
     pub(crate) touched: Vec<usize>,
     pub(crate) treated: usize,
     pub(crate) blood: Option<StuffId>,
+    pub map: Roads,
+    /// Per square of the map: how high something stands there.
+    pub tall: Vec<f32>,
+    pub charted: bool,
+    /// What each side knows about everybody of the other.
+    pub known: [Vec<Known>; 2],
+    pub shouts: Vec<(usize, Shout)>,
+    pub lying: Vec<Lying>,
+    pub(crate) lying_forms: Vec<crate::scene::FormId>,
     /// Nobody does anything by themselves.
     pub calm: bool,
 }
@@ -98,6 +140,19 @@ fn pierce_box(pieces: &[Piece]) -> (V3, V3) {
     pieces.iter().map(|p| p.shape.bounds()).fold((v3(9e9, 9e9, 9e9), v3(-9e9, -9e9, -9e9)), |(l, h), (a, b)| {
         (v3(l.x.min(a.x), l.y.min(a.y), l.z.min(a.z)), v3(h.x.max(b.x), h.y.max(b.y), h.z.max(b.z)))
     })
+}
+
+/// Moves something with weight: it speeds up, slows down and does not overshoot.
+pub(crate) fn ease(value: &mut f64, rate: &mut f64, to: f64, quick: f64, dt: f64) {
+    *rate += (quick * quick * (to - *value) - 2.0 * quick * *rate) * dt;
+    *value += *rate * dt;
+}
+
+impl Fighter {
+    /// Height of the shoulders against standing.
+    pub fn height(&self) -> f64 {
+        1.0 - 0.32 * self.low - self.down * (0.80 - 0.32 * self.low)
+    }
 }
 
 fn swing(a: V3, b: V3) -> Turn {
@@ -163,9 +218,21 @@ impl World {
         let entries = read(folk)?;
         let bone = self.scene.stuff_id("bone")?;
         for e in entries.iter().filter(|e| e.name.starts_with("kind ")) {
+            let arm = |key: &str| -> Result<Option<Arm>, String> {
+                let name = e.text(key)?;
+                if name == "none" {
+                    return Ok(None);
+                }
+                let gun = self.guns.iter().position(|g| g.name == name).ok_or(format!("unknown gun '{name}'"))?;
+                let (load, spares) = if key == "gun" { (e.number("load")? as usize, e.number("spares")? as u32) } else { (0, 2) };
+                Ok(Some(Arm { gun, load, rounds: self.guns[gun].magazine, spares, warm: 20.0, jammed: false, broken: false }))
+            };
+            let arms: Vec<Arm> = [arm("gun")?, arm("sidearm")?].into_iter().flatten().collect();
+            let name = e.text("skill")?;
+            let k = entries.iter().find(|k| k.name.strip_prefix("skill ") == Some(name)).ok_or(format!("unknown skill '{name}'"))?;
+            let skill = Skill { name: name.to_string(), aim: k.above_zero("aim")?, react: k.above_zero("react")?, fear: k.above_zero("fear")?, cunning: k.number("cunning")? };
             let stuff = [self.scene.stuff_id(e.text("skin")?)?, self.scene.stuff_id(e.text("top")?)?, self.scene.stuff_id(e.text("trousers")?)?];
-            let gun = e.text("gun")?;
-            let gun = self.guns.iter().position(|g| g.name == gun).ok_or(format!("unknown gun '{gun}'"))?;
+            let gun = arms.first().ok_or(format!("[{}] needs a gun", e.name))?.gun;
             let mut forms = vec![];
             for p in parts.iter().filter(|p| p.name.starts_with("part ")) {
                 let name = &p.name[5..];
@@ -192,8 +259,9 @@ impl World {
                 }
                 forms.push(mine);
             }
-            self.folk.kinds.push(Kind { name: e.name[5..].to_string(), gun, parts: forms, armor: e.text("armor").is_ok_and(|a| a != "none") });
+            self.folk.kinds.push(Kind { name: e.name[5..].to_string(), gun, parts: forms, armor: e.text("armor").is_ok_and(|a| a != "none"), skill, arms, grenades: e.number("grenades")? as u32 });
         }
+        self.weapon_forms()?;
         let start = self.player.body.feet;
         for e in entries.iter().filter(|e| e.name.starts_with("team ")) {
             let side = e.number("side")? as u8;
@@ -204,10 +272,15 @@ impl World {
                 };
                 let yaw = w.next().and_then(|n| n.parse::<f64>().ok()).unwrap_or(0.0) * PI / 180.0;
                 let kind = self.folk.kinds.iter().position(|k| k.name == kind).ok_or(format!("unknown kind '{kind}'"))?;
-                let at = if self.folk.all.is_empty() { start } else { v3(x, 0.0, z) };
+                let at = if self.folk.all.is_empty() && x == 0.0 && z == 0.0 { start } else { v3(x, 0.0, z) };
                 self.add_person(side, kind, at, yaw);
             }
         }
+        if let Some(f) = self.folk.all.first() {
+            (self.player.body, self.player.yaw) = (f.body, f.yaw);
+            self.show_arm(0);
+        }
+        self.chart();
         Ok(())
     }
 
@@ -255,10 +328,16 @@ impl World {
             mains.push(mine[0]);
             solids.extend(mine);
         }
-        let gun = self.folk.kinds[kind].gun;
+        let (gun, arms) = (self.folk.kinds[kind].gun, self.folk.kinds[kind].arms.clone());
+        let mut vitals = Vitals::new(&self.folk.plan);
+        // A third of badly wounded soldiers felt no pain at first, and a quarter little.
+        let luck = Chance::new(who as u64 * 7919 + 3).next();
+        vitals.feels = if luck < 0.32 { 0.15 } else if luck < 0.57 { 0.5 } else { 1.1 };
+        self.folk.known.iter_mut().for_each(|k| k.push(Known::default()));
+        let mind = Mind::new(who, self.folk.kinds[kind].grenades);
         self.folk.all.push(Fighter {
-            side: team, kind, body: Walker { feet, speed: ZERO, grounded: true }, yaw, pitch: 0.0, low: 0.0, down: 0.0, lean: 0.0, gun, load: 0,
-            armed: true, barrel: v3(0.0, 0.0, -1.0), shoulder: feet + UP * 1.4, vitals: Vitals::new(&self.folk.plan), mains, solids,
+            side: team, kind, body: Walker { feet, speed: ZERO, grounded: true, floor: 0.0 }, yaw, pitch: 0.0, low: 0.0, down: 0.0, low_wish: 0.0, low_rate: 0.0, prone: false, down_rate: 0.0, lean: 0.0, gun, load: 0,
+            armed: true, arms, held: 0, busy: None, mind, barrel: v3(0.0, 0.0, -1.0), shoulder: feet + UP * 1.4, vitals, mains, solids,
             joined: vec![true; count], limp: false, rising: None, stride: who as f64, recoil: Recoil::default(), kicks: vec![], flinch: ZERO,
             pending: vec![], voice: Voice::Calm, aids: None,
         });
@@ -276,52 +355,118 @@ impl World {
 
     pub(crate) fn move_folk(&mut self) {
         let dt = POSE_TICK as f64 * 1e-6;
+        let count = self.folk.all.len();
+        if count == 0 {
+            return;
+        }
         self.loose.ties.clear();
         self.follow_player();
-        for who in 0..self.folk.all.len() {
+        if !self.folk.charted && self.time % 1_000_000 == 0 {
+            self.chart();
+        }
+        // One of them thinks at a time: never all in the same moment.
+        let turn = (self.time / POSE_TICK) as usize % count;
+        if turn > 0 && !self.folk.calm {
+            let f = &self.folk.all[turn];
+            if !f.limp && f.vitals.awake && f.rising.is_none() && self.time >= f.mind.think_at {
+                self.think(turn);
+            }
+        }
+        for who in 0..count {
+            self.handle(who, dt);
+            self.tend(who, dt);
             if self.folk.all[who].limp {
                 self.tie_up(who);
-            } else {
-                let f = &mut self.folk.all[who];
-                f.down = (f.down + if f.vitals.can_stand() { -1.6 } else { 1.6 } * dt).clamp(0.0, 1.0);
-                self.pose_person(who, dt);
+                continue;
             }
+            if who > 0 && !self.folk.calm && self.folk.all[who].rising.is_none() {
+                self.act(who, dt);
+            }
+            let f = &mut self.folk.all[who];
+            let falls = !f.vitals.can_stand();
+            if who > 0 {
+                ease(&mut f.low, &mut f.low_rate, f.low_wish, 8.0, dt);
+                // Going down is quicker than getting up, and falling is quickest.
+                let to = f64::from(f.prone || falls);
+                ease(&mut f.down, &mut f.down_rate, to, if falls { 7.0 } else if to > 0.5 { 3.8 } else { 3.0 }, dt);
+                let now = self.time;
+                for k in f.kicks.iter().filter(|k| k.0 <= now) {
+                    f.recoil.kick(&self.guns[f.gun].hold, k.1);
+                }
+                f.kicks.retain(|k| k.0 > now);
+                for _ in 0..4 {
+                    f.recoil.step(&self.guns[f.gun].hold, 1.0 + 0.25 * f.low, dt / 4.0);
+                }
+            }
+            self.pose_person(who, dt);
         }
         if let Some(f) = self.folk.all.first() {
             self.player.body.speed = f.body.speed;
         }
         if self.time % LIVE_TICK == 0 {
-            for who in 0..self.folk.all.len() {
+            for who in 0..count {
                 self.live(who, LIVE_TICK as f64 * 1e-6);
             }
         }
     }
 
-    /// The first person does what the player does.
-    fn follow_player(&mut self) {
-        if self.folk.all.is_empty() {
+    /// First aid that somebody is busy with.
+    fn tend(&mut self, who: usize, dt: f64) {
+        let Some((whom, left)) = self.folk.all[who].aids else { return };
+        let near = whom == who || (self.on_body(whom, 0, v3(0.0, 1.0, 0.0)) - self.folk.all[who].body.feet).length() < 2.2;
+        if !near || !self.folk.all[who].vitals.awake {
+            self.folk.all[who].aids = None;
             return;
         }
+        self.folk.all[who].aids = Some((whom, left - dt));
+        if left > dt {
+            return;
+        }
+        let f = &mut self.folk.all[whom];
+        if let Some(b) = f.vitals.worst() {
+            f.vitals.dress(&self.folk.plan, b);
+            // It hurts, but it also helps.
+            f.vitals.agony *= 0.6;
+        }
+        self.folk.all[who].aids = None;
+    }
+
+    /// The first person does what the player does.
+    fn follow_player(&mut self) {
         let v = self.view();
+        // First aid: for the wounded comrade at one's feet, or else for oneself.
+        if self.player.aiding && self.folk.all[0].aids.is_none() && self.folk.all[0].vitals.awake {
+            let feet = self.player.body.feet;
+            let side = self.folk.all[0].side;
+            let needs = |w: &World, i: usize| w.folk.all[i].vitals.alive && w.folk.all[i].vitals.worst().is_some();
+            let whom = (1..self.folk.all.len()).filter(|&i| self.folk.all[i].side == side && needs(self, i))
+                .map(|i| ((self.on_body(i, 0, v3(0.0, 1.0, 0.0)) - feet).length(), i)).filter(|n| n.0 < 2.0)
+                .min_by(|a, b| a.0.total_cmp(&b.0)).map(|n| n.1).or_else(|| needs(self, 0).then_some(0));
+            let slow = self.folk.all[0].vitals.slowness().min(2.5);
+            self.folk.all[0].aids = whom.map(|w| (w, if w == 0 { 4.5 } else { 4.0 } * slow));
+        } else if !self.player.aiding {
+            self.folk.all[0].aids = None;
+        }
         let (p, f) = (&mut self.player, &mut self.folk.all[0]);
         if f.limp {
             p.body.feet = f.body.feet;
             p.body.speed = ZERO;
         }
-        (f.body, f.yaw, f.pitch, f.low) = (p.body, p.yaw, p.pitch, p.low);
-        (f.gun, f.load, f.recoil) = (self.gun, self.guns[self.gun].loaded, p.recoil);
+        (f.body, f.yaw, f.pitch, f.low, f.down) = (p.body, p.yaw, p.pitch, p.low, p.down);
+        f.recoil = p.recoil;
         (f.barrel, f.shoulder) = (v.barrel, v.shoulder);
     }
 
     /// Can the player shoot, walk and stand?
     pub fn player_able(&self) -> bool {
-        self.folk.all.first().map_or(true, |f| !f.limp && f.armed && f.aids.is_none() && f.vitals.arms[0].max(f.vitals.arms[1]) > 0.3)
+        self.folk.all.is_empty() || self.ready(0)
     }
 
     /// Everything on foot, a step on: walls and other people are in the way.
     pub(crate) fn walk(&mut self, who: usize, wish: V3, dt: f64) {
         let f = &self.folk.all[who];
         let (mut body, low) = (f.body, f.low.max(f.down));
+        body.floor = self.scene.craters.floor(body.feet.x, body.feet.z);
         body.step(&crate::world::LEGS, wish, false, dt);
         self.keep_feet(&mut body, 1.75 - 0.5 * low);
         for (i, o) in self.folk.all.iter().enumerate() {
@@ -369,7 +514,7 @@ impl World {
         let limping = f.vitals.legs[0].min(f.vitals.legs[1]);
 
         let hip = feet + UP * ((0.92 - 0.42 * low) * (1.0 - down) + 0.17 * down) - ahead * (0.05 + 0.1 * low) * (1.0 - down);
-        let bent = (0.08 + 0.18 * low + 0.05 * speed.min(5.0) * 0.5) * (1.0 - down) + 1.30 * down;
+        let bent = (0.08 + 0.18 * low + 0.7 * (low - 1.0).max(0.0) + 0.05 * speed.min(5.0) * 0.5) * (1.0 - down) + 1.30 * down;
         let (s, c) = sin_cos(bent);
         let spine = (UP * c + ahead * s + right * (0.35 * f.lean) + f.flinch * 0.5).unit();
         let (s2, c2) = sin_cos(bent * 0.7 + 0.1);
@@ -579,18 +724,10 @@ impl World {
                 }
             }
         }
-        if f.armed && !f.vitals.awake {
+        if !f.arms.is_empty() && !f.vitals.awake {
+            f.mind.act = Act::Wait;
             self.drop_weapon(who);
         }
-    }
-
-    pub(crate) fn drop_weapon(&mut self, who: usize) {
-        let f = &mut self.folk.all[who];
-        if !std::mem::replace(&mut f.armed, false) {
-            return;
-        }
-        let (at, way) = (f.shoulder + f.barrel * 0.4, f.barrel);
-        self.events.push(Event { what: Happening::Dropped, at, way, size: f.gun as f64, stuff: self.soil, solid: None });
     }
 
     /// Awake again: back on the feet, or on the belly when the legs do not work.

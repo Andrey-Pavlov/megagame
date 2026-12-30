@@ -6,7 +6,7 @@ use crate::{
     world::{Event, Happening, World, TICK},
 };
 use mechanics::{
-    blast, carve::{ball, Shape, Tool}, chance::Chance, loose::Body, math::{sin_cos, PI}, pierce::{self, Piece},
+    blast, carve::{ball, Shape, Tool}, chance::Chance, craters::Craters, loose::Body, math::{sin_cos, PI}, pierce::{self, Piece},
     space::{side, v3, V3, ZERO}, tumble::Tumbler,
 };
 
@@ -222,14 +222,25 @@ impl World {
     // ---- grenades ----
 
     pub(crate) fn throw(&mut self) {
+        if self.folk.all.first().is_some_and(|f| f.mind.grenades == 0 || !f.vitals.awake || f.limp || f.vitals.arms[0].max(f.vitals.arms[1]) < 0.3) {
+            return;
+        }
+        if let Some(f) = self.folk.all.first_mut() {
+            f.mind.grenades -= 1;
+        }
         let v = self.view();
+        let hand = v.shoulder + v.look * 0.35 + v3(0.0, 0.25, 0.0);
+        self.hurl(hand, (v.look + v3(0.0, 0.22, 0.0)).unit() * self.grenade.throw + self.player.body.speed);
+    }
+
+    /// A grenade with a burning fuse, from this hand with this speed.
+    pub(crate) fn hurl(&mut self, hand: V3, speed: V3) {
         let id = self.scene.add("grenade", self.grenade_form, ZERO);
         self.scene.solids[id.0].grounded = false;
         let w = self.scene.weigh(id);
         let mut b = Body::new(vec![id.0 as u32], w, &self.scene);
-        let hand = v.shoulder + v.look * 0.35 + v3(0.0, 0.25, 0.0);
         b.keep = true;
-        b.put(hand, (v.look + v3(0.0, 0.22, 0.0)).unit() * self.grenade.throw + self.player.body.speed, v.look.cross(v3(0.0, 1.0, 0.0)).unit() * -9.0);
+        b.put(hand, speed, speed.unit().cross(v3(0.0, 1.0, 0.0)).unit() * -9.0);
         let n = self.loose.add(b);
         self.scene.solids[id.0].body = Some(n);
         self.moved_to.push((n, id));
@@ -259,6 +270,7 @@ impl World {
         self.events.push(Event { what: Happening::Blast, at, way: v3(0.0, 1.0, 0.0), size: charge * 1e3, stuff: self.soil, solid: None });
         self.waves.push(Wave { at, charge, stage: 0, echo: 1.0, breach: 0.0, hole: vec![], began: self.time, near: vec![], loose: vec![] });
         self.blast_smoke(at, charge);
+        self.dig(at, charge);
         // It shoves the thrower as well.
         let from = self.player.body.feet + v3(0.0, 1.0, 0.0) - at;
         let push = blast::shove(charge, from.length()) * 0.6 / 85.0;
@@ -281,6 +293,31 @@ impl World {
                 turn: turn * 8000.0,
             };
             self.launch(self.grenade.fragment, t, true);
+        }
+    }
+
+    /// The hole in the ground under an explosion. What stood on it loses its hold.
+    fn dig(&mut self, at: V3, charge: f64) {
+        // A road is harder than a field.
+        const ROAD: f64 = 0.8;
+        if self.scene.look(at, v3(0.0, -1.0, 0.0), at.y).is_some_and(|l| l.0 < at.y - 0.02) {
+            return;
+        }
+        let Some(c) = self.scene.craters.dig(at.x, at.z, at.y, charge, ROAD) else { return };
+        self.events.push(Event { what: Happening::Crater, at: v3(c.x, c.from, c.z), way: v3(c.radius, c.deep, 0.0), size: Craters::volume(&c) * 1e6, stuff: self.soil, solid: None });
+        self.dust(self.soil, at, v3(0.0, 1.0, 0.0), Craters::volume(&c) * 0.02);
+        let (low, high) = (v3(c.x - c.radius, -0.5, c.z - c.radius), v3(c.x + c.radius, 0.1, c.z + c.radius));
+        self.loose.scenery_changed(low - v3(0.5, 0.0, 0.5), high + v3(0.5, 1.0, 0.5));
+        let mut near = vec![];
+        self.scene.in_box(low, high, &mut near);
+        for i in near {
+            let s = &mut self.scene.solids[i as usize];
+            // More than half of its foot hangs over the hole.
+            let (x, z) = ((s.low.x + s.high.x) * 0.5, (s.low.z + s.high.z) * 0.5);
+            if s.grounded && (x - c.x).powi(2) + (z - c.z).powi(2) < (0.8 * c.radius).powi(2) {
+                s.grounded = false;
+                self.blows.push(Blow { solid: SolidId(i as usize), at: ZERO, push: v3(0.0, -1.0, 0.0), shatter: false });
+            }
         }
     }
 
@@ -442,12 +479,12 @@ impl World {
             let push = echo * blast::shove(charge, (far - b.reach).max(0.05)) * PI * 0.4 * b.reach * b.reach * if blocked { 0.15 } else { 1.0 };
             let push = push.min(b.mass * 26.0);
             let hurt = self.scene.solids[b.parts[0] as usize].owner.filter(|_| b.group != 0);
-            if push / b.mass < 0.1 {
-                return;
-            }
             if let Some(o) = hurt.filter(|o| o.part == 1) {
-                let push = echo * blast::shove(charge, (far - b.reach).max(0.05)) * if blocked { 0.15 } else { 1.0 };
-                self.folk.all[o.who].vitals.blast(&self.folk.plan, push);
+                let kpa = echo * blast::pressure(charge, (far - b.reach * 0.5).max(0.05)) * if blocked { 0.3 } else { 1.0 };
+                self.folk.all[o.who].vitals.blast(&self.folk.plan, kpa);
+            }
+            if push / self.loose.bodies[i].mass < 0.1 {
+                return;
             }
             let b = &self.loose.bodies[i];
             let lift = v3(0.0, 0.25 * push, 0.0);
