@@ -1,0 +1,37 @@
+# People in the scene. The first one of all teams is the player.
+# kind    skin, top, trousers: materials; gun from holds.txt; armor: pieces below
+# armor   box: blocks like in body.txt; hollow: what is taken out of them
+# team    people: kind x z turn (degrees, 0 looks towards -z)
+
+[armor front plate]
+part = chest
+material = armor steel
+box = 1.17:1.44:0:-0.129:0.120:0.0033:0.110:0.0033
+[armor back plate]
+part = chest
+material = armor steel
+box = 1.17:1.44:0:0.129:0.120:0.0033:0.110:0.0033
+[armor helmet]
+part = head
+material = helmet steel
+box = 1.685:1.815:0:0.0:0.088:0.108:0.060:0.076
+hollow = 1.60:1.8135:0:0.0:0.0860:0.1060:0.0580:0.0740
+
+[kind soldier]
+skin = skin
+top = green cloth body
+trousers = dark cloth body
+gun = ak-103
+armor = none
+[kind guard]
+skin = skin
+top = grey cloth body
+trousers = dark cloth body
+gun = ak-103
+armor = front plate, back plate, helmet
+[kind raider]
+skin = skin
+top = brown cloth body
+trousers = dark cloth body
+gun = kriss vector
+armor = none

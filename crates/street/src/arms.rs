@@ -441,9 +441,15 @@ impl World {
             let blocked = self.scene.look(at + way * 0.02, way, (far - b.reach).max(0.0)).is_some();
             let push = echo * blast::shove(charge, (far - b.reach).max(0.05)) * PI * 0.4 * b.reach * b.reach * if blocked { 0.15 } else { 1.0 };
             let push = push.min(b.mass * 26.0);
+            let hurt = self.scene.solids[b.parts[0] as usize].owner.filter(|_| b.group != 0);
             if push / b.mass < 0.1 {
                 return;
             }
+            if let Some(o) = hurt.filter(|o| o.part == 1) {
+                let push = echo * blast::shove(charge, (far - b.reach).max(0.05)) * if blocked { 0.15 } else { 1.0 };
+                self.folk.all[o.who].vitals.blast(&self.folk.plan, push);
+            }
+            let b = &self.loose.bodies[i];
             let lift = v3(0.0, 0.25 * push, 0.0);
             // Slightly off its middle, because nothing is hit evenly.
             let spot = b.at + side(way) * (0.15 * b.reach) + v3(0.0, -0.1 * b.reach, 0.0);

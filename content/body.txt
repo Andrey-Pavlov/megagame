@@ -1,0 +1,336 @@
+# A person, 1.78 m tall, standing upright and looking towards -z. Right is +x.
+# Sizes in metres, blood in litres. Organ places come from general anatomy and
+# are rounded; flows and the energy that breaks a bone are estimates.
+#
+# part   line    where it turns against its parent, and where the next part begins
+#        flesh   blocks from bottom to top: low:high:x:z:half widths (x, z) below:
+#                half widths above
+#        bone    the same for the bone inside; "shell" makes it hollow
+# organ  line and radius of a rounded rod; flow in litres per minute when torn
+#        through; inside = share of that blood that stays in the body
+
+[body]
+blood = 5.0
+pull = 4000
+
+[part belly]
+job = trunk
+line = 0,0.92,0 0,1.17,0
+flesh = 0.86:1.02:0:0:0.150:0.100:0.158:0.112 1.02:1.17:0:0:0.158:0.112:0.148:0.108
+bone = 0.90:0.99:0:0.02:0.115:0.045:0.125:0.055 0.99:1.17:0:0.065:0.020:0.020:0.020:0.020
+[part chest]
+job = trunk
+parent = belly
+line = 0,1.17,0 0,1.46,0
+flesh = 1.17:1.32:0:0:0.148:0.108:0.172:0.122 1.32:1.47:0:0:0.172:0.122:0.125:0.075
+bone = 1.18:1.43:0:0.0:0.130:0.092:0.105:0.062
+shell = 0.004
+[part head]
+job = head
+parent = chest
+line = 0,1.47,0 0,1.78,0
+flesh = 1.47:1.57:0:0.01:0.058:0.058:0.054:0.056 1.57:1.70:0:-0.005:0.060:0.075:0.078:0.098 1.70:1.79:0:0.0:0.078:0.098:0.052:0.065
+bone = 1.61:1.775:0:0.0:0.052:0.070:0.052:0.068
+shell = 0.006
+[part left upper arm]
+job = arm
+parent = chest
+line = -0.205,1.41,0 -0.225,1.12,0
+flesh = 1.11:1.44:-0.215:0:0.042:0.044:0.052:0.056
+bone = 1.13:1.42:-0.215:0:0.012:0.012:0.013:0.013
+[part right upper arm]
+job = arm
+parent = chest
+line = 0.205,1.41,0 0.225,1.12,0
+flesh = 1.11:1.44:0.215:0:0.042:0.044:0.052:0.056
+bone = 1.13:1.42:0.215:0:0.012:0.012:0.013:0.013
+[part left forearm]
+job = arm
+parent = left upper arm
+line = -0.225,1.12,0 -0.225,0.86,0
+flesh = 0.86:1.13:-0.225:0:0.029:0.025:0.042:0.042 0.68:0.86:-0.225:0:0.016:0.036:0.024:0.036
+bone = 0.88:1.11:-0.225:0:0.011:0.009:0.013:0.012
+[part right forearm]
+job = arm
+parent = right upper arm
+line = 0.225,1.12,0 0.225,0.86,0
+flesh = 0.86:1.13:0.225:0:0.029:0.025:0.042:0.042 0.68:0.86:0.225:0:0.016:0.036:0.024:0.036
+bone = 0.88:1.11:0.225:0:0.011:0.009:0.013:0.012
+[part left thigh]
+job = leg
+parent = belly
+line = -0.09,0.92,0 -0.09,0.49,0
+flesh = 0.48:0.93:-0.09:0:0.056:0.058:0.082:0.090
+bone = 0.50:0.91:-0.09:0:0.016:0.016:0.014:0.014
+[part right thigh]
+job = leg
+parent = belly
+line = 0.09,0.92,0 0.09,0.49,0
+flesh = 0.48:0.93:0.09:0:0.056:0.058:0.082:0.090
+bone = 0.50:0.91:0.09:0:0.016:0.016:0.014:0.014
+[part left shin]
+job = leg
+parent = left thigh
+line = -0.09,0.49,0 -0.09,0.08,0
+flesh = 0.07:0.50:-0.09:0.01:0.036:0.040:0.054:0.058 0.0:0.075:-0.09:-0.05:0.046:0.125:0.040:0.100
+bone = 0.08:0.48:-0.09:0.0:0.012:0.012:0.015:0.015
+[part right shin]
+job = leg
+parent = right thigh
+line = 0.09,0.49,0 0.09,0.08,0
+flesh = 0.07:0.50:0.09:0.01:0.036:0.040:0.054:0.058 0.0:0.075:0.09:-0.05:0.046:0.125:0.040:0.100
+bone = 0.08:0.48:0.09:0.0:0.012:0.012:0.015:0.015
+
+[organ brain]
+kind = brain
+part = head
+line = 0,1.69,-0.03 0,1.69,0.03
+radius = 0.048
+flow = 0.7
+inside = 0.5
+[organ left eye]
+kind = eye
+part = head
+line = -0.032,1.655,-0.082 -0.032,1.655,-0.078
+radius = 0.012
+[organ right eye]
+kind = eye
+part = head
+line = 0.032,1.655,-0.082 0.032,1.655,-0.078
+radius = 0.012
+[organ neck cord]
+kind = cord
+part = head
+line = 0,1.47,0.035 0,1.64,0.03
+radius = 0.008
+[organ left neck artery]
+kind = vessel
+part = head
+line = -0.032,1.47,-0.015 -0.034,1.62,-0.005
+radius = 0.004
+flow = 1.6
+inside = 0.1
+[organ right neck artery]
+kind = vessel
+part = head
+line = 0.032,1.47,-0.015 0.034,1.62,-0.005
+radius = 0.004
+flow = 1.6
+inside = 0.1
+[organ windpipe]
+kind = windpipe
+part = head
+line = 0,1.47,-0.03 0,1.56,-0.032
+radius = 0.010
+[organ heart]
+kind = heart
+part = chest
+line = -0.035,1.27,-0.035 -0.005,1.33,-0.025
+radius = 0.040
+flow = 5.0
+inside = 0.75
+[organ left lung]
+kind = lung
+part = chest
+line = -0.08,1.23,0.005 -0.07,1.40,0.005
+radius = 0.055
+flow = 0.35
+inside = 0.8
+[organ right lung]
+kind = lung
+part = chest
+line = 0.08,1.23,0.005 0.07,1.40,0.005
+radius = 0.055
+flow = 0.35
+inside = 0.8
+[organ chest aorta]
+kind = vessel
+part = chest
+line = -0.015,1.17,0.040 -0.015,1.38,0.035
+radius = 0.012
+flow = 12
+inside = 0.85
+[organ chest cord]
+kind = cord
+part = chest
+line = 0,1.17,0.072 0,1.47,0.065
+radius = 0.007
+[organ ribs]
+kind = bone
+part = chest
+line = 0,1.20,-0.09 0,1.42,-0.07
+radius = 0.12
+breaks = 60
+[organ liver]
+kind = gut
+part = belly
+line = 0.02,1.13,-0.03 0.09,1.13,-0.01
+radius = 0.055
+flow = 0.8
+inside = 0.85
+[organ spleen]
+kind = gut
+part = belly
+line = -0.10,1.13,0.03 -0.095,1.10,0.04
+radius = 0.028
+flow = 0.6
+inside = 0.9
+[organ left kidney]
+kind = gut
+part = belly
+line = -0.065,1.12,0.055 -0.065,1.06,0.055
+radius = 0.028
+flow = 0.5
+inside = 0.9
+[organ right kidney]
+kind = gut
+part = belly
+line = 0.065,1.10,0.055 0.065,1.04,0.055
+radius = 0.028
+flow = 0.5
+inside = 0.9
+[organ bowels]
+kind = gut
+part = belly
+line = -0.06,1.0,-0.04 0.06,1.0,-0.04
+radius = 0.065
+flow = 0.15
+inside = 0.85
+[organ belly aorta]
+kind = vessel
+part = belly
+line = 0,0.99,0.035 0,1.17,0.035
+radius = 0.010
+flow = 9
+inside = 0.85
+[organ low cord]
+kind = cord
+part = belly
+line = 0,1.02,0.075 0,1.17,0.073
+radius = 0.007
+[organ pelvis]
+kind = bone
+part = belly
+line = -0.09,0.94,0.02 0.09,0.94,0.02
+radius = 0.035
+breaks = 700
+[organ left arm artery]
+kind = vessel
+part = left upper arm
+line = -0.195,1.42,0 -0.205,1.12,0
+radius = 0.003
+flow = 0.55
+inside = 0.1
+[organ right arm artery]
+kind = vessel
+part = right upper arm
+line = 0.195,1.42,0 0.205,1.12,0
+radius = 0.003
+flow = 0.55
+inside = 0.1
+[organ left arm nerve]
+kind = nerve
+part = left upper arm
+line = -0.193,1.42,0.006 -0.205,1.12,0.008
+radius = 0.003
+[organ right arm nerve]
+kind = nerve
+part = right upper arm
+line = 0.193,1.42,0.006 0.205,1.12,0.008
+radius = 0.003
+[organ left upper arm bone]
+kind = bone
+part = left upper arm
+line = -0.215,1.42,0 -0.215,1.13,0
+radius = 0.012
+breaks = 60
+[organ right upper arm bone]
+kind = bone
+part = right upper arm
+line = 0.215,1.42,0 0.215,1.13,0
+radius = 0.012
+breaks = 60
+[organ left forearm bones]
+kind = bone
+part = left forearm
+line = -0.225,1.11,0 -0.225,0.88,0
+radius = 0.013
+breaks = 45
+[organ right forearm bones]
+kind = bone
+part = right forearm
+line = 0.225,1.11,0 0.225,0.88,0
+radius = 0.013
+breaks = 45
+[organ left forearm nerve]
+kind = nerve
+part = left forearm
+line = -0.225,1.11,-0.018 -0.225,0.88,-0.012
+radius = 0.003
+[organ right forearm nerve]
+kind = nerve
+part = right forearm
+line = 0.225,1.11,-0.018 0.225,0.88,-0.012
+radius = 0.003
+[organ left femoral artery]
+kind = vessel
+part = left thigh
+line = -0.072,0.92,-0.035 -0.080,0.50,0.015
+radius = 0.0045
+flow = 1.5
+inside = 0.15
+[organ right femoral artery]
+kind = vessel
+part = right thigh
+line = 0.072,0.92,-0.035 0.080,0.50,0.015
+radius = 0.0045
+flow = 1.5
+inside = 0.15
+[organ left leg nerve]
+kind = nerve
+part = left thigh
+line = -0.090,0.92,0.045 -0.090,0.50,0.030
+radius = 0.006
+[organ right leg nerve]
+kind = nerve
+part = right thigh
+line = 0.090,0.92,0.045 0.090,0.50,0.030
+radius = 0.006
+[organ left thigh bone]
+kind = bone
+part = left thigh
+line = -0.09,0.90,0 -0.09,0.51,0
+radius = 0.015
+breaks = 120
+[organ right thigh bone]
+kind = bone
+part = right thigh
+line = 0.09,0.90,0 0.09,0.51,0
+radius = 0.015
+breaks = 120
+[organ left shin bone]
+kind = bone
+part = left shin
+line = -0.09,0.48,0 -0.09,0.09,0
+radius = 0.013
+breaks = 80
+[organ right shin bone]
+kind = bone
+part = right shin
+line = 0.09,0.48,0 0.09,0.09,0
+radius = 0.013
+breaks = 80
+[organ left shin artery]
+kind = vessel
+part = left shin
+line = -0.085,0.48,0.025 -0.085,0.10,0.02
+radius = 0.0025
+flow = 0.35
+inside = 0.1
+[organ right shin artery]
+kind = vessel
+part = right shin
+line = 0.085,0.48,0.025 0.085,0.10,0.02
+radius = 0.0025
+flow = 0.35
+inside = 0.1

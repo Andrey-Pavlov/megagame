@@ -68,6 +68,12 @@ pub struct Body {
     pub alive: bool,
     /// Never cleared away to save work.
     pub keep: bool,
+    /// Moved by something else, such as muscles: it does not fall and nothing
+    /// pushes it aside. The pushes it gets are kept here instead.
+    pub led: bool,
+    pub nudge: V3,
+    /// Bodies of the same group (not 0) pass through each other.
+    pub group: u32,
     /// Distance from the middle to the furthest point.
     pub reach: f64,
     pub low: V3,
@@ -89,10 +95,22 @@ pub struct Thud {
     pub speed: f64,
 }
 
+/// A joint that turns freely, like a hip or a link of a chain. Both bodies were
+/// built in the same place, so one point is enough.
+#[derive(Clone, Copy, Debug)]
+pub struct Tie {
+    pub a: usize,
+    pub b: usize,
+    pub at: V3,
+    /// How far it can turn away from how it was built, as the cosine.
+    pub bend: f64,
+}
+
 #[derive(Default)]
 pub struct Loose {
     pub bodies: Vec<Body>,
     pub thuds: Vec<Thud>,
+    pub ties: Vec<Tie>,
     /// Boxes where the scenery changed since the last step.
     fresh: Vec<(V3, V3)>,
 }
@@ -242,7 +260,7 @@ impl Body {
         let r = crate::space::v3(reach, reach, reach);
         Body {
             parts, mass: w.mass, middle: w.middle, at: w.middle, turn: Turn::NONE, table: M3::ONE,
-            speed: ZERO, spin: ZERO, asleep: false, alive: true, keep: false, reach,
+            speed: ZERO, spin: ZERO, asleep: false, alive: true, keep: false, led: false, nudge: ZERO, group: 0, reach,
             low: w.middle - r, high: w.middle + r,
             light: w.turning.unwrap_or(M3::ONE).undo(), feelers, still: 0.0,
             near: vec![], around: (ZERO, ZERO), seen: false,
@@ -291,13 +309,33 @@ impl Body {
 
     /// A short push at a point, in newton seconds.
     pub fn push(&mut self, at: V3, push: V3) {
+        if self.led {
+            self.nudge += push;
+            return;
+        }
         self.speed += push * (1.0 / self.mass);
         self.spin += self.yields().of((at - self.at).cross(push));
         self.wake();
     }
 
+    /// Puts it exactly here. Its speed is only noted, for when it is let go.
+    pub fn lead(&mut self, at: V3, turn: Turn, dt: f64) {
+        self.speed = (at - self.at) * (1.0 / dt);
+        (self.at, self.turn, self.table) = (at, turn, turn.table());
+        self.box_up();
+    }
+
+    /// Lets go of something that was led.
+    pub fn release(&mut self) {
+        self.led = false;
+        for f in &mut self.feelers {
+            f.clear = self.at + self.table.of(f.at * 0.2);
+        }
+        self.wake();
+    }
+
     pub fn wake(&mut self) {
-        self.asleep = false;
+        self.asleep = self.led;
         self.still = 0.0;
     }
 
@@ -329,7 +367,7 @@ impl Loose {
         let mut todo = vec![(low, high)];
         while let Some((l, h)) = todo.pop() {
             for b in &mut self.bodies {
-                if b.alive && b.asleep && !apart(l, h, b.low, b.high) {
+                if b.alive && b.asleep && !b.led && !apart(l, h, b.low, b.high) {
                     b.wake();
                     todo.push((b.low, b.high));
                 }
@@ -419,11 +457,17 @@ impl Loose {
                 c.turns[k] = (a.0, b.0, a.1 + b.1);
             }
         }
+        let ties = std::mem::take(&mut self.ties);
+        let held: Vec<Held> = ties.iter().filter_map(|t| Held::of(&self.bodies, &yields, t, dt)).collect();
         for _ in 0..ROUNDS {
             for c in &mut contacts {
                 solve(&mut self.bodies, c);
             }
+            for h in &held {
+                h.pull(&mut self.bodies);
+            }
         }
+        self.ties = ties;
         for c in &contacts {
             if c.wanted > 0.0 {
                 self.thuds.push(Thud { body: c.a, at: c.at, speed: c.wanted / BOUNCE });
@@ -477,7 +521,7 @@ impl Loose {
         let near = around.as_ref().map_or(&me.near, |a| &a.2);
         let others: Vec<usize> = map.around(low, high).into_iter().filter(|&j| {
             let o = &self.bodies[j];
-            j != i && o.mass.max(me.mass) > LIGHT && !apart(low, high, o.low, o.high)
+            j != i && (o.group == 0 || o.group != me.group) && o.mass.max(me.mass) > LIGHT && !apart(low, high, o.low, o.high)
         }).collect();
         let mut clear = vec![];
         let mut whose = vec![];
@@ -559,6 +603,66 @@ impl Loose {
             }
         }
         Touch { around, clear, contacts: out }
+    }
+}
+
+/// A joint, ready to be solved for one step.
+struct Held {
+    a: usize,
+    b: usize,
+    /// From the middle of each body to the joint.
+    ra: V3,
+    rb: V3,
+    ya: M3,
+    yb: M3,
+    give: M3,
+    /// Speed that closes the gap between the two.
+    close: V3,
+    /// Turning back where it is bent too far, and rubbing in the joint.
+    back: V3,
+}
+
+impl Held {
+    fn of(bodies: &[Body], yields: &[Option<M3>], t: &Tie, dt: f64) -> Option<Held> {
+        let (a, b) = (&bodies[t.a], &bodies[t.b]);
+        if !a.alive || !b.alive || yields[t.a].is_none() && yields[t.b].is_none() {
+            return None;
+        }
+        let (pa, pb) = (a.to_world(t.at), b.to_world(t.at));
+        let (ra, rb) = (pa - a.at, pb - b.at);
+        let (ya, yb) = (yields[t.a].unwrap_or(M3::NONE), yields[t.b].unwrap_or(M3::NONE));
+        let mut rows = [ZERO; 3];
+        for (k, row) in rows.iter_mut().enumerate() {
+            let n = V3::axis(k);
+            for (y, r, m, on) in [(ya, ra, a.mass, yields[t.a].is_some()), (yb, rb, b.mass, yields[t.b].is_some())] {
+                if on {
+                    *row += n * (1.0 / m) + y.of(r.cross(n)).cross(r);
+                }
+            }
+        }
+        let gap = pb - pa;
+        let close = gap * (0.2 / dt);
+        let close = if close.length() > 4.0 { close.unit() * 4.0 } else { close };
+        let (ua, ub) = (a.table.of(V3::axis(1)), b.table.of(V3::axis(1)));
+        let bent = t.bend - ua.dot(ub);
+        let back = if bent > 0.0 { ub.cross(ua).unit() * (bent * 12.0).min(6.0) } else { ZERO };
+        Some(Held { a: t.a, b: t.b, ra, rb, ya, yb, give: M3(rows).undo(), close, back })
+    }
+
+    fn pull(&self, bodies: &mut [Body]) {
+        let (sa, sb) = (bodies[self.a].speed_at(bodies[self.a].at + self.ra), bodies[self.b].speed_at(bodies[self.b].at + self.rb));
+        // The table is symmetric, so rows and columns are the same.
+        let push = self.give.of(self.close - (sa - sb));
+        let spin = bodies[self.b].spin - bodies[self.a].spin;
+        // Muscles and skin rub a little; a joint at its end stops altogether.
+        let stop = if self.back != ZERO { (self.back - spin) * 0.4 } else { spin * -0.02 };
+        for (i, r, y, s) in [(self.a, self.ra, self.ya, 1.0), (self.b, self.rb, self.yb, -1.0)] {
+            if y != M3::NONE {
+                let b = &mut bodies[i];
+                b.speed += push * (s / b.mass);
+                b.spin += y.of(r.cross(push)) * s - stop * (s * 0.5);
+            }
+        }
     }
 }
 
@@ -647,6 +751,27 @@ mod tests {
         let (a, b) = (l.bodies[0].at.y, l.bodies[1].at.y);
         assert!((a - 0.7258).abs() < 0.004 && (b - 0.7758).abs() < 0.006, "{a} {b}");
         assert_eq!(l.moving(), 0);
+    }
+
+    /// Two rods on a hinge fall together and stay together, whatever happens.
+    #[test]
+    fn a_joint_holds_two_rods_together() {
+        let y = Yard(vec![block(v3(-0.05, 1.0, -0.05), v3(0.05, 1.4, 0.05)), block(v3(-0.05, 1.4, -0.05), v3(0.05, 1.9, 0.05))], 0);
+        let mut l = Loose::default();
+        for p in 0..2 {
+            let mut b = Body::new(vec![p], Weight::of(&y.0[p as usize], ZERO, 1000.0), &y);
+            b.group = 1;
+            l.add(b);
+        }
+        l.bodies[1].spin = v3(4.0, 0.0, 1.0);
+        let at = v3(0.0, 1.4, 0.0);
+        l.ties.push(Tie { a: 0, b: 1, at, bend: -0.5 });
+        let mut worst = 0.0f64;
+        for _ in 0..1000 {
+            l.step(&y, 9.81, 0.004);
+            worst = worst.max((l.bodies[0].to_world(at) - l.bodies[1].to_world(at)).length());
+        }
+        assert!(worst < 0.03 && l.moving() == 0 && l.bodies.iter().all(|b| b.at.y < 0.3), "{worst} {} {:?}", l.moving(), l.bodies[1].at);
     }
 
     /// A push off centre moves and turns a body by exactly the school formulas.

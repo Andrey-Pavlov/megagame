@@ -6,6 +6,7 @@ pub mod build;
 pub mod drapes;
 pub mod fall;
 pub mod fire;
+pub mod folk;
 pub mod hold;
 mod rest;
 pub mod scene;

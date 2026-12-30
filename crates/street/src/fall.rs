@@ -40,6 +40,9 @@ impl World {
     /// Something changed at this solid: what lies on it must look again.
     pub(crate) fn touch_up(&mut self, id: SolidId) {
         let s = &self.scene.solids[id.0];
+        if let Some(o) = s.owner {
+            self.folk.touched.push(o.who);
+        }
         if s.body.is_none() && s.liquid_of.is_none() {
             self.air.changed(s.low, s.high);
         }
@@ -51,6 +54,7 @@ impl World {
     pub(crate) fn new_solid(&mut self, like: SolidId, pieces: Vec<Piece>) -> SolidId {
         let s = &self.scene.solids[like.0];
         let (name, form, at, body, item) = (s.name.clone(), s.form, s.at, s.body, s.item);
+        let owner = s.owner.map(|o| crate::folk::Owner { main: false, ..o });
         let grounded = item == 0;
         let id = self.scene.add(&name, form, at);
         self.scene.reshape(id, pieces);
@@ -59,7 +63,12 @@ impl World {
         (s.body, s.cracked) = (body, 1);
         s.grounded &= grounded;
         s.item = item;
-        self.scene.into_grid(id);
+        s.owner = owner;
+        if let Some(o) = owner {
+            self.folk.all[o.who].solids.push(id);
+        } else {
+            self.scene.into_grid(id);
+        }
         if body.is_none() {
             let s = &self.scene.solids[id.0];
             self.loose.scenery_changed(s.low, s.high);
@@ -119,7 +128,12 @@ impl World {
         parts.append(&mut wet);
         let mut body = Body::new(parts.clone(), w, &self.scene);
         if let Some(p) = parent {
-            body = body.like(&self.loose.bodies[p]);
+            let old = &self.loose.bodies[p];
+            body = body.like(old);
+            // Somebody's arm stays that arm, as long as it carries it.
+            (body.group, body.keep) = (old.group, old.group != 0);
+            body.led = old.led && solids.iter().any(|s| self.scene.solids[s.0].owner.is_some_and(|o| o.main));
+            body.asleep = body.led;
         }
         let n = self.loose.add(body);
         for &p in &parts {
@@ -449,7 +463,7 @@ impl World {
     fn tidy(&mut self) {
         let b = &self.loose.bodies;
         let (mut still, mut awake) = (vec![], vec![]);
-        for i in (0..b.len()).filter(|&i| b[i].alive) {
+        for i in (0..b.len()).filter(|&i| b[i].alive && b[i].group == 0) {
             if b[i].asleep { still.push(i) } else { awake.push(i) }
         }
         let many = (still.len() + awake.len()).saturating_sub(MOST_BODIES);
@@ -476,8 +490,13 @@ impl World {
 
     /// The first solid on a line, big loose ones included.
     pub fn look(&self, from: V3, way: V3, most: f64) -> Option<(f64, SolidId)> {
+        self.look_past(from, way, most, 0)
+    }
+
+    /// The same, but this group of bodies is not in the way.
+    pub fn look_past(&self, from: V3, way: V3, most: f64, group: u32) -> Option<(f64, SolidId)> {
         let mut best = self.scene.look(from, way, most);
-        for b in self.loose.bodies.iter().filter(|b| b.alive && b.reach > 0.25) {
+        for b in self.loose.bodies.iter().filter(|b| b.alive && b.reach > if b.group != 0 { 0.1 } else { 0.25 } && (group == 0 || b.group != group)) {
             let t = (b.at - from).dot(way).max(0.0);
             if (from + way * t - b.at).length() > b.reach {
                 continue;

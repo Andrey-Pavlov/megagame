@@ -9,9 +9,11 @@
 # sway                 how far it wanders in the hands (radians)
 # rounds               name:speed at the muzzle (m/s), more than one with commas
 # reach                shoulder to muzzle (m)
+# grips                right and left hand: along the barrel from the muzzle, above it
 [ak-103]
 rounds = 7.62x39 steel core:718, 7.62x39 hollow point:715
 reach = 0.86
+grips = -0.655,-0.065 -0.33,-0.03
 mass = 4.1
 rounds_per_minute = 600
 gas_mass = 0.0016
@@ -33,6 +35,7 @@ sway = 0.0011
 [kriss vector]
 rounds = .45 full jacket:270, .45 hollow point:270
 reach = 0.60
+grips = -0.335,-0.075 -0.135,-0.085
 mass = 3.3
 rounds_per_minute = 1200
 gas_mass = 0.0004
@@ -53,6 +56,7 @@ sway = 0.0011
 [laser cutter]
 rounds = beam
 reach = 0.80
+grips = -0.56,-0.10 -0.27,-0.09
 mass = 5
 rounds_per_minute = 600
 gas_mass = 0
