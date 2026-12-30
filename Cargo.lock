@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "crash"
+version = "0.1.0"
+dependencies = [
+ "mechanics",
+]
+
+[[package]]
 name = "mechanics"
 version = "0.1.0"
 
@@ -17,6 +24,8 @@ dependencies = [
 name = "server"
 version = "0.1.0"
 dependencies = [
+ "crash",
+ "mechanics",
  "sim",
 ]
 

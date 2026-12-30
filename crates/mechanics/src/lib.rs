@@ -2,6 +2,7 @@
 //! ship or truck. MECHANICS.md lists them in plain words. Nothing is deleted
 //! when a game stops using it.
 
+pub mod balance;
 pub mod bend;
 pub mod breakable;
 pub mod build;
@@ -13,6 +14,8 @@ pub mod fingerprint;
 pub mod flight;
 pub mod hull;
 pub mod math;
+pub mod plan;
+pub mod rubble;
 pub mod solid;
 pub mod space;
 pub mod stress;

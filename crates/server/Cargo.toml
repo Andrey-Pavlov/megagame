@@ -5,3 +5,5 @@ edition = "2021"
 
 [dependencies]
 sim = { path = "../sim" }
+crash = { path = "../crash" }
+mechanics = { path = "../mechanics" }

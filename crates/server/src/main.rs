@@ -1,9 +1,13 @@
 //! The invisible simulation server. It listens only on this PC.
-//!   ship-sim <port> <content folder>
+//!   ship-sim <port> <content folder> [scene]
+//! Scenes: gel (the default) and crash.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod crash_session;
 mod session;
+mod wire;
 
+use crash_session::CrashSession;
 use session::Session;
 use sim::content::Content;
 use std::io::{ErrorKind, Read, Write};
@@ -14,12 +18,43 @@ const FRAME: Duration = Duration::from_millis(16);
 const WAIT_FOR_CLIENT: Duration = Duration::from_secs(30);
 const LONGEST_LINE: usize = 1000;
 
-fn load(folder: &str) -> Result<Session, String> {
+/// One demo or game: takes lines from the screen, and tells it what changed.
+trait Scene {
+    fn receive(&mut self, line: &str, out: &mut String);
+    fn advance(&mut self, seconds: f64, out: &mut String);
+}
+
+impl Scene for Session {
+    fn receive(&mut self, line: &str, out: &mut String) {
+        Session::receive(self, line, out)
+    }
+    fn advance(&mut self, seconds: f64, out: &mut String) {
+        Session::advance(self, seconds, out)
+    }
+}
+
+impl Scene for CrashSession {
+    fn receive(&mut self, line: &str, out: &mut String) {
+        CrashSession::receive(self, line, out)
+    }
+    fn advance(&mut self, seconds: f64, out: &mut String) {
+        CrashSession::advance(self, seconds, out)
+    }
+}
+
+fn load(folder: &str, scene: &str) -> Result<Box<dyn Scene>, String> {
     let file = |n: &str| {
         let path = format!("{folder}/{n}.txt");
         std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))
     };
-    Session::new(Content::load(&file("materials")?, &file("ammo")?, &file("weapons")?)?)
+    match scene {
+        "gel" => Ok(Box::new(Session::new(Content::load(&file("materials")?, &file("ammo")?, &file("weapons")?)?)?)),
+        "crash" => {
+            let content = crash::Content::load(&file("solids")?, &file("structures")?, &file("vehicles")?)?;
+            Ok(Box::new(CrashSession::new(&content)))
+        }
+        _ => Err(format!("there is no scene called {scene}")),
+    }
 }
 
 fn main() -> std::io::Result<()> {
@@ -43,7 +78,8 @@ fn main() -> std::io::Result<()> {
     };
     client.set_nodelay(true)?;
     client.set_nonblocking(false)?;
-    match load(folder) {
+    let scene = args.get(3).map_or("gel", String::as_str);
+    match load(folder, scene) {
         Ok(session) => serve(client, session),
         Err(problem) => {
             let mut client = client;
@@ -54,7 +90,7 @@ fn main() -> std::io::Result<()> {
 }
 
 /// Runs until the client goes away, then the whole program ends.
-fn serve(mut client: TcpStream, mut session: Session) -> std::io::Result<()> {
+fn serve(mut client: TcpStream, mut session: Box<dyn Scene>) -> std::io::Result<()> {
     let mut reader = client.try_clone()?;
     let (send, lines) = std::sync::mpsc::channel::<String>();
     std::thread::spawn(move || {
