@@ -7,8 +7,8 @@ const STRENGTH := 0.97  ## All healing and absorbing, set by balance.gd. {Number
 const BEACON := 0.4    ## Part of every heal that also reaches the friend with the Beacon.
 const MAX_POWER := 5
 const TIPS := [
-	["1.  Earn: Hammer Strike (4) next to the enemy and Holy Shock (1) earn Holy Power, the gold diamonds.", "2.  Spend: three diamonds pay for Word of Glory (3), a big free heal.", "The tank also gets 40% of every heal you cast on someone else."],
-	["New: Cleanse (Q) removes the purple effect.", "New: Blessing (R) halves damage on the tank. Use it when a Smash is coming.", "New: Beacon (E) moves your Beacon, for when someone else needs it more than the tank."],
+	["1.  Earn: Hammer Strike (E) next to the enemy and Holy Shock (1) earn Holy Power, the gold diamonds.", "2.  Spend: three diamonds pay for Word of Glory (3), a big free heal.", "The tank also gets 40% of every heal you cast on someone else."],
+	["New: Cleanse (Q) removes the purple effect.", "New: Blessing (R) halves damage on the tank. Use it when a Smash is coming.", "New: Beacon (4) moves your Beacon, for when someone else needs it more than the tank."],
 	["New: Light of Dawn (5) heals everyone for three diamonds. Have them ready when Toll lands.", "New: Lay on Hands (F) fills one friend completely, once in a while.", "New: Avenging Wrath (T) doubles the Holy Power you earn for 10 s."],
 ]
 const HINTS := {
@@ -39,14 +39,14 @@ const SPELLS := [
 		text = "Heals {320}. Earns 1 Holy Power."},
 	{id = "glory", name = "Word of Glory", key = KEY_3, on = "friend", cast = 0.0, mana = 0, cd = 0.0, power = 3,
 		text = "Costs 3 Holy Power. Heals {520} at once."},
-	{id = "hammer", name = "Hammer Strike", key = KEY_4, on = "foe", cast = 0.0, mana = 4, cd = 4.0, reach = 110.0,
-		text = "150 damage. Earns 1 Holy Power. You have to stand next to the enemy."},
+	{id = "beacon", name = "Beacon of Light", key = KEY_4, since = 1, on = "friend", cast = 0.0, mana = 8, cd = 0.0,
+		text = "Moves your Beacon. Its owner gets 40% of every heal you cast on someone else."},
 	{id = "dawn", since = 2, name = "Light of Dawn", key = KEY_5, on = "self", cast = 0.0, mana = 0, cd = 0.0, power = 3,
 		text = "Costs 3 Holy Power. Heals the whole party for {190}."},
 	{id = "cleanse", since = 1, name = "Cleanse", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
-	{id = "beacon", name = "Beacon of Light", key = KEY_E, since = 1, on = "friend", cast = 0.0, mana = 8, cd = 0.0,
-		text = "Moves your Beacon. Its owner gets 40% of every heal you cast on someone else."},
+	{id = "hammer", name = "Hammer Strike", key = KEY_E, on = "foe", cast = 0.0, mana = 4, cd = 4.0, reach = 110.0,
+		text = "150 damage. Earns 1 Holy Power. You have to stand next to the enemy."},
 	{id = "blessing", since = 1, name = "Blessing", key = KEY_R, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true, guards = true,
 		text = "The friend takes half damage for 8 s, and every hit on them earns you 1 Holy Power."},
 	{id = "hands", since = 2, name = "Lay on Hands", key = KEY_F, on = "friend", cast = 0.0, mana = 0, cd = 150.0, off_gcd = true,

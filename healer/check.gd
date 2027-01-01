@@ -75,7 +75,7 @@ func _run() -> void:
 	await _key(KEY_TAB)
 	_ok("Tab changes the enemy", s.foe != old)
 	await _wait(80)
-	await _key(KEY_4)
+	await _key(KEY_E)
 	_ok("Smite starts a cast", not s.casting.is_empty() and s.casting.spell.id == "smite")
 	await _key(KEY_D)
 	_ok("Walking stops the cast", s.casting.is_empty() and s.me.pos.x > s.me.home.x)
@@ -85,7 +85,7 @@ func _run() -> void:
 	s.my_damage(s.foe, 100.0)
 	_ok("Damage heals through Atonement", s.party[2].hp > 540)
 	await _wait(80)
-	var button := Vector2(main.sim_left() + 27 + 62 * 3, 665)
+	var button := Vector2(main.sim_left() + 27 + 62 * 6, 665)
 	await _mouse(button, true)
 	_ok("Clicking a spell casts it", not s.casting.is_empty() and s.casting.spell.id == "smite")
 	await _wait(20)
@@ -394,4 +394,50 @@ func _screens() -> void:
 	_ok("Wearing an item with the mouse", is_same(main.loot.worn[item.slot], item))
 	await _key(KEY_ESCAPE)
 	await _key(KEY_SPACE)
+	_keys()
 	_ok("Back in the menu", main.sim == null and not main.gear_open)
+
+
+## Changing keys.
+func _keys() -> void:
+	var K = main.Keys
+	var Sim = main.Sim
+	for id in Sim.HEALERS:
+		var h: GDScript = Sim.HEALERS[id]
+		_ok("%s: Q cleans, and every key has a slot" % id, h.SPELLS.all(func(s): return K.SLOTS.has(s.key) and s.has("cleans") == (s.key == KEY_Q)))
+		# Every key named in a text belongs to the spell before it.
+		var all: Array = h.SPELLS.map(func(s): return OS.get_keycode_string(s.key))
+		var re := RegEx.create_from_string("\\(([1-5QERFT])\\)")
+		for list in h.TIPS + [h.HINTS.values()] if "HINTS" in h.get_script_constant_map() else h.TIPS:
+			for t in list:
+				for hit in re.search_all(t):
+					if hit.get_string(1) not in all:
+						_ok("%s: no spell on %s" % [id, hit.get_string()], false)
+	var Icons = main.Icons
+	for id in Sim.HEALERS:
+		for s in Sim.HEALERS[id].SPELLS:
+			if s.has("cleans") != (Icons.kind(s.id) == "magic") or s.has("guards") and Icons.kind(s.id) != "protect" or s.on == "foe" and Icons.kind(s.id) != "attack":
+				_ok("%s: the icon of %s says what it does" % [id, s.name], false)
+	var k = K.new(main)
+	_ok("Texts stay as they are with normal keys", k.text("Shield (1)") == "Shield (1)")
+	k.waiting = KEY_Q
+	_ok("Walking keys are refused", not k.take(KEY_W) and k.waiting == KEY_Q)
+	_ok("A mouse button works", k.take(K.MOUSE + MOUSE_BUTTON_XBUTTON1) and k.of(KEY_Q) == "Mouse 4")
+	k.waiting = KEY_R
+	k.take(KEY_1)
+	_ok("A used key trades places", k.code(KEY_R) == KEY_1 and k.code(KEY_1) == KEY_R)
+	k.waiting = KEY_F
+	k.take(KEY_2 | KEY_MASK_SHIFT)
+	_ok("Texts show your keys", k.text("Flash (1), then press Q, 1+2, Hymn (F)") == "Flash (R), then press Mouse 4, R+2, Hymn (Shift+2)")
+	var e := InputEventKey.new()
+	e.physical_keycode = KEY_2
+	_ok("2 alone is still 2", k.slot_of(e) == KEY_2)
+	e.shift_pressed = true
+	_ok("Shift+2 is the other spell", k.slot_of(e) == KEY_F)
+	e.physical_keycode = KEY_E
+	_ok("Shift+E is still E", k.slot_of(e) == KEY_E)
+	k.save("user://test_keys.cfg")
+	var again = K.new(main)
+	again.load_from("user://test_keys.cfg")
+	_ok("Keys are saved", again.mine == k.mine)
+	DirAccess.remove_absolute("user://test_keys.cfg")

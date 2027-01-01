@@ -8,14 +8,14 @@ const MOST := 3
 const SLACK := 110.0   ## A thread this short does almost nothing.
 const SNAP := 400.0    ## A thread this long breaks.
 const TIPS := [
-	["1.  Knot (1) ties a friend to you. Three can be tied. Every thread heals its friend once a second.", "2.  Walk away from them (W A S D): a tight thread heals five times as much. Past the white ring it snaps!", "3.  Stitch (2) and Tug (3) are also stronger on a tight thread. Needle (4) in quiet moments."],
-	["New: Unpick (Q) removes the purple effect. Silk (E): for 8 s all threads are tight and can't snap.", "New: Lifeline (R) shares the tank's damage between everyone. Use it when a Smash is coming."],
+	["1.  Knot (1) ties a friend to you. Three can be tied. Every thread heals its friend once a second.", "2.  Walk away from them (W A S D): a tight thread heals five times as much. Past the white ring it snaps!", "3.  Stitch (2) and Tug (3) are also stronger on a tight thread. Needle (E) in quiet moments."],
+	["New: Unpick (Q) removes the purple effect. Silk (4): for 8 s all threads are tight and can't snap.", "New: Lifeline (R) shares the tank's damage between everyone. Use it when a Smash is coming."],
 	["New: Web (5) ties the whole party for 10 s. Cast it just before or after Toll.", "New: Cut (F) turns every thread into one heal, huge when it is tight."],
 ]
 const HINTS := {
 	heavy = "It shows on the party frame before it lands. Lifeline (R) shares it between everyone.",
-	all = "Web (5) right after it, then Silk (E) makes every thread tight.",
-	last = "It gets worse every ring. Save Web (5), Silk (E) and Cut (F) for the last 30%.",
+	all = "Web (5) right after it, then Silk (4) makes every thread tight.",
+	last = "It gets worse every ring. Save Web (5), Silk (4) and Cut (F) for the last 30%.",
 	bolt = "Stitch (2) heals most on a tight thread, so stand far away from whoever is tied.",
 	other = "Keep the tank tied (1), and stand so far away that the white ring just holds them.",
 }
@@ -38,14 +38,14 @@ const SPELLS := [
 		text = "Heals {250}, and up to {450} along a tight thread."},
 	{id = "tug", name = "Tug", key = KEY_3, on = "friend", cast = 0.0, mana = 12, cd = 7.0,
 		text = "Pulls a friend next to you and heals {170}, up to {380} along a tight thread. Gets them out of a red circle."},
-	{id = "needle", name = "Needle", key = KEY_4, on = "foe", cast = 1.2, mana = 3, cd = 0.0,
-		text = "90 damage, and every thread heals once more."},
+	{id = "silk", name = "Silk", key = KEY_4, since = 1, on = "self", cast = 0.0, mana = 14, cd = 24.0, off_gcd = true,
+		text = "For 8 s all threads count as tight, wherever you stand, and can't snap."},
 	{id = "web", name = "Web", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 36, cd = 20.0,
 		text = "Heals the whole party for {150}. For 10 s everyone is tied, and no thread can snap."},
 	{id = "unpick", name = "Unpick", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
-	{id = "silk", name = "Silk", key = KEY_E, since = 1, on = "self", cast = 0.0, mana = 14, cd = 24.0, off_gcd = true,
-		text = "For 8 s all threads count as tight, wherever you stand, and can't snap."},
+	{id = "needle", name = "Needle", key = KEY_E, on = "foe", cast = 1.2, mana = 3, cd = 0.0,
+		text = "90 damage, and every thread heals once more."},
 	{id = "lifeline", name = "Lifeline", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 40.0, off_gcd = true,
 		text = "For 8 s, 60% of the friend's damage is shared out between everyone who is alive."},
 	{id = "cut", name = "Cut", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 0, cd = 60.0,

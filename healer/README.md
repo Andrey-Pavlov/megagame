@@ -5,8 +5,9 @@ It is a Godot project of its own and does not need the Rust simulation. Open thi
 
 | Key | |
 |---|---|
+| K | Shows all keys, and lets you change them (also to mouse buttons, or with Shift or Ctrl) |
 | Mouse over a friend + key | Cast on that friend; without pointing, on the friend you clicked (or F1 to F5) |
-| 1 2 3 4 5, Q E R F T | Spells. Hover over one to read what it does. You start with four and learn the rest in fights 2 and 3 |
+| 1 2 3 4 5, Q E R F T | Spells. The same kind is on the same key in every class: 1 and 2 heal, 5 is for the whole party, Q removes magic, E attacks, R protects, F is the big rescue. Alt casts on yourself. Hover over one to read what it does. You start with four and learn the rest in fights 2 and 3 |
 | H | Coach on or off: it shows what to press now, and why |
 | Tab, or click an enemy | Change the enemy you attack |
 | W A S D | Walk, out of red circles |
@@ -15,6 +16,7 @@ It is a Godot project of its own and does not need the Rust simulation. Open thi
 
 Colours mean one thing everywhere: purple can be removed (Q), red is a heavy hit on one friend, orange hits everyone, green is a wound that swallows healing, brown circles are for walking out of. Each class lists its answers to big hits in `ANSWER`.
 
+- `keys.gd` what every key is for, and the screen to change them; `icons.gd` draws the spells: green heals, blue protects, red attacks, purple removes magic, gold makes you stronger, three heads mean the whole party. New spells go in `KIND` and `PARTY` there
 - `dungeons.gd` every dungeon, fight and enemy spell; a new boss is mostly a new entry there
 - `loot.gd` gear, relics, gear score, the ladder of difficulties, bounties and the save file; `treasure.gd` draws the reveal and the gear screen
 - `sim.gd` the fight and its numbers, without graphics

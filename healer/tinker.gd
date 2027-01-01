@@ -5,13 +5,13 @@ const NAME := "Tinker"
 const ABOUT := "No mana, but heat. The hotter your tools, the stronger you heal. At 100 they blow up in your face."
 const STRENGTH := 1.14  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const TIPS := [
-	["1.  Weld (1) and Big Patch (2) heal and make your tools hotter. Hot tools heal up to 60% more.", "2.  Vent (3) lets all heat out as healing for the whole party. The hotter, the more.", "3.  Never reach 100: everyone is hurt and you can't act for 3 s. Rivet Gun (4) cools you down."],
-	["New: Flush (Q) removes the purple effect. Coolant (E) takes away 45 heat at once.", "New: Plating (R) protects the tank, better with hot tools. Use it when a Smash is coming."],
-	["New: Repair Drone (5) heals by itself. Shield Generator (T) protects everyone before Toll.", "New: Overdrive (F): for 8 s your tools are as hot as can be and can't blow up.", "Arrive at Toll hot, then Vent."],
+	["1.  Weld (1) and Big Patch (2) heal and make your tools hotter. Hot tools heal up to 60% more.", "2.  Vent (3) lets all heat out as healing for the whole party. The hotter, the more.", "3.  Never reach 100: everyone is hurt and you can't act for 3 s. Rivet Gun (E) cools you down."],
+	["New: Flush (Q) removes the purple effect. Coolant (4) takes away 45 heat at once.", "New: Plating (R) protects the tank, better with hot tools. Use it when a Smash is coming."],
+	["New: Repair Drone (T) heals by itself. Shield Generator (5) protects everyone before Toll.", "New: Overdrive (F): for 8 s your tools are as hot as can be and can't blow up.", "Arrive at Toll hot, then Vent."],
 ]
 const HINTS := {
 	heavy = "It shows on the party frame before it lands. Plating (R) softens it, better with hot tools.",
-	all = "Watch the list on the right. Shield Generator (T) before it, Vent (3) with a lot of heat after it.",
+	all = "Watch the list on the right. Shield Generator (5) before it, Vent (3) with a lot of heat after it.",
 	last = "It gets worse every ring. Save Overdrive (F) for the last 30%.",
 	bolt = "Weld (1) is instant. Two of them make up for it.",
 	other = "Work between 50 and 90 heat: that is where your heals are strongest.",
@@ -36,20 +36,20 @@ const SPELLS := [
 		text = "Heals {300}. 19 more heat."},
 	{id = "vent", name = "Vent", key = KEY_3, on = "self", cast = 0.0, mana = 0, cd = 7.0,
 		text = "Needs 30 heat. Lets everything out: heals the whole party for up to {260} at full heat."},
-	{id = "rivet", name = "Rivet Gun", key = KEY_4, on = "foe", cast = 0.0, mana = 0, cd = 0.0,
-		text = "80 damage. 9 less heat."},
-	{id = "drone", name = "Repair Drone", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, cd = 18.0,
-		text = "For 14 s, heals whoever is lowest for {75} every 1.5 s. 10 more heat."},
+	{id = "coolant", name = "Coolant", key = KEY_4, since = 1, on = "self", cast = 0.0, mana = 0, cd = 20.0, off_gcd = true,
+		text = "45 less heat, at once."},
+	{id = "generator", name = "Shield Generator", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, cd = 30.0,
+		text = "Absorbs {170} on everyone for 10 s. 20 more heat."},
 	{id = "flush", name = "Flush", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
-	{id = "coolant", name = "Coolant", key = KEY_E, since = 1, on = "self", cast = 0.0, mana = 0, cd = 20.0, off_gcd = true,
-		text = "45 less heat, at once."},
+	{id = "rivet", name = "Rivet Gun", key = KEY_E, on = "foe", cast = 0.0, mana = 0, cd = 0.0,
+		text = "80 damage. 9 less heat."},
 	{id = "plating", name = "Plating", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true, guards = true,
 		text = "For 8 s the friend takes 30% less damage, up to 70% less when your tools are hot."},
 	{id = "overdrive", name = "Overdrive", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 0, cd = 65.0, off_gcd = true,
 		text = "For 8 s your heals are at full strength and you can't blow up. Ends with 50 heat."},
-	{id = "generator", name = "Shield Generator", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 0, cd = 30.0,
-		text = "Absorbs {170} on everyone for 10 s. 20 more heat."},
+	{id = "drone", name = "Repair Drone", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 0, cd = 18.0,
+		text = "For 14 s, heals whoever is lowest for {75} every 1.5 s. 10 more heat."},
 ]
 
 

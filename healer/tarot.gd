@@ -17,12 +17,12 @@ const CARDS := {
 const TIPS := [
 	["1.  Keys 1, 2 and 3 play the cards you hold. The played card is replaced by a new one.", "2.  Sun: big heal.   Star: over time.   Tower: absorbs.   Cups: everyone.   Swords: damage.   Hanged Man: protects.", "3.  Bad hand? Shuffle (4) draws three new ones. Keep a Cups for when many are hurt."],
 	["New: Cleansing Rite (Q) removes the purple effect. Omen (E) hurts the enemy and brings back mana.", "Keep a Hanged Man or a Tower for the tank when a Smash is coming."],
-	["New: Fortune (R) always finds a Three of Cups. Double Fate (5): your next card works twice. Both for Toll.", "New: The World (F) plays your whole hand for everyone at once."],
+	["New: Fortune (5) always finds a Three of Cups. Double Fate (R): your next card works twice. Both for Toll.", "New: The World (F) plays your whole hand for everyone at once."],
 ]
 const HINTS := {
 	heavy = "It shows on the party frame before it lands. Keep a Hanged Man or a Tower for it.",
-	all = "Watch the list on the right. Fortune (R) finds a Cups, and Double Fate (5) doubles it.",
-	last = "It gets worse every ring. Save The World (F) and Double Fate (5) for the last 30%.",
+	all = "Watch the list on the right. Fortune (5) finds a Cups, and Double Fate (R) doubles it.",
+	last = "It gets worse every ring. Save The World (F) and Double Fate (R) for the last 30%.",
 	bolt = "Keep a Sun in your hand for hits like this.",
 	other = "Don't wait for the perfect card. Shuffle (4) costs almost nothing.",
 }
@@ -42,14 +42,14 @@ const SPELLS := [
 	{id = "card3", name = "Right card", key = KEY_3, on = "friend", cast = 0.0, mana = 24, cd = 0.0, text = ""},
 	{id = "shuffle", name = "Shuffle", key = KEY_4, on = "self", cast = 0.0, mana = 5, cd = 2.5,
 		text = "Puts your hand back and draws three new cards."},
-	{id = "twice", name = "Double Fate", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, cd = 15.0, off_gcd = true,
-		text = "Your next card works twice."},
+	{id = "fortune", name = "Fortune", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, cd = 16.0, off_gcd = true,
+		text = "Your most useless card becomes a Three of Cups, which heals the whole party."},
 	{id = "rite", name = "Cleansing Rite", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
 	{id = "omen", name = "Omen", key = KEY_E, since = 1, on = "foe", cast = 1.2, mana = 0, cd = 0.0,
 		text = "100 damage, and brings back 20 mana."},
-	{id = "fortune", name = "Fortune", key = KEY_R, since = 2, on = "self", cast = 0.0, mana = 0, cd = 16.0, off_gcd = true,
-		text = "Your most useless card becomes a Three of Cups, which heals the whole party."},
+	{id = "twice", name = "Double Fate", key = KEY_R, since = 2, on = "self", cast = 0.0, mana = 0, cd = 15.0, off_gcd = true,
+		text = "Your next card works twice."},
 	{id = "world", name = "The World", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 0, cd = 60.0,
 		text = "Plays all three cards for every friend at once, and you draw a new hand."},
 ]

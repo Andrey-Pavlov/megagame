@@ -5,16 +5,16 @@ const NAME := "Bloodbinder"
 const ABOUT := "No mana. You pay for heals with your own health, and drain it back from enemies. Don't pay too much."
 const STRENGTH := 1.16  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const TIPS := [
-	["1.  Transfuse (1) gives a friend a big heal and costs you health. Your own health is your mana.", "2.  Drain (2) hurts the enemy and fills you up again.", "3.  Blood Brother (3) takes half a friend's damage onto you. Even Out (4) shares everyone's health equally."],
-	["New: Draw Out (Q) removes the purple effect, and you drink it: it heals you.", "New: Scab (R) absorbs a heavy hit, for 150 of your health. Use it when a Smash is coming.", "New: Sacrifice (E) gives nearly all your health to a friend, doubled. Drain (2) right after it."],
+	["1.  Transfuse (1) gives a friend a big heal and costs you health. Your own health is your mana.", "2.  Drain (E) hurts the enemy and fills you up again.", "3.  Blood Brother (3) takes half a friend's damage onto you. Even Out (4) shares everyone's health equally."],
+	["New: Draw Out (Q) removes the purple effect, and you drink it: it heals you.", "New: Scab (R) absorbs a heavy hit, for 150 of your health. Use it when a Smash is coming.", "New: Sacrifice (2) gives nearly all your health to a friend, doubled. Drain (E) right after it."],
 	["New: Blood Rain (5) heals everyone else, for a lot of your health.", "New: Last Drop (F): for 8 s everything is free and you can't die. Use it when it gets bad."],
 ]
 const HINTS := {
 	heavy = "It shows on the party frame before it lands. Scab (R) absorbs most of it, Blood Brother (3) shares it.",
-	all = "Watch the list on the right. Be full before it lands, then Blood Rain (5) and Drain (2).",
+	all = "Watch the list on the right. Be full before it lands, then Blood Rain (5) and Drain (E).",
 	last = "It gets worse every ring. Last Drop (F) makes everything free for 8 s.",
 	bolt = "Keep enough health for yourself: a bolt may also hit you.",
-	other = "Transfuse (1) as soon as someone drops, and Drain (2) in every quiet moment.",
+	other = "Transfuse (1) as soon as someone drops, and Drain (E) in every quiet moment.",
 }
 const ANSWER := {heavy = ["scab", "brother"], all = ["brain", "even"]}
 const WHY := {
@@ -31,8 +31,8 @@ const WHY := {
 const SPELLS := [
 	{id = "transfuse", name = "Transfuse", key = KEY_1, on = "friend", cast = 0.0, mana = 0, blood = 85, cd = 0.0,
 		text = "Heals a friend for {330} at once."},
-	{id = "drain", name = "Drain", key = KEY_2, on = "foe", cast = 1.2, mana = 0, cd = 0.0,
-		text = "110 damage, and heals you for {235}."},
+	{id = "sacrifice", name = "Sacrifice", key = KEY_2, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 25.0,
+		text = "Gives all your health but 15% to a friend: heals twice what you lose. Drain right after it!"},
 	{id = "brother", name = "Blood Brother", key = KEY_3, on = "friend", cast = 0.0, mana = 0, cd = 14.0,
 		text = "For 8 s, half of the friend's damage goes to you, and only half of that hurts."},
 	{id = "even", name = "Even Out", key = KEY_4, on = "self", cast = 1.2, mana = 0, cd = 11.0,
@@ -41,8 +41,8 @@ const SPELLS := [
 		text = "Heals everyone but you for {260}."},
 	{id = "draw", name = "Draw Out", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame, and heals you for {150}."},
-	{id = "sacrifice", name = "Sacrifice", key = KEY_E, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 25.0,
-		text = "Gives all your health but 15% to a friend: heals twice what you lose. Drain right after it!"},
+	{id = "drain", name = "Drain", key = KEY_E, on = "foe", cast = 1.2, mana = 0, cd = 0.0,
+		text = "110 damage, and heals you for {235}."},
 	{id = "scab", name = "Scab", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, blood = 150, cd = 30.0, off_gcd = true,
 		text = "Your blood hardens around a friend: absorbs {650} damage within 10 s."},
 	{id = "drop", name = "Last Drop", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 0, cd = 75.0, off_gcd = true,

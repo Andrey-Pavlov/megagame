@@ -9,12 +9,12 @@ const WINDOW := 4.0
 const TIPS := [
 	["1.  Rewind (1) gives back most of the damage a friend took in the last 4 s. Cast it right after a hit, not before.", "2.  Anchor (3) saves a friend's health. 6 s later, or when they would die, they return to it.", "So: Anchor when they are healthy and a hit is coming. Repeat (4) gives your last heal to everyone, a bit weaker."],
 	["New: Undo (Q) removes the purple effect.", "New: Stasis (R): nothing can hurt the friend for 3 s. Use it in the last second of a Smash.", "New: Hasten (E): your friends attack faster for 10 s. Use it in quiet moments."],
-	["New: Slow Time (5): enemies act at half speed for 6 s.", "New: Shared Hour (T) rewinds a blow for everyone at once. Use it right after Toll.", "New: Turn Back (F): everyone returns to the health of 5 s ago. Your second answer to Toll."],
+	["New: Slow Time (T): enemies act at half speed for 6 s.", "New: Shared Hour (5) rewinds a blow for everyone at once. Use it right after Toll.", "New: Turn Back (F): everyone returns to the health of 5 s ago. Your second answer to Toll."],
 ]
 const HINTS := {
 	heavy = "It shows on the party frame before it lands. Anchor (3) the tank, or use Stasis (R) in the last second.",
-	all = "Watch the list on the right. Right after it, Shared Hour (T) or Turn Back (F), or Rewind (1) and then Repeat (4).",
-	last = "It gets worse every ring. Use Slow Time (5) and Turn Back (F) for the last 30%.",
+	all = "Watch the list on the right. Right after it, Shared Hour (5) or Turn Back (F), or Rewind (1) and then Repeat (4).",
+	last = "It gets worse every ring. Use Slow Time (T) and Turn Back (F) for the last 30%.",
 	bolt = "Rewind (1) right after it takes back most of it.",
 	other = "Rewind (1) only helps in the first 4 s after a hit. Later, use Mend (2).",
 }
@@ -40,8 +40,8 @@ const SPELLS := [
 		text = "Remembers the friend's health. After 6 s, or when they would die, they return to it."},
 	{id = "repeat", name = "Repeat", key = KEY_4, on = "self", cast = 0.0, mana = 18, cd = 8.0,
 		text = "Your last Rewind or Mend happens again for the whole party, at 60% strength."},
-	{id = "slow", name = "Slow Time", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 22, cd = 28.0,
-		text = "All enemies act at half speed for 6 s."},
+	{id = "hour", name = "Shared Hour", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 34, cd = 20.0,
+		text = "Gives everyone back 45% of the damage they took in the last 4 s."},
 	{id = "undo", name = "Undo", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
 	{id = "hasten", name = "Hasten", key = KEY_E, since = 1, on = "self", cast = 0.0, mana = 20, cd = 32.0,
@@ -50,8 +50,8 @@ const SPELLS := [
 		text = "Nothing can hurt the friend for 3 s."},
 	{id = "back", name = "Turn Back", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 20, cd = 70.0,
 		text = "Everyone who had more health 5 s ago gets it back."},
-	{id = "hour", name = "Shared Hour", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 34, cd = 20.0,
-		text = "Gives everyone back 45% of the damage they took in the last 4 s."},
+	{id = "slow", name = "Slow Time", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 22, cd = 28.0,
+		text = "All enemies act at half speed for 6 s."},
 ]
 
 

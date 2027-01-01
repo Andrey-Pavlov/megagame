@@ -6,6 +6,8 @@ const Sim := preload("res://sim.gd")
 const Icons := preload("res://icons.gd")
 const Loot := preload("res://loot.gd")
 const Treasure := preload("res://treasure.gd")
+const Keys := preload("res://keys.gd")
+const KEYS := "user://keys.cfg"
 const SAVE := "user://progress.json"
 const Bot := preload("res://bot.gd")
 const GOLD := Color("f0c35a")
@@ -36,6 +38,9 @@ var treasure := Treasure.new(self, loot)
 var rung := 0         ## Step on the ladder of difficulties. Your gear chooses it, until you do.
 var fitted := 0       ## What your gear chose last.
 var gear_open := false
+var keys := Keys.new(self)
+var keys_open := false
+var sheet := false    ## Only for a picture of all spells.
 var dungeon := 0
 var class_id := "disc"
 var coach := true     ## Shows what a good healer would do now. H switches it.
@@ -70,6 +75,7 @@ func _ready() -> void:
 	add_child(sounds)
 	RenderingServer.set_default_clear_color(Color("0d0e12"))
 	if _keeps():
+		keys.load_from(KEYS)
 		if not loot.load_from(SAVE):
 			_old_record()
 	if loot.bounty.is_empty() or not Sim.HEALERS.has(loot.bounty.who):
@@ -114,6 +120,17 @@ func changed_gear() -> void:
 		sim.equip(loot.kit(sim.class_id))
 	_fit()
 	_save()
+
+
+func close_keys() -> void:
+	keys_open = false
+	keys.waiting = 0
+	keys.say = ""
+
+
+func save_keys() -> void:
+	if _keeps():
+		keys.save(KEYS)
 
 
 func close_gear() -> void:
@@ -233,12 +250,14 @@ func _find_hover() -> void:
 func _input(e: InputEvent) -> void:
 	if e is InputEventMouse:
 		mouse = e.position
+	if keys_open and keys.input(e):
+		return
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 		for i in range(clicks.size() - 1, -1, -1):
 			if clicks[i][0].has_point(mouse):
 				clicks[i][1].call()
 				return
-		if sim == null or paused:
+		if sim == null or paused or keys_open or gear_open:
 			return
 		for f in sim.foes:
 			if f.alive and f.pos.distance_to(mouse) < f.radius + 12:
@@ -254,6 +273,8 @@ func _input(e: InputEvent) -> void:
 			if k in [KEY_SPACE, KEY_ENTER]:
 				if not gear_open:
 					_play(Loot.rung_name(rung))
+			if k == KEY_K and not gear_open:
+				keys_open = true
 			if k in [KEY_G, KEY_ESCAPE]:
 				gear_open = not gear_open and k == KEY_G
 			if k == KEY_LEFT:
@@ -274,6 +295,9 @@ func _input(e: InputEvent) -> void:
 			else:
 				_home()
 			return
+		if k == KEY_K and (paused or sim.phase != "fight"):
+			keys_open = true
+			return
 		if paused:
 			return
 		if k == KEY_SPACE:
@@ -287,21 +311,23 @@ func _input(e: InputEvent) -> void:
 		if k == KEY_H:
 			coach = not coach
 			advice = {}
-		if k == KEY_TAB:
+		if k == KEY_TAB and not e.alt_pressed:
 			var i := sim.foes.find(sim.foe)
 			for n in range(1, sim.foes.size() + 1):
 				var f = sim.foes[(i + n) % sim.foes.size()]
 				if f.alive:
 					sim.foe = f
 					break
+	if sim and not paused and not gear_open and (e is InputEventKey or e is InputEventMouseButton) and e.pressed and not e.is_echo():
+		var slot := keys.slot_of(e)
 		for s in sim.healer.SPELLS:
-			if k == s.key:
-				_cast(s.id)
+			if slot == s.key:
+				_cast(s.id, e.alt_pressed)
 
 
-func _cast(id: String) -> void:
+func _cast(id: String, on_me := false) -> void:
 	# On the spell bar the mouse points at a button, so the selected friend is used.
-	sim.press(id, hover)
+	sim.press(id, sim.me if on_me else hover)
 
 
 func _step(by: int) -> void:
@@ -521,6 +547,12 @@ func _button(r: Rect2, text: String, action: Callable, strong := false) -> void:
 
 func _draw() -> void:
 	clicks.clear()
+	if sheet:
+		_icon_sheet()
+		return
+	if keys_open:
+		keys.screen()
+		return
 	if gear_open:
 		treasure.screen()
 		return
@@ -560,7 +592,8 @@ func _draw() -> void:
 		draw_rect(Rect2(0, 0, 1280, 720), Color(0, 0, 0, 0.65))
 		_middle(280, "Paused", 40)
 		_button(Rect2(540, 320, 200, 46), "Keep healing", func(): paused = false, true)
-		_button(Rect2(540, 378, 200, 46), "Leave dungeon", _home)
+		_button(Rect2(540, 378, 200, 46), "Keys  (K)", func(): keys_open = true)
+		_button(Rect2(540, 436, 200, 46), "Leave dungeon", _home)
 
 
 func _ground() -> void:
@@ -687,7 +720,7 @@ func _badge(at: Vector2, size: float, u: Sim.Unit) -> void:
 		_middle(at.y + 4, "wait", 12, Color.WHITE, at.x - 30, 60)
 		return
 	draw_circle(at, size + (1.5 * sin(clock * 10) if wait <= 0 else 0.0), MAGIC if wait <= 0 else Color("4b3a63"))
-	_middle(at.y + size * 0.4, _key(s) if wait <= 0 else str(ceili(wait)), int(size * 1.15), Color.WHITE, at.x - 30, 60)
+	_middle(at.y + size * 0.4, keys.of(s.key, true) if wait <= 0 else str(ceili(wait)), int(size * 1.15), Color.WHITE, at.x - 30, 60)
 
 
 func _cleaner() -> Dictionary:
@@ -699,9 +732,7 @@ func _cleaner() -> Dictionary:
 
 ## What is printed on the key of a spell.
 func _key(s: Dictionary) -> String:
-	if DisplayServer.get_name() == "headless":
-		return OS.get_keycode_string(s.key)
-	return OS.get_keycode_string(DisplayServer.keyboard_get_keycode_from_physical(s.key))
+	return keys.of(s.key)
 
 
 ## The Threadweaver's threads: thin when slack, thick when tight, red when about to snap.
@@ -1186,7 +1217,7 @@ func _spell_bar() -> void:
 			draw_rect(Rect2(r.position, Vector2(BUTTON, BUTTON * sim.gcd / sim.healer.pause())), Color(0, 0, 0, 0.5))
 		if s.has("charges"):
 			_text(r.position + Vector2(4, 50), str(sim.charges[s.id]), 15)
-		_text(r.position + Vector2(0, 15), _key(s), 14, INK, BUTTON - 4, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(r.position + Vector2(0, 15), keys.of(s.key, true), 14, INK, BUTTON - 4, HORIZONTAL_ALIGNMENT_RIGHT)
 		if r.has_point(mouse):
 			tip = s
 		if sim.phase == "fight" and not paused:
@@ -1195,8 +1226,8 @@ func _spell_bar() -> void:
 		var box := Rect2(390, 500, 500, 100)
 		draw_rect(box.grow(2), GOLD)
 		draw_rect(box, PANEL)
-		_text(box.position + Vector2(14, 25), "%s   %s%s" % [sim.healer.face(sim, tip)[1], "%d Holy Power" % tip.power if tip.has("power") else "%d of your health" % tip.blood if tip.has("blood") else "free" if tip.mana == 0 else "%d mana" % tip.mana, "   every %d s" % tip.cd if tip.cd else ""], 17, GOLD)
-		draw_multiline_string(font, box.position + Vector2(14, 48), _numbers(sim.healer.face(sim, tip)[2]), HORIZONTAL_ALIGNMENT_LEFT, 472, 15, -1, INK)
+		_text(box.position + Vector2(14, 25), "%s   %s%s" % [sim.healer.face(sim, tip)[1] + "   " + Icons.KIND_NAMES[Icons.kind(sim.healer.face(sim, tip)[0])].to_lower() + (" everyone" if sim.healer.face(sim, tip)[0] in Icons.PARTY and Icons.kind(sim.healer.face(sim, tip)[0]) in ["heal", "protect"] else "") + ",", "%d Holy Power" % tip.power if tip.has("power") else "%d of your health" % tip.blood if tip.has("blood") else "free" if tip.mana == 0 else "%d mana" % tip.mana, "   every %d s" % tip.cd if tip.cd else ""], 17, GOLD)
+		draw_multiline_string(font, box.position + Vector2(14, 48), keys.text(_numbers(sim.healer.face(sim, tip)[2])), HORIZONTAL_ALIGNMENT_LEFT, 472, 15, -1, INK)
 
 
 func _between() -> void:
@@ -1208,12 +1239,20 @@ func _between() -> void:
 			_middle(130, "%s" % fight.name, 38, GOLD)
 			_middle(160, "%s, fight %d of 3" % [Sim.DUNGEONS[sim.dungeon].name, sim.pull + 1] + ("" if sim.rung == 1 else ", " + Loot.rung_name(sim.rung)) + ("" if sim.twists.is_empty() else ": " + ", ".join(sim.twists.map(func(t): return Loot.TWISTS[t].text))), 16, DIM)
 			_gear_button(Rect2(1060, 24, 190, 40))
-			draw_multiline_string_outline(font, Vector2(190, 196), fight.brief, HORIZONTAL_ALIGNMENT_CENTER, 900, 17, -1, 4, Color.BLACK)
-			draw_multiline_string(font, Vector2(190, 196), fight.brief, HORIZONTAL_ALIGNMENT_CENTER, 900, 17)
+			draw_multiline_string_outline(font, Vector2(190, 196), keys.text(fight.brief), HORIZONTAL_ALIGNMENT_CENTER, 900, 17, -1, 4, Color.BLACK)
+			draw_multiline_string(font, Vector2(190, 196), keys.text(fight.brief), HORIZONTAL_ALIGNMENT_CENTER, 900, 17)
 			var tips: Array = fight.get("plan", sim.healer.TIPS[sim.pull])
 			for i in tips.size():
-				_middle(258 + i * 26, tips[i], 16, Color("ffdca0"))
+				_middle(258 + i * 26, keys.text(tips[i]), 16, Color("ffdca0"))
 			_button(Rect2(520, 360, 240, 50), "Pull  (Space)", _next, true)
+			if sim.pull == 0 and sim.dungeon == 0:
+				var x := 208.0
+				for k in Icons.KIND_NAMES:
+					draw_rect(Rect2(x, 474, 14, 14), Icons.KIND_COLORS[k])
+					_text(Vector2(x + 21, 486), Icons.KIND_NAMES[k], 15)
+					x += font.get_string_size(Icons.KIND_NAMES[k], 0, -1, 15).x + 50
+				Icons.people(self, Vector2(x, 475), 1.1)
+				_text(Vector2(x + 30, 486), "Whole party", 15)
 			if sim.pull > 0 or sim.dungeon > 0:
 				var x := 232.0 if sim.dungeon != 1 else 142.0
 				for l in ([[WOUND, "Green: heal it shut"]] if sim.dungeon == 1 else []) + [[MAGIC, "Purple: remove it with " + _key(_cleaner())], [DANGER, "Red: heavy hit on one"], [EVERYONE, "Orange: hits everyone"], [STONES, "Circle: walk out"]]:
@@ -1221,7 +1260,7 @@ func _between() -> void:
 					_text(Vector2(x + 21, 486), l[1], 15)
 					x += 225 if sim.dungeon != 1 else 205
 			_middle(432, "Point at a friend and press a key. Without pointing, the spell goes to the friend you clicked.", 15, DIM)
-			_middle(454, "W A S D walk    Tab or click changes enemy    Esc pauses    H switches the coach " + ("off" if coach else "on"), 15, DIM)
+			_middle(454, keys.text("W A S D walk    Tab or click changes enemy    Alt casts on yourself    Esc pauses    H switches the coach ") + ("off" if coach else "on"), 15, DIM)
 		"won":
 			if sim.finished():
 				_summary()
@@ -1247,7 +1286,7 @@ func _between() -> void:
 					_text(Vector2(x + 250, y), "-%d" % h.amount, 15, DANGER)
 					_text(Vector2(x + 310, y), "%d absorbed" % h.soaked if h.soaked >= 1 else "", 15, GOLD)
 					_text(Vector2(x + 420, y), "%d left" % h.left, 15, DIM)
-				_middle(346, d.hint, 17, Color("ffdca0"))
+				_middle(346, keys.text(d.hint), 17, Color("ffdca0"))
 			var stuck: bool = sim.stats.wipes >= 2 and sim.rung > 0
 			_button(Rect2(385 if stuck else 520, 376, 240, 50), "Try again  (Space)", _next, true)
 			if stuck:
@@ -1302,6 +1341,7 @@ func _menu() -> void:
 		draw_circle(Vector2(980, 160), 420 - i * 10, Color(1, 0.72, 0.3, 0.005))
 	_text(Vector2(90, 72), "Keep them alive", 46)
 	_text(Vector2(92, 104), "Three dungeons for one healer and four friends who stand in the wrong place.", 17, DIM)
+	_button(Rect2(1044, 36, 146, 40), "Keys  (K)", func(): keys_open = true)
 	var n := 0
 	var about := class_id
 	for id in Sim.HEALERS:
@@ -1343,7 +1383,7 @@ func _menu() -> void:
 		x += 373
 	_ladder()
 	if notice_t > 0:
-		_text(Vector2(640, 72), notice, 17, DANGER, 550, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(Vector2(560, 64), notice, 17, DANGER, 460, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 func _gear_button(r: Rect2) -> void:
@@ -1484,6 +1524,12 @@ func _film_loot() -> void:
 	mouse = Vector2.ZERO
 	await _shot("loot_item", 0.2)
 	gear_open = false
+	sheet = true
+	await _shot("icons", 0.1)
+	sheet = false
+	keys_open = true
+	await _shot("keys", 0.2)
+	keys_open = false
 	_play("Depth 1")
 	await _shot("loot_ready", 0.2)
 	sim.phase = "won"
@@ -1495,6 +1541,21 @@ func _film_loot() -> void:
 	sim.pull = 2
 	await _shot("loot_summary", 1.5)
 	get_tree().quit()
+
+
+## All spells of all classes on one picture.
+func _icon_sheet() -> void:
+	draw_rect(Rect2(0, 0, 1280, 720), Color("0d0e12"))
+	var y := 6.0
+	for id in Sim.HEALERS:
+		_text(Vector2(8, y + 28), Sim.HEALERS[id].NAME, 13)
+		var x := 150.0
+		for s in Sim.HEALERS[id].SPELLS:
+			if not s.id.begins_with("card"):
+				Icons.draw(self, s.id, Rect2(x, y, 42, 42))
+				_text(Vector2(x + 46, y + 26), s.name.left(9), 11, DIM)
+			x += 112
+		y += 47
 
 
 func _shot(what: String, seconds: float) -> void:
