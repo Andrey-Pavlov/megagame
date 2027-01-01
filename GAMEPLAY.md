@@ -45,7 +45,7 @@ An automatic test fails when a command from the player is missing from this list
 | Throw a grenade | Throws, and has to get away: too close hurts | Risk against reward | AK | `throw` |
 | Hurt by your own shot | Stands too close to something hard, and a piece comes back | Teaches distance and angle | AK | |
 | Jump to a distance | Goes close to the car, or 100 or 200 m away | Shooting range, quick travel | AK | `teleport` |
-| Ride along with a bullet | The camera follows it while time runs 500 times slower, and stays a moment to show what it did | Replays, sniping | AK, battle | `follow` |
+| Ride along with a bullet | The camera follows it while time runs 100 times slower (the mouse wheel changes it), and stays a moment to show what it did | Replays, sniping | AK, battle | `follow` |
 | See the path of a bullet | Switches lines on | Learn why a shot missed | AK | |
 | Fire and smoke on or off | Decides whether things may burn and smoke may hang | Difficulty, slow PCs | AK | `fire`, `fog` |
 
@@ -66,9 +66,13 @@ Works in the city battle, 10 against 10. Everything here also happens to the oth
 | Second weapon, and weapons of others | Changes to the pistol, or takes what lies on the ground | Never quite without a chance | battle | `swap`, `take` |
 | Damaged weapons | A hit can jam or break the weapon in the hands | Surprise, improvising | battle | |
 | Fight on while wounded | Arms, legs, eyes, ears, breath and blood each fail in their own way. Broken arms hang, knees give way, a close blast tears limbs off | Every wound tells another story | battle | |
+| Every wound its own way | A torn belly bends people and stops them from running, a lung takes breath, stamina and voice, a cut spine takes the legs, an open throat only gurgles, a shaken head makes people reel, a hit thigh gives way for a moment. Some wounds are noticed only after seconds | Seeing what somebody has, and using it | battle | |
+| Trained and untrained | After the same wound one drops the weapon, holds the wound with both hands and screams; the other grits the teeth, reports it, binds it well and goes on. Nerves that give way empty the magazine | Opponents can be broken, not only killed | battle | |
+| Blood tells the way | Arteries spurt with every heartbeat, drops run together to pools, who crawls draws a smear, and boots carry prints away from a pool | Following a wounded enemy, or being followed | battle | |
+| Crawl on | With broken legs the arms still pull the body, slowly | Nobody is out of the game at once | battle | |
 | First aid | Holds a key to stop bleeding, for oneself or a friend. Not for bones or bleeding inside | Risking yourself for somebody | battle | `aid` |
 | Throw a live grenade back | Bends down for a grenade that burns at the feet and throws it away with what is left of its fuse. Wounds, load and tiredness cost time, shaking hands let it slip, and it can go off in the hand. Enemies try it too | Brave or stupid, decided in a second | battle | `throw` |
-| Aim, cook or put away a grenade | Holds the key: an arc shows where it will land, also through a window or door. Lets the lever go to cook it, which can't be undone, or puts it away. Hurry, pain, running and tired arms make throws miss | Patience against risk: nobody knows how long the fuse burns | battle | `grenade` |
+| Aim, cook or put away a grenade | Holds the key and looks where it should go, also through a window or door; nothing shows where it will land. Lets the lever go to cook it, which can't be undone, and only roughly feels how long it burns; or puts it away, even while the arm already swings. Hurry, pain, running and tired arms make throws miss | Patience against risk: nobody knows how long the fuse burns | battle | `grenade` |
 | Choose gear | Light: helmet, few magazines. Medium: kevlar vest, a front plate and a kevlar helmet. Heavy: two plates, more magazines and grenades | Every kilogram is felt in every move | battle | `outfit` |
 | People who differ | Faces opponents and friends with their own strength, stamina, weight, training, gear and temper: bold ones storm forward, careful ones stay back and aim well, loyal ones help the wounded, hotheads empty the magazine, nervous ones break first | Reading who is opposite you pays off | battle | |
 | Kick | Kicks what lies in front, a live grenade first. Nobody can aim a hurried kick: where the boot meets it decides where it goes, and it bounces off walls. Needs two legs that work | Faster than picking it up, and less certain | battle | `kick` |

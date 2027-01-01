@@ -72,7 +72,7 @@ impl World {
     /// Can this one pull the trigger now?
     pub fn ready(&self, who: usize) -> bool {
         let f = &self.folk.all[who];
-        f.armed && f.resolve.broken.is_none() && self.held(who).is_some_and(|a| a.rounds > 0 && !a.jammed && !a.broken) && f.busy.is_none() && f.going.climb.is_none() && f.aids.is_none() && f.toss.is_none() && !f.limp && f.vitals.awake
+        f.armed && f.resolve.broken.is_none() && self.held(who).is_some_and(|a| a.rounds > 0 && !a.jammed && !a.broken) && f.busy.is_none() && f.going.climb.is_none() && f.aids.is_none() && f.toss.is_none() && f.clutch <= 0.0 && !f.limp && f.vitals.awake
             && (f.holds(0) || f.holds(1))
     }
 

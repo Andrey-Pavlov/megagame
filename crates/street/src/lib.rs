@@ -17,6 +17,7 @@ mod rest;
 pub mod toss;
 pub mod scene;
 pub mod sense;
+pub mod stains;
 pub mod wood;
 pub mod world;
 

@@ -3,6 +3,8 @@
 # armor   box: blocks like in body.txt; hollow: what is taken out of them
 # skill   aim: error once settled (radians); react: seconds; fear: how easily
 #         bullets close by keep the head down; cunning: flanking, grenades, help
+#         training: what the body does by itself after a wound: 1 takes cover, answers
+#         and binds it, 0 drops everything, screams and holds it
 #         Numbers follow studies, see docs/combat-studies.md
 #         strength, stamina: against an average trained body. Everyone differs a bit.
 # temper  multiplies what training gave; rush: how gladly they go forward; help: how
@@ -40,6 +42,7 @@ aim = 0.030
 react = 0.55
 fear = 1.6
 cunning = 0.15
+training = 0.1
 strength = 0.95
 stamina = 0.75
 [skill soldier]
@@ -47,6 +50,7 @@ aim = 0.015
 react = 0.40
 fear = 1.0
 cunning = 0.5
+training = 0.55
 strength = 1.0
 stamina = 1.0
 [skill veteran]
@@ -54,6 +58,7 @@ aim = 0.010
 react = 0.30
 fear = 0.6
 cunning = 0.8
+training = 0.8
 strength = 1.03
 stamina = 1.1
 [skill elite]
@@ -61,6 +66,7 @@ aim = 0.006
 react = 0.22
 fear = 0.4
 cunning = 1.0
+training = 1.0
 strength = 1.12
 stamina = 1.35
 

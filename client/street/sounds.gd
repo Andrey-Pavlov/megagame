@@ -25,7 +25,7 @@ var _voices := {}
 var _last_voice := {}
 ## Every kind of voice, and how loud it is (decibels).
 const LOUD := {scream = 5.0, shriek = 6.5, yelp = 3.5, shout = 3.0, muffled = -1.0, moan = -4.0, gurgle = -3.0, grunt = -4.0,
-	cough = -2.0, gasp = -5.0, whimper = -5.0, rattle = -8.0}
+	cough = -2.0, strain = -2.0, wheeze = -5.0, sob = -3.0, gasp = -5.0, whimper = -5.0, rattle = -8.0}
 var _click: AudioStreamWAV
 ## Twenty rifles together are much louder than one: this much is turned down (dB).
 const CROWDED := 9.0
@@ -229,7 +229,7 @@ func click_at(at: Vector3, slower: float) -> void:
 
 ## kind: one of LOUD.
 func voice(kind: String, at: Vector3, clear: float, pitch: float, slower: float) -> void:
-	if clear < 0.55 and kind in ["scream", "shriek", "shout", "yelp", "moan"]:
+	if clear < 0.55 and kind in ["scream", "shriek", "shout", "yelp", "moan", "strain", "sob"]:
 		kind = "muffled"
 	if not _voices.has(kind) or _voices[kind].is_empty():
 		return

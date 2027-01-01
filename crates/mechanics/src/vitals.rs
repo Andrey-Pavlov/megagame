@@ -8,7 +8,7 @@
 //! losing some 40%, about ten seconds awake once the heart stops. Flow through
 //! torn organs and the weight of pain are estimates.
 
-use crate::{datafile::read, math::{sin_cos, PI}, space::{v3, V3}};
+use crate::{ails::Ails, datafile::read, math::{sin_cos, PI}, space::{v3, V3}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -165,6 +165,8 @@ pub struct Bleed {
     pub artery: bool,
     /// How well it is pressed shut: 0 not, 1 completely.
     pub dressed: f64,
+    /// The same for a hand that lies on it, as long as it does.
+    pub pressed: f64,
 }
 
 /// What somebody would let hear now.
@@ -173,13 +175,19 @@ pub enum Voice {
     Calm,
     Grunt,
     Moan,
+    /// It hurts enough to scream, but the teeth stay together.
+    Strain,
     Scream,
     /// Torn nerves, a lost limb: beyond screaming.
     Shriek,
     /// Blood in the lungs.
     Cough,
+    /// A lung that falls together: short whistling breaths.
+    Wheeze,
     /// The wind knocked out.
     Gasp,
+    /// Crying, when somebody can't bear it any more.
+    Sob,
     /// Too weak to scream any more.
     Whimper,
     /// Out, but the body still breathes: the last breaths.
@@ -250,6 +258,18 @@ pub struct Vitals {
     pub feels: f64,
     /// Blood, dirt or smoke in the eyes: 1 is blind. It wears off.
     pub smeared: f64,
+    /// A leg that was just hit lets go for a moment, whatever is broken.
+    pub give: [f64; 2],
+    /// A shaken brain: balance, aim and thinking suffer. It wears off.
+    pub dizzy: f64,
+    /// Seconds until a wound is noticed that hardly hurt at first.
+    pub numb: f64,
+    /// It was noticed just now. Whoever reads this sets it back.
+    pub noticed: bool,
+    /// How well somebody learned to keep the teeth together, 0 to 1.
+    pub trained: f64,
+    /// How all this shows from outside.
+    pub ails: Ails,
 }
 
 /// The shortest way between two stretches of line.
@@ -269,6 +289,7 @@ impl Vitals {
             blood: plan.blood, full: plan.blood, bleeds: vec![], torn: vec![0.0; plan.organs.len()], there: vec![true; plan.parts.len()],
             arms: [1.0; 2], legs: [1.0; 2], sight: 1.0, pain: 0.0, adrenaline: 0.0, agony: 0.0, oxygen: 1.0, air: [1.0; 2],
             stunned: 0.0, awake: true, alive: true, dark: 0.0, fit: None, luck: 0.5, beat: 0.0, hearing: 1.0, ringing: 0.0, feels: 1.0, smeared: 0.0,
+            give: [0.0; 2], dizzy: 0.0, numb: 0.0, noticed: false, trained: 0.5, ails: Ails::default(),
         }
     }
 
@@ -279,6 +300,7 @@ impl Vitals {
         // What stretches survives that; liver, brain and nerves do not.
         let stretch = (p.energy / long / (crate::math::PI * 1.0e6)).max(0.0).sqrt().min(0.09);
         let mut found = vec![];
+        let (pain, agony) = (self.pain, self.agony);
         for (i, o) in plan.organs.iter().enumerate().filter(|(_, o)| o.part == p.part) {
             let far = between(p.from, p.to, o.a, o.b);
             let (cut, near) = (far - o.radius - p.radius, far - o.radius);
@@ -303,7 +325,7 @@ impl Vitals {
             self.torn[i] += more;
             if o.flow > 0.0 {
                 let at = p.from + (p.to - p.from) * 0.5;
-                self.bleeds.push(Bleed { part: p.part, at, flow: o.flow * more, inside: o.inside, artery: o.kind == Kind::Vessel, dressed: 0.0 });
+                self.bleeds.push(Bleed { part: p.part, at, flow: o.flow * more, inside: o.inside, artery: o.kind == Kind::Vessel, dressed: 0.0, pressed: 0.0 });
             }
             match o.kind {
                 Kind::Nerve => {
@@ -318,11 +340,27 @@ impl Vitals {
         // Muscle and skin: by the size of the hole and what was stretched.
         let size = long * (p.radius + 0.25 * stretch) * 2.0 * 1e4;
         self.bleeds.push(Bleed {
-            part: p.part, at: p.from, flow: (0.0012 * size).min(0.35), inside: if p.through { 0.15 } else { 0.35 }, artery: false, dressed: 0.0,
+            part: p.part, at: p.from, flow: (0.0012 * size).min(0.35), inside: if p.through { 0.15 } else { 0.35 }, artery: false, dressed: 0.0, pressed: 0.0,
         });
         self.pain += (0.002 * size).min(0.35);
         self.agony = (self.agony + (0.002 * size).min(0.3)).min(1.5);
         self.adrenaline = (self.adrenaline + 0.5).min(1.0);
+        // Muscles around a wound let go at once, and come back after a moment.
+        match plan.parts[p.part].job {
+            Job::Leg(k) => self.give[k] = (self.give[k] + 0.25 + p.energy / 900.0).min(1.0),
+            Job::Head => self.dizzy = (self.dizzy + 0.4 + p.energy / 500.0).min(2.5),
+            _ => {}
+        }
+        // Many wounds are noticed only later: by the blood, or when it gets quiet.
+        // Never broken bones, torn nerves or organs.
+        let plain = found.iter().all(|&i| matches!(plan.organs[i].kind, Kind::Vessel | Kind::Lung));
+        let luck = (self.luck * 17.0 + self.bleeds.len() as f64 * 0.377) % 1.0;
+        if plain && pain < 0.1 && plan.parts[p.part].job != Job::Head && p.energy < 900.0 && luck < 0.45 {
+            self.numb = self.numb.max((4.0 + 40.0 * luck) * (1.2 - 0.5 * self.trained));
+            self.agony = agony + 0.2 * (self.agony - agony);
+        } else if self.pain > pain + 0.05 {
+            self.numb = 0.0;
+        }
         self.stunned = (self.stunned + 0.05 + 0.25 * (p.energy / 1000.0).min(2.0)).min(1.2);
         let brain = plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Brain).map(|(_, t)| *t).fold(0.0, f64::max);
         let was = self.alive;
@@ -333,6 +371,7 @@ impl Vitals {
         if found.iter().any(|&i| plan.organs[i].kind == Kind::Brain) && brain > 0.04 {
             self.storm(brain, 0.75);
         }
+        self.ails = Ails::of(self, plan);
         found
     }
 
@@ -386,7 +425,7 @@ impl Vitals {
             }
         }
         let flow = match plan.parts[part].job { Job::Head => 6.0, Job::Trunk => 8.0, Job::Arm(_) => 0.8, Job::Leg(_) => 1.8 };
-        self.bleeds.push(Bleed { part, at, flow, inside: 0.0, artery: true, dressed: 0.0 });
+        self.bleeds.push(Bleed { part, at, flow, inside: 0.0, artery: true, dressed: 0.0, pressed: 0.0 });
         self.pain += 0.6;
         self.agony = (self.agony + 1.0).min(1.5);
         self.adrenaline = 1.0;
@@ -405,7 +444,7 @@ impl Vitals {
         let stump = plan.parts[part].parent.unwrap_or(part);
         // Everything that ran through here is cut: the arteries of a limb.
         let flow = match plan.parts[part].job { Job::Head => 6.0, Job::Trunk => 8.0, Job::Arm(_) => 0.8, Job::Leg(_) => 1.8 };
-        self.bleeds.push(Bleed { part: stump, at: plan.parts[part].joint, flow, inside: 0.0, artery: true, dressed: 0.0 });
+        self.bleeds.push(Bleed { part: stump, at: plan.parts[part].joint, flow, inside: 0.0, artery: true, dressed: 0.0, pressed: 0.0 });
         self.pain += 0.6;
         self.agony = (self.agony + 1.0).min(1.5);
         self.adrenaline = 1.0;
@@ -421,6 +460,7 @@ impl Vitals {
         }
         self.stunned = (self.stunned + pressure / 90.0).min(5.0);
         self.ringing = (self.ringing + pressure / 4.0).min(45.0);
+        self.dizzy = (self.dizzy + (pressure - 20.0).max(0.0) / 130.0).min(2.5);
         self.adrenaline = 1.0;
         if pressure > 34.0 {
             let torn = (0.5 * crate::math::ln(pressure / 34.0) / 1.108).min(1.0);
@@ -434,7 +474,7 @@ impl Vitals {
         if much > 0.0 {
             for (i, o) in plan.organs.iter().enumerate().filter(|(_, o)| o.kind == Kind::Lung) {
                 self.torn[i] = (self.torn[i] + much).min(1.0);
-                self.bleeds.push(Bleed { part: o.part, at: o.a, flow: o.flow * much, inside: 1.0, artery: false, dressed: 0.0 });
+                self.bleeds.push(Bleed { part: o.part, at: o.a, flow: o.flow * much, inside: 1.0, artery: false, dressed: 0.0, pressed: 0.0 });
             }
             self.pain += 0.4 * much;
         }
@@ -451,6 +491,12 @@ impl Vitals {
         self.pain += (energy / 1500.0).min(0.3);
         self.agony = (self.agony + energy / 400.0).min(1.5);
         self.stunned = (self.stunned + energy / if head { 45.0 } else { 400.0 }).min(6.0);
+        if head {
+            self.dizzy = (self.dizzy + energy / 90.0).min(2.5);
+        }
+        if let Job::Leg(k) = plan.parts[part].job {
+            self.give[k] = (self.give[k] + energy / 400.0).min(1.0);
+        }
         if head && energy > 60.0 {
             self.storm(0.1, 0.25);
         }
@@ -468,7 +514,7 @@ impl Vitals {
                 self.torn[i] += harm;
                 self.pain += 0.3 * harm;
                 if o.flow > 0.0 {
-                    self.bleeds.push(Bleed { part, at: o.a, flow: o.flow * harm * 0.5, inside: 1.0, artery: false, dressed: 0.0 });
+                    self.bleeds.push(Bleed { part, at: o.a, flow: o.flow * harm * 0.5, inside: 1.0, artery: false, dressed: 0.0, pressed: 0.0 });
                 }
             }
         }
@@ -564,7 +610,7 @@ impl Vitals {
         let push = self.pressure(plan);
         let mut out = vec![];
         for (i, b) in self.bleeds.iter_mut().enumerate() {
-            let run = b.flow * (1.0 - b.dressed * (1.0 - b.inside)) * push.max(if self.alive { 0.0 } else { 0.02 }) * dt / 60.0;
+            let run = b.flow * (1.0 - b.dressed.max(b.pressed) * (1.0 - b.inside)) * push.max(if self.alive { 0.0 } else { 0.02 }) * dt / 60.0;
             let run = run.min(self.blood);
             self.blood -= run;
             let seen = run * (1.0 - b.inside);
@@ -597,6 +643,16 @@ impl Vitals {
         self.stunned = (self.stunned - dt).max(0.0);
         self.ringing = (self.ringing - dt).max(0.0);
         self.smeared = (self.smeared - dt / 9.0).max(0.0);
+        self.give = self.give.map(|g| (g - dt / 0.9).max(0.0));
+        self.dizzy = (self.dizzy - dt / 25.0).max(0.0);
+        if self.numb > 0.0 {
+            self.numb -= dt;
+            if self.numb <= 0.0 || self.blood < 0.88 * self.full {
+                // Warm and wet: there it is.
+                (self.numb, self.noticed) = (0.0, true);
+                self.agony = (self.agony + 0.25).min(1.5);
+            }
+        }
         let brain = plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Brain).map(|(_, t)| *t).fold(0.0, f64::max);
         // Nobody wakes up at the same point where they fainted.
         let was = self.awake;
@@ -611,6 +667,7 @@ impl Vitals {
             self.fit = None;
             self.stunned = self.stunned.max(2.0);
         }
+        self.ails = Ails::of(self, plan);
         out
     }
 
@@ -618,20 +675,31 @@ impl Vitals {
         plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Nerve && self.there[o.part]).map(|(_, t)| *t).fold(0.0, f64::max)
     }
 
+    /// Air that gets in, 1 is two whole lungs.
+    pub fn breath(&self, plan: &Plan) -> f64 {
+        let choked = plan.organs.iter().zip(&self.torn).any(|(o, t)| o.kind == Kind::Windpipe && *t > 0.5);
+        (self.air[0] + self.air[1]) * 0.5 * if choked { 0.35 } else { 1.0 }
+    }
+
+    /// What each leg carries at this moment.
+    pub fn carry(&self) -> [f64; 2] {
+        [self.legs[0] * (1.0 - self.give[0]), self.legs[1] * (1.0 - self.give[1])]
+    }
+
     /// Pain that gets through. Right after a hit adrenaline hides much of it.
     pub fn felt(&self) -> f64 {
-        if self.awake { (self.pain * self.feels * (1.0 - 0.65 * self.adrenaline) + self.agony).min(2.0) } else { 0.0 }
+        if self.awake { (self.pain * self.feels * if self.numb > 0.0 { 0.15 } else { 1.0 - 0.65 * self.adrenaline } + self.agony).min(2.0) } else { 0.0 }
     }
 
     /// How many times slower somebody reacts.
     pub fn slowness(&self) -> f64 {
-        1.0 + 1.2 * self.felt() + 1.5 * (1.0 - self.vigor()) + 2.0 * (1.0 - self.oxygen) + 1.5 * self.stunned.min(1.0)
+        1.0 + 1.2 * self.felt() + 1.5 * (1.0 - self.vigor()) + 2.0 * (1.0 - self.oxygen) + 1.5 * self.stunned.min(1.0) + 0.6 * self.dizzy.min(1.5)
     }
 
     /// How much the hands shake, 1 is calm.
     pub fn shaking(&self) -> f64 {
         let hands = self.arms[0].min(self.arms[1]);
-        1.0 + 3.0 * self.felt() + 2.5 * (1.0 - self.vigor()) + 3.0 * (1.0 - self.oxygen) + 2.5 * (1.0 - hands) + 1.0 * self.adrenaline
+        1.0 + 3.0 * self.felt() + 2.5 * (1.0 - self.vigor()) + 3.0 * (1.0 - self.oxygen) + 2.5 * (1.0 - hands) + 1.0 * self.adrenaline + 1.2 * self.dizzy.min(1.5) + 1.0 * (1.0 - self.ails.breath)
     }
 
     pub fn can_stand(&self) -> bool {
@@ -641,13 +709,21 @@ impl Vitals {
     /// Share of the normal walking speed that is left.
     pub fn pace(&self) -> f64 {
         let legs = self.legs[0].min(self.legs[1]);
-        (legs * (0.35 + 0.65 * self.vigor()) * (1.0 - 0.3 * self.felt().min(1.0)) * (0.4 + 0.6 * self.oxygen)).clamp(0.0, 1.0)
+        (legs * (0.35 + 0.65 * self.vigor()) * (1.0 - 0.3 * self.felt().min(1.0)) * (0.4 + 0.6 * self.oxygen) * self.ails.slows()).clamp(0.0, 1.0)
+    }
+
+    /// Share of it that is left flat on the belly: arms pull, knees push.
+    pub fn crawl(&self) -> f64 {
+        let (arms, legs) = (self.arms[0] + self.arms[1], self.legs[0] + self.legs[1]);
+        (0.05 + 0.3 * arms + 0.175 * legs) * (0.35 + 0.65 * self.vigor()) * (1.0 - 0.3 * self.felt().min(1.0)) * (0.5 + 0.5 * self.ails.breath)
     }
 
     pub fn voice(&self, plan: &Plan) -> Voice {
         let throat = plan.organs.iter().zip(&self.torn).any(|(o, t)| o.kind == Kind::Windpipe && *t > 0.5);
         let lung = plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Lung).map(|(_, t)| *t).fold(0.0, f64::max);
         let brain = plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Brain).map(|(_, t)| *t).fold(0.0, f64::max);
+        // Training does not take pain away, only the scream.
+        let most = 0.85 + 0.55 * self.trained + 0.35 * self.ails.guts;
         match self.felt() {
             // A body breathes on for about a minute when the brain is whole.
             _ if !self.awake => if self.alive && brain < 0.3 && self.dark < 50.0 { Voice::Rattle } else { Voice::Silent },
@@ -655,9 +731,12 @@ impl Vitals {
             // No air, no scream.
             _ if self.stunned > 0.75 => Voice::Gasp,
             f if f > 0.3 && (self.oxygen < 0.6 || self.blood < 0.68 * self.full) => Voice::Whimper,
-            f if f > 1.3 => Voice::Shriek,
-            f if f > 0.85 => Voice::Scream,
+            // Half the air is half a scream at best.
+            _ if self.ails.breath < 0.6 => Voice::Wheeze,
             _ if lung > 0.3 => Voice::Cough,
+            f if f > 1.3 + 0.35 * self.trained => Voice::Shriek,
+            f if f > most => Voice::Scream,
+            f if f > 0.85 => if self.ails.guts > 0.3 { Voice::Moan } else { Voice::Strain },
             f if f > 0.4 => Voice::Moan,
             f if f > 0.12 => Voice::Grunt,
             _ => Voice::Calm,
@@ -672,15 +751,16 @@ impl Vitals {
 
     /// First aid: everything on that part is bound up. A strap stops an arm or leg
     /// almost completely, a bandage on the trunk helps less, and nothing outside
-    /// helps against bleeding inside or broken bones.
-    pub fn dress(&mut self, plan: &Plan, bleed: usize) {
+    /// helps against bleeding inside or broken bones. `care`: 1 is somebody who
+    /// learned it, others get only so far with one try.
+    pub fn dress(&mut self, plan: &Plan, bleed: usize, care: f64) {
         let part = self.bleeds[bleed].part;
         let hold = match plan.parts[part].job { Job::Arm(_) | Job::Leg(_) => 0.95, Job::Trunk => 0.6, Job::Head => 0.5 };
         // Only what is outside counts for a strap: all of a limb lies outside it.
         for b in self.bleeds.iter_mut().filter(|b| b.part == part) {
-            b.dressed = b.dressed.max(hold);
+            b.dressed = b.dressed.max(b.dressed + (hold - b.dressed) * care);
             if matches!(plan.parts[part].job, Job::Arm(_) | Job::Leg(_)) {
-                b.inside = b.inside.min(0.05);
+                b.inside = b.inside.min(0.05 + 0.3 * (1.0 - care));
             }
         }
     }
@@ -688,7 +768,7 @@ impl Vitals {
     /// Litres per minute that run out now, outside and inside.
     pub fn losing(&self, plan: &Plan) -> (f64, f64) {
         let p = self.pressure(plan);
-        self.bleeds.iter().fold((0.0, 0.0), |s, b| (s.0 + b.flow * (1.0 - b.inside) * (1.0 - b.dressed) * p, s.1 + b.flow * b.inside * p))
+        self.bleeds.iter().fold((0.0, 0.0), |s, b| (s.0 + b.flow * (1.0 - b.inside) * (1.0 - b.dressed.max(b.pressed)) * p, s.1 + b.flow * b.inside * p))
     }
 }
 
@@ -753,7 +833,7 @@ mod tests {
         for _ in 0..400 {
             v.live(&p, 0.05);
         }
-        v.dress(&p, v.worst().unwrap());
+        v.dress(&p, v.worst().unwrap(), 1.0);
         let helped = seconds_awake(&p, &mut v);
         assert!(helped > 3.0 * alone, "{helped} {alone}");
     }
@@ -805,7 +885,7 @@ mod tests {
             let mut v = Vitals::new(&p);
             v.hit(&p, &shot(&p, "belly", 0.07, 1.14, 1800.0));
             if help {
-                v.dress(&p, v.worst().unwrap());
+                v.dress(&p, v.worst().unwrap(), 1.0);
             }
             seconds_awake(&p, &mut v)
         };
@@ -815,7 +895,7 @@ mod tests {
         v.hit(&p, &Path { part: p.part("left thigh").unwrap(), from: v3(-0.09, 0.7, -0.1), to: v3(-0.09, 0.7, 0.1), radius: 0.006, energy: 900.0, through: true });
         assert!(!v.can_stand());
         for i in 0..v.bleeds.len() {
-            v.dress(&p, i);
+            v.dress(&p, i, 1.0);
         }
         assert!(!v.can_stand() && v.awake);
     }

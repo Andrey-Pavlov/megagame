@@ -384,7 +384,7 @@ impl Screen for Street {
             }
         }
         if self.battle {
-            for p in self.people.chunks_exact(12).filter(|p| p[3] >= 0.0) {
+            for p in self.people.chunks_exact(13).filter(|p| p[3] >= 0.0) {
                 let (muzzle, way) = (v3(p), v3(&p[4..]));
                 c.line(muzzle, sub(muzzle, by(way, 0.75)), 0.05, [0.1, 0.1, 0.1]);
             }

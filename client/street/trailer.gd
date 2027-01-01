@@ -285,7 +285,7 @@ func _follow() -> void:
 		var d: Vector3 = (_chest(who) - s._me.camera).normalized()
 		s.turn((atan2(-d.x, -d.z) - s._yaw) * 0.3, (asin(d.y) - s._pitch) * 0.3)
 		await s.get_tree().process_frame
-	await _begin("V: the camera follows your bullet, 500 times slower")
+	await _begin("V: the camera follows your bullet, 100 times slower")
 	s.link.send("trigger 1")
 	await _go(2)
 	s.link.send("trigger 0")
@@ -298,6 +298,15 @@ func _hell() -> void:
 	await _skip(float(OS.get_environment("AT")))
 	await _begin("War is hell")
 	await _go(360, func(t, _s): _look(Vector3(-7, 2.4, 14.5).lerp(Vector3(-6, 1.8, 13.5), t), Vector3(-2, 0.7, 9)))
+
+
+## The same wound in two people without training and two with it, then what it
+## leaves on the ground.
+func _traces() -> void:
+	_look(Vector3(-4.4, 1.7, 12.2), Vector3(-5.6, 0.9, 8.6))
+	await _skip(float(OS.get_environment("AT")))
+	await _begin("Blood")
+	await _go(330, func(t, _s): _look(Vector3(-4.4, 1.7, 12.2).lerp(Vector3(-5.0, 2.6, 10.6), t), Vector3(-5.6, 0.5, 8.6)))
 
 
 ## A kick at a live grenade, and one that is aimed through a window.
