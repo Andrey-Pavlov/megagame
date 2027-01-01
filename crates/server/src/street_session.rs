@@ -5,7 +5,7 @@ use crate::pack::triangles;
 use mechanics::{skin::skin, space::{V3, ZERO}};
 use std::fmt::Write;
 use street::feet::Fail;
-use street::{world::{Fate, Happening}, Command, World};
+use street::{scene::BulletId, world::{Fate, Happening, FLY}, Command, World};
 
 pub const FILES: [&str; 6] = ["materials", "ammo", "weapons", "holds", "street_car", "street_house"];
 
@@ -14,6 +14,8 @@ pub const BATTLE: [&str; 4] = ["city", "body", "folk", "battle"];
 
 /// Never catch up more than this. The rest is dropped: slower, not bigger steps.
 const MOST_SECONDS: f64 = 0.05;
+/// So much real time one step stands for at the most, in seconds.
+const SMOOTH: f64 = 0.01;
 /// New shapes per picture: at most this many, and only as long as they are small.
 const SHAPES_PER_PICTURE: usize = 20;
 const PIECES_PER_PICTURE: usize = 300;
@@ -129,7 +131,8 @@ impl StreetSession {
         if !self.crowd.limbs.is_empty() {
             // Somewhere there is always a bullet in the air.
             self.slower
-        } else if !self.world.shooting() {
+        } else if !self.world.shooting() || self.world.waits_to_fire() {
+            // Who clicks again has seen enough: time runs on until the gun fires.
             1.0
         } else if self.world.close() {
             self.slower
@@ -304,6 +307,27 @@ impl StreetSession {
         out.push('\n');
     }
 
+    /// The whole flight of every flake that is new.
+    fn flakes(&mut self, out: &mut String) {
+        let all = &mut self.world.flakes;
+        if all.fresh.is_empty() {
+            return;
+        }
+        let mut list: Vec<f32> = vec![];
+        for i in std::mem::take(&mut all.fresh) {
+            let f = &all.all[i];
+            let (c, q) = (&f.chunk, f.chunk.turn);
+            list.extend([i as f64, c.stuff as f64, f.began, c.size.x, c.size.y, c.size.z, q.v.x, q.v.y, q.v.z, q.w, f.spin.x, f.spin.y, f.spin.z, f.arcs.len() as f64].map(|v| v as f32));
+            for a in &f.arcs {
+                list.extend([a.begins, a.at.x, a.at.y, a.at.z, a.speed.x, a.speed.y, a.speed.z].map(|v| v as f32));
+            }
+        }
+        let bytes: Vec<u8> = list.iter().flat_map(|v| v.to_le_bytes()).collect();
+        out.push_str("flakes ");
+        crate::pack::base64(&bytes, out);
+        out.push('\n');
+    }
+
     fn cloth(&mut self, out: &mut String) {
         let now = self.world.time;
         let soon = now >= self.draped + 40_000 || now < self.draped;
@@ -367,6 +391,7 @@ impl StreetSession {
         for (old, now) in self.crowd.follow(&self.world, out) {
             (self.bodies[old], self.bodies[now]) = (Told::Moving, Told::Asleep);
         }
+        self.flakes(out);
         self.cloth(out);
         self.fire(out);
         self.haze(out);
@@ -419,7 +444,7 @@ impl StreetSession {
             // Pieces of a grenade are too quick to see: only where each one ends.
             let kind = &w.rounds[b.round.0];
             if kind.muzzle_speed > 0.0 || b.fate != Fate::Flying {
-                let _ = writeln!(out, "round {i} {} {} {:.1} {:.1} {fate} {} {}", P(b.t.at), P(b.t.axis),
+                let _ = writeln!(out, "round {i} {} {} {:.1} {:.1} {fate} {} {}", P(if b.fate == Fate::Flying { w.place_now(BulletId(i)) } else { b.t.at }), P(b.t.axis),
                     b.t.speed.length(), w.energy(b), kind.name.replace(' ', "_"), looks(b, kind));
             }
             for (at, speed) in &b.trail[self.trails[i].min(b.trail.len())..] {
@@ -587,7 +612,10 @@ impl Scene for StreetSession {
                 let most = if self.focus > 0.0 { f64::MAX } else { TIRED };
                 self.alarm = self.alarm.max(self.world.wants_slow().min(most));
             }
-            let cost = self.world.next_step() as f64 * 1e-6 * self.pace();
+            // In strong slow motion a step is divided, so that it always fits in the
+            // time of a picture.
+            let most = (SMOOTH * 1e6 / self.pace()) as u64 / FLY * FLY;
+            let cost = self.world.next_step().min(most.max(FLY)) as f64 * 1e-6 * self.pace();
             if cost > self.owed {
                 break;
             }
@@ -602,7 +630,7 @@ impl Scene for StreetSession {
             }
             left -= 1;
             self.owed -= cost;
-            self.world.step();
+            self.world.step_within(most);
         }
         self.report(out);
         let _ = writeln!(out, "work {:.1}", arrived.elapsed().as_secs_f64() * 1e3);
@@ -612,7 +640,7 @@ impl Scene for StreetSession {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use street::{scene::SolidId, world::FLY};
+    use street::scene::SolidId;
 
     fn load(files: &[&str]) -> StreetSession {
         StreetSession::new(files.iter().map(|n| {
@@ -797,5 +825,40 @@ mod tests {
         }
         assert!((0.3..0.45).contains(&seconds), "{seconds}");
         assert_eq!(FLY, 10);
+    }
+
+    /// After a shot was watched in slow motion, a new click fires within half a
+    /// second, at every speed of the slow motion. And the world never stands still.
+    #[test]
+    fn slow_motion_never_blocks_the_trigger() {
+        for slow in [5, 20, 100, 500, 2000] {
+            let (mut s, mut out) = (session(), String::new());
+            let bullets = |s: &StreetSession| (0..s.world.bullets.len()).map(street::scene::BulletId).filter(|&i| !s.world.is_splinter(i)).collect::<Vec<_>>();
+            for l in ["automatic 0", "look 0.02 -0.06", "stance 0 0 1"] {
+                s.receive(l, &mut out);
+            }
+            for _ in 0..30 {
+                s.advance(1.0 / 60.0, &mut out);
+            }
+            s.receive(&format!("slow {slow}"), &mut out);
+            for shot in 1..=3 {
+                s.receive("trigger 1", &mut out);
+                s.receive("trigger 0", &mut out);
+                let mut pictures = 0;
+                while bullets(&s).len() < shot {
+                    s.advance(1.0 / 60.0, &mut out);
+                    pictures += 1;
+                    assert!(pictures <= 30, "{slow} times slower: shot {shot} does not come");
+                }
+                // Watch it until it is stuck, or click again while it still flies.
+                while shot != 2 && bullets(&s).iter().any(|i| s.world.bullets[i.0].fate == Fate::Flying) {
+                    let before = s.world.time;
+                    for _ in 0..3 {
+                        s.advance(1.0 / 60.0, &mut out);
+                    }
+                    assert!(s.world.time > before, "{slow} times slower: time stands still");
+                }
+            }
+        }
     }
 }

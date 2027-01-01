@@ -10,7 +10,7 @@ An automatic test fails when a command from the player is missing from this list
 
 | Mechanic | What the player does | Why it is fun, where else it fits | Works in | Command |
 |---|---|---|---|---|
-| Slow motion by choice | Picks how much slower time runs | See what really happened; aiming | all demos | `pace`, `slow` |
+| Slow motion by choice | Picks how much slower time runs. Clicking again while watching a bullet lets time run until the gun fires | See what really happened; aiming | all demos | `pace`, `slow` |
 | Slow motion by itself | Nothing: time slows down when something hits or cuts | Big moments are never missed | gel, car crash, sword, AK | |
 | The scene waits for the picture | Nothing: a slow PC gets slow motion, not jerks | Works on every PC | AK | `beat` |
 | Time to think | Time slows most right after the hit, and less later on | Pressure without needing fast fingers | Save the ship | `hurry` for less of it |

@@ -19,6 +19,8 @@ const GRAVITY: f32 = 9.81;
 const NORMAL: f32 = 293.0;
 const AIR: f32 = 1.2;
 const ROUNDS: usize = 10;
+/// Enough while no blast throws the air about: it starts from the last answer.
+const FEW_ROUNDS: usize = 5;
 /// Metres per second that fine dust and soot sink in still air.
 const SINKS: [f32; KINDS] = [0.0004, 0.003, 0.0, 0.0, 0.0];
 /// Small whirls mix neighbouring boxes, square metres per second.
@@ -90,6 +92,7 @@ struct Step {
     dt: f32,
     quick: f32,
     at: usize,
+    rounds: usize,
 }
 
 impl Haze {
@@ -316,12 +319,12 @@ impl Haze {
     /// all the work. What is added in between counts right away.
     pub fn begin(&mut self, dt: f64) {
         while self.slice() {}
-        self.under_way = self.busy.map(|(a, b)| Step { a, b, dt: dt as f32, quick: 0.0, at: 0 });
+        self.under_way = self.busy.map(|(a, b)| Step { a, b, dt: dt as f32, quick: 0.0, at: 0, rounds: if self.gusty() { ROUNDS } else { FEW_ROUNDS } });
     }
 
     /// Slices of the step that are left, about.
     pub fn slices(&self) -> usize {
-        self.under_way.map_or(0, |s| (ROUNDS + 5 + self.parts(&s) * KINDS + 1).saturating_sub(s.at))
+        self.under_way.map_or(0, |s| (s.rounds + 5 + self.parts(&s) * KINDS + 1).saturating_sub(s.at))
     }
 
     /// So many rounds are needed for the quickest air.
@@ -332,9 +335,9 @@ impl Haze {
     /// Does the next slice. False: the step is finished.
     pub fn slice(&mut self) -> bool {
         const EVEN: usize = 1;
-        const SPEED: usize = EVEN + ROUNDS + 1;
-        const CARRY: usize = SPEED + 3;
         let Some(mut now) = self.under_way else { return false };
+        let speed = EVEN + now.rounds + 1;
+        let carry = speed + 3;
         let (a, b, dt, h) = (now.a, now.b, now.dt, self.cell as f32);
         let parts = self.parts(&now);
         match now.at {
@@ -342,25 +345,25 @@ impl Haze {
                 self.lift(a, b, dt);
                 self.blow_out(dt);
             }
-            n if n < EVEN + ROUNDS => {
+            n if n < EVEN + now.rounds => {
                 for half in 0..2 {
                     self.even_round((a, b), 1.5, (n - EVEN) * 2 + half);
                 }
             }
-            n if n < SPEED => self.close_walls(a, b),
+            n if n < speed => self.close_walls(a, b),
             // The moving air takes its own speed along, and rubs a little.
-            n if n < CARRY => now.quick = now.quick.max(self.carry_speed(n - SPEED, a, b, dt, h)),
+            n if n < carry => now.quick = now.quick.max(self.carry_speed(n - speed, a, b, dt, h)),
             // Then all it carries, exactly as much out of one box as into the next.
-            n if n < CARRY + parts * KINDS => {
+            n if n < carry + parts * KINDS => {
                 // Kinds that are not there cost nothing, so they are skipped at once.
-                let mut n = n - CARRY;
+                let mut n = n - carry;
                 while n < parts * KINDS && !self.any[n % KINDS] {
                     n += 1;
                 }
                 if n < parts * KINDS {
                     self.carry(n % KINDS, a, b, dt / parts as f32, h);
                 }
-                now.at = CARRY + n;
+                now.at = carry + n;
             }
             _ => {
                 self.under_way = None;

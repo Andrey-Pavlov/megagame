@@ -343,7 +343,10 @@ impl World {
                     self.light_petrol(w.at, 1.6);
                     self.blow_fire_out();
                 }
-                6 => self.blow_cloth(w.at, w.charge, w.echo),
+                6 => {
+                    self.blow_cloth(w.at, w.charge, w.echo);
+                    self.blow_flakes(w.at, w.charge);
+                }
                 _ => {}
             }
             if w.stage <= 6 {

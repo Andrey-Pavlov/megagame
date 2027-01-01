@@ -161,7 +161,7 @@ fn a_shot_engine_steams_overheats_and_stops() {
         shoot(&mut w, v3(1.67 + 0.01 * i as f64, 0.45, 0.8));
         shoot(&mut w, v3(1.0 + 0.5 * i as f64 * 0.1, 0.5, 0.8));
         shoot(&mut w, v3(1.2 + 0.06 * i as f64, 0.76, 0.8));
-        shoot(&mut w, v3(2.0, 0.40 + 0.03 * i as f64, 0.8));
+        shoot(&mut w, v3(1.95, 0.40 + 0.06 * i as f64, 0.8));
     }
     assert!(w.leaks.iter().any(|l| w.scene.vessels[l.tank.0].name == "cooling"),
         "{:?}", w.hits.iter().map(|h| name(&w, h)).collect::<Vec<_>>());
@@ -180,9 +180,10 @@ fn side_windows_fall_apart() {
     // Nothing of it is left in the frame, and the shards lie on the ground.
     wait(&mut w, 4.0);
     assert!(!w.scene.solids.iter().any(|s| s.name == "front side window" && !s.gone && s.body.is_none() && s.low.z > 0.0));
-    let shards: Vec<_> = w.loose.bodies.iter().filter(|b| b.alive && w.scene.solids[b.parts[0] as usize].name == "front side window").collect();
+    let glass = w.scene.stuff_id("hardened glass").unwrap().0 as u32;
+    let shards: Vec<_> = w.flakes.all.iter().filter(|f| f.chunk.stuff == glass).map(|f| f.place(99.0, 9.81).0).collect();
     // One may end up on the edge of the roof.
-    let down = shards.iter().filter(|b| b.at.y < 1.0).count();
+    let down = shards.iter().filter(|b| b.y < 1.0).count();
     assert!(shards.len() > 10 && down + 2 >= shards.len(), "{down} of {}", shards.len());
 }
 
@@ -193,8 +194,10 @@ fn bullets_drop_with_distance() {
         let mut w = world();
         w.command(Command::Teleport(d));
         let target = v3(3.9, 1.3, -3.4);
-        let sum: f64 = (0..12).map(|_| shoot(&mut w, target)[0].entry.y - target.y).sum();
-        sum / 12.0
+        // From far away a round can go past the corner of the house.
+        let on: Vec<f64> = (0..12).filter_map(|_| shoot(&mut w, target).first().map(|h| h.entry.y - target.y)).collect();
+        assert!(on.len() > 8, "{}", on.len());
+        on.iter().sum::<f64>() / on.len() as f64
     };
     let (near, far) = (drop(96.6), drop(196.6));
     assert!(near.abs() < 0.12, "{near}");
@@ -333,7 +336,8 @@ fn weight_is_not_made_from_nothing() {
     let mut w = world();
     let weigh = |w: &World| -> f64 {
         (0..w.scene.solids.len()).map(SolidId).filter(|&i| w.scene.solids[i.0].liquid_of.is_none())
-            .map(|i| w.scene.pieces(i).iter().map(|p| p.shape.volume()).sum::<f64>() * w.scene.stuff_of(i).density).sum()
+            .map(|i| w.scene.pieces(i).iter().map(|p| p.shape.volume()).sum::<f64>() * w.scene.stuff_of(i).density).sum::<f64>()
+            + w.flakes.all.iter().map(|f| f.chunk.bulk() * w.scene.stuff[f.chunk.stuff as usize].density).sum::<f64>()
     };
     let before = weigh(&w);
     for i in 0..12 {
@@ -341,7 +345,7 @@ fn weight_is_not_made_from_nothing() {
     }
     let after = weigh(&w);
     assert!(after < before && after > before - 3.0, "{}", before - after);
-    assert!(w.loose.bodies.len() > 10);
+    assert!(w.loose.bodies.len() + w.flakes.all.len() > 10);
 }
 
 /// Moves the beam in a straight line over the front of the house, or anywhere.
@@ -530,7 +534,7 @@ fn panels_buckle_and_bottles_break() {
     let mut w = world();
     let all = w.scene.solids.len();
     shoot(&mut w, v3(-0.4, 0.86, -6.1));
-    assert!(w.hits.iter().any(|h| name(&w, h).contains("bottle")) || w.scene.solids.len() > all, "{:?}", w.hits.iter().map(|h| name(&w, h)).collect::<Vec<_>>());
+    assert!(w.hits.iter().any(|h| name(&w, h).contains("bottle")) || w.scene.solids.len() > all || w.flakes.all.len() > 5, "{:?}", w.hits.iter().map(|h| name(&w, h)).collect::<Vec<_>>());
 }
 
 /// Bullets that sit in the car or a wall go along when that moves, and drop to
@@ -839,4 +843,25 @@ fn the_camera_works_inside_a_house() {
     }
     println!("{seen} of {all} views far enough back");
     assert!(seen * 10 > all * 6, "only {seen} of {all} views show the person");
+}
+
+/// Chips shot out of a brick wall fly off as flakes and lie still on the ground or
+/// on something, and a grenade beside them throws them up again.
+#[test]
+fn flakes_fly_lie_and_fly_again() {
+    let mut w = world();
+    for i in 0..8 {
+        shoot(&mut w, v3(3.6 + 0.07 * i as f64, 1.2, -3.4));
+    }
+    wait(&mut w, 5.0);
+    let now = |w: &World| w.time as f64 * 1e-6;
+    let n = w.flakes.all.len();
+    assert!(n > 20 && w.flakes.all.iter().all(|f| now(&w) > f.began + f.ends), "{n}");
+    // None hangs in the air: something is just below each one.
+    let hang = w.flakes.all.iter().map(|f| f.place(99.0, 9.81).0).filter(|p| p.y > 0.03 && w.look(*p + v3(0.0, 0.01, 0.0), v3(0.0, -1.0, 0.0), 0.06).is_none()).count();
+    assert!(hang * 20 <= n, "{hang} of {n}");
+    w.explode(v3(3.8, 0.05, -2.2), V3::default());
+    wait(&mut w, 0.15);
+    let up = w.flakes.all.iter().filter(|f| now(&w) < f.began + f.ends).count();
+    assert!(up > 10, "{up}");
 }

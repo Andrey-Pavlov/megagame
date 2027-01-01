@@ -246,3 +246,26 @@ func _end() -> void:
 	await _skip(float(OS.get_environment("AT")))
 	await _begin("War is hell")
 	await _go(195, func(t, _s): _look(Vector3(-1.5, 2.2, 14.5).lerp(Vector3(-1.5, 12, 32), _ease(t)), Vector3(-4, 0.8, 4).lerp(Vector3(-1, 0, 3), _ease(t))))
+
+
+## A concrete wall: bullets chip it, a blast throws flakes, and they stay around.
+func _chips() -> void:
+	await _skip(0.4)
+	_turn(0.0, -0.02, 1.0)
+	await _skip(0.8)
+	await _begin("Concrete breaks into flakes")
+	s.set_slow(true, 0)
+	var spot := Vector3(_feet().x, 1.2, -4.5)
+	s._script = {eye = spot + Vector3(2.0, 0.5, 1.6), at = spot, fire = true}
+	s.link.send("trigger 1")
+	await _go(30)
+	s.set_slow(false, 0)
+	await _go(35)
+	s.link.send("trigger 0")
+	s._script.fire = false
+	await _go(25)
+	s.link.send("wreck %.2f 0.9 %.2f" % [spot.x, spot.z + 0.3])
+	s.set_slow(true, 0)
+	await _go(50)
+	s.set_slow(false, 0)
+	await _go(45, func(t, _s): _look(spot + Vector3(2.0, 0.5, 1.6).lerp(Vector3(1.6, 1.2, 3.2), t), spot + Vector3.DOWN * t * 0.8))
