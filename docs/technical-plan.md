@@ -90,6 +90,9 @@ Clients slide objects between the last two known positions, so movement looks sm
 - A hit costs about the same however many holes there are: only the pieces near it are looked at, and a solid has a limited number of pieces. Above that the smallest bits crumble away. Big things are built from panels or bags, so a hole changes only one of them.
 - Smoke and air are worked out on another processor core while everything else goes on. The result is always picked up at the same moment of the scene, so it is the same on every PC.
 - The speed check plays a whole battle of 75 seconds, because damage piles up. At most 1 picture in 200 may be late.
+- Bits lighter than 250 g are flakes, not loose bodies. Their flight is worked out once and sent once. A bigger piece stays a real body, and loses corners in flakes when it lands hard.
+- Bullets in free air cover a whole millisecond in one go. Splinters that can no longer hurt or break anything end in the air.
+- In strong slow motion a step is shown in small parts, so time never stands still. Clicking again while a bullet is watched lets time run until the gun fires.
 - The game writes `speed.txt` next to itself: how smoothly it ran and why pictures came late.
 - The screen asks for one fresh state per picture. When the screen falls behind, it asks later, so the scene slows down instead of the picture.
 - Everything that can be drawn is drawn once behind a "Getting ready" cover, so nothing has to be prepared during play. The first picture level is measured there too.

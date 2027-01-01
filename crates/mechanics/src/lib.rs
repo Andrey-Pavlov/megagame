@@ -27,6 +27,7 @@ pub mod ducts;
 pub mod effort;
 pub mod evacuate;
 pub mod fingerprint;
+pub mod flakes;
 pub mod flame;
 pub mod flight;
 pub mod flood;

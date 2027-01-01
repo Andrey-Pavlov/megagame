@@ -193,6 +193,11 @@ down gear weapon rounds magazine spares degrees jammed broken busy grenades othe
 # How many of each side are still awake, the weapon at one's feet, 1 in cover,
 # and how much of the slowed time for danger is left (0 to 1).
 down sides west east near cover focus
+# Light bits that broke off, each with its whole flight. Packed numbers per bit:
+# place in the list (an old bit there is gone), stuff, world time in seconds, three
+# sides, turn x y z w, spin x y z, count of arcs; then per arc: seconds after it
+# began, x y z, speed x y z. Between arcs it falls freely; the last is where it stays.
+down flakes packed
 # from: how low the ground already was. stuff: what the hole shows
 down crater x z radius deep from stuff
 down flood x0 z0 nx nz packed

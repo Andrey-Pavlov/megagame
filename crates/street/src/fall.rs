@@ -81,16 +81,24 @@ impl World {
         id
     }
 
-    /// Bits that a crater throws out. The big ones become real objects.
+    /// Bits that a crater throws out. The two biggest become real objects if they
+    /// are heavy, and the others fly off as flakes.
     pub(crate) fn throw_chips(&mut self, from: SolidId, mut bits: Vec<Piece>, out: V3, energy: f64, luck: &mut Chance) {
         let density = self.scene.stuff_of(from).density;
         let mass = |p: &Piece| p.volume * density;
-        bits.retain(|b| mass(b) > SPECK);
+        bits.retain(|b| mass(b) > 0.0008);
         bits.sort_by(|a, b| mass(b).total_cmp(&mass(a)));
-        bits.truncate(2);
         let all: f64 = bits.iter().map(mass).sum();
         // About a hundredth of the energy goes into throwing them.
         let speed = (2.0 * 0.01 * energy / all.max(0.004)).sqrt().min(FASTEST);
+        if self.scene.solids[from.0].owner.is_none() {
+            let heavy = bits.iter().take(2).filter(|b| mass(b) > crate::crumbs::LIGHT).count();
+            let light = bits.split_off(heavy);
+            let way = self.scene.solids[from.0].body.map_or(out, |b| self.loose.bodies[b].table.of(out));
+            self.flake_off(from, &light, 16, way * speed.min(9.0), speed.min(9.0) * 0.45, luck);
+        }
+        bits.retain(|b| mass(b) > SPECK);
+        bits.truncate(2);
         for b in bits {
             let id = self.new_solid(from, vec![b]);
             let parent = self.scene.solids[id.0].body.take();
@@ -121,6 +129,21 @@ impl World {
     pub(crate) fn come_loose(&mut self, solids: Vec<SolidId>, parent: Option<usize>) -> Option<usize> {
         let weights: Vec<Weight> = solids.iter().map(|&s| self.scene.weigh(s)).collect();
         let w = Weight::sum(weights.iter());
+        if let [one] = solids[..] {
+            let s = &self.scene.solids[one.0];
+            // A bit that broke off something, and not a small thing that is whole.
+            if s.cracked > 0 && s.owner.is_none() && s.wall_of.is_none() && w.mass < crate::crumbs::LIGHT && self.scene.stuff_of(one).tension > 0.0 {
+                let old = s.body;
+                self.scene.solids[one.0].body = parent;
+                let bits = self.scene.pieces(one).to_vec();
+                let mut luck = Chance::new(one.0 as u64 ^ self.time);
+                let all = self.flake_off(one, &bits, 6, ZERO, 0.25, &mut luck);
+                self.flaked.extend(all.into_iter().map(|n| (one, n)));
+                self.scene.solids[one.0].body = old;
+                self.vanish(one);
+                return None;
+            }
+        }
         if w.mass < SPECK {
             solids.iter().for_each(|&s| self.vanish(s));
             return None;
@@ -222,6 +245,7 @@ impl World {
         for u in all {
             self.push_away(u);
         }
+        self.flaked.clear();
     }
 
     fn break_up(&mut self, solid: SolidId, blows: &[&Blow]) {
@@ -238,6 +262,23 @@ impl World {
                 .fold((v3(0.0, 1.0, 0.0), 0.0), |b, f| if f.1 > b.1 { f } else { b }).0;
             let count = (d.length() * d.length() * 40.0).clamp(4.0, SHARDS as f64) as usize;
             let mut bits = pierce::shards(pieces, flat, count, &mut luck);
+            // A pane: all its shards fly, and nothing of it stays.
+            let heaviest = bits.iter().map(|b| b.volume).fold(0.0, f64::max) * stuff.density;
+            if heaviest < crate::crumbs::LIGHT && self.scene.solids[solid.0].owner.is_none() {
+                let push = blows.iter().fold(ZERO, |s, b| s + b.push);
+                let speed = push * (1.0 / self.scene.mass(solid).max(SPECK));
+                let speed = body.map_or(speed, |b| self.loose.bodies[b].table.of(speed));
+                let speed = speed * (9.0 / speed.length().max(9.0));
+                let middle = (low + high) * 0.5;
+                let middle = body.map_or(middle, |b| self.loose.bodies[b].to_world(middle));
+                let form = &self.scene.forms[self.scene.solids[solid.0].form.0];
+                self.events.push(Event { what: Happening::Broke, at: middle, way: push.unit(), size: form.volume * 1e6, stuff: form.stuff, solid: Some(solid) });
+                self.flake_off(solid, &bits, bits.len(), speed, 0.4 + speed.length() * 0.3, &mut luck);
+                let others = self.scene.cut_loose(solid);
+                self.vanish(solid);
+                self.settle_down(vec![], others, vec![], body, low, high);
+                return;
+            }
             let first = bits.swap_remove(0);
             self.scene.reshape(solid, vec![first]);
             now.extend(bits.into_iter().map(|b| self.new_solid(solid, vec![b])).collect::<Vec<_>>());
@@ -321,6 +362,13 @@ impl World {
                 let b = &mut self.loose.bodies[b];
                 let (at, push) = (b.to_world(p), b.table.of(push));
                 b.push(at, push);
+            } else if self.flaked.iter().any(|f| f.0 == n) {
+                let speed = push * (1.0 / self.scene.mass(n).max(SPECK));
+                let speed = body.map_or(speed, |b| self.loose.bodies[b].table.of(speed));
+                let speed = speed * (9.0 / speed.length().max(9.0));
+                for f in self.flaked.iter().filter(|f| f.0 == n) {
+                    self.flakes.push(f.1, speed);
+                }
             }
         }
         // Whatever rested on this has to look again.
@@ -446,9 +494,14 @@ impl World {
                 self.blows.push(Blow { solid: id, at: middle, push: ZERO, shatter: false, lost: None });
                 self.events.push(Event { what: Happening::Landed, at, way: v3(0.0, 1.0, 0.0), size: mass, stuff: kind, solid: Some(id) });
             } else if t.speed > 1.2 && b.mass > 0.15 {
-                let (at, size) = (t.at, b.mass);
+                let (at, size, stuff_tension) = (t.at, b.mass, stuff.tension);
                 let crushed = 0.5 * size * t.speed * t.speed * 5e-8;
                 self.dust(kind, at, v3(0.0, 1.0, 0.0), crushed);
+                // Concrete and brick lose their corners when they land.
+                if stuff_tension > 0.0 && size > 2.0 && t.speed > 2.0 && self.scene.solids[id.0].owner.is_none() {
+                    let much = (size.min(400.0) * t.speed * t.speed * 2e-4).clamp(0.05, 0.4) / self.scene.stuff_of(id).density;
+                    self.crumble(t.body, at, much, t.speed * 0.5);
+                }
                 let b = &self.loose.bodies[t.body];
                 self.events.push(Event { what: Happening::Landed, at, way: v3(0.0, 1.0, 0.0), size, stuff: kind, solid: Some(id) });
                 if b.mass > HEAVY && b.parts.len() > 1 && shaken.iter().filter(|s| **s == t.body).count() < 3 {

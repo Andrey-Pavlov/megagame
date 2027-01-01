@@ -811,9 +811,9 @@ impl World {
                 // shattered bone in a limb tears its way out with the bullet.
                 let job = self.folk.plan.parts[o.part].job;
                 if job == Job::Head && energy > 450.0 && torn.iter().any(|&i| self.folk.plan.organs[i].kind == Kind::Brain) {
-                    burst = Some((to - inner * 0.02, 0.042 * (energy / 900.0).cbrt().min(1.5)));
+                    burst = Some((to - inner * 0.02, 0.042 * mechanics::math::cube_root(energy / 900.0).min(1.5)));
                 } else if energy > 250.0 && !h.stuck && job != Job::Trunk && torn.iter().any(|&i| self.folk.plan.organs[i].kind == Kind::Bone && f.vitals.torn[i] > 0.8) {
-                    burst = Some((to, 0.018 * (energy / 300.0).cbrt().min(1.6)));
+                    burst = Some((to, 0.018 * mechanics::math::cube_root(energy / 300.0).min(1.6)));
                 }
                 if self.folk.plan.parts[o.part].job == mechanics::vitals::Job::Head {
                     f.vitals.smeared = (f.vitals.smeared + 0.6).min(1.0);

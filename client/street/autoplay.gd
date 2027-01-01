@@ -138,13 +138,29 @@ func _check() -> void:
 		return _end("only %d damaged solids drawn" % s.solids.damaged, 1)
 	if s.effects._streams.is_empty():
 		return _end("no leak drawn", 1)
+	# Follow a bullet in slow motion, then fire again, at every speed.
+	s._ride = true
+	for pace in [2, 3, 4]:
+		s.set_slow(true, pace)
+		for n in 2:
+			var before: int = s._latest
+			s.trigger(true)
+			await _frames(2)
+			s.trigger(false)
+			if not await _until(func(): return s._latest > before, 2.0):
+				return _end("no new shot after a bullet was followed (slow motion %d)" % pace, 1)
+			if not await _until(func(): return s._camera.position.distance_to(s._bullets[s._latest].node.position) < 0.5, 2.0):
+				return _end("the camera does not follow the bullet", 1)
+	s._ride = false
+	s.set_slow(false, 2)
+	await _until(func(): return not s._now.flying)
 	# The other weapons.
 	s.gun(1)
 	await _frames(30)
 	s.load_other()
 	await get_tree().create_timer(0.6).timeout
 	await _tap(Vector3(0.4, 0.7, 0.83))
-	if s._holds.round != ".45 hollow point" or s._bullets.size() != 5:
+	if s._holds.round != ".45 hollow point" or s._bullets.size() != 11:
 		return _end("the other weapon did not fire", 1)
 	s.gun(2)
 	await _frames(30)
