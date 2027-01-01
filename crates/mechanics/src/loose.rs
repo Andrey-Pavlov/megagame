@@ -113,6 +113,8 @@ pub struct Tie {
 #[derive(Default)]
 pub struct Loose {
     bunches: Vec<(V3, V3)>,
+    /// The living bodies, neighbours next to each other, and how many there were.
+    order: Vec<(i32, i32, u32)>,
     bunched: usize,
     pub bodies: Vec<Body>,
     pub thuds: Vec<Thud>,
@@ -360,7 +362,7 @@ impl Body {
 
 /// Bodies per box when looking for near ones, and how far they can move before the
 /// boxes are drawn again.
-const BUNCH: usize = 11;
+const BUNCH: usize = 8;
 const MOVED: f64 = 0.25;
 
 fn apart(al: V3, ah: V3, bl: V3, bh: V3) -> bool {
@@ -404,10 +406,11 @@ impl Loose {
         let e = crate::space::v3(MOVED, MOVED, MOVED);
         for (n, (l, h)) in self.bunches.iter().enumerate() {
             if !apart(low - e, high + e, *l, *h) {
-                (n * BUNCH..((n + 1) * BUNCH).min(self.bunched)).for_each(&mut look);
+                self.order[n * BUNCH..((n + 1) * BUNCH).min(self.order.len())].iter().for_each(|o| look(o.2 as usize));
             }
         }
         (self.bunched..self.bodies.len()).for_each(look);
+        out.sort_unstable();
         out
     }
 
@@ -415,7 +418,13 @@ impl Loose {
     pub fn bunch(&mut self) {
         self.bunched = self.bodies.len();
         self.bunches.clear();
-        self.bunches.extend(self.bodies.chunks(BUNCH).map(|c| c.iter().filter(|b| b.alive).fold(
+        // By squares of two metres, so that the boxes stay small.
+        let square = |v: f64| (v * 0.5).floor() as i32;
+        self.order.clear();
+        self.order.extend(self.bodies.iter().enumerate().filter(|(_, b)| b.alive).map(|(i, b)| (square(b.at.x), square(b.at.z), i as u32)));
+        self.order.sort_unstable();
+        let bodies = &self.bodies;
+        self.bunches.extend(self.order.chunks(BUNCH).map(|c| c.iter().map(|o| &bodies[o.2 as usize]).fold(
             (crate::space::v3(9e9, 9e9, 9e9), crate::space::v3(-9e9, -9e9, -9e9)), |(l, h), b| (l.min(b.low), h.max(b.high)))));
     }
 

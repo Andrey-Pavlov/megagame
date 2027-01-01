@@ -115,11 +115,13 @@ impl World {
                     d.cloth.wake();
                 }
             }
+        }
+        // Each cloth only looks at what stands still, so several can move at once.
+        let (t, feet, haze, scene) = (self.time as f64 * 1e-6, self.player.body.feet, &self.air.haze, &self.scene);
+        mechanics::gang::each(&mut all, 2, |d| {
             if d.cloth.asleep {
-                continue;
+                return;
             }
-            let t = self.time as f64 * 1e-6;
-            let haze = &self.air.haze;
             let air = |p: V3| {
                 let v = haze.moves(p.array());
                 // A breeze comes in gusts, and curls around everything.
@@ -127,7 +129,7 @@ impl World {
                 let v = v3(v[0], v[1], v[2]);
                 v * gust + v3(-v.z, 0.0, v.x) * (0.5 * mechanics::math::sin_cos(1.7 * t + 1.1 * p.y).0)
             };
-            let (scene, near) = (&self.scene, &d.near);
+            let near = &d.near;
             let solid = |p: V3| {
                 let mut p = v3(p.x, p.y.max(0.006), p.z);
                 let (x, z) = (p.x - feet.x, p.z - feet.z);
@@ -156,7 +158,7 @@ impl World {
             d.cloth.step(dt, air, solid);
             d.around = d.cloth.bounds();
             d.pictured = false;
-        }
+        });
         self.drapes = all;
     }
 

@@ -89,10 +89,44 @@ fn part(e: &Entry, flip: f64) -> Result<(Vec<Piece>, Option<Piece>), String> {
         }
     }
     // Only later damage counts as a fresh cut.
-    for f in pieces.iter_mut().flat_map(|p| &mut p.shape.faces) {
+    for f in pieces.iter_mut().flat_map(|p| &mut p.change().faces) {
         f.raw = false;
     }
     Ok((pieces, inside))
+}
+
+/// Divides pieces along a grid that starts at their lowest corner.
+fn panels(pieces: Vec<Piece>, size: V3) -> Vec<Vec<Piece>> {
+    let far = v3(1e9, 1e9, 1e9);
+    let (low, high) = pieces.iter().fold((far, -far), |(l, h), p| (l.min(p.low), h.max(p.high)));
+    let mut all = pieces;
+    for axis in 0..3 {
+        let (from, long) = (low.array()[axis], (high - low).array()[axis]);
+        // Whole panels: a bit larger rather than one narrow strip at the end.
+        let many = (long / size.array()[axis]).round().max(1.0) as usize;
+        for k in 1..many {
+            let (n, at) = (V3::axis(axis), from + long * k as f64 / many as f64);
+            all = all.into_iter().flat_map(|p| {
+                if p.high.array()[axis] <= at + 1e-6 || p.low.array()[axis] >= at - 1e-6 {
+                    return vec![p];
+                }
+                let (a, b) = p.shape.split(n, at, false);
+                a.into_iter().chain(b).map(Piece::new).collect()
+            }).collect();
+        }
+    }
+    let cell = |p: &Piece| -> [usize; 3] {
+        let m = (p.low + p.high) * 0.5;
+        std::array::from_fn(|k| {
+            let long = (high - low).array()[k];
+            ((m.array()[k] - low.array()[k]) / long * (long / size.array()[k]).round().max(1.0)) as usize
+        })
+    };
+    let mut cells: std::collections::BTreeMap<[usize; 3], Vec<Piece>> = Default::default();
+    for p in all {
+        cells.entry(cell(&p)).or_default().push(p);
+    }
+    cells.into_values().collect()
 }
 
 fn add_parts(s: &mut Scene, entries: &[Entry]) -> Result<(), String> {
@@ -117,6 +151,16 @@ fn add_parts(s: &mut Scene, entries: &[Entry]) -> Result<(), String> {
         let sides: &[f64] = if e.text("mirror") == Ok("yes") { &[1.0, -1.0] } else { &[1.0] };
         for flip in sides {
             let (pieces, inside) = part(e, *flip)?;
+            if e.text("panels").is_ok() {
+                // Something big that is made of sheets or blocks of this size. A
+                // hole then only changes the one it is in.
+                let size = list(e, "panels")?;
+                for cell in panels(pieces, point(&size[0]).filter(|p| p.x.min(p.y).min(p.z) > 0.0).ok_or(format!("[{}] 'panels' needs three sizes", e.name))?) {
+                    let form = s.add_form(stuff, cell);
+                    s.add(&e.name, form, ZERO);
+                }
+                continue;
+            }
             let form = s.add_form(stuff, pieces);
             // The same part again and again, such as rafters and tiles.
             let mut places = vec![ZERO];
@@ -153,7 +197,7 @@ fn add_parts(s: &mut Scene, entries: &[Entry]) -> Result<(), String> {
     for (v, (name, rooms)) in s.vessels.iter_mut().zip(&rooms) {
         let far = v3(1e9, 1e9, 1e9);
         let (low, high) = rooms.iter().fold((far, -far), |(l, h), p| (l.min(p.low), h.max(p.high)));
-        let volume: f64 = rooms.iter().map(|p| p.shape.volume()).sum();
+        let volume: f64 = rooms.iter().map(|p| p.volume).sum();
         if volume <= 0.0 {
             return Err(format!("tank '{name}' has no part to hold it"));
         }
@@ -183,7 +227,7 @@ impl Kinds {
                 let mut p = vec![Piece::new(Shape::cuboid(ZERO, size))];
                 let more = v3(1.0, 1.0, 1.0);
                 cut(&mut p, &cuboid(j, size + more), DUST);
-                p.iter_mut().flat_map(|p| &mut p.shape.faces).for_each(|f| f.raw = false);
+                p.iter_mut().flat_map(|p| &mut p.change().faces).for_each(|f| f.raw = false);
                 p
             }
         };

@@ -147,7 +147,7 @@ impl World {
             let mut core = vec![];
             if pierce::cut_out(&mut pieces, &mine, pierce::DUST, &mut core).is_none() {
                 if severed {
-                    self.blows.push(Blow { solid: id, at: ZERO, push: ZERO, shatter: false });
+                    self.blows.push(Blow { solid: id, at: ZERO, push: ZERO, shatter: false, lost: None });
                 }
                 continue;
             }
@@ -157,7 +157,7 @@ impl World {
             self.scene.reshape(id, pieces);
             self.touch_up(id);
             let shatter = self.scene.stuff_of(id).shatters;
-            self.blows.push(Blow { solid: id, at: ZERO, push: ZERO, shatter });
+            self.blows.push(Blow { solid: id, at: ZERO, push: ZERO, shatter, lost: None });
             let middle = (low + high) * 0.5 + at;
             let (middle, _) = self.now_at(id, middle, ZERO);
             let far = (middle - now.from).dot(now.way);
@@ -316,7 +316,7 @@ impl World {
             let (x, z) = ((s.low.x + s.high.x) * 0.5, (s.low.z + s.high.z) * 0.5);
             if s.grounded && (x - c.x).powi(2) + (z - c.z).powi(2) < (0.8 * c.radius).powi(2) {
                 s.grounded = false;
-                self.blows.push(Blow { solid: SolidId(i as usize), at: ZERO, push: v3(0.0, -1.0, 0.0), shatter: false });
+                self.blows.push(Blow { solid: SolidId(i as usize), at: ZERO, push: v3(0.0, -1.0, 0.0), shatter: false, lost: None });
             }
         }
     }
@@ -427,7 +427,7 @@ impl World {
             let way = if far < 1e-6 { ((low + high) * 0.5 - at).unit() } else { way };
             let face = size.y * size.z * way.x.abs() + size.x * size.z * way.y.abs() + size.x * size.y * way.z.abs();
             self.buckle(id, at, charge, way, far);
-            let mass = self.scene.weigh(id).mass;
+            let mass = self.scene.mass(id);
             let mut push = blast::shove(charge, far.max(0.05)) * echo * face.min(3.0);
             let brittle = self.scene.stuff_of(id).tension > 0.0;
             // Only what could break its joints, or break itself, matters.
@@ -460,7 +460,7 @@ impl World {
                 }
             }
             let shatter = pane && push / mass.max(0.01) > 0.5;
-            self.blows.push(Blow { solid: id, at: close - o, push: way * push, shatter });
+            self.blows.push(Blow { solid: id, at: close - o, push: way * push, shatter, lost: None });
         }
         true
     }
@@ -503,10 +503,10 @@ impl World {
                     }
                     let thin = (s.high - s.low).array().into_iter().fold(f64::MAX, f64::min) < 0.02;
                     let shatter = thin && self.scene.stuff_of(id).tension > 0.0 && push / self.loose.bodies[i].mass > 3.0;
-                    let share = self.scene.weigh(id).mass / self.loose.bodies[i].mass;
+                    let share = self.scene.mass(id) / self.loose.bodies[i].mass;
                     let (o, l, h) = (self.scene.solids[p as usize].at, self.scene.solids[p as usize].low, self.scene.solids[p as usize].high);
                     let turned = self.loose.bodies[i].way_to_built(way);
-                    self.blows.push(Blow { solid: id, at: (l + h) * 0.5 - o, push: turned * (push * share), shatter });
+                    self.blows.push(Blow { solid: id, at: (l + h) * 0.5 - o, push: turned * (push * share), shatter, lost: None });
                 }
                 self.loose.bodies[i].wake();
             } else {
@@ -571,7 +571,7 @@ pub fn grenade_shape(radius: f64) -> Vec<Piece> {
     let mut all = vec![];
     all.extend(Shape::from_sides(&ball(ZERO, radius)).map(Piece::new));
     all.push(Piece::new(Shape::cuboid(v3(-0.011, radius * 0.9, -0.011), v3(0.011, radius + 0.022, 0.011))));
-    for f in all.iter_mut().flat_map(|p| &mut p.shape.faces) {
+    for f in all.iter_mut().flat_map(|p| &mut p.change().faces) {
         f.raw = false;
     }
     all

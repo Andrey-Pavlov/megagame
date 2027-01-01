@@ -22,12 +22,12 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `datafile` | Reads content from text files and explains mistakes | parts, rooms, trucks, weapons | yes |
 | `fingerprint` | One number that shows two runs are identical | multiplayer checks, replays | yes |
 | `math` | Sine, angle and logarithm that are equal on every PC | everything | yes |
-| `pierce` | Holes, dents, slivers along the grain of wood, torn metal, cracks in glass and craters that a fast body leaves; which parts still hang together; how much of a path runs through a solid; puts slivers together again | bullets, meteorites, shrapnel, laser | yes |
+| `pierce` | Holes, dents, slivers along the grain of wood, torn metal, cracks in glass and craters that a fast body leaves; which parts still hang together; how much of a path runs through a solid; puts slivers together again. Solids full of holes stay quick: only the rows of pieces near a place are looked at, and the smallest bits crumble away | bullets, meteorites, shrapnel, laser | yes |
 | `timber` | Wood that bends between its supports and breaks along the grain into long jagged ends and loose splinters | floors, masts, crates, trees, furniture | yes |
 | `blast` | Pressure wave, dents in thin metal and fragment speed of an explosion, from the weight of explosive and shell | mines, engines that blow up, meteorites | yes |
 | `flame` | Fire that spreads by heat only, climbs, burns things away, feeds `haze` with smoke and is blown out by quick air | ships, forests, engines, furnaces | yes |
 | `craters` | Holes that explosions dig in the ground, sized by the charge and its height, with a raised rim; later ones dig deeper | artillery, mines, meteor hits | yes |
-| `haze` | Smoke, dust, steam and heat that hang in the air, rise, drift with the wind, pass through real openings and are pushed away by blasts. Each kind can be switched off. Works in small slices, so no moment has to do it all | fires, engine rooms, sand storms, gas | yes |
+| `haze` | Smoke, dust, steam and heat that hang in the air, rise, drift with the wind, pass through real openings and are pushed away by blasts. Each kind can be switched off. Works in small slices, or as a copy next to everything else | fires, engine rooms, sand storms, gas | yes |
 | `cloth` | Cloth that hangs, swings, is pulled by moving air, gets holes, tears and burns; rests when nothing happens | curtains, clothes, flags, sails, truck covers | yes |
 | `flood` | Thin liquid that runs downhill, fills hollows, joins and leaves a film | rain, leaking trucks, flooded decks, lava | yes |
 | `skin` | The outside of a solid that has been cut, without gaps or hidden seams | everything that is drawn | yes |
@@ -60,7 +60,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `compartments` | Air, oxygen, smoke, fuel, water, fire and explosions per room; vacuum outside | submarines, tunnels, houses, engines | yes |
 | `crew` | People who need air, run through open doors to safety, faint, and are hurt by heat, blasts and crushing | every game with people in rooms | yes |
 | `network` | Cables and pipes; what lies behind a cut goes without | power grid, plumbing, truck brakes | yes |
-| `gang` | Shares many small jobs among processor cores, with the same result on every PC | anything with many of something | yes |
+| `gang` | Shares many small jobs among processor cores, or does one longer job beside everything else, with the same result on every PC | anything with many of something | yes |
 | `governor` | Slows game time by itself, so that the picture stays smooth on a slow PC | every demo and game | yes |
 | `lattice` | A thing made of real parts that bends as a whole and can be cut; every part that nothing holds becomes an object of its own, and cut edges are bent and torn | trucks, ship hulls, trees, furniture | yes |
 | `blade` | An unbreakable edge, from razor to dull bar: it dents first, breaks through under pressure, rubs, and cuts as far as the material lets it. Also free strokes from the player's eye | swords, axes, propellers, cables, laser cutters | yes |
@@ -81,6 +81,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `crash_car.gd` | Draws any bendable vehicle | yes |
 | `solid.gdshader` | Brick, wood, concrete and tile looks without image files, and a see-through opening | yes |
 | `state.gd` | Remembers what was last reported | yes |
+| `street/diary.gd` | Writes down how smoothly a game runs on a PC and why pictures came late | yes |
 | `street/smoke.gd` | Draws the air of `haze` as real clouds in the scene | yes |
 | `street/cloth.gd` | Draws the cloth of `cloth`, with holes and smooth motion | yes |
 | `street/fire.gd` | Draws the flames of `flame` as one thing, with light and flicker | yes |

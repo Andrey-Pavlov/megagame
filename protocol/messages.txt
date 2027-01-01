@@ -130,6 +130,9 @@ down air x0 y0 z0 nx ny nz packed
 down muscles fresh mass climbing failures reason
 down me x y z low speed cx cy cz sx sy sz bx by bz mx my mz reach kick_up kick_side
 down now time slower flying running engine_heat steam smoke
+# How many milliseconds of real work the last state took, for the diary of late
+# pictures. Nothing else may depend on it.
+down work milliseconds
 # A bullet: middle, direction of the tip, speed, energy, fate (flying stuck gone).
 # Pieces of a grenade are only told where they end.
 # Its shape: stage of blunting, how flat one side is and how flared the base

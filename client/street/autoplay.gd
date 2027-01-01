@@ -683,15 +683,13 @@ func _bench() -> void:
 	Engine.max_fps = 60
 	RenderingServer.render_loop_enabled = false
 	if s.battle:
-		for part in ["start    ", "fight    ", "later    ", "blasts   "]:
-			if part == "blasts   ":
-				for i in 3:
-					s.link.send("wreck %.1f 0.1 6" % (-20 + 3 * i))
-			await _measure(part, 400, false)
-			var t := ""
-			for f in s.crowd.all:
-				t += "%d%s " % [f.pieces.size(), "x" if f.state else ""]
-			print("   ", t, s.senses.sides)
+		s._script = {stance = [0, 0, 1]}
+		for part in 5:
+			s.trigger(true)
+			await _measure("from %3.0f s " % s._now.time, 390, false)
+			s.trigger(false)
+			s.link.send("reload")
+			await _measure("   more   ", 390, false)
 		return _end("bench done", 0)
 	await _aim(Vector3(-0.9, 0.7, 0.83), 60)
 	await _measure("still    ", 120, false)
@@ -771,6 +769,11 @@ func _measure(title: String, frames: int, sweep: bool) -> void:
 		var list: Array = all[k]
 		text += "   %s %.2f / %.1f" % [k, list.reduce(func(a, b): return a + b, 0.0) / frames, list.max()]
 	print(text, "   (ms, average / worst)")
+	# The pictures that came late, and what took long in them.
+	var late := range(frames).filter(func(i): return gaps[i] > 20.0)
+	late.sort_custom(func(a, b): return gaps[a] > gaps[b])
+	for i in late.slice(0, 3):
+		print("   late: %.1f ms, of which %s" % [gaps[i], ", ".join(all.keys().map(func(k): return "%s %.1f" % [k, all[k][i]]))])
 	gaps.sort()
 	print("   picture to picture: middle %.1f, 1 in 100 %.1f, longest %.1f ms, %d of %d over 25 ms; the scene ran %.1f times slower" % [
 		gaps[frames / 2], gaps[frames * 99 / 100], gaps[-1], gaps.filter(func(g): return g > 25.0).size(), frames, clock / maxf(s._now.time - world, 0.001)])

@@ -57,7 +57,7 @@ impl World {
                 (v3(-0.018, -0.05, 0.28 * long), v3(0.018, 0.015, 0.5 * long)),
             ];
             let mut p: Vec<Piece> = blocks.into_iter().map(|(a, b)| Piece::new(Shape::cuboid(a, b))).collect();
-            p.iter_mut().flat_map(|p| &mut p.shape.faces).for_each(|f| f.raw = false);
+            p.iter_mut().flat_map(|p| &mut p.change().faces).for_each(|f| f.raw = false);
             let form = self.scene.add_form(steel, p);
             self.folk.lying_forms.push(form);
         }

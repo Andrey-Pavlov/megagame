@@ -90,7 +90,7 @@ pub fn bend(pieces: &[Piece], along: V3, (from, peak, to): (f64, f64, f64), by: 
     nodes.push((1e6, free.1 as u8 as f64));
     let mut out = vec![];
     for p in pieces {
-        let mut rest = Some(p.shape.clone());
+        let mut rest = Some((*p.shape).clone());
         for w in nodes.windows(2) {
             let Some(now) = rest.take() else { break };
             let (mine, more) = now.split(along, w[1].0, false);

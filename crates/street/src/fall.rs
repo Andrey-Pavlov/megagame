@@ -14,6 +14,8 @@ pub(crate) struct Blow {
     /// Newton seconds.
     pub push: V3,
     pub shatter: bool,
+    /// Where it lost material, if that is known.
+    pub lost: Option<(V3, V3)>,
 }
 
 /// How far a joint moves before it breaks: mortar and glue, bolts and clips.
@@ -22,6 +24,8 @@ pub(crate) const GIVE: (f64, f64) = (0.00025, 0.003);
 const FASTEST: f64 = 28.0;
 /// Things lighter than this are dust and only drawn.
 pub(crate) const SPECK: f64 = 0.005;
+/// Solids with more pieces than this are only looked at where they were hit.
+const LOOK_AROUND: usize = 40;
 const MOST_BODIES: usize = 220;
 const MOST_AWAKE: usize = 80;
 const SHARDS: usize = 34;
@@ -80,7 +84,7 @@ impl World {
     /// Bits that a crater throws out. The big ones become real objects.
     pub(crate) fn throw_chips(&mut self, from: SolidId, mut bits: Vec<Piece>, out: V3, energy: f64, luck: &mut Chance) {
         let density = self.scene.stuff_of(from).density;
-        let mass = |p: &Piece| p.shape.volume() * density;
+        let mass = |p: &Piece| p.volume * density;
         bits.retain(|b| mass(b) > SPECK);
         bits.sort_by(|a, b| mass(b).total_cmp(&mass(a)));
         bits.truncate(2);
@@ -109,7 +113,7 @@ impl World {
         }
         self.scene.reshape(id, pieces);
         self.touch_up(id);
-        self.blows.push(Blow { solid: id, at: ZERO, push: ZERO, shatter: false });
+        self.blows.push(Blow { solid: id, at: ZERO, push: ZERO, shatter: false, lost: None });
         true
     }
 
@@ -243,7 +247,12 @@ impl World {
             let kind = self.scene.forms[self.scene.solids[solid.0].form.0].stuff;
             self.events.push(Event { what: Happening::Broke, at: middle, way: blows[0].push.unit(), size, stuff: kind, solid: Some(solid) });
         } else {
-            let groups = pierce::islands(&pieces, stuff.tension <= 0.0);
+            // A few small holes in something big: look only around those.
+            let around = if pieces.len() < LOOK_AROUND { None } else {
+                blows.iter().try_fold(None, |all: Option<(V3, V3)>, b| b.lost.map(|(l, h)| Some(all.map_or((l, h), |a| (a.0.min(l), a.1.max(h)))))).flatten()
+            };
+            let whole = around.is_some_and(|(l, h)| l.x > h.x || pierce::joined_around(&pieces, l, h, stuff.tension <= 0.0));
+            let groups = if whole { vec![(0..pieces.len()).collect()] } else { pierce::islands(&pieces, stuff.tension <= 0.0) };
             if groups.is_empty() {
                 let others: Vec<SolidId> = self.scene.solids[solid.0].links.iter().map(|l| l.to).collect();
                 self.vanish(solid);
@@ -255,7 +264,7 @@ impl World {
                 self.scene.reshape(solid, take(&groups[0]));
                 for g in &groups[1..] {
                     let bits = take(g);
-                    let mass = bits.iter().map(|p| p.shape.volume()).sum::<f64>() * stuff.density;
+                    let mass = bits.iter().map(|p| p.volume).sum::<f64>() * stuff.density;
                     if mass > SPECK * 0.4 {
                         now.push(self.new_solid(solid, bits));
                     }
@@ -271,9 +280,9 @@ impl World {
             let far: Vec<f64> = now.iter().map(|&n| crate::hold::distance(self.scene.pieces(n), b.at).0).collect();
             let least = far.iter().fold(f64::MAX, |a, b| a.min(*b));
             let hit: Vec<SolidId> = now.iter().zip(&far).filter(|(_, d)| **d < least + 0.012).map(|(n, _)| *n).collect();
-            let mass: f64 = hit.iter().map(|&n| self.scene.weigh(n).mass).sum();
+            let mass: f64 = hit.iter().map(|&n| self.scene.mass(n)).sum();
             for n in hit {
-                let m = self.scene.weigh(n).mass;
+                let m = self.scene.mass(n);
                 let grown = self.scene.solids[n.0].owner.is_some();
                 let push = b.push * (m / mass);
                 let push = push * (FASTEST * m / push.length().max(1e-12)).min(1.0);
@@ -361,7 +370,7 @@ impl World {
                     old.sort();
                     let new = rest.iter().filter(|p| old.binary_search(p).is_err());
                     self.moved_to.extend(new.map(|&p| (b, SolidId(p as usize))));
-                    let mass = rest.iter().map(|&p| self.scene.weigh(SolidId(p as usize)).mass).sum();
+                    let mass = rest.iter().map(|&p| self.scene.mass(SolidId(p as usize))).sum();
                     old.retain(|&p| self.scene.solids[p as usize].liquid_of.is_some());
                     self.loose.bodies[b].mass = mass;
                     self.loose.bodies[b].parts = rest;
@@ -425,7 +434,7 @@ impl World {
                 pierce::crack_through(&mut pieces, middle, across);
                 self.scene.reshape(id, pieces);
                 self.touch_up(id);
-                self.blows.push(Blow { solid: id, at: middle, push: ZERO, shatter: false });
+                self.blows.push(Blow { solid: id, at: middle, push: ZERO, shatter: false, lost: None });
                 self.events.push(Event { what: Happening::Landed, at, way: v3(0.0, 1.0, 0.0), size: mass, stuff: kind, solid: Some(id) });
             } else if t.speed > 1.2 && b.mass > 0.15 {
                 let (at, size) = (t.at, b.mass);
@@ -458,7 +467,7 @@ impl World {
         let mut broken = false;
         for p in parts {
             let id = SolidId(p as usize);
-            let own = self.scene.weigh(id).mass;
+            let own = self.scene.mass(id);
             let s: &Solid = &self.scene.solids[p as usize];
             if s.links.is_empty() {
                 continue;
@@ -472,7 +481,7 @@ impl World {
                 // Its joints hold, but wood under a heavy fall breaks across.
                 let m = (s.low + s.high) * 0.5;
                 let load = mass.min(own * 6.0) * speed * (0.5 / far).min(1.0);
-                self.blows.push(Blow { solid: id, at: m - s.at, push: self.loose.bodies[n].way_to_built(v3(0.0, load, 0.0)), shatter: false });
+                self.blows.push(Blow { solid: id, at: m - s.at, push: self.loose.bodies[n].way_to_built(v3(0.0, load, 0.0)), shatter: false, lost: None });
                 continue;
             }
             if force > holds {
@@ -529,10 +538,14 @@ impl World {
                 continue;
             }
             let (a, z) = (b.to_built(from), b.to_built(from + way * most));
+            let way_there = b.way_to_built(way);
             for &p in &b.parts {
                 let id = SolidId(p as usize);
                 let s = &self.scene.solids[id.0];
-                if s.liquid_of.is_some() {
+                // Most parts of a big thing are nowhere near the line.
+                let (m, size) = ((s.low + s.high) * 0.5, (s.high - s.low).length() * 0.5);
+                let beside = m - a - way_there * (m - a).dot(way_there);
+                if s.liquid_of.is_some() || beside.dot(beside) > size * size + 1e-6 {
                     continue;
                 }
                 for q in self.scene.pieces(id) {
