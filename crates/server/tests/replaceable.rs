@@ -71,13 +71,13 @@ fn the_simulation_does_not_know_who_draws() {
 }
 
 /// The Godot screen does no physics of its own and never looks into the content
-/// files, so nothing of the game is lost when it is replaced.
+/// files, so nothing of the game is lost when it is replaced. It may write a report.
 #[test]
 fn the_godot_screen_decides_nothing() {
     let files = texts(&root().join("client"), &["gd", "tscn"]);
     assert!(files.len() > 30);
     let found = mention(&files, &["RigidBody", "CharacterBody", "StaticBody", "Area3D", "CollisionShape", "RayCast", "intersect_ray",
-        "PhysicsServer", "move_and_", "_physics_process", "FileAccess.open", "content/ships.txt\"", "res://../content"]);
+        "PhysicsServer", "move_and_", "_physics_process", "FileAccess.READ", "FileAccess.get_file_as", "content/ships.txt\"", "res://../content"]);
     assert!(found.is_empty(), "{found:#?}");
 }
 
