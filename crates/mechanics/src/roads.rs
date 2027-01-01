@@ -8,6 +8,9 @@ pub struct Roads {
     pub size: [usize; 2],
     /// Per square: how high something stands there that is in the way (metres).
     pub walls: Vec<f32>,
+    /// Per square with a wall: how many metres of walking it is worth to climb over
+    /// here, or 0 when nobody can. Empty: nobody climbs anywhere.
+    pub over: Vec<f32>,
 }
 
 const STEPS: [(i64, i64, f64); 8] = [(1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0), (1, 1, 1.414), (1, -1, 1.414), (-1, 1, 1.414), (-1, -1, 1.414)];
@@ -16,7 +19,7 @@ const MOST: usize = 6000;
 
 impl Roads {
     pub fn new(low: [f64; 2], cell: f64, size: [usize; 2]) -> Roads {
-        Roads { low, cell, size, walls: vec![0.0; size[0] * size[1]] }
+        Roads { low, cell, size, walls: vec![0.0; size[0] * size[1]], over: vec![] }
     }
 
     pub fn at(&self, x: f64, z: f64) -> Option<usize> {
@@ -120,7 +123,8 @@ impl Roads {
             }
             let (x, z) = (i % self.size[0], i / self.size[0]);
             for (j, far) in self.around(i) {
-                if !self.free(j) {
+                let climb = if self.free(j) { 0.0 } else { self.over.get(j).copied().unwrap_or(0.0) as f64 };
+                if !self.free(j) && climb <= 0.0 {
                     continue;
                 }
                 // Not between two corners that touch.
@@ -128,7 +132,7 @@ impl Roads {
                 if nx != x && nz != z && !(self.free(z * self.size[0] + nx) && self.free(nz * self.size[0] + x)) {
                     continue;
                 }
-                let c = cost + far + extra(j).max(0.0) * far;
+                let c = cost + far + climb + extra(j).max(0.0) * far;
                 if known.get(&j).map_or(true, |k| c < k.0) {
                     known.insert(j, (c, i));
                     open.push(Reverse((mm(c + guess(j)), j)));
@@ -158,6 +162,12 @@ mod tests {
         assert!(w.iter().any(|p| (p[0] - 2.75).abs() < 0.6) && long(&w) < 14.0, "{w:?}");
         let w = r.way([4.0, 4.0], [4.0, 16.0], |i| if i % 40 < 8 && i / 40 == 20 { 200.0 } else { 0.0 }).unwrap();
         assert!(w.iter().any(|p| p[0] > 14.0), "{w:?}");
+        // A low place in the wall is climbed when that is shorter than the gap.
+        let mut low = r.clone();
+        low.over = vec![0.0; 1600];
+        low.over[20 * 40 + 18] = 2.0;
+        let w = low.way([9.0, 4.0], [9.0, 16.0], |_| 0.0).unwrap();
+        assert!(w.iter().any(|p| (p[0] - 9.25).abs() < 0.1 && (p[1] - 10.25).abs() < 0.1), "{w:?}");
         r.walls[20 * 40 + 5] = 2.0;
         r.walls[20 * 40 + 30] = 2.0;
         assert!(r.way([4.0, 4.0], [4.0, 16.0], |_| 0.0).is_none());

@@ -33,7 +33,8 @@ fn settle(w: &mut World) {
 }
 
 fn shoot(w: &mut World, target: V3) -> Vec<Hit> {
-    // Let the last kick die down first.
+    // Let the last kick die down first, and the camera come to the sights.
+    w.command(Command::Stance { sprint: false, crouch: false, aim: true });
     for _ in 0..3000 {
         w.step();
     }
@@ -790,6 +791,21 @@ fn every_hit_changes_the_bullet() {
         assert!(all.iter().all(|a| a.1.0 > 0.5), "gun {gun} load {load}: {all:?}");
         assert!(all[3].1.0 > all[2].1.0 && all[2].1.1.contains("wood") && all[3].1.1.contains("brick"), "gun {gun} load {load}: {all:?}");
     }
+}
+
+/// A chair that somebody walks into slides away or falls over.
+#[test]
+fn chairs_are_pushed_aside() {
+    let mut w = world();
+    let id = solid(&w, "chair 1 seat");
+    let (l, h) = w.scene.bounds(id);
+    let c = (l + h) * 0.5;
+    w.player.body.feet = v3(c.x, 0.1, c.z + 0.9);
+    w.command(Command::Look { yaw: 0.0, pitch: 0.0 });
+    w.command(Command::Move { ahead: 1.0, side: 0.0 });
+    wait(&mut w, 1.0);
+    let b = w.scene.solids[id.0].body.expect("still scenery");
+    assert!((w.loose.bodies[b].at - c).length() > 0.25, "{:?} {c:?} {:?}", w.loose.bodies[b].at, w.player.body.feet);
 }
 
 /// Inside a house the camera never touches a wall, a ceiling or furniture and never

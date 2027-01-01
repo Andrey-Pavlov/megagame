@@ -125,6 +125,9 @@ down drop body
 down air x0 y0 z0 nx ny nz packed
 
 # The player, the rifle, and the world.
+# Strength left (0 to 1), kilograms with all gear, 1 while climbing, and how often
+# a climb failed so far with the last reason: none tired hurt heavy high.
+down muscles fresh mass climbing failures reason
 down me x y z low speed cx cy cz sx sy sz bx by bz mx my mz reach kick_up kick_side
 down now time slower flying running engine_heat steam smoke
 # A bullet: middle, direction of the tip, speed, energy, fate (flying stuck gone).

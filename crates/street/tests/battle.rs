@@ -1,5 +1,5 @@
 use mechanics::{space::{v3, V3, ZERO}, tumble::Tumbler};
-use street::{kit::Busy, scene::RoundId, sense::Threat, world::{Command, Fate, Happening}, World};
+use street::{feet::Fail, kit::Busy, scene::RoundId, sense::Threat, world::{Command, Fate, Happening}, World};
 
 fn text(n: &str) -> String {
     std::fs::read_to_string(format!("{}/../../content/{n}.txt", env!("CARGO_MANIFEST_DIR"))).unwrap()
@@ -131,7 +131,7 @@ fn weapons_break_and_can_be_taken() {
 #[test]
 fn stances_change_smoothly() {
     let mut w = city("player -5 5 0", "soldier 30 -15 0");
-    let mut until = |w: &mut World, c: Command, value: fn(&World) -> f64| {
+    let until = |w: &mut World, c: Command, value: fn(&World) -> f64| {
         w.command(c);
         let (begun, mut old, mut most) = (w.time, value(w), 0.0f64);
         while value(w) < 0.95 && w.time < begun + 5_000_000 {
@@ -246,4 +246,80 @@ fn a_battle_runs_by_itself_and_repeats() {
     for name in ["take cover", "go around", "reload", "shoot from cover"] {
         assert!(a.1.contains(name), "nobody did '{name}': {:?}", a.1);
     }
+}
+
+/// The player with this kit at a place, walking ahead and jumping once.
+fn climbs(kit: &str, x: f64, z: f64, turn: f64, harm: impl Fn(&mut World)) -> (World, V3, f64) {
+    let mut w = city(&format!("{kit} {x} {z} {turn}"), "soldier 30 -15 0");
+    harm(&mut w);
+    wait(&mut w, 0.2);
+    w.command(Command::Look { yaw: turn.to_radians(), pitch: 0.0 });
+    w.command(Command::Move { ahead: 1.0, side: 0.0 });
+    w.command(Command::Jump);
+    let (from, mut top) = (w.player.body.feet, 0.0f64);
+    for _ in 0..1500 {
+        wait(&mut w, 0.002);
+        top = top.max(w.player.body.feet.y);
+    }
+    (w, from, top)
+}
+
+/// The player climbs through a window of a house and over a road barrier, and
+/// stands on the ground behind it.
+#[test]
+fn the_player_climbs_through_a_window() {
+    // The second wall piece of the south wall has a window.
+    let (w, _, top) = climbs("player", -23.5, -3.9, 0.0, |_| {});
+    let feet = w.player.body.feet;
+    assert!(feet.z < -5.0 && top > 0.8 && feet.y < 0.3, "window: {feet:?} {top}");
+    let (w, _, top) = climbs("player", -18.9, 5.7, -90.0, |_| {});
+    let feet = w.player.body.feet;
+    assert!(feet.x > -17.3 && top > 0.8 && feet.y < 0.1, "barrier: {feet:?} {top}");
+}
+
+/// The same climb fails for somebody who ran until there was no strength left and
+/// for somebody with a broken arm, and that shows only when they try.
+#[test]
+fn tired_or_hurt_people_do_not_get_over() {
+    // A yard wall of 1.9 metres.
+    let (w, _, _) = climbs("soldier", -6.0, -8.0, 0.0, |_| {});
+    assert!(w.player.going.failed.is_none() && w.player.body.feet.z < -9.2, "{:?} {:?}", w.player.going, w.player.body.feet);
+    let (w, _, _) = climbs("soldier", -6.0, -8.0, 0.0, |w| w.player.going.effort.left = 0.0);
+    assert!(w.player.going.failed == Some(Fail::Tired) && w.player.body.feet.z > -8.9, "{:?} {:?}", w.player.going, w.player.body.feet);
+    let (w, _, _) = climbs("soldier", -6.0, -8.0, 0.0, |w| w.folk.all[0].vitals.arms = [0.1, 0.4]);
+    assert!(w.player.going.failed == Some(Fail::Hurt) && w.player.body.feet.z > -8.9, "{:?} {:?}", w.player.going, w.player.body.feet);
+    assert!(w.folk.all[0].vitals.agony > 0.05, "it hurts");
+}
+
+/// Sprinting into an enemy knocks them down; walking into them does not.
+#[test]
+fn running_into_somebody_knocks_them_down() {
+    let down = |sprint: bool| {
+        let mut w = city("player -5 9 -90", "soldier 0 9 90");
+        w.command(Command::Look { yaw: -90f64.to_radians(), pitch: 0.0 });
+        w.command(Command::Stance { sprint, crouch: false, aim: false });
+        w.command(Command::Move { ahead: if sprint { 1.0 } else { 0.5 }, side: 0.0 });
+        let mut fell = false;
+        for _ in 0..1000 {
+            wait(&mut w, 0.004);
+            fell |= w.folk.all[1].limp;
+        }
+        fell
+    };
+    assert!(down(true) && !down(false));
+}
+
+/// An enemy climbs through a window when the path leads there, and plate armour
+/// makes people heavier and slower.
+#[test]
+fn enemies_climb_and_gear_weighs() {
+    let mut w = city("player 20 5 90", "soldier -23.5 -2.5 0");
+    assert!(w.folk.all[0].going.mass > w.folk.all[1].going.mass + 8.0, "{} {}", w.folk.all[0].going.mass, w.folk.all[1].going.mass);
+    w.folk.calm = false;
+    w.folk.all[1].mind.act = street::brain::Act::Go;
+    w.folk.all[1].mind.think_at = u64::MAX;
+    w.folk.all[1].mind.path = w.folk.map.way([-23.5, -2.5], [-23.5, -8.0], |_| 0.0).unwrap();
+    wait(&mut w, 7.0);
+    let f = &w.folk.all[1];
+    assert!(f.body.feet.z < -6.5 && f.body.feet.y < 0.3, "{:?} {:?} {:?}", f.body.feet, f.mind.path, f.going);
 }

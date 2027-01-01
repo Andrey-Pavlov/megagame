@@ -85,6 +85,8 @@ pub struct Mind {
     pub grenades: u32,
     pub flanks: bool,
     pub stuck: f64,
+    /// Climbing failed; not again before this moment.
+    pub grounded: u64,
     pub seen_from: u64,
     pub said: u64,
     /// Wants to pull the trigger as soon as it can.
@@ -95,7 +97,7 @@ impl Mind {
     pub fn new(who: usize, grenades: u32) -> Mind {
         Mind {
             act: Act::Wait, plan: vec![], path: vec![], spot: None, here: 0, target: None, sees: false, since: 0, think_at: (who as u64 * 37 % 200) * TICK, out: false,
-            turn_at: 0, aim_at: ZERO, error: 0.08, burst: 0, shoot_at: 0, pinned: 0, grenades, flanks: false, stuck: 0.0, seen_from: 0, said: 0, fires: false,
+            turn_at: 0, aim_at: ZERO, error: 0.08, burst: 0, shoot_at: 0, pinned: 0, grenades, flanks: false, stuck: 0.0, grounded: 0, seen_from: 0, said: 0, fires: false,
         }
     }
 }
@@ -128,10 +130,14 @@ impl World {
     pub(crate) fn chart(&mut self) {
         let mut r = Roads::new([-36.0, -20.0], CELL, [240, 160]);
         let mut tall = vec![0.0f32; r.walls.len()];
+        // Low enough to get over, and nothing that bends or breaks.
+        let mut most = vec![0.0f32; r.walls.len()];
         for s in &self.scene.solids {
             if s.gone || s.body.is_some() || s.liquid_of.is_some() || s.high.y < 0.35 || s.low.y > 1.6 {
                 continue;
             }
+            let m = &self.scene.stuff[self.scene.forms[s.form.0].stuff.0];
+            let firm = !m.name.contains("steel") && !m.name.contains("glass");
             let place = |v: f64, k: usize| (((v - r.low[k]) / CELL).floor().max(0.0) as usize).min(r.size[k] - 1);
             for z in place(s.low.z - HALF_BODY, 1)..=place(s.high.z + HALF_BODY, 1) {
                 for x in place(s.low.x - HALF_BODY, 0)..=place(s.high.x + HALF_BODY, 0) {
@@ -140,6 +146,7 @@ impl World {
                     let (dx, dz) = ((s.low.x - m[0]).max(m[0] - s.high.x).max(0.0), (s.low.z - m[1]).max(m[1] - s.high.z).max(0.0));
                     if dx * dx + dz * dz < HALF_BODY * HALF_BODY {
                         r.walls[i] = 1.0;
+                        most[i] = most[i].max(if firm { s.high.y as f32 } else { 9.0 });
                     }
                     if dx < CELL * 0.5 && dz < CELL * 0.5 && s.low.y < 0.9 {
                         tall[i] = tall[i].max(s.high.y as f32);
@@ -147,11 +154,12 @@ impl World {
                 }
             }
         }
+        r.over = most.iter().map(|&m| if m > 0.0 && m < 1.3 { 2.5 } else if m > 0.0 && m < 2.05 { 6.0 } else { 0.0 }).collect();
         // The edge of the map is the edge of the world.
         for i in 0..r.walls.len() {
             let (x, z) = (i % r.size[0], i / r.size[0]);
             if x == 0 || z == 0 || x + 1 == r.size[0] || z + 1 == r.size[1] {
-                r.walls[i] = 9.0;
+                (r.walls[i], r.over[i]) = (9.0, 0.0);
             }
         }
         (self.folk.map, self.folk.tall, self.folk.charted) = (r, tall, true);
@@ -239,7 +247,12 @@ impl World {
         let map = &self.folk.map;
         let wide = map.size[0] / 4 + 1;
         let seen = std::cell::RefCell::new(vec![f32::NAN; wide * (map.size[1] / 4 + 1)]);
+        // Nobody climbs who is on the belly, or just found out that it does not work.
+        let climbs = self.time >= f.mind.grounded && f.vitals.can_stand();
         let way = map.way(flat(f.body.feet), to, |i| {
+            if !climbs && !map.free(i) {
+                return 1e6;
+            }
             let (x, z) = (i % map.size[0] / 4, i / map.size[0] / 4);
             let known = seen.borrow()[z * wide + x];
             if !known.is_nan() {
@@ -693,13 +706,41 @@ impl World {
         if aids.is_some() && !matches!(m.act, Act::Dress | Act::Help(_)) {
             aids = None;
         }
+        // Over what is in the way, when the path leads there.
+        let climbs = self.folk.all[who].going.climb.is_some();
+        if let Some(why) = self.folk.all[who].going.failed.take() {
+            // It did not work. That is known only now.
+            m.grounded = now + if why == crate::feet::Fail::Tired { 15_000_000 } else { 60_000_000 };
+            m.path.clear();
+        }
+        let free = |w: &World, p: [f64; 2]| w.folk.map.at(p[0], p[1]).is_some_and(|i| w.folk.map.free(i));
+        if let (Some((p, _)), false) = (goes_to, climbs) {
+            let to = v3(p[0] - feet.x, 0.0, p[1] - feet.z);
+            if !free(self, p) && free(self, flat(feet)) && to.length() < 1.0 && self.folk.all[who].body.grounded && !crawls {
+                let speed = self.folk.all[who].body.speed;
+                match self.find_edge(feet, to, speed.dot(to.unit()).max(0.0)) {
+                    Some(c) => {
+                        self.folk.all[who].going.climb = Some(c);
+                        while m.path.len() > 1 && !free(self, m.path[0]) {
+                            m.path.remove(0);
+                        }
+                    }
+                    None => {
+                        m.grounded = now + 20_000_000;
+                        m.path.clear();
+                        goes_to = None;
+                    }
+                }
+            }
+        }
+        fires &= !climbs;
         if let Some((p, speed)) = goes_to {
             let to = v3(p[0] - feet.x, 0.0, p[1] - feet.z);
             let far = to.length();
             wish = to.unit() * (speed * if crawls { 0.12 } else { pace }).min(far * 6.0);
             // Not getting anywhere: think again.
             let f = &self.folk.all[who];
-            m.stuck = if f.body.speed.length() < 0.25 * wish.length() { m.stuck + dt } else { 0.0 };
+            m.stuck = if !climbs && f.body.speed.length() < 0.25 * wish.length() { m.stuck + dt } else { 0.0 };
             if m.stuck > 0.8 {
                 m.stuck = 0.0;
                 m.path.clear();
@@ -723,7 +764,7 @@ impl World {
         f.yaw += dy * (quick * 0.9).min(1.0);
         f.pitch += (pitch - f.pitch) * quick.min(1.0);
         // The aim settles while the target is in sight, and never quite.
-        let settled = skill.aim * f.vitals.shaking() * (1.0 + 0.7 * f.body.speed.length()) * if f.down > 0.5 { 0.8 } else { 1.0 - 0.2 * f.low };
+        let settled = skill.aim * f.vitals.shaking() * (1.0 + 0.8 * (1.0 - f.going.effort.fresh())) * (1.0 + 0.7 * f.body.speed.length()) * if f.down > 0.5 { 0.8 } else { 1.0 - 0.2 * f.low };
         let k = (dt / (0.45 * slow)).min(1.0);
         m.error += (if m.sees { settled } else { settled * 3.0 } - m.error) * k;
         let reacted = now > m.since + (skill.react * slow * 1e6) as u64;

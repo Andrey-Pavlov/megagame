@@ -1,7 +1,7 @@
 extends Control
 ## Crosshair, readings and help.
 
-const HELP := """W A S D  walk      Shift  run      C  crouch      Space  jump
+const HELP := """W A S D  walk      Shift  run      C  crouch      Space  jump, climb
 Left mouse  fire      Right mouse  aim      X  automatic / single shots
 4  AK-103      5  KRISS Vector      6  endless laser, sets fire      G  throw a grenade
 B  change bullets: hard / soft hollow point
@@ -15,7 +15,7 @@ const BATTLE_HELP := """W A S D  walk      Shift  run      C  crouch      Ctrl  
 Left mouse  fire      Right mouse  aim      X  automatic / single shots
 R  reload, clear a jam      1  rifle      2  pistol      U  take a weapon      G  grenade
 E  into cover: aim to lean out, S or E to leave
-Space  jump, or with A, S or D: dodge
+Space  jump, climb over what is ahead, or with A, S or D: dodge
 Z  hold: stop bleeding, yours or a friend's at your feet
 Q  slow motion      Mouse wheel  how slow      M  danger sense on / off
 N  new battle      L  picture quality      T  fire      Y  smoke      H  hide this      Esc  free the mouse"""

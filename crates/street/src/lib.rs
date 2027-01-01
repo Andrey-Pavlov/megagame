@@ -6,6 +6,7 @@ pub mod brain;
 pub mod build;
 pub mod drapes;
 pub mod eye;
+pub mod feet;
 pub mod fall;
 pub mod fire;
 pub mod folk;

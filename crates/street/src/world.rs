@@ -8,7 +8,7 @@ use crate::scene::{BulletId, FormId, RoundId, Scene, SolidId, StuffId, TankId};
 use mechanics::{
     chance::Chance, datafile::{read, Entry}, dent::{self, Dent}, fingerprint::Fingerprint, flight::{self, Flyer}, flood::Flood, loose::{Loose, BIG},
     math::{sin_cos, PI}, pierce, recoil::{Hold, Recoil}, solid::Body,
-    space::{v3, V3, ZERO}, tumble::Tumbler, walker::{Legs, Walker},
+    space::{v3, V3, ZERO}, tumble::Tumbler, walker::Walker,
 };
 use sim::content::Content;
 use std::time::Instant;
@@ -27,7 +27,7 @@ const FLOOD_TICK: u64 = 60_000;
 /// What can lie on the ground, and how thick it is (square metres per second).
 pub const BLOOD: usize = 3;
 pub const SPILLS: [(&str, f64); 4] = [("petrol", 0.6e-6), ("coolant", 2.5e-6), ("oil", 1.0e-4), ("blood", 4.0e-6)];
-const FEET_TICK: u64 = 5_000;
+pub(crate) const FEET_TICK: u64 = 4 * TICK;
 /// Loose things move this often.
 const FALL_TICK: u64 = 4_000;
 /// The list of loose things near a bullet is made afresh this often.
@@ -35,8 +35,6 @@ const FALL_TICK: u64 = 4_000;
 const LEAP: u64 = 10;
 const LOOK_AROUND: u64 = 100;
 
-pub(crate) const LEGS: Legs = Legs { grip: 11.0, jump: 3.0 };
-const BODY_RADIUS: f64 = 0.28;
 /// Splinters with fewer joules than this do no harm to anything solid.
 const SPENT: f64 = 14.0;
 /// Slower than this inside a solid, a bullet is stuck.
@@ -186,6 +184,7 @@ pub struct Player {
     pub cover: Option<crate::brain::Spot>,
     pub eye: crate::eye::Eye,
     pub aiding: bool,
+    pub going: crate::feet::Going,
 }
 
 /// Where the camera and the rifle are.
@@ -567,7 +566,7 @@ impl World {
                 yaw: 0.0, pitch: 0.0, ahead: 0.0, side: 0.0,
                 sprint: false, crouch: false, aim: false, low: 0.0, low_rate: 0.0, down: 0.0, down_rate: 0.0, prone: false, jump: false,
                 trigger: false, automatic: true, fresh: false, ready_at: 0,
-                recoil: Recoil::default(), kicks: vec![], dodge_at: 0, dodging: 0, cover: None, aiding: false,
+                recoil: Recoil::default(), kicks: vec![], dodge_at: 0, dodging: 0, cover: None, going: Default::default(), aiding: false,
             },
             bullets: vec![],
             live: vec![],
@@ -639,7 +638,7 @@ impl World {
             Command::Fire(on) => self.allow_fire(on),
             Command::Fog(on) => self.allow_fog(on),
             Command::Teleport(d) => {
-                p.body = Walker { feet: v3(0.0, 0.0, ok(d).clamp(3.0, 400.0)), speed: ZERO, grounded: true, floor: 0.0 };
+                p.body = Walker { feet: v3(0.0, 0.0, ok(d).clamp(3.0, 400.0)), speed: ZERO, grounded: true, ..Default::default() };
                 (p.yaw, p.pitch) = (0.0, 0.0);
                 // From far away, look at the car and not over it.
                 p.pitch = -0.04 * (12.0 / d.max(12.0));
@@ -823,7 +822,7 @@ impl World {
         let t = self.time as f64 * 1e-6;
         let s = |rate: f64, shift: f64| sin_cos(2.0 * PI * rate * t + shift).0;
         let pace = p.body.speed.length();
-        let size = self.rifle().sway * self.folk.all.first().map_or(1.0, |f| f.vitals.shaking()) * (1.0 + 1.6 * pace) * if p.aim { 0.45 } else { 1.0 } * (1.0 - 0.4 * p.low);
+        let size = self.rifle().sway * self.folk.all.first().map_or(1.0, |f| f.vitals.shaking()) * (1.0 + 1.6 * pace) * (1.0 + 1.3 * (1.0 - p.going.effort.fresh())) * if p.aim { 0.45 } else { 1.0 } * (1.0 - 0.4 * p.low);
         (size * (s(0.27, 0.0) + 0.45 * s(1.13, 1.0) + 0.2 * s(3.1, 2.0)),
          size * (0.7 * s(0.19, 2.0) + 0.45 * s(0.91, 0.5) + 0.2 * s(2.7, 4.0)))
     }
@@ -834,38 +833,72 @@ impl World {
         let me = self.folk.all.first();
         let left = me.map_or(1.0, |f| if f.aids.is_some() || f.limp { 0.0 } else { f.vitals.pace() });
         let falls = me.is_some_and(|f| !f.vitals.can_stand());
-        let floor = if self.scene.craters.all.is_empty() { 0.0 } else { self.scene.craters.floor(self.player.body.feet.x, self.player.body.feet.z) };
+        let me_up = me.map_or(true, |f| !f.limp && f.aids.is_none());
+        let who = (!self.folk.all.is_empty()).then_some(0);
+        let (mut body, mut g) = (self.player.body, self.player.going);
+        if self.time % FEET_TICK == 0 {
+            body.floor = self.support(body.feet, &mut vec![]);
+            (g.legs, body.tilt) = self.legs(&g, body.feet, left);
+            g.roof = if self.player.low > 0.15 { self.roof(body.feet) } else { 0.0 };
+        }
         let p = &mut self.player;
         let (sy, cy) = sin_cos(p.yaw);
         let wish = v3(-sy, 0.0, -cy) * p.ahead + v3(cy, 0.0, -sy) * p.side;
         let l = wish.length();
-        let pace = left * if p.down > 0.4 { 0.55 } else if p.crouch || p.aim { 1.6 } else if p.sprint { 6.2 } else { 3.4 };
+        let pace = left * g.quick() * if p.down > 0.4 { 0.55 } else if p.crouch || p.aim || p.low > 0.5 { 1.6 } else if p.sprint { 6.2 } else { 3.4 };
         let mut wish = if l > 1.0 { wish * (pace / l) } else { wish * pace };
-        let mut low = f64::from(p.crouch);
+        let mut low = f64::from(p.crouch).max(g.roof);
         if let Some((go, how)) = cover {
             (wish, low) = (go * left, how);
         }
-        // A dodge carries on by itself for a moment.
+        // A dodge: both legs push aside as hard as they can, and then it carries on.
         if self.time < p.dodging {
-            wish = p.body.speed;
+            wish = body.speed;
+            if self.time < g.leap.1 && body.grounded {
+                let push = 2.2 * 92.0 * 11.0 / g.mass * g.effort.strength() * left;
+                body.speed += g.leap.0 * (push * dt);
+                g.effort.spend(push * body.speed.length() * g.mass * dt);
+            }
         }
-        p.body.floor = floor;
-        p.body.step(&LEGS, wish, std::mem::take(&mut p.jump) && left > 0.6 && p.down < 0.3, dt);
+        let mut jump = std::mem::take(&mut p.jump) && body.grounded && p.down < 0.3 && me_up && g.climb.is_none();
+        if jump {
+            let way = if l > 0.1 { wish.unit() } else { v3(-sy, 0.0, -cy) };
+            g.failed = None;
+            g.climb = self.find_edge(body.feet, way, body.speed.dot(way).max(0.0));
+        }
+        if let Some((w, l, j)) = self.climb_on(who, &mut body, &mut g, self.player.low, dt) {
+            (wish, low, jump) = (w, l, j);
+        }
+        if jump {
+            g.effort.spend(g.mass * g.legs.jump * g.legs.jump);
+        }
+        body.step(&g.legs, wish, jump, dt);
+        self.tire(who, &body, &mut g, self.player.low, dt);
+        let p = &mut self.player;
+        // Knees take the landing.
+        p.low_rate += std::mem::take(&mut body.landed) * 1.3;
         // A body has weight: it needs about half a second to crouch, and more than a
         // second to lie down or get up.
+        let before = p.low;
         crate::folk::ease(&mut p.low, &mut p.low_rate, low, 9.0, dt);
         p.low = p.low.clamp(0.0, 1.8);
+        if !body.grounded {
+            // In the air it is the feet that come up, not the head that goes down.
+            body.feet.y += (p.low - before) * 0.42;
+        }
         let flat = p.prone || falls;
         crate::folk::ease(&mut p.down, &mut p.down_rate, f64::from(flat), if falls { 7.0 } else if flat { 3.8 } else { 3.0 }, dt);
         if self.time % FEET_TICK == 0 {
-            let (mut body, top) = (p.body, 1.75 - 0.5 * p.low);
-            self.keep_feet(&mut body, top);
-            for f in self.folk.all.iter().skip(1).filter(|f| !f.limp) {
-                let e = v3(0.16, 0.0, 0.16);
-                body.keep_out(f.body.feet - e, f.body.feet + e, 0.2);
+            let top = 1.75 - 0.5 * p.low;
+            self.keep_feet(&mut body, top, &g);
+            for f in self.folk.all.iter_mut().skip(1).filter(|f| !f.limp) {
+                if body.bump(g.mass, &mut f.body, f.going.mass, 0.36) > 0.5 {
+                    // Who runs into somebody is ready for it.
+                    body.shoved = body.shoved * 0.6;
+                }
             }
-            self.player.body = body;
         }
+        (self.player.body, self.player.going) = (body, g);
         if self.time % crate::eye::EYE_TICK == 0 {
             self.move_eye(crate::eye::EYE_TICK as f64 * 1e-6);
         }
@@ -896,28 +929,6 @@ impl World {
             p.fresh = false;
             p.ready_at = now + self.guns[self.gun].cycle;
             self.fire();
-        }
-    }
-
-    /// Walls and heavy things are in the way of somebody on foot.
-    pub(crate) fn keep_feet(&self, body: &mut Walker, top: f64) {
-        let feet = body.feet;
-        let mut near = vec![];
-        for y in [0.35, 0.8, 1.3, 1.7] {
-            let c = feet + v3(0.0, y, 0.0);
-            for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-                self.scene.near(c, c + v3(x, 0.0, z) * BODY_RADIUS, 0.05, &mut near);
-                for id in &near {
-                    let (l, h) = self.scene.bounds(*id);
-                    if h.y > feet.y + 0.3 && l.y < feet.y + top && self.scene.solids[id.0].liquid_of.is_none() {
-                        body.keep_out(l, h, BODY_RADIUS);
-                    }
-                }
-            }
-        }
-        let feet = body.feet;
-        for b in self.loose.bodies.iter().filter(|b| b.alive && b.group == 0 && b.mass > 12.0 && b.high.y > feet.y + 0.3 && b.low.y < feet.y + 1.7) {
-            body.keep_out(b.low, b.high, BODY_RADIUS);
         }
     }
 

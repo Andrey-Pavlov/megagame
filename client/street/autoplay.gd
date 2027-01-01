@@ -289,6 +289,22 @@ func _walk_to(x: float, z: float) -> void:
 	s._script = {}
 
 
+## Over the barrier ahead, seen from the side.
+func _climb() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	s._script = {ahead = 1}
+	await _frames(25)
+	s.link.send("jump")
+	for i in 11:
+		var feet: Vector3 = s._me.feet
+		s._script = {ahead = 1, eye = Vector3(-26.5, 1.3, 11.3), at = Vector3(-26.3, 0.9, 7.8)}
+		await _still("%02d" % i, Vector3(-26.5, 1.3, 11.3), Vector3(-26.3, 0.9, 7.8))
+		print("STILL %d %s %s" % [i, feet, s._muscles])
+		await _frames(3)
+
+
 func _inside() -> void:
 	Engine.max_fps = 60
 	s.hud.show_help = false
@@ -307,6 +323,9 @@ func _inside() -> void:
 
 
 func _stills() -> void:
+	if OS.get_environment("SET") == "climb":
+		await _climb()
+		return _end("stills done", 0)
 	if OS.get_environment("SET") == "inside":
 		await _inside()
 		return _end("stills done", 0)

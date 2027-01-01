@@ -23,6 +23,8 @@ var _around: Array[AudioStreamPlayer3D] = []
 var _next_around := 0
 var _voices := {}
 var _click: AudioStreamWAV
+var _breaths: Array[AudioStreamWAV] = []
+var _breathed := 0
 
 
 func _ready() -> void:
@@ -55,6 +57,7 @@ func _ready() -> void:
 	_fire.stream = _roar()
 	add_child(_fire)
 	_glass = _noise(0.5, 8.0, 0.95, 3900.0, 0.35)
+	_breaths = [_sigh(0.42, 0.30), _sigh(0.50, 0.14)]
 
 
 ## Fading noise plus a tone. `bright`: 0 dull, 1 hissing.
@@ -73,6 +76,22 @@ func _noise(length: float, fade: float, bright: float, tone: float, loud: float)
 	w.mix_rate = RATE
 	w.data = data
 	return w
+
+
+## Air that rushes through a mouth: it swells and fades. In is brighter than out.
+func _sigh(length: float, bright: float) -> AudioStreamWAV:
+	var w := _noise(length, 0.0, bright, 0.0, 0.8)
+	var data := w.data
+	var count := data.size() / 2
+	for i in count:
+		data.encode_s16(i * 2, int(data.decode_s16(i * 2) * pow(sin(PI * i / count), 1.5)))
+	w.data = data
+	return w
+
+
+func breath(tired: float, slower: float) -> void:
+	_breathed = 1 - _breathed
+	_play(_breaths[_breathed], lerpf(-26.0, -10.0, clampf(tired, 0.0, 1.0)), slower)
 
 
 ## A low roar with crackles in it, that goes on without a seam.
