@@ -45,7 +45,7 @@ An automatic test fails when a command from the player is missing from this list
 | Throw a grenade | Throws, and has to get away: too close hurts | Risk against reward | AK | `throw` |
 | Hurt by your own shot | Stands too close to something hard, and a piece comes back | Teaches distance and angle | AK | |
 | Jump to a distance | Goes close to the car, or 100 or 200 m away | Shooting range, quick travel | AK | `teleport` |
-| Ride along with a bullet | The camera follows it | Replays, sniping | AK | |
+| Ride along with a bullet | The camera follows it while time runs 500 times slower, and stays a moment to show what it did | Replays, sniping | AK, battle | `follow` |
 | See the path of a bullet | Switches lines on | Learn why a shot missed | AK | |
 | Fire and smoke on or off | Decides whether things may burn and smoke may hang | Difficulty, slow PCs | AK | `fire`, `fog` |
 
@@ -67,6 +67,11 @@ Works in the city battle, 10 against 10. Everything here also happens to the oth
 | Damaged weapons | A hit can jam or break the weapon in the hands | Surprise, improvising | battle | |
 | Fight on while wounded | Arms, legs, eyes, ears, breath and blood each fail in their own way. Broken arms hang, knees give way, a close blast tears limbs off | Every wound tells another story | battle | |
 | First aid | Holds a key to stop bleeding, for oneself or a friend. Not for bones or bleeding inside | Risking yourself for somebody | battle | `aid` |
+| Throw a live grenade back | Bends down for a grenade that burns at the feet and throws it away with what is left of its fuse. Wounds, load and tiredness cost time, shaking hands let it slip, and it can go off in the hand. Enemies try it too | Brave or stupid, decided in a second | battle | `throw` |
+| Everything gets heavier | Weight, tired muscles and lost blood slow reloading, turning, crouching, lying down, getting up, first aid and throwing | Choosing what to carry, and when to rest | battle | |
+| Not everybody fights on | Pain, fear, lost limbs and friends who die in front of them break people: some freeze, some run, some give up, some come round again. Training and luck decide how much somebody takes | An enemy is a person, not a number of hits | battle | |
+| Seizures and cramps | A hit in the brain, a close blast or fainting can make a body jerk. A cramped hand can hold the trigger: an automatic weapon keeps firing wherever it points, a pistol fires once or a few times | A fallen enemy is still dangerous | battle | |
+| No hand, no weapon | Who loses the hand on the grip drops the weapon. With luck the other hand keeps it, badly. Without a working hand nobody shoots | Every wound tells another story | battle | |
 | Bodies as cover | Hides behind whoever fell | War is hell | battle | |
 | Craters | Explosions dig holes in soil, leave a flat dish in asphalt and only chip concrete | The place remembers the fight | AK, battle | |
 

@@ -2,6 +2,8 @@
 //! ship or truck. MECHANICS.md lists them in plain words. Nothing is deleted
 //! when a game stops using it.
 
+pub mod resolve;
+pub mod steps;
 pub mod axle;
 pub mod balance;
 pub mod bend;

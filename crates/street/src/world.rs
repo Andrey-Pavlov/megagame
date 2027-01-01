@@ -141,6 +141,8 @@ pub struct Rifle {
     /// From the shoulder to the muzzle.
     pub reach: f64,
     pub cycle: u64,
+    /// A sidearm: one shot for every pull, and made for one hand.
+    pub single: bool,
     /// Rounds in one magazine.
     pub magazine: u32,
     /// Degrees per shot, and the chance of a jam while it is cool.
@@ -179,9 +181,9 @@ pub struct Player {
     pub trigger: bool,
     pub automatic: bool,
     fresh: bool,
-    ready_at: u64,
+    pub(crate) ready_at: u64,
     pub recoil: Recoil,
-    kicks: Vec<(u64, f64)>,
+    pub(crate) kicks: Vec<(u64, f64)>,
     pub dodge_at: u64,
     pub dodging: u64,
     /// Hidden behind this now, without having asked for it.
@@ -528,6 +530,7 @@ fn read_guns(holds: &str, ammo: &str, air: f64) -> Result<(Vec<Rifle>, Vec<Round
             speed_scatter: e.number("speed_scatter")?,
             beam,
             sway: e.number("sway")?,
+            single: e.number("single").is_ok_and(|n| n > 0.0),
         });
     }
     Ok((guns, rounds, grenade.ok_or("holds has no [grenade]")?))
@@ -681,8 +684,12 @@ impl World {
     /// shot in the air to look at.
     pub fn waits_to_fire(&self) -> bool {
         let p = &self.player;
-        let watching = || self.live.iter().any(|&i| !self.is_splinter(BulletId(i)));
-        !self.guns[self.gun].beam && self.time < p.ready_at && (p.fresh || p.trigger && p.automatic && !watching())
+        !self.guns[self.gun].beam && self.time < p.ready_at && (p.fresh || p.trigger && p.automatic && self.own_bullet().is_none())
+    }
+
+    /// The player's newest bullet that still flies.
+    pub fn own_bullet(&self) -> Option<BulletId> {
+        self.live.iter().rev().map(|&i| BulletId(i)).find(|&i| self.bullets[i.0].by == Some(0) && !self.is_splinter(i))
     }
 
     /// Where a bullet is now. Its own place can be a moment ahead of the clock.
@@ -693,10 +700,15 @@ impl World {
 
     /// A bullet is close to the shooter or to something it can hit.
     pub fn close(&self) -> bool {
-        self.live.iter().any(|&i| {
-            let b = &self.bullets[i];
-            (b.t.at - b.start).length() < 4.0 || self.scene.covers(b.t.at + b.t.speed * 0.004) || self.scene.covers(b.t.at)
-        })
+        self.live.iter().any(|&i| self.near_something(BulletId(i)))
+    }
+
+    /// Worth a slow look: just fired, about to hit, or going through something.
+    pub fn near_something(&self, id: BulletId) -> bool {
+        let b = &self.bullets[id.0];
+        let ahead = b.t.at + b.t.speed * 0.003;
+        (b.t.at - b.start).length() < 2.5 || self.scene.covers(ahead) || self.scene.covers(b.t.at)
+            || self.folk.all.iter().skip(1).any(|f| mechanics::vitals::between(b.t.at, ahead, f.body.feet, f.body.feet + v3(0.0, 1.7, 0.0)) < 0.8)
     }
 
     pub fn rifle(&self) -> &Rifle {
@@ -883,7 +895,7 @@ impl World {
         let t = self.time as f64 * 1e-6;
         let s = |rate: f64, shift: f64| sin_cos(2.0 * PI * rate * t + shift).0;
         let pace = p.body.speed.length();
-        let size = self.rifle().sway * self.folk.all.first().map_or(1.0, |f| f.vitals.shaking()) * (1.0 + 1.6 * pace) * (1.0 + 1.3 * (1.0 - p.going.effort.fresh())) * if p.aim { 0.45 } else { 1.0 } * (1.0 - 0.4 * p.low);
+        let size = self.rifle().sway * self.folk.all.first().map_or(1.0, |f| f.vitals.shaking() * f.unsettled()) * (1.0 + 1.6 * pace) * (1.0 + 1.3 * (1.0 - p.going.effort.fresh())) * if p.aim { 0.45 } else { 1.0 } * (1.0 - 0.4 * p.low);
         (size * (s(0.27, 0.0) + 0.45 * s(1.13, 1.0) + 0.2 * s(3.1, 2.0)),
          size * (0.7 * s(0.19, 2.0) + 0.45 * s(0.91, 0.5) + 0.2 * s(2.7, 4.0)))
     }
@@ -942,14 +954,16 @@ impl World {
         // A body has weight: it needs about half a second to crouch, and more than a
         // second to lie down or get up.
         let before = p.low;
-        crate::folk::ease(&mut p.low, &mut p.low_rate, low, 9.0, dt);
+        let heavy = self.folk.all.first().map_or(1.0, |f| f.weary());
+        let low = if self.folk.all.first().is_some_and(|f| f.toss.is_some_and(|t| !t.held)) { 1.3 } else { low };
+        crate::folk::ease(&mut p.low, &mut p.low_rate, low, 9.0 / heavy, dt);
         p.low = p.low.clamp(0.0, 1.8);
         if !body.grounded {
             // In the air it is the feet that come up, not the head that goes down.
             body.feet.y += (p.low - before) * 0.42;
         }
         let flat = p.prone || falls;
-        crate::folk::ease(&mut p.down, &mut p.down_rate, f64::from(flat), if falls { 7.0 } else if flat { 3.8 } else { 3.0 }, dt);
+        crate::folk::ease(&mut p.down, &mut p.down_rate, f64::from(flat), if falls { 7.0 } else if flat { 3.8 / heavy.sqrt() } else { 3.0 / heavy }, dt);
         if self.time % FEET_TICK == 0 {
             let top = 1.75 - 0.5 * p.low;
             let lies = (p.down > 0.05).then(|| v3(-sy, 0.0, -cy) * p.down);
@@ -975,7 +989,7 @@ impl World {
         let able = self.player_able();
         let p = &mut self.player;
         // Recoil: every push that is due, then the arms and the body answer.
-        let firm = 1.0 + 0.25 * p.low + if p.aim { 0.1 } else { 0.0 };
+        let firm = (1.0 + 0.25 * p.low + if p.aim { 0.1 } else { 0.0 }) * self.folk.all.first().map_or(1.0, |f| f.grasp(self.guns[self.gun].single));
         let now = self.time;
         for k in p.kicks.iter().filter(|k| k.0 <= now) {
             p.recoil.kick(&self.guns[self.gun].hold, k.1);

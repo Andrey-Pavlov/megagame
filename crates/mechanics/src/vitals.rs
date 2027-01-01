@@ -8,7 +8,7 @@
 //! losing some 40%, about ten seconds awake once the heart stops. Flow through
 //! torn organs and the weight of pain are estimates.
 
-use crate::{datafile::read, space::{v3, V3}};
+use crate::{datafile::read, math::{sin_cos, PI}, space::{v3, V3}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -189,6 +189,28 @@ pub enum Voice {
     Silent,
 }
 
+/// What the muscles do by themselves while nobody is at the wheel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spasm {
+    /// Everything stretched out, 0 to 1.
+    pub stiff: f64,
+    /// The jerk of this moment, -1 to 1: bending and letting go.
+    pub jerk: f64,
+    /// Share of the full strength.
+    pub firm: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Fit {
+    /// Seconds so far, and when it starts and ends.
+    time: f64,
+    from: f64,
+    stiff: f64,
+    end: f64,
+    /// All limbs at once, or each for itself.
+    together: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct Vitals {
     pub blood: f64,
@@ -216,6 +238,11 @@ pub struct Vitals {
     pub awake: bool,
     pub alive: bool,
     dark: f64,
+    /// Convulsions, and what nobody can know about this body (0 to 1).
+    fit: Option<Fit>,
+    pub luck: f64,
+    /// A heart goes on for a minute or two when the brain is gone.
+    beat: f64,
     /// Hearing of both ears together, 1 is good, and seconds of ringing left.
     pub hearing: f64,
     pub ringing: f64,
@@ -241,7 +268,7 @@ impl Vitals {
         Vitals {
             blood: plan.blood, full: plan.blood, bleeds: vec![], torn: vec![0.0; plan.organs.len()], there: vec![true; plan.parts.len()],
             arms: [1.0; 2], legs: [1.0; 2], sight: 1.0, pain: 0.0, adrenaline: 0.0, agony: 0.0, oxygen: 1.0, air: [1.0; 2],
-            stunned: 0.0, awake: true, alive: true, dark: 0.0, hearing: 1.0, ringing: 0.0, feels: 1.0, smeared: 0.0,
+            stunned: 0.0, awake: true, alive: true, dark: 0.0, fit: None, luck: 0.5, beat: 0.0, hearing: 1.0, ringing: 0.0, feels: 1.0, smeared: 0.0,
         }
     }
 
@@ -297,8 +324,55 @@ impl Vitals {
         self.agony = (self.agony + (0.002 * size).min(0.3)).min(1.5);
         self.adrenaline = (self.adrenaline + 0.5).min(1.0);
         self.stunned = (self.stunned + 0.05 + 0.25 * (p.energy / 1000.0).min(2.0)).min(1.2);
+        let brain = plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Brain).map(|(_, t)| *t).fold(0.0, f64::max);
+        let was = self.alive;
         self.work_out(plan);
+        if was && !self.alive {
+            self.beat = 1.0;
+        }
+        if found.iter().any(|&i| plan.organs[i].kind == Kind::Brain) && brain > 0.04 {
+            self.storm(brain, 0.75);
+        }
         found
+    }
+
+    /// An injured brain fires at random: first everything is stretched, then it
+    /// jerks, slower and slower. Where too much is gone, nothing is left to fire.
+    fn storm(&mut self, torn: f64, chance: f64) {
+        let luck = self.luck * 7.0 % 1.0;
+        if torn < 0.9 && luck < chance && self.fit.is_none() {
+            self.fit = Some(Fit { time: 0.0, from: 0.15, stiff: 2.0 + 5.0 * luck, end: 10.0 + 40.0 * luck * (1.1 - torn), together: true });
+        }
+    }
+
+    /// All muscles fire at once, the fingers too.
+    pub fn cramps(&self) -> bool {
+        self.fit.is_some_and(|f| f.together && f.time < f.from + f.stiff + 2.0)
+    }
+
+    /// The spasm of this moment in one limb, if there is any.
+    pub fn spasm(&self, limb: usize) -> Option<Spasm> {
+        let f = self.fit.filter(|f| f.time > f.from && f.time < f.end)?;
+        let t = f.time - f.from;
+        let fade = ((f.end - f.time) / 3.0).min(1.0);
+        if t < f.stiff {
+            return Some(Spasm { stiff: 1.0, jerk: 0.15 * sin_cos(2.0 * PI * 8.0 * t).0, firm: fade });
+        }
+        // From five jerks a second down to one and a half. The turn is added up, so
+        // that it never jumps.
+        let long = (f.end - f.from - f.stiff).max(0.1);
+        let u = t - f.stiff;
+        let turns = 5.0 * u - 3.5 * u * u / (2.0 * long);
+        let own = if f.together { 0.05 } else { 2.4 } * limb as f64;
+        let s = sin_cos(2.0 * PI * turns * if f.together { 1.0 } else { 0.6 + 0.13 * (limb % 5) as f64 } + own).0;
+        // A quick pull and a slower release.
+        Some(Spasm { stiff: 0.25, jerk: if s > 0.2 { 1.0 } else { -0.35 }, firm: fade * if f.together { 1.0 } else { 0.55 } })
+    }
+
+    /// Muscles need blood: from a fifth of it gone people get weak, pale and
+    /// confused, long before they faint.
+    pub fn vigor(&self) -> f64 {
+        ((self.blood / self.full - 0.52) / 0.28).clamp(0.0, 1.0)
     }
 
     /// A limb is cut somewhere along its length. The stump stays.
@@ -353,6 +427,9 @@ impl Vitals {
             self.hearing = self.hearing.min(1.0 - 0.85 * torn);
             self.pain += 0.15 * torn;
         }
+        if pressure > 140.0 {
+            self.storm(0.1, 0.3);
+        }
         let much = ((pressure - 207.0) / 345.0).clamp(0.0, 1.0);
         if much > 0.0 {
             for (i, o) in plan.organs.iter().enumerate().filter(|(_, o)| o.kind == Kind::Lung) {
@@ -374,6 +451,9 @@ impl Vitals {
         self.pain += (energy / 1500.0).min(0.3);
         self.agony = (self.agony + energy / 400.0).min(1.5);
         self.stunned = (self.stunned + energy / if head { 45.0 } else { 400.0 }).min(6.0);
+        if head && energy > 60.0 {
+            self.storm(0.1, 0.25);
+        }
         for (i, o) in plan.organs.iter().enumerate().filter(|(_, o)| o.part == part) {
             let most = match o.kind {
                 Kind::Bone => 3.0 * o.breaks,
@@ -476,7 +556,7 @@ impl Vitals {
     pub fn pressure(&self, plan: &Plan) -> f64 {
         let left = self.blood / self.full;
         let heart = plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Heart).map(|(_, t)| 1.0 - t).fold(1.0, f64::min);
-        if self.alive { ((left - 0.42) / 0.43).clamp(0.0, 1.0) * heart } else { 0.0 }
+        ((left - 0.42) / 0.43).clamp(0.0, 1.0) * heart * if self.alive { 1.0 } else { self.beat }
     }
 
     /// Some time passes. Gives the litres that ran out of each bleed to the outside.
@@ -501,6 +581,10 @@ impl Vitals {
         }
         let choked = plan.organs.iter().zip(&self.torn).any(|(o, t)| o.kind == Kind::Windpipe && *t > 0.5);
         let breath = (self.air[0] + self.air[1]).min(1.0) * if choked { 0.35 } else { 1.0 };
+        self.beat = (self.beat - dt / 90.0).max(0.0);
+        if let Some(f) = &mut self.fit {
+            f.time += dt;
+        }
         let supply = push.min(breath);
         // Full supply fills up in seconds. Without any, about ten seconds are left.
         self.oxygen = (self.oxygen + if supply > 0.45 { (supply - 0.45) * dt * 0.4 } else { (supply - 0.45) / 0.45 * dt / 13.0 }).clamp(0.0, 1.0);
@@ -515,7 +599,18 @@ impl Vitals {
         self.smeared = (self.smeared - dt / 9.0).max(0.0);
         let brain = plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Brain).map(|(_, t)| *t).fold(0.0, f64::max);
         // Nobody wakes up at the same point where they fainted.
-        self.awake = self.alive && brain < 0.3 && self.oxygen > if self.awake { 0.25 } else { 0.5 };
+        let was = self.awake;
+        // Nobody is there during a seizure, nor for some time after it.
+        let away = self.fit.is_some_and(|f| f.together && f.time < f.end + 5.0);
+        self.awake = self.alive && !away && brain < 0.3 && self.oxygen > if self.awake { 0.25 } else { 0.5 };
+        if was && !self.awake && self.alive && self.fit.is_none() && self.luck * 13.0 % 1.0 < 0.9 {
+            // Nine in ten jerk when the brain runs out of air: for some twelve
+            // seconds, after a few without any. Every limb for itself.
+            self.fit = Some(Fit { time: 0.0, from: 2.0 + 4.0 * self.luck, stiff: 1.0 + 2.0 * (self.luck * 5.0 % 1.0), end: 12.0 + 9.0 * (self.luck * 3.0 % 1.0), together: false });
+        } else if self.awake && self.fit.is_some() {
+            self.fit = None;
+            self.stunned = self.stunned.max(2.0);
+        }
         out
     }
 
@@ -530,23 +625,23 @@ impl Vitals {
 
     /// How many times slower somebody reacts.
     pub fn slowness(&self) -> f64 {
-        1.0 + 1.2 * self.felt() + 2.0 * (1.0 - self.oxygen) + 1.5 * self.stunned.min(1.0)
+        1.0 + 1.2 * self.felt() + 1.5 * (1.0 - self.vigor()) + 2.0 * (1.0 - self.oxygen) + 1.5 * self.stunned.min(1.0)
     }
 
     /// How much the hands shake, 1 is calm.
     pub fn shaking(&self) -> f64 {
         let hands = self.arms[0].min(self.arms[1]);
-        1.0 + 3.0 * self.felt() + 3.0 * (1.0 - self.oxygen) + 2.5 * (1.0 - hands) + 1.0 * self.adrenaline
+        1.0 + 3.0 * self.felt() + 2.5 * (1.0 - self.vigor()) + 3.0 * (1.0 - self.oxygen) + 2.5 * (1.0 - hands) + 1.0 * self.adrenaline
     }
 
     pub fn can_stand(&self) -> bool {
-        self.awake && self.legs[0].min(self.legs[1]) > 0.35 && self.oxygen > 0.4
+        self.awake && self.legs[0].min(self.legs[1]) > 0.35 && self.oxygen > 0.4 && self.vigor() > 0.25
     }
 
     /// Share of the normal walking speed that is left.
     pub fn pace(&self) -> f64 {
         let legs = self.legs[0].min(self.legs[1]);
-        (legs * (1.0 - 0.3 * self.felt().min(1.0)) * (0.4 + 0.6 * self.oxygen)).clamp(0.0, 1.0)
+        (legs * (0.35 + 0.65 * self.vigor()) * (1.0 - 0.3 * self.felt().min(1.0)) * (0.4 + 0.6 * self.oxygen)).clamp(0.0, 1.0)
     }
 
     pub fn voice(&self, plan: &Plan) -> Voice {
@@ -661,6 +756,45 @@ mod tests {
         v.dress(&p, v.worst().unwrap());
         let helped = seconds_awake(&p, &mut v);
         assert!(helped > 3.0 * alone, "{helped} {alone}");
+    }
+
+    /// Who faints from a shot heart lies still at first, then jerks for some seconds
+    /// and is quiet again. A brain that is hit convulses at once, and one that is
+    /// gone does not.
+    #[test]
+    fn dying_brains_convulse() {
+        let p = plan();
+        let mut v = Vitals::new(&p);
+        v.hit(&p, &shot(&p, "chest", -0.02, 1.30, 1500.0));
+        seconds_awake(&p, &mut v);
+        let (mut first, mut last, mut t) = (f64::MAX, 0.0, 0.0f64);
+        while t < 60.0 {
+            if v.spasm(3).is_some() {
+                (first, last) = (t.min(first), t);
+            }
+            v.live(&p, 0.05);
+            t += 0.05;
+        }
+        assert!((2.0..6.5).contains(&first) && (10.0..22.0).contains(&last), "{first} {last}");
+        let mut v = Vitals::new(&p);
+        (v.torn[p.organs.iter().position(|o| o.kind == Kind::Brain).unwrap()], v.luck) = (0.4, 0.05);
+        v.storm(0.5, 0.75);
+        v.live(&p, 0.3);
+        assert!(v.spasm(0).is_some_and(|s| s.stiff == 1.0));
+        v.fit = None;
+        v.storm(1.0, 0.75);
+        v.live(&p, 0.3);
+        assert!(v.spasm(0).is_none());
+    }
+
+    /// With a third of the blood gone somebody is weak and slow, but awake.
+    #[test]
+    fn blood_loss_makes_weak_before_it_makes_faint() {
+        let p = plan();
+        let mut v = Vitals::new(&p);
+        v.blood = 0.67 * v.full;
+        v.live(&p, 0.05);
+        assert!(v.awake && v.can_stand() && v.pace() < 0.75 && v.slowness() > 1.5 && v.shaking() > 2.0, "{} {}", v.pace(), v.slowness());
     }
 
     /// First aid does nothing against a torn liver, and does not mend bones.

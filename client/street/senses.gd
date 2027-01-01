@@ -127,7 +127,7 @@ func _draw() -> void:
 					last = q
 				draw_circle(here, 3.5, colour)
 			elif d.kind == 2:
-				draw_string(ThemeDB.fallback_font, here + Vector2(24, 6), "%.1f s" % d.time, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, colour)
+				draw_string(ThemeDB.fallback_font, here + Vector2(24, 6), "%.1f s%s" % [d.time, "   G: throw it back!" if d.joules > 0.5 else ""], HORIZONTAL_ALIGNMENT_LEFT, -1, 20, colour)
 		else:
 			var side: Vector3 = camera.global_transform.basis.inverse() * (d.at - camera.global_position)
 			var way := Vector2(side.x, -side.y if absf(side.z) < absf(side.y) else side.z).normalized()

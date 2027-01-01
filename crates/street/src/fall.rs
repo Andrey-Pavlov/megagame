@@ -459,6 +459,7 @@ impl World {
         }
         self.loose.step(&self.scene, GRAVITY, dt);
         let mut shaken = vec![];
+        let mut blows: Vec<(usize, f64)> = vec![];
         for t in std::mem::take(&mut self.loose.thuds) {
             let b = &self.loose.bodies[t.body];
             if !b.alive || b.parts.is_empty() {
@@ -467,7 +468,13 @@ impl World {
             let id = SolidId(b.parts[0] as usize);
             // Somebody fell: what hits the ground or a wall first takes the blow.
             if let Some(o) = self.scene.solids[id.0].owner.filter(|o| o.main && b.group != 0 && t.speed > 2.0) {
-                let joules = 0.5 * (1.5 * b.mass).min(18.0) * t.speed * t.speed;
+                // Part of the body behind it pushes along. A head weighs five kilos.
+                let mass = if o.part == 2 { 5.0 } else { (1.5 * b.mass).min(18.0) };
+                let joules = 0.5 * mass * t.speed * t.speed;
+                // Several corners of one part touch down at once: that is one blow.
+                let old = blows.iter().find(|w| w.0 == t.body).map_or(0.0, |w| w.1);
+                blows.push((t.body, joules.max(old)));
+                let joules = (joules - old).max(0.0);
                 let f = &mut self.folk.all[o.who];
                 if f.vitals.there[o.part] {
                     f.vitals.bump(&self.folk.plan, o.part, joules);
@@ -596,7 +603,7 @@ impl World {
         let mut best = self.scene.look(from, way, most);
         for b in self.loose.bodies.iter().filter(|b| b.alive && b.reach > if b.group != 0 { 0.1 } else { 0.25 } && (group == 0 || b.group != group)) {
             let t = (b.at - from).dot(way).max(0.0);
-            if (from + way * t - b.at).length() > b.reach {
+            if t - b.reach > best.map_or(most, |b| b.0) || (from + way * t - b.at).length() > b.reach {
                 continue;
             }
             let (a, z) = (b.to_built(from), b.to_built(from + way * most));

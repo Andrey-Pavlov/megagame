@@ -27,6 +27,7 @@ pub struct Danger {
     /// Seconds until it is here, and how far from the body it passes (m).
     pub time: f64,
     pub miss: f64,
+    /// For a fuse: 1 when a hand can reach it.
     pub joules: f64,
 }
 
@@ -89,7 +90,7 @@ impl World {
             let at = self.loose.bodies[f.body].at;
             let far = (at - chest).length();
             if far < 8.0 {
-                found.push(Danger { what: Threat::Fuse(f.body), at, time: f.ends.saturating_sub(self.time) as f64 * 1e-6, miss: far, joules: 0.0 });
+                found.push(Danger { what: Threat::Fuse(f.body), at, time: f.ends.saturating_sub(self.time) as f64 * 1e-6, miss: far, joules: f64::from((at - me.body.feet).length() < crate::toss::REACH) });
             }
         }
         self.dangers = found;
@@ -102,7 +103,9 @@ impl World {
             Threat::Bullet(_) if d.miss < 0.30 => (0.8 / d.time.max(0.008)).clamp(2.0, 60.0),
             Threat::Bullet(_) => (0.2 / d.time.max(0.008)).clamp(1.5, 5.0),
             Threat::Aimed(_) => 3.5,
-            Threat::Fuse(_) => if d.time < 0.35 { 6.0 } else { 1.0 },
+            Threat::Fuse(_) if d.time < 0.35 => 6.0,
+            // Time to think about a live grenade at one's feet.
+            Threat::Fuse(b) => if d.miss < 4.0 && self.loose.bodies[b].speed.length() < 5.0 { 2.5 } else { 1.0 },
         }).fold(1.0, f64::max)
     }
 

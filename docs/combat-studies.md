@@ -12,5 +12,10 @@ What the battle uses, and where it comes from. Numbers without a source here are
 | Aim in combat | Far worse than on a range, and worst close by | core.ac.uk 342671927 |
 | Elite against beginners | 74% against 54% hits, and the elite fired first far more often | Vickers and Lewinski 2012 |
 | Blast | Eardrums tear from 34 kPa, half of them at 103; lungs from about 207 | osti.gov 4401967 |
+| One rifle hit in the body | 58% stopped at once, 9% never stopped (126 people, one collection, not a controlled study) | Ellifritz, activeresponsetraining.net/?p=17 |
+| Fainting when the brain gets no blood | 90% jerk, about 12 seconds; half fall limp, half stiff | Lempert 1994, case.edu/med/neurology/T_et_al-1994-Annals_of_Neurology.pdf |
+| Blackout by G-force | 70% have convulsions, for about 4 seconds; 28 seconds until they can act again | pubmed.ncbi.nlm.nih.gov/2357157 |
+| Frozen comrades | Around half of soldiers asked had seen one who could not function in danger | pmc.ncbi.nlm.nih.gov/articles/PMC7488310 |
+| Lost blood | Weakness from 15 to 30%, confusion from 30%, near death above 40% | ncbi.nlm.nih.gov/books/NBK470382 |
 
-Used in: `content/folk.txt` (training), `crates/mechanics/src/vitals.rs` (wounds, blast), `crates/street/src/brain.rs` (fear, aim).
+Used in: `content/folk.txt` (training), `crates/mechanics/src/vitals.rs` (wounds, blast, seizures), `crates/mechanics/src/resolve.rs` (who stops fighting), `crates/street/src/brain.rs` (fear, aim).

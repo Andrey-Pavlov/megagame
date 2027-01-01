@@ -17,7 +17,12 @@ const MOST_IN_BALANCE: usize = 400;
 
 /// How far a point is from the material. Zero when inside.
 pub fn distance(pieces: &[Piece], p: V3) -> (f64, V3) {
-    let mut best = (f64::MAX, p);
+    nearer(pieces, p, f64::MAX)
+}
+
+/// The same when only what is closer than this matters: then it is much quicker.
+pub fn nearer(pieces: &[Piece], p: V3, most: f64) -> (f64, V3) {
+    let mut best = (most, p);
     for q in pieces {
         let gap = |v: f64, l: f64, h: f64| (l - v).max(v - h).max(0.0);
         let far = v3(gap(p.x, q.low.x, q.high.x), gap(p.y, q.low.y, q.high.y), gap(p.z, q.low.z, q.high.z)).length();

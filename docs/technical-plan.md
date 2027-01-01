@@ -140,8 +140,12 @@ Clients slide objects between the last two known positions, so movement looks sm
 ## People in a battle
 
 - A person is eleven loose bodies made of the same solids as everything else: flesh, bone and armour. A bullet cuts them the way it cuts a wall. What the hole went through decides which organs, nerves, bones and vessels are hurt.
-- People walk and aim by rules; as soon as they faint or are thrown over, the same bodies fall by physics.
-- Feet, arms and blows are forces on a body with the real weight of its gear. Walking, climbing and being knocked over follow from those forces. How legs step and arms aim stays a rule, because balancing on simulated muscles costs too much and would make the controls vague.
+- There are no animation clips. The simulation decides where somebody wants a foot, a hand or the barrel; muscles with limited strength bring it there, and as soon as somebody faints, loses a leg or is thrown over, the same solids fall by physics.
+- Getting up is a push of arms and legs against the weight. Who is too weak tries, and stays down.
+- Feet, arms and blows are forces on a body with the real weight of its gear. Walking, climbing and being knocked over follow from those forces. Feet stay planted and step when the body would otherwise fall. Balance itself is not worked out from muscles: that costs too much and would make the controls vague.
+- Pain, fear, lost limbs and friends who die add up against the nerves of each person. Over the limit they freeze, run or give up, and some come round. The limit was set so that one rifle hit stops about 6 in 10 soldiers at once, as in one list of real shootings.
+- Hits in the brain, close blasts and fainting can set off seizures: muscles pull hard and in jerks, and a finger on the trigger pulls too.
+- Weight, tiredness and lost blood slow every action by the same factor, so no action needs its own rule.
 - Nobody is told in advance that a climb will fail. The enemies also learn it by trying, and then look for another way.
 - Enemies think one at a time, every fifth of a second, with a plan of actions. They only know what somebody on their side saw or heard.
 - Arms, legs and trunk are moved by muscles with limited strength. Where a limb should be is a rule; whether it gets there is physics: weight, hits, pain and broken bones decide. Somebody who falls is a set of solid parts with joints, and uses the same muscles to curl up and to get up again.
