@@ -1,0 +1,126 @@
+# People in the scene. The first one of all teams is the player.
+# kind    skin, top, trousers: materials; gun from holds.txt; armor: pieces below
+# armor   box: blocks like in body.txt; hollow: what is taken out of them
+# skill   aim: error once settled (radians); react: seconds; fear: how easily
+#         bullets close by keep the head down; cunning: flanking, grenades, help
+#         Numbers follow studies, see docs/combat-studies.md
+# team    people: kind x z turn (degrees, 0 looks towards -z)
+
+[armor front plate]
+part = chest
+material = armor steel
+box = 1.17:1.44:0:-0.129:0.120:0.0033:0.110:0.0033
+[armor back plate]
+part = chest
+material = armor steel
+box = 1.17:1.44:0:0.129:0.120:0.0033:0.110:0.0033
+[armor helmet]
+part = head
+material = helmet steel
+box = 1.685:1.815:0:0.0:0.088:0.108:0.060:0.076
+hollow = 1.60:1.8135:0:0.0:0.0860:0.1060:0.0580:0.0740
+
+[armor vest]
+part = chest
+material = vest
+box = 1.18:1.42:0:0:0.180:0.137:0.186:0.137
+hollow = 1.10:1.50:0:0:0.171:0.1335:0.177:0.1335
+
+[skill rookie]
+aim = 0.030
+react = 0.55
+fear = 1.6
+cunning = 0.15
+[skill soldier]
+aim = 0.015
+react = 0.40
+fear = 1.0
+cunning = 0.5
+[skill veteran]
+aim = 0.010
+react = 0.30
+fear = 0.6
+cunning = 0.8
+[skill elite]
+aim = 0.006
+react = 0.22
+fear = 0.4
+cunning = 1.0
+
+[kind player]
+skin = skin
+top = green cloth body
+trousers = dark cloth body
+gun = ak-103
+sidearm = pistol .45
+load = 0
+spares = 6
+grenades = 4
+skill = veteran
+armor = vest, front plate, back plate
+[kind soldier]
+skin = skin
+top = green cloth body
+trousers = dark cloth body
+gun = ak-103
+sidearm = none
+load = 0
+spares = 5
+grenades = 1
+skill = soldier
+armor = none
+[kind medic]
+skin = skin
+top = green cloth body
+trousers = dark cloth body
+gun = kriss vector
+sidearm = pistol .45
+load = 1
+spares = 5
+grenades = 0
+skill = veteran
+armor = vest, helmet
+[kind conscript]
+skin = skin
+top = brown cloth body
+trousers = dark cloth body
+gun = ak-103
+sidearm = none
+load = 0
+spares = 3
+grenades = 0
+skill = rookie
+armor = none
+[kind raider]
+skin = skin
+top = brown cloth body
+trousers = grey cloth body
+gun = kriss vector
+sidearm = pistol .45
+load = 1
+spares = 4
+grenades = 1
+skill = soldier
+armor = vest
+[kind guard]
+skin = skin
+top = grey cloth body
+trousers = dark cloth body
+gun = ak-103
+sidearm = pistol .45
+load = 0
+spares = 6
+grenades = 2
+skill = veteran
+armor = vest, front plate, back plate, helmet
+[kind elite]
+skin = skin
+top = black cloth body
+trousers = black cloth body
+gun = ak-103
+sidearm = pistol .45
+load = 1
+spares = 7
+grenades = 3
+skill = elite
+armor = vest, front plate, back plate, helmet

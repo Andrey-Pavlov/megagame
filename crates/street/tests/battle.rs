@@ -1,0 +1,249 @@
+use mechanics::{space::{v3, V3, ZERO}, tumble::Tumbler};
+use street::{kit::Busy, scene::RoundId, sense::Threat, world::{Command, Fate, Happening}, World};
+
+fn text(n: &str) -> String {
+    std::fs::read_to_string(format!("{}/../../content/{n}.txt", env!("CARGO_MANIFEST_DIR"))).unwrap()
+}
+
+/// The city with these people, "kind x z turn, ...". The player is first.
+fn city(west: &str, east: &str) -> World {
+    let mut w = World::with_city(&text("materials"), &text("ammo"), &text("weapons"), &text("holds"), &text("street_car"), &text("street_house"), &text("city")).unwrap();
+    let teams = format!("{}\n[team one]\nside = 0\npeople = {west}\n[team two]\nside = 1\npeople = {east}\n", text("folk"));
+    w.populate(&text("body"), &teams).unwrap();
+    w.folk.calm = true;
+    wait(&mut w, 0.1);
+    w
+}
+
+fn wait(w: &mut World, seconds: f64) {
+    let end = w.time + (seconds * 1e6) as u64;
+    while w.time < end {
+        w.step();
+    }
+}
+
+fn bullet(w: &mut World, from: V3, to: V3) {
+    let r = RoundId(w.rounds.iter().position(|r| r.name == "7.62x39 steel core").unwrap());
+    let way = (to - from).unit();
+    w.shoot_from(r, Tumbler { at: from, speed: way * 700.0, axis: way, turn: ZERO });
+}
+
+/// A bullet on its way to the player is felt before it arrives and asks for slow
+/// motion; one that will pass two metres away is not.
+#[test]
+fn danger_is_felt_in_advance() {
+    let mut w = city("player -5 5 -90", "soldier 30 -15 0");
+    let me = w.player.body.feet + v3(0.0, 1.2, 0.0);
+    bullet(&mut w, me + v3(0.0, 0.0, 9.0), me);
+    wait(&mut w, 0.004);
+    let d = w.dangers.first().expect("nothing felt");
+    assert!(matches!(d.what, Threat::Bullet(_)) && d.time > 0.004 && w.wants_slow() > 20.0, "{d:?}");
+    let mut w = city("player -5 5 -90", "soldier 30 -15 0");
+    bullet(&mut w, me + v3(2.0, 0.0, 9.0), me + v3(2.0, 0.0, 0.0));
+    wait(&mut w, 0.004);
+    assert!(w.dangers.is_empty() && w.wants_slow() == 1.0);
+}
+
+/// Somebody who starts to dodge a quarter of a second ahead is no longer there
+/// when the bullet comes.
+#[test]
+fn a_dodge_in_time_saves_the_player() {
+    let hurt = |dodge: bool| {
+        let mut w = city("soldier -5 5 0", "conscript 30 -15 0");
+        let me = w.player.body.feet + v3(0.0, 1.25, 0.0);
+        if dodge {
+            w.command(Command::Move { ahead: 0.0, side: 1.0 });
+            w.command(Command::Dodge);
+        }
+        wait(&mut w, 0.25);
+        bullet(&mut w, me + v3(0.0, 0.0, 3.5), me);
+        wait(&mut w, 0.05);
+        w.folk.all[0].vitals.bleeds.len()
+    };
+    assert!(hurt(false) > 0);
+    assert_eq!(hurt(true), 0);
+}
+
+/// Thirty shots empty the magazine, then nothing comes out until a new one is in,
+/// which takes between two and four seconds.
+#[test]
+fn magazines_run_empty() {
+    let mut w = city("player -5 5 0", "soldier 30 -15 0");
+    w.command(Command::Trigger(true));
+    wait(&mut w, 4.5);
+    let shots = |w: &World| w.events.iter().filter(|e| e.what == Happening::Shot).count();
+    let jammed = w.held(0).unwrap().jammed;
+    assert!(shots(&w) == 30 || jammed, "{}", shots(&w));
+    w.command(Command::Trigger(false));
+    w.command(Command::Reload);
+    wait(&mut w, 1.5);
+    assert!(w.folk.all[0].busy.is_some_and(|b| b.0 == Busy::Reload || jammed));
+    wait(&mut w, 2.5);
+    assert!(w.held(0).unwrap().rounds == 30 && w.held(0).unwrap().spares == 5);
+    w.command(Command::Swap(1));
+    wait(&mut w, 1.0);
+    assert_eq!(w.rifle().name, "pistol .45");
+}
+
+/// A barrel that fires magazine after magazine gets hot and starts to jam; a cool
+/// one hardly ever does.
+#[test]
+fn hot_weapons_jam() {
+    let mut w = city("player -5 5 0", "soldier 30 -15 0");
+    let mut jams = |warm: f64| {
+        let mut n = 0;
+        for _ in 0..400 {
+            w.time += 1000;
+            let a = &mut w.folk.all[0].arms[0];
+            (a.warm, a.rounds, a.jammed) = (warm, 30, false);
+            w.use_round(0);
+            n += w.folk.all[0].arms[0].jammed as u32;
+        }
+        n
+    };
+    let (cool, hot) = (jams(40.0), jams(330.0));
+    assert!(cool <= 2 && (25..80).contains(&hot), "{cool} {hot}");
+}
+
+/// A bullet that meets the rifle breaks it. The player can take the weapon that a
+/// fallen enemy dropped.
+#[test]
+fn weapons_break_and_can_be_taken() {
+    let mut w = city("player -5 5 0", "raider -5 3.9 180");
+    let v = w.view();
+    let at = v.shoulder + v.barrel * 0.5;
+    bullet(&mut w, at + v3(-1.5, 0.0, 0.0), at);
+    wait(&mut w, 0.02);
+    assert!(w.held(0).unwrap().broken && !w.ready(0));
+    let n = w.folk.all[1].vitals.torn.len();
+    w.folk.all[1].vitals.torn = vec![1.0; n];
+    w.folk.all[1].vitals.alive = false;
+    w.folk.all[1].vitals.awake = false;
+    wait(&mut w, 1.5);
+    assert!(w.folk.all[1].limp && w.folk.lying.len() == 1);
+    w.command(Command::Take);
+    wait(&mut w, 1.0);
+    assert!(w.rifle().name == "kriss vector" && w.ready(0), "{:?}", w.folk.all[0].arms);
+}
+
+/// Crouching takes about half a second and lying down about a second, without a
+/// sudden start or stop.
+#[test]
+fn stances_change_smoothly() {
+    let mut w = city("player -5 5 0", "soldier 30 -15 0");
+    let mut until = |w: &mut World, c: Command, value: fn(&World) -> f64| {
+        w.command(c);
+        let (begun, mut old, mut most) = (w.time, value(w), 0.0f64);
+        while value(w) < 0.95 && w.time < begun + 5_000_000 {
+            wait(w, 0.016);
+            most = most.max(value(w) - old);
+            old = value(w);
+        }
+        ((w.time - begun) as f64 * 1e-6, most)
+    };
+    let (t, most) = until(&mut w, Command::Stance { sprint: false, crouch: true, aim: false }, |w| w.player.low);
+    assert!((0.35..0.8).contains(&t) && most < 0.09, "{t} {most}");
+    w.command(Command::Stance { sprint: false, crouch: false, aim: false });
+    wait(&mut w, 1.5);
+    let (t, most) = until(&mut w, Command::Prone(true), |w| w.player.down);
+    assert!((0.9..1.8).contains(&t) && most < 0.04, "{t} {most}");
+}
+
+/// Behind a barrier the player hides completely, aiming brings the eyes over it,
+/// and letting go hides again.
+#[test]
+fn cover_hides_and_aiming_leans_out() {
+    // Barrier c runs along z at x = -3: the threat is to the east.
+    let mut w = city("player -5 6 -90", "soldier 30 -15 0");
+    w.command(Command::Look { yaw: -std::f64::consts::FRAC_PI_2, pitch: 0.0 });
+    w.command(Command::Cover);
+    wait(&mut w, 1.6);
+    let seen = |w: &World| {
+        let to = w.on_body(0, 2, v3(0.0, 1.70, 0.0));
+        let from = v3(6.0, 1.3, to.z);
+        w.look_past(from, (to - from).unit(), (to - from).length() - 0.2, 1).is_none()
+    };
+    assert!(w.player.cover.is_some() && !seen(&w) && w.player.low > 0.8, "{:?} {:?}", w.player.cover, w.player.body.feet);
+    w.command(Command::Stance { sprint: false, crouch: false, aim: true });
+    wait(&mut w, 1.2);
+    assert!(seen(&w));
+    w.command(Command::Stance { sprint: false, crouch: false, aim: false });
+    wait(&mut w, 1.2);
+    assert!(!seen(&w));
+}
+
+/// A grenade on the road leaves a hole that people walk down into.
+#[test]
+fn explosions_dig_the_ground() {
+    let mut w = city("player -5 5 0", "soldier 30 -15 0");
+    w.explode(v3(-12.0, 0.03, 3.0), ZERO);
+    wait(&mut w, 0.02);
+    let c = w.scene.craters.all[0];
+    assert!((0.2..0.6).contains(&c.radius) && c.deep > 0.08, "{c:?}");
+    w.player.body.feet = v3(-12.0, 0.0, 3.0);
+    wait(&mut w, 0.1);
+    assert!(w.player.body.feet.y < -0.05);
+}
+
+/// The player binds a comrade's leg: the bleeding almost stops, while the broken
+/// bone stays broken.
+#[test]
+fn the_player_can_bandage_a_comrade() {
+    let mut w = city("player -5 5 0, soldier -5 3.9 180", "soldier 30 -15 0");
+    let thigh = w.folk.plan.part("left thigh").unwrap();
+    let (at, way) = (w.on_body(1, thigh, v3(-0.09, 0.7, -0.10)), v3(0.0, 0.0, -1.0));
+    bullet(&mut w, at - way * 0.5, at);
+    wait(&mut w, 1.5);
+    let (before, legs) = (w.folk.all[1].vitals.losing(&w.folk.plan).0, w.folk.all[1].vitals.legs);
+    assert!(before > 0.05 && legs[0] < 0.4, "{before} {legs:?}");
+    w.command(Command::Aid(true));
+    wait(&mut w, 11.0);
+    let after = w.folk.all[1].vitals.losing(&w.folk.plan).0;
+    assert!(after < 0.35 * before, "{before} {after}");
+    assert!(w.folk.all[1].vitals.legs[0] <= legs[0]);
+}
+
+/// Two fallen bodies on top of each other stop a pistol bullet that one person
+/// behind them would have got.
+#[test]
+fn fallen_bodies_stop_bullets() {
+    let mut w = city("player -5 5 0", "raider -5 2 0, raider -5 1.7 0, soldier 30 -15 0");
+    for i in [1, 2] {
+        w.folk.all[i].vitals.alive = false;
+        w.folk.all[i].vitals.awake = false;
+    }
+    wait(&mut w, 4.0);
+    let chest = [1, 2].map(|i| w.on_body(i, 1, v3(0.0, 1.3, 0.0)));
+    let way = (chest[1] - chest[0]).unit();
+    let r = RoundId(w.rounds.iter().position(|r| r.name == ".45 hollow point").unwrap());
+    let n = w.bullets.len();
+    w.shoot_from(r, Tumbler { at: chest[0] - way * 0.8, speed: way * 270.0, axis: way, turn: ZERO });
+    wait(&mut w, 0.05);
+    assert!(w.bullets[n].fate == Fate::Stuck || w.energy(&w.bullets[n]) < 40.0, "{:.0}", w.energy(&w.bullets[n]));
+}
+
+/// Twenty people fight: they shoot, take cover, go around each other and reload by
+/// themselves, and the same battle always goes the same way.
+#[test]
+fn a_battle_runs_by_itself_and_repeats() {
+    let run = || {
+        let mut w = World::with_city(&text("materials"), &text("ammo"), &text("weapons"), &text("holds"), &text("street_car"), &text("street_house"), &text("city")).unwrap();
+        w.populate(&text("body"), &format!("{}\n{}", text("folk"), text("battle"))).unwrap();
+        let mut done = std::collections::BTreeSet::new();
+        while w.time < 14_000_000 {
+            w.step();
+            if w.time % 100_000 == 0 {
+                done.extend(w.folk.all.iter().flat_map(|f| f.mind.plan.first().copied()));
+            }
+        }
+        (w.fingerprint(), done, w.bullets.len(), w.folk.all.iter().map(|f| f.vitals.blood.to_bits()).collect::<Vec<_>>())
+    };
+    let (a, b) = std::thread::scope(|s| {
+        let a = s.spawn(run);
+        (run(), a.join().unwrap())
+    });
+    assert_eq!(a, b);
+    for name in ["take cover", "go around", "reload", "shoot from cover"] {
+        assert!(a.1.contains(name), "nobody did '{name}': {:?}", a.1);
+    }
+}

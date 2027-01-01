@@ -20,6 +20,8 @@ func _ready() -> void:
 		await _stills()
 	elif s._film:
 		await _play_film()
+	elif s.battle:
+		await _check_battle()
 	else:
 		await _check()
 
@@ -52,6 +54,74 @@ func _tap(target: Vector3) -> void:
 	while s._now.flying:
 		await get_tree().process_frame
 	await _frames(12)
+
+
+## Waits until this is so. False: it took too long.
+func _until(what: Callable, seconds := 12.0) -> bool:
+	var end := Time.get_ticks_msec() + seconds * 1000.0
+	while Time.get_ticks_msec() < end:
+		if what.call():
+			return true
+		await get_tree().process_frame
+	return false
+
+
+## Fights like a player would, with every key once.
+func _check_battle() -> void:
+	RenderingServer.render_loop_enabled = false
+	var c: Node = s.crowd
+	var g := func() -> Dictionary: return s.senses.gear
+	if c.all.size() != 20 or c.all[0].node.mesh == null:
+		return _end("the people are not drawn", 1)
+	if not await _until(func(): return s.sounds._voices.size() == 6):
+		return _end("no voices", 1)
+	s._script = {stance = [0, 0, 1]}
+	s.trigger(true)
+	if not await _until(func(): return g.call().rounds < 25):
+		return _end("the player's rifle does not fire", 1)
+	s.trigger(false)
+	s.link.send("reload")
+	if not await _until(func(): return g.call().busy.begins_with("reloading")) or not await _until(func(): return g.call().rounds == 30):
+		return _end("no new magazine", 1)
+	s.link.send("swap 1")
+	if not await _until(func(): return g.call().weapon.begins_with("pistol") and g.call().busy == ""):
+		return _end("no pistol", 1)
+	s.link.send("swap 0")
+	s._script = {stance = [0, 0, 0]}
+	s.lie_down(true)
+	if not await _until(func(): return s._me.camera.y - s._me.feet.y < 0.8):
+		return _end("does not lie down", 1)
+	s.lie_down(false)
+	await _until(func(): return s._me.camera.y > 1.5)
+	var from: Vector3 = s._me.feet
+	s._script = {side = 1}
+	await _frames(3)
+	s.link.send("dodge")
+	await _until(func(): return s._me.feet.distance_to(from) > 0.8, 4.0)
+	if s._me.feet.distance_to(from) < 0.8:
+		return _end("no dodge", 1)
+	s._script = {}
+	s.link.send("cover")
+	if not await _until(func(): return s.senses.sides.cover):
+		return _end("no cover", 1)
+	s.link.send("throw")
+	if not await _until(func(): return s.ground._bowls.size() > 0, 15.0):
+		return _end("no crater drawn", 1)
+	if not await _until(func(): return c.all.any(func(f): return not f.wounds.is_empty()) and c._next_splat > 0, 20.0):
+		return _end("nobody bleeds", 1)
+	# Something bad for the player.
+	s.link.send("sense 0")
+	for i in 8:
+		s.link.send("wreck %.2f 0.6 %.2f" % [s._me.feet.x + 1.1, s._me.feet.z + 0.3])
+		await _frames(10)
+	if not await _until(func(): return s.senses.health.blood < 0.995 or s.senses.health.state > 0, 15.0):
+		return _end("the player does not get hurt", 1)
+	print("the player: ", s.senses.body_text().replace("\n", ", "), " ringing ", s.senses.health.ringing)
+	s.link.send("reset")
+	await _frames(30)
+	if not await _until(func(): return s.crowd.all.size() == 20 and s.senses.health.state == 0 and s.ground._bowls.is_empty() and s.senses.sides.east == 10):
+		return _end("no new battle", 1)
+	_end("fired, reloaded, changed weapons, lay down, dodged, took cover, threw, bled and started again", 0)
 
 
 func _check() -> void:
@@ -165,7 +235,53 @@ func _still(title: String, eye := Vector3.ZERO, at := Vector3.ZERO) -> void:
 	s._script = before
 
 
+func _battle() -> void:
+	Engine.max_fps = 60
+	s.hud.show_help = false
+	RenderingServer.render_loop_enabled = false
+	await _still("1 start")
+	await _still("2 team", Vector3(-24.5, 1.7, 8.5), Vector3(-29, 1.0, 9))
+	await _still("3 person", Vector3(-26.4, 1.5, 7.0), Vector3(-28, 1.15, 7.8))
+	var i := 4
+	for n in 8:
+		var until: float = s._now.time + 1.6
+		var frames := 0
+		while s._now.time < until and frames < 500:
+			frames += 1
+			await get_tree().process_frame
+		if n == 0:
+			s.link.send("wreck -22 0.05 8")
+		# Whoever bleeds most is worth looking at, everybody once.
+		var who := -1
+		for k in s.crowd.all.size():
+			var f: Dictionary = s.crowd.all[k]
+			if not f.has("seen") and f.wounds.size() and (who < 0 or f.wounds.size() > s.crowd.all[who].wounds.size()):
+				who = k
+		if who >= 0:
+			var f: Dictionary = s.crowd.all[who]
+			f.seen = true
+			var at: Vector3 = s.crowd.on_body(who, 0, Vector3(0, 1.1, 0))
+			print("STILL %d: %d %s %s state %d, %d wounds, at %.1f s" % [i, who, f.kind, f.voice, f.state, f.wounds.size(), s._now.time])
+			await _still("%d %s" % [i, f.kind], at + Vector3(0.7, 1.5, 1.3), at)
+		if n % 3 == 1:
+			await _still("%d me" % i)
+		i += 1
+	# The player as well: hit in many ways.
+	for f in s.crowd.all:
+		f.erase("seen")
+	for k in 3:
+		s.link.send("wreck %.2f 0.3 %.2f" % [s._me.feet.x + 2.4, s._me.feet.z - 1.0 + k])
+	await _frames(40)
+	await _still("97 me")
+	await _frames(120)
+	await _still("98 me")
+	await _still("99 crater", Vector3(-20.4, 1.4, 9.4), Vector3(-22, 0, 8))
+
+
 func _stills() -> void:
+	if OS.get_environment("SET") == "battle":
+		await _battle()
+		return _end("stills done", 0)
 	if OS.get_environment("SET") == "rooms":
 		await _rooms()
 		return _end("stills done", 0)
@@ -514,6 +630,17 @@ func _costs() -> void:
 func _bench() -> void:
 	Engine.max_fps = 60
 	RenderingServer.render_loop_enabled = false
+	if s.battle:
+		for part in ["start    ", "fight    ", "later    ", "blasts   "]:
+			if part == "blasts   ":
+				for i in 3:
+					s.link.send("wreck %.1f 0.1 6" % (-20 + 3 * i))
+			await _measure(part, 400, false)
+			var t := ""
+			for f in s.crowd.all:
+				t += "%d%s " % [f.pieces.size(), "x" if f.state else ""]
+			print("   ", t, s.senses.sides)
+		return _end("bench done", 0)
 	await _aim(Vector3(-0.9, 0.7, 0.83), 60)
 	await _measure("still    ", 120, false)
 	s.trigger(true)

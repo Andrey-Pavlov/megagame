@@ -248,3 +248,17 @@ static func edges(size: Vector3, colour: Color) -> ArrayMesh:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mesh.surface_set_material(0, m)
 	return mesh
+
+
+## A .45 pistol, 22 cm long. The muzzle is at zero, +x is forward.
+static func pistol() -> ArrayMesh:
+	return _gun([
+		[-0.03, 0.002, 0.0, 0.0075],
+		[Vector3(-0.108, 0.004, 0), Vector3(0.212, 0.030, 0.026)],                 # slide
+		[Vector3(-0.012, 0.022, 0), Vector3(0.006, 0.008, 0.004)],
+		[Vector3(-0.205, 0.022, 0), Vector3(0.008, 0.008, 0.014)],
+	], [
+		[Vector3(-0.115, -0.018, 0), Vector3(0.180, 0.016, 0.024)],                # frame
+		[Vector3(-0.172, -0.070, 0), Vector3(0.050, 0.105, 0.028), -14],           # grip
+		[Vector3(-0.128, -0.045, 0), Vector3(0.050, 0.005, 0.010)],
+	], Color("2c3134"), Color("1c2022"))

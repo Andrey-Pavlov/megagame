@@ -2,6 +2,7 @@ extends Control
 ## Start menu: one button for each test scene.
 
 const SCENES := {
+	"City battle, 10 against 10": "res://street/battle.tscn",
 	"Car crash": "res://crash.tscn",
 	"Space ships collide": "res://ships/ships.tscn",
 	"Sword slices a car": "res://sword/slice.tscn",
@@ -19,6 +20,9 @@ func _ready() -> void:
 		return
 	if "--ships" in options:
 		_open.call_deferred(SCENES["Space ships collide"])
+		return
+	if "--battle" in options:
+		_open.call_deferred(SCENES["City battle, 10 against 10"])
 		return
 	if "--slice" in options:
 		_open.call_deferred(SCENES["Sword slices a car"])

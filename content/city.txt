@@ -1,0 +1,171 @@
+# A street in a city, around the car and the brick house of the shooting scene.
+# building  floor: low corner x,z and high corner x,z
+#           storeys, storey (height), panel (wall thickness), bay (width of one
+#           piece of wall with one window)
+#           doors: side:bay (sides north -z, south +z, west -x, east +x)
+# car       place: x,z of another car like the one in street_car.txt
+#           paint: which material its painted steel gets
+# Everything else is written like in street_house.txt.
+
+[building north west]
+floor = -25,-13.5 -10,-4.5
+storeys = 2
+storey = 3.0
+panel = 0.16
+bay = 3.0
+doors = south:1 south:3 north:2 east:1
+[building north east]
+floor = 9.5,-13.5 24.5,-4.5
+storeys = 2
+storey = 3.0
+panel = 0.16
+bay = 3.0
+doors = south:1 south:4 west:1 north:2
+[building south west]
+floor = -22,16 -7,25
+storeys = 2
+storey = 3.0
+panel = 0.16
+bay = 3.0
+doors = north:0 north:3 east:1 south:2
+[building south east]
+floor = 4,16 19,25
+storeys = 2
+storey = 3.0
+panel = 0.16
+bay = 3.0
+doors = north:1 north:4 west:1 south:2
+
+[car one]
+place = -14,0.6
+paint = dark steel
+[car two]
+place = 13,11.0
+paint = red steel
+[car three]
+place = -7,11.0
+paint = white steel
+[car four]
+place = 21,0.4
+paint = body steel
+
+[barrier a]
+material = concrete
+box = -18.0,0,4.6 -17.5,0.9,6.8
+[barrier b]
+material = concrete
+box = -10.4,0,5.2 -9.9,0.9,7.4
+[barrier c]
+material = concrete
+box = -3.0,0,5.0 -2.5,0.9,7.2
+[barrier d]
+material = concrete
+box = 5.6,0,4.4 6.1,0.9,6.6
+[barrier e]
+material = concrete
+box = 10.6,0,2.0 11.1,0.9,4.2
+[barrier f]
+material = concrete
+box = 17.0,0,5.4 17.5,0.9,7.6
+[barrier g]
+material = concrete
+box = 25.6,0,3.4 26.1,0.9,5.6
+[barrier h]
+material = concrete
+box = -26.0,0,6.6 -25.5,0.9,8.8
+[barrier i]
+material = concrete
+box = -23.6,0,13.0 -21.4,0.9,13.5
+[barrier j]
+material = concrete
+box = 20.6,0,12.8 22.8,0.9,13.3
+[block a]
+material = concrete
+box = -4.6,0,13.0 -3.4,1.2,13.8
+[block b]
+material = concrete
+box = 1.0,0,13.4 2.2,1.2,14.2
+[block c]
+material = concrete
+box = -7.4,0,-3.6 -6.4,1.2,-2.8
+[block d]
+material = concrete
+box = 6.4,0,-3.4 7.4,1.2,-2.6
+[container one]
+material = red steel
+box = -31.5,0,-6.0 -29.1,2.5,0.0
+hollow = 0.003
+[container two]
+material = dark steel
+box = 29.0,0,8.5 31.4,2.5,14.5
+hollow = 0.003
+[dumpster one]
+material = dark steel
+box = -8.8,0,-6.4 -7.6,1.25,-4.6
+hollow = 0.0025
+[dumpster two]
+material = dark steel
+box = 0.4,0,17.2 1.6,1.25,19.0
+hollow = 0.0025
+[sand bags a]
+material = soil
+box = -21.0,0,1.2 -20.4,1.0,3.4
+[sand bags b]
+material = soil
+box = 24.0,0,8.4 24.6,1.0,10.6
+[sand bags c]
+material = soil
+box = 8.4,0,7.6 9.0,1.0,9.6
+[sand bags d]
+material = soil
+box = -13.4,0,7.8 -12.8,1.0,9.8
+[crate one]
+material = wood
+box = -15.6,0,12.6 -14.6,0.95,13.6
+hollow = 0.02
+item = crate one
+[crate two]
+material = wood
+box = 11.4,0,13.2 12.4,0.95,14.2
+hollow = 0.02
+item = crate two
+[container three]
+material = body steel
+box = 1.0,0,7.6 7.0,2.5,10.0
+hollow = 0.003
+[container four]
+material = red steel
+box = -20.5,0,9.4 -14.5,2.5,11.8
+hollow = 0.003
+[container five]
+material = white steel
+box = 13.0,0,2.6 15.4,2.5,8.6
+hollow = 0.003
+[kiosk]
+material = concrete
+box = -8.6,0,1.6 -6.8,2.4,3.4
+hollow = 0.12
+[wall end a]
+material = concrete
+box = -24.4,0,-1.0 -24.1,2.2,2.6
+[wall end b]
+material = concrete
+box = 25.0,0,-3.6 25.3,2.2,0.2
+[barrier k]
+material = concrete
+box = -30.0,0,9.6 -29.5,0.9,11.8
+[barrier l]
+material = concrete
+box = 27.4,0,5.0 27.9,0.9,7.2
+[barrier m]
+material = concrete
+box = -21.5,0,6.0 -21.0,0.9,8.2
+[barrier n]
+material = concrete
+box = 21.0,0,6.6 21.5,0.9,8.8
+[sand bags e]
+material = soil
+box = 0.6,0,3.8 1.2,1.0,5.8
+[sand bags f]
+material = soil
+box = -26.6,0,-3.6 -26.0,1.0,-1.4

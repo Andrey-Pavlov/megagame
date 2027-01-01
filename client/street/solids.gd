@@ -28,6 +28,8 @@ var _paint := {}
 ## Whole walls: only the sides that can be seen are drawn, until something next
 ## to them changes. key: place, value: ids that are drawn that way.
 var _lean := {}
+## Draws the people, if there are any. Their parts are not drawn here.
+var crowd: Node3D
 var _bodies := {}         # id -> {node, middle, solids, asleep, to}
 
 
@@ -60,7 +62,7 @@ func receive(w: PackedStringArray, unpacked: Variant = null) -> bool:
 			_forms[int(w[1])] = unpack(w, 3)
 			_forms[int(w[1])].stuff = int(w[2])
 		"solid":
-			solids[int(w[1])] = {form = int(w[2]), name = w[3].replace("_", " "), at = vec(w, 4), hidden = w[7] == "1"}
+			solids[int(w[1])] = {form = int(w[2]), name = w[3].replace("_", " "), at = vec(w, 4), hidden = w[7] == "1", person = w[7] == "2"}
 		"ready": _build()
 		"mesh": _change(int(w[1]), unpacked if unpacked else unpack(w, 2))
 		"gone": _change(int(w[1]), {})
@@ -97,6 +99,7 @@ func stuff_of(solid: int) -> int:
 func _add_stuff(w: PackedStringArray) -> void:
 	var c := Color(float(w[3]), float(w[4]), float(w[5]), float(w[6]))
 	var title := w[2].replace("_", " ")
+	var flesh := title == "skin" or title.ends_with("cloth body")
 	var steel := title.ends_with("steel") or title in ["cast iron", "aluminium"]
 	# Freshly broken surfaces look different: bright metal, pale brick.
 	var fresh := c.darkened(0.12)
@@ -106,6 +109,8 @@ func _add_stuff(w: PackedStringArray) -> void:
 		fresh = Color(0.93, 0.98, 1.0, 0.85)
 	elif title in ["wood", "white wood", "oak"]:
 		fresh = Color(0.86, 0.68, 0.44)
+	elif flesh:
+		fresh = Color(0.36, 0.035, 0.03)
 	elif title == "red brick":
 		fresh = c.lerp(Color(0.95, 0.80, 0.68), 0.28)
 	stuffs[int(w[1])] = {name = title, colour = c, fresh = fresh,
@@ -126,6 +131,8 @@ func _colours(shape: Dictionary, stuff: int) -> PackedColorArray:
 func _build() -> void:
 	var users := {}
 	for id in solids:
+		if solids[id].person:
+			continue
 		users.get_or_add([solids[id].form, solids[id].hidden], []).append(id)
 	var luck := RandomNumberGenerator.new()
 	luck.seed = 7
@@ -209,6 +216,8 @@ func _uncover(id: int) -> void:
 ## A new shape for one solid, or none at all.
 func _change(id: int, shape: Dictionary) -> void:
 	var s: Dictionary = solids[id]
+	if crowd and shape.is_empty():
+		crowd.lost(id)
 	if s.get("lean"):
 		_uncover(id)
 	if s.get("group"):
@@ -259,7 +268,7 @@ func _put(id: int, shape: Dictionary) -> void:
 		elif s.has("soot"):
 			for i in colours.size():
 				colours[i] *= Color(s.soot, s.soot, s.soot)
-		s.part = {points = shape.points, normals = shape.normals, colours = colours}
+		s.part = {points = shape.points, normals = shape.normals, colours = colours, old = shape.old}
 	_show(id)
 
 
@@ -267,6 +276,9 @@ func _put(id: int, shape: Dictionary) -> void:
 func _show(id: int) -> void:
 	var s: Dictionary = solids[id]
 	var body: Dictionary = _bodies.get(s.get("body", -1), {})
+	if s.has("limb"):
+		crowd.take(id, s.limb)
+		s.erase("limb")
 	if s.has("node"):
 		s.node.queue_free()
 		s.erase("node")
@@ -277,6 +289,10 @@ func _show(id: int) -> void:
 	if not s.has("part"):
 		return
 	var kind: String = stuffs[stuff_of(id)].kind
+	if crowd and crowd.limbs.has(s.get("body", -1)):
+		s.limb = s.body
+		crowd.put(id, s.body, s.part, stuffs[stuff_of(id)].name, s.has("hurt"))
+		return
 	if not body.is_empty() and body.big:
 		_into_block([kind, Vector3i((s.part.points[0] / BLOCK).floor()), s.body], id, s.part)
 		return
@@ -351,11 +367,24 @@ func _loosen(id: int, middle: Vector3) -> void:
 	var n := Node3D.new()
 	n.position = middle
 	add_child(n)
-	_bodies[id] = {node = n, middle = middle, solids = [], asleep = false, big = false, to = Transform3D(Basis(), middle), fresh = true}
+	_bodies[id] = {node = n, middle = middle, solids = [], asleep = crowd != null and crowd.limbs.has(id), big = false, to = Transform3D(Basis(), middle), fresh = true}
+
+
+## Another loose body carries this part of somebody from now on.
+func moved_limb(old: int, now: int) -> void:
+	for pair in [[old, false], [now, true]]:
+		if _bodies.has(pair[0]):
+			var b: Dictionary = _bodies[pair[0]]
+			b.asleep = pair[1]
+			for s in b.solids:
+				if solids[s].get("body") == pair[0]:
+					_show(s)
 
 
 func _join(id: int, solid: int) -> void:
 	var s: Dictionary = solids[solid]
+	if crowd:
+		crowd.lost(solid)
 	s.body = id
 	_bodies[id].solids.append(solid)
 	if s.get("lean") and not _bodies[id].big:
@@ -370,6 +399,8 @@ func _join(id: int, solid: int) -> void:
 		_put(solid, shape)
 	elif s.has("part"):
 		_show(solid)
+	elif s.person and not s.has("hurt"):
+		_put(solid, _forms[s.form].duplicate())
 
 
 func _pose(id: int, to: Transform3D, asleep: bool) -> void:

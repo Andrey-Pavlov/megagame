@@ -40,6 +40,8 @@ pub struct Stuff {
     pub tears: f64,
     /// How much of a hole stays open: rubber and foam spring back.
     pub closes: f64,
+    /// Pressure that tears it open around a path, in pascal. Zero: it does not.
+    pub bursts: f64,
     /// How it burns, if it does.
     pub fuel: Option<Fuel>,
     pub look: [f64; 4],
@@ -71,6 +73,7 @@ pub fn read_stuff(text: &str) -> Result<Vec<Stuff>, String> {
                 tears: or_zero("tears")?,
                 lands: or_zero("lands")?,
                 closes: if e.text("closes").is_ok() { e.above_zero("closes")? } else { 1.0 },
+                bursts: or_zero("bursts")?,
                 fuel: if e.text("lights").is_ok() {
                     let density = e.above_zero("density")?;
                     Some(Fuel {
@@ -124,6 +127,8 @@ pub struct Solid {
     pub cracked: u8,
     /// Furniture and other things that only stand there. Zero: part of the car or house.
     pub item: u32,
+    /// Part of somebody's body.
+    pub owner: Option<crate::folk::Owner>,
 }
 
 /// Holds one solid to another. Both solids keep one.
@@ -179,6 +184,8 @@ pub struct Scene {
     pub solids: Vec<Solid>,
     pub vessels: Vec<Vessel>,
     pub items: Vec<String>,
+    /// Holes that explosions dug.
+    pub craters: mechanics::craters::Craters,
     grid: Grid,
     /// How two whole forms touch at a certain distance: surface and middle.
     /// Which solids a search has seen, by the number of that search.
@@ -204,7 +211,7 @@ impl Scene {
         let (low, high) = (self.forms[form.0].low + at, self.forms[form.0].high + at);
         self.solids.push(Solid {
             name: name.to_string(), form, at, own: None, gone: false, wall_of: None, liquid_of: None, inside: None,
-            body: None, low, high, weight: None, links: vec![], grounded: low.y < 0.008, worn: 0.0, cracked: 0, item: 0,
+            body: None, low, high, weight: None, links: vec![], grounded: low.y < 0.008, worn: 0.0, cracked: 0, item: 0, owner: None,
         });
         SolidId(self.solids.len() - 1)
     }
@@ -448,6 +455,9 @@ impl Place for Scene {
     fn shape(&self, part: u32) -> (&[Piece], V3) {
         let id = SolidId(part as usize);
         (if self.solids[id.0].liquid_of.is_some() { &[] } else { self.pieces(id) }, self.solids[id.0].at)
+    }
+    fn floor(&self, x: f64, z: f64) -> f64 {
+        if self.craters.all.is_empty() { 0.0 } else { self.craters.floor(x, z) }
     }
     fn parts_near(&self, body: usize, low: V3, high: V3, out: &mut Vec<u32>) -> bool {
         self.in_box_of(low, high, Some(body), out);
