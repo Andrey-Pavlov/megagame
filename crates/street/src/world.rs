@@ -923,13 +923,15 @@ impl World {
         let cover = self.covered(dt);
         let me = self.folk.all.first();
         let left = me.map_or(1.0, |f| if f.aids.is_some() || f.limp { 0.0 } else { f.vitals.pace() });
+        // On the belly the arms pull: that still works with broken legs.
+        let crawl = me.map_or(1.0, |f| if f.aids.is_some() || f.limp { 0.0 } else { f.vitals.crawl() });
         let falls = me.is_some_and(|f| !f.vitals.can_stand());
         let me_up = me.map_or(true, |f| !f.limp && f.aids.is_none());
         let who = (!self.folk.all.is_empty()).then_some(0);
         let (mut body, mut g) = (self.player.body, self.player.going);
         if self.time % FEET_TICK == 0 {
             body.floor = self.support(body.feet, &mut vec![]);
-            (g.legs, body.tilt) = self.legs(&g, body.feet, left);
+            (g.legs, body.tilt) = self.legs(&g, body.feet, if self.player.down > 0.4 { crawl } else { left });
             g.roof = if self.player.low > 0.15 { self.roof(body.feet) } else { 0.0 };
         }
         let lunge = if self.folk.all.is_empty() { None } else { self.lunge(0) };
@@ -937,7 +939,7 @@ impl World {
         let (sy, cy) = sin_cos(p.yaw);
         let wish = v3(-sy, 0.0, -cy) * p.ahead + v3(cy, 0.0, -sy) * p.side;
         let l = wish.length();
-        let pace = left * g.quick() * if p.down > 0.4 { 0.55 } else if p.crouch || p.aim || g.roof > 0.5 { 1.6 } else if cover.is_some_and(|c| c.1 > 0.3) { 2.3 } else if p.sprint { 6.2 } else { 3.4 };
+        let pace = if p.down > 0.4 { crawl } else { left } * g.quick() * if p.down > 0.4 { 0.6 } else if p.crouch || p.aim || g.roof > 0.5 { 1.6 } else if cover.is_some_and(|c| c.1 > 0.3) { 2.3 } else if p.sprint { 6.2 } else { 3.4 };
         let mut wish = if l > 1.0 { wish * (pace / l) } else { wish * pace };
         let mut low = f64::from(p.crouch).max(g.roof);
         if let Some((go, how)) = cover {

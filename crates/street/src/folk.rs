@@ -634,7 +634,8 @@ impl World {
     pub(crate) fn walk(&mut self, who: usize, wish: V3, dt: f64) {
         let f = &self.folk.all[who];
         let (mut body, low, side) = (f.body, f.low.max(f.down), f.side);
-        let (mut g, able) = (f.going, f.vitals.pace());
+        // Flat on the belly the arms pull as well.
+        let (mut g, able) = (f.going, if f.down > 0.4 { f.vitals.crawl() } else { f.vitals.pace() });
         body.floor = self.support(body.feet, &mut vec![]);
         (g.legs, body.tilt) = self.legs(&g, body.feet, able);
         let mut jump = false;

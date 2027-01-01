@@ -467,7 +467,7 @@ func _free_splat() -> int:
 
 func _lay(n: int, at: Vector3, along: Vector3, long: float, wide: float, shape: float, strong: float) -> void:
 	var x := Vector3(along.x, 0, along.z).normalized()
-	_splats.set_instance_transform(n, Transform3D(Basis(x * long, Vector3.UP.cross(x) * -wide, Vector3.UP), at + Vector3.UP * (0.004 + 0.003 * _luck.randf())))
+	_splats.set_instance_transform(n, Transform3D(Basis(x * long, Vector3.UP.cross(x) * wide, Vector3.UP), at + Vector3.UP * (0.004 + 0.003 * _luck.randf())))
 	_splats.set_instance_color(n, Color(_luck.randf(), _luck.randf(), shape, strong))
 
 
@@ -509,7 +509,7 @@ func _process(delta: float) -> void:
 		if p.size < p.most - 0.002:
 			p.size = move_toward(p.size, p.most, delta / maxf(slower, 1.0) * (0.02 + 0.25 * (p.most - p.size)))
 			var side := Vector3(cos(p.turn), 0, sin(p.turn))
-			_splats.set_instance_transform(p.n, Transform3D(Basis(side * p.size, Vector3.UP.cross(side) * -p.size, Vector3.UP), p.at + Vector3.UP * 0.006))
+			_splats.set_instance_transform(p.n, Transform3D(Basis(side * p.size, Vector3.UP.cross(side) * p.size, Vector3.UP), p.at + Vector3.UP * 0.006))
 			_splats.set_instance_color(p.n, p.luck)
 
 

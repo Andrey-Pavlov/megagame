@@ -41,6 +41,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `roads` | Finds the way for people around walls, and prefers ways where nobody can see them | crews, crowds, animals, robots | yes |
 | `tactics` | Makes a plan from actions with needs and results (the idea behind F.E.A.R.), and works out how to throw something so that it lands on a spot | enemies, crews, helpers | yes |
 | `vitals` | A body with organs, bones, nerves and blood: bleeding, pain, shock, breath, fainting, seizures, weakness after losing blood, first aid, blast injury, blows that break bones, hearing, sight and a voice that fits the wounds. The body itself is a text file | crews, soldiers, animals, accidents | yes |
+| `ails` | How wounds show from outside: doubled over, short of breath, pale, reeling, confused, with pulse and breathing by the classes of blood loss that hospitals teach | crews, patients, animals, medics' instruments | yes |
 | `resolve` | How much somebody can bear: pain, fear and sights add up until they freeze, run or give up, and some come round | soldiers, crews in danger, passengers, animals | yes |
 | `makeup` | What a body is made of: strength, staying power and weight differ per person, and strong ones are mostly heavier | crews, soldiers, athletes, animals | yes |
 | `steps` | Feet that stay planted and only step when the body would fall or moves on; weak legs limp | people, animals, walking machines | yes |

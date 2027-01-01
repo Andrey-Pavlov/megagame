@@ -300,6 +300,15 @@ func _hell() -> void:
 	await _go(360, func(t, _s): _look(Vector3(-7, 2.4, 14.5).lerp(Vector3(-6, 1.8, 13.5), t), Vector3(-2, 0.7, 9)))
 
 
+## The same wound in two people without training and two with it, then what it
+## leaves on the ground.
+func _traces() -> void:
+	_look(Vector3(-4.4, 1.7, 12.2), Vector3(-5.6, 0.9, 8.6))
+	await _skip(float(OS.get_environment("AT")))
+	await _begin("Blood")
+	await _go(330, func(t, _s): _look(Vector3(-4.4, 1.7, 12.2).lerp(Vector3(-5.0, 2.6, 10.6), t), Vector3(-5.6, 0.5, 8.6)))
+
+
 ## A kick at a live grenade, and one that is aimed through a window.
 func _nade() -> void:
 	s.turn(0.0 - s._yaw, -0.25 - s._pitch)

@@ -579,12 +579,12 @@ fn blood_leaves_traces() {
     w.command(Command::Move { ahead: 0.0, side: 0.0 });
     let prints: Vec<f64> = w.events[from..].iter().filter(|e| matches!(e.what, Happening::Print)).map(|e| e.size).collect();
     assert!(prints.len() >= 3 && prints.last().unwrap() < &prints[0], "{prints:?}");
-    // And on the belly, with a broken leg.
+    // And back on the belly, with a broken leg.
     let at = w.on_body(0, 7, v3(-0.09, 0.72, 0.0));
     bullet(&mut w, at + v3(0.0, 0.0, -1.5), at);
     wait(&mut w, 4.0);
     let (from, feet) = (w.events.len(), w.player.body.feet);
-    w.command(Command::Move { ahead: 1.0, side: 0.0 });
+    w.command(Command::Move { ahead: -1.0, side: 0.0 });
     wait(&mut w, 6.0);
     let far = (w.player.body.feet - feet).length();
     let smears = count(&w, from, Happening::Smear);

@@ -147,6 +147,8 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Pain, fear, lost limbs and friends who die add up against the nerves of each person. Over the limit they freeze, run or give up, and some come round. The limit was set so that one rifle hit stops about 6 in 10 soldiers at once, as in one list of real shootings.
 - Hits in the brain, close blasts and fainting can set off seizures: muscles pull hard and in jerks, and a finger on the trigger pulls too.
 - Nobody in a battle is the same. Training (content) gives averages, a temper (content) changes them, and luck fixed at the start gives every person their own strength, stamina, weight, aim and nerve. The player is always exactly what was chosen.
+- What a wound does follows from what is torn, in two steps: `vitals` knows organs, blood and pain, `ails` turns that into what shows (bent, breathless, reeling, pale, confused, pulse). Movement, voices, aim and decisions only read those numbers, so there is no script per wound. Each person has one number for training (content) that decides how much the body does by itself: drop, hold, scream, or cover, report, bind.
+- Blood on the ground is part of the simulation: every square of the map knows its millilitres. Pools, smears and footprints come from that, and the screen only draws them.
 - The grenade in the hand is a real object moved by the arm. The simulation works out the arc and sends it; the screen only draws it. The real throw then misses by nerves, pain, tiredness, running and hurry.
 - A kick is the real foot hitting a real object. Where the boot meets it decides where it goes.
 - Weight, tiredness and lost blood slow every action by the same factor, so no action needs its own rule.
