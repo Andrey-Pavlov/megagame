@@ -10,3 +10,6 @@ ships = { path = "../ships" }
 street = { path = "../street" }
 sword = { path = "../sword" }
 mechanics = { path = "../mechanics" }
+
+[dev-dependencies]
+sketch = { path = "../sketch" }
