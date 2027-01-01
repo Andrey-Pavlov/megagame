@@ -11,7 +11,7 @@ var gear := {weapon = "-", rounds = 0, magazine = 0, spares = 0, heat = 0.0, jam
 var sides := {west = 10, east = 10, near = "-", cover = false, focus = 1.0}
 var dangers: Array[Dictionary] = []
 ## The grenade in the hand, and the way it would fly.
-var arc := {state = 0, seconds = 0.0, way = PackedVector3Array()}
+var arc := {state = 0, seconds = 0.0}
 
 var _over := ColorRect.new()
 var _double := ColorRect.new()
@@ -41,11 +41,7 @@ func receive(w: PackedStringArray) -> bool:
 			for i in range(0, l.size(), 10):
 				dangers.append({at = Vector3(l[i], l[i + 1], l[i + 2]), kind = int(l[i + 3]), time = l[i + 4], miss = l[i + 5], joules = l[i + 6], way = Vector3(l[i + 7], l[i + 8], l[i + 9])})
 		"arc":
-			var l := Marshalls.base64_to_raw(w[3]).to_float32_array() if w[3] != "-" else PackedFloat32Array()
-			var way := PackedVector3Array()
-			for i in range(0, l.size() - 2, 3):
-				way.append(Vector3(l[i], l[i + 1], l[i + 2]))
-			arc = {state = int(w[1]), seconds = float(w[2]), way = way}
+			arc = {state = int(w[1]), seconds = float(w[2])}
 		"health":
 			var old: float = health.smeared
 			var keys := ["blood", "oxygen", "pain", "sight", "smeared", "hearing", "ringing", "stunned"]
@@ -115,15 +111,12 @@ func _draw() -> void:
 	if arc.state > 0:
 		var lit: bool = arc.state == 2
 		var paint := Color("ff7a1e") if lit else Color("7ee04a")
-		for i in range(1, arc.way.size()):
-			if not (camera.is_position_behind(arc.way[i]) or camera.is_position_behind(arc.way[i - 1])):
-				# Dark below, so that it shows against a bright wall as well.
-				for under in [true, false]:
-					draw_line(camera.unproject_position(arc.way[i - 1]), camera.unproject_position(arc.way[i]), Color(0, 0, 0, 0.55) if under else paint, 7.0 if under else 3.5, true)
-		if arc.way.size() > 1 and not camera.is_position_behind(arc.way[-1]):
-			draw_arc(camera.unproject_position(arc.way[-1]), 11.0, 0, TAU, 20, Color(0, 0, 0, 0.55), 7.0, true)
-			draw_arc(camera.unproject_position(arc.way[-1]), 11.0, 0, TAU, 20, paint, 3.5, true)
-		var words := "Burning for %.1f s. Let go of G to throw!" % arc.seconds if lit else "Let go of G: throw      Left mouse: cook it      Right mouse: put it away"
+		var words := "Let go of G: throw      Left mouse: cook it      Right mouse: put it away"
+		if lit:
+			# A feeling, not a clock.
+			words = ["It burns.", "It burns.", "It has burned for a while.", "It can go off any moment!"][clampi(int(arc.seconds), 0, 3)] + " Let go of G to throw!"
+		elif arc.state == 3:
+			words = "Reaching for it...      Right mouse: leave it"
 		var wide := ThemeDB.fallback_font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 		draw_string_outline(ThemeDB.fallback_font, Vector2(middle.x - wide * 0.5, size.y * 0.72), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 6, Color(0, 0, 0, 0.7))
 		draw_string(ThemeDB.fallback_font, Vector2(middle.x - wide * 0.5, size.y * 0.72), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, paint)
@@ -136,7 +129,8 @@ func _draw() -> void:
 			colour = Color("ff7a1e")
 		var here := camera.unproject_position(d.at)
 		var seen := not camera.is_position_behind(d.at) and Rect2(Vector2.ZERO, size).grow(-24).has_point(here)
-		var soon := clampf(1.0 - d.time / (0.35 if d.kind != 2 else 3.0), 0.0, 1.0)
+		# Nobody can see how long a fuse still burns.
+		var soon := clampf(1.0 - d.time / 0.35, 0.0, 1.0) if d.kind != 2 else 0.5
 		if seen:
 			var r := 10.0 + 26.0 * soon if d.kind == 0 else 16.0 + 6.0 * sin(Time.get_ticks_msec() * 0.02)
 			draw_arc(here, r, 0, TAU, 24, Color(colour, 0.9), 2.5, true)
@@ -153,7 +147,7 @@ func _draw() -> void:
 					last = q
 				draw_circle(here, 3.5, colour)
 			elif d.kind == 2:
-				draw_string(ThemeDB.fallback_font, here + Vector2(24, 6), "%.1f s%s" % [d.time, "   G: throw it back!   K: kick it" if d.joules > 0.5 else ""], HORIZONTAL_ALIGNMENT_LEFT, -1, 20, colour)
+				draw_string(ThemeDB.fallback_font, here + Vector2(24, 6), "G: throw it back!   K: kick it" if d.joules > 0.5 else "Grenade!", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, colour)
 		else:
 			var side: Vector3 = camera.global_transform.basis.inverse() * (d.at - camera.global_position)
 			var way := Vector2(side.x, -side.y if absf(side.z) < absf(side.y) else side.z).normalized()

@@ -122,15 +122,14 @@ impl Crowd {
         }
         self.dangers = !d.is_empty();
         // The grenade in the player's hand.
-        let toss = w.folk.all.first().and_then(|f| f.toss).filter(|t| t.held);
+        let toss = w.folk.all.first().and_then(|f| f.toss);
         if let Some(t) = toss {
-            let state = if !t.safe { 2 } else { 1 };
+            let state = if !t.held { 3 } else if !t.safe { 2 } else { 1 };
             let burned = w.fuses.iter().find(|f| f.body == t.body).map_or(0.0, |f| w.time.saturating_sub(f.lit) as f64 * 1e-6);
-            let mut points = vec![];
-            w.arc.iter().for_each(|p| push(&mut points, *p));
-            packed(&format!("arc {state} {burned:.2}"), &points, out);
+            // Only roughly: nobody has a clock for it, and `World::arc` stays a secret too.
+            *out += &format!("arc {state} {}\n", burned.floor());
         } else if self.arc {
-            *out += "arc 0 0 -\n";
+            *out += "arc 0 0\n";
         }
         self.arc = toss.is_some();
     }

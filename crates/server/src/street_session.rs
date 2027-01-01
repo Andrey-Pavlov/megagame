@@ -36,6 +36,8 @@ const LINGER: f64 = 1.6;
 /// them after so many seconds.
 const FAST: f64 = 450.0;
 const ENOUGH: f64 = 5.0;
+/// Time is never slower than this while the player handles a grenade or kicks.
+const HANDS: f64 = 4.0;
 /// So many real seconds of slowed time in a row, and how quickly they come back.
 const FOCUS: f64 = 5.0;
 const REST: f64 = 0.4;
@@ -149,6 +151,11 @@ impl StreetSession {
     }
 
     fn shown_pace(&self) -> f64 {
+        if self.world.folk.all.first().is_some_and(|f| f.toss.is_some() || f.kick.is_some()) {
+            // Hands and feet are far slower than bullets: in the slow motion for those
+            // they would seem to stand still.
+            return self.slower.min(HANDS);
+        }
         if self.follow > 1.0 && !self.world.waits_to_fire() {
             // The camera is on the player's own bullet, and after it on what it did.
             if let Some(b) = self.world.own_bullet() {
@@ -873,7 +880,9 @@ mod tests {
             let mut lines: Vec<&str> = out.lines().collect();
             lines.sort_by_key(|l| std::cmp::Reverse(l.len()));
             let big = lines.iter().take(3).map(|l| format!("{} {}k", l.split(' ').take(2).map(|w| &w[..w.len().min(12)]).collect::<Vec<_>>().join(" "), l.len() / 1024)).collect::<Vec<_>>().join(", ");
-            let big = format!("bullets, damage, falling, people, air {}; {big}", parts.join(" "));
+            let moving = s.world.loose.bodies.iter().filter(|b| b.alive && !b.asleep).count();
+            let named = lines.iter().take(1).filter_map(|l| l.strip_prefix("mesh ")?.split(' ').next()?.parse::<usize>().ok()).map(|id| format!("{} of {} pieces", s.world.scene.solids[id].name, s.world.scene.pieces(SolidId(id)).len())).collect::<String>();
+            let big = format!("bullets, damage, falling, people, air {}, {moving} moving; {big} {named}", parts.join(" "));
             all.push((ms, out.len() / 1024, s.world.time / 1000, (s.world.time - before) as f64 / 16_667.0, big));
         }
         for part in all.chunks(all.len().div_ceil(5)) {
@@ -894,6 +903,51 @@ mod tests {
         let late = all.iter().filter(|a| a.0 > 16.7).count();
         println!("late: {late} of {}", all.len());
         assert!(late * 200 < all.len(), "{late} of {} pictures were late", all.len());
+    }
+
+    /// A grenade that isn't cooked goes back into the pocket at any moment before it leaves
+    /// the hand, also while the camera follows a bullet, and time never seems to stand still.
+    #[test]
+    fn a_grenade_goes_back_into_the_pocket() {
+        for (wait, release, ride) in [(1, false, false), (20, false, false), (60, true, false), (200, false, true), (30, false, true)] {
+            let (mut s, mut out) = (battle(), String::new());
+            s.receive("sense 0", &mut out);
+            s.receive(if ride { "follow 500" } else { "follow 0" }, &mut out);
+            let steps = |s: &mut StreetSession, n: usize| {
+                let from = s.world.time;
+                (0..n).for_each(|_| s.advance(1.0 / 60.0, &mut String::new()));
+                (s.world.time - from) as f64 * 1e-6 * 60.0 / n.max(1) as f64
+            };
+            steps(&mut s, 20);
+            if ride {
+                s.receive("trigger 1", &mut out);
+                steps(&mut s, 3);
+                s.receive("trigger 0", &mut out);
+                assert!(s.pace() > 20.0, "the camera should be on a bullet, {}", s.pace());
+            }
+            let had = s.world.folk.all[0].mind.grenades;
+            s.receive("grenade 1", &mut out);
+            let share = steps(&mut s, wait);
+            assert!(share > 0.2, "{wait} {ride}: time runs at {share:.3}");
+            assert!(s.world.folk.all[0].toss.is_some());
+            if release {
+                s.receive("grenade 0", &mut out);
+                steps(&mut s, 1);
+            }
+            s.receive("grenade 3", &mut out);
+            steps(&mut s, 60);
+            let f = &s.world.folk.all[0];
+            assert!(f.mind.grenades == had && f.toss.is_none(), "{wait} {release} {ride}: {} of {had}", f.mind.grenades);
+        }
+        // A cooked one can't be put away.
+        let (mut s, mut out) = (battle(), String::new());
+        let had = s.world.folk.all[0].mind.grenades;
+        for l in ["grenade 1", "grenade 2"] {
+            s.receive(l, &mut out);
+        }
+        (0..60).for_each(|_| s.advance(1.0 / 60.0, &mut out));
+        s.receive("grenade 3", &mut out);
+        assert!(s.world.folk.all[0].toss.is_some() && s.world.folk.all[0].mind.grenades == had - 1);
     }
 
     /// At 200 m a bullet needs about a third of a second, in real time as well.

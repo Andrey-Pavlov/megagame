@@ -200,9 +200,9 @@ down shout fighter what how
 # What is about to hurt the player, ten numbers each: x y z, 0 bullet 1 somebody aims 2 fuse, seconds left,
 # metres it will miss by, joules (for a fuse: 1 when a hand can reach it), and which way it goes. "-": nothing.
 down danger packed
-# The grenade in the player's hand: 0 none, 1 the lever is held, 2 it burns; for how many seconds already; and the way it
-# would fly, three numbers per point. Nobody knows when it goes off.
-down arc state seconds packed
+# The grenade of the player: 0 none, 1 in the hand with the lever held, 2 it burns in the hand, 3 the hand reaches for a
+# live one; and for how many whole seconds it burns already. Nobody knows when it goes off, or where a throw will land.
+down arc state seconds
 # state: 0 awake 1 out 2 dead. All others: 1 is well, except pain, smeared (1 is blind), ringing and stunned (seconds),
 # outside and inside (litres per minute lost). aids: who gets first aid now, or -1.
 down health state blood oxygen pain sight smeared hearing ringing stunned left_arm right_arm left_leg right_leg outside inside aids

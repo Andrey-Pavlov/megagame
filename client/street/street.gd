@@ -72,7 +72,7 @@ var _slow := false
 var _pace := 2
 var _automatic := true
 var _ride := false
-var _ride_pace := 3
+var _ride_pace := 2
 var _mine := -1
 var _ride_hold := 0.0
 var _online := false
@@ -761,7 +761,7 @@ func _new_state() -> void:
 
 func _place_camera(delta: float) -> void:
 	var b: Dictionary = _bullets.get(_mine, {})
-	var riding: bool = _ride and not b.is_empty() and (b.fate == "flying" or _ride_hold > 0.0)
+	var riding: bool = _ride and not b.is_empty() and (b.fate == "flying" or _ride_hold > 0.0) and not (battle and senses.arc.state)
 	# With the camera right behind the head there would be nothing to see but hair.
 	var head: Vector3 = _shown.feet + Vector3.UP * lerpf(1.62, 1.1, minf(_me.low, 1.0))
 	var close: bool = not riding and not _prone and _shown.camera.distance_to(head) < 0.62 and not (battle and senses.health.state)

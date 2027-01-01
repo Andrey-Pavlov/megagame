@@ -285,7 +285,7 @@ func _follow() -> void:
 		var d: Vector3 = (_chest(who) - s._me.camera).normalized()
 		s.turn((atan2(-d.x, -d.z) - s._yaw) * 0.3, (asin(d.y) - s._pitch) * 0.3)
 		await s.get_tree().process_frame
-	await _begin("V: the camera follows your bullet, 500 times slower")
+	await _begin("V: the camera follows your bullet, 100 times slower")
 	s.link.send("trigger 1")
 	await _go(2)
 	s.link.send("trigger 0")
