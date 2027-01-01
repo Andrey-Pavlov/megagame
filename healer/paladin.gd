@@ -3,9 +3,11 @@ extends "res://healer.gd"
 
 const NAME := "Holy Paladin"
 const ABOUT := "Fight at the front to earn Holy Power, then spend it on free heals. Your Beacon copies healing to the tank."
-const STRENGTH := 0.94  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 1.08  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const BEACON := 0.4    ## Part of every heal that also reaches the friend with the Beacon.
 const MAX_POWER := 5
+const GOOD := "damage to one friend, above all the tank"
+const BAD := "damage to everyone at once"
 ## How this class deals with purple magic.
 const CURE := "Cleanse (Q) removes it and earns 1 Holy Power."
 const TIPS := [
@@ -38,18 +40,18 @@ const SPELLS := [
 	{id = "shock", name = "Holy Shock", key = KEY_1, on = "both", cast = 0.0, mana = 22, cd = 5.5,
 		text = "Heals {300} when you point at a friend, otherwise 170 damage. Earns 1 Holy Power."},
 	{id = "fol", name = "Flash of Light", key = KEY_2, on = "friend", cast = 1.3, mana = 34, cd = 0.0,
-		text = "Heals {320}. Earns 1 Holy Power."},
+		text = "Heals {350}. Earns 1 Holy Power."},
 	{id = "glory", name = "Word of Glory", key = KEY_3, on = "friend", cast = 0.0, mana = 0, cd = 0.0, power = 3,
-		text = "Costs 3 Holy Power. Heals {520} at once."},
+		text = "Costs 3 Holy Power. Heals {700} at once."},
 	{id = "beacon", name = "Beacon of Light", key = KEY_4, since = 1, on = "friend", cast = 0.0, mana = 8, cd = 0.0,
 		text = "Moves your Beacon. Its owner gets 40% of every heal you cast on someone else."},
 	{id = "dawn", since = 2, name = "Light of Dawn", key = KEY_5, on = "self", cast = 0.0, mana = 0, cd = 0.0, power = 3,
-		text = "Costs 3 Holy Power. Heals the whole party for {190}."},
+		text = "Costs 3 Holy Power. Heals the whole party for {110}."},
 	{id = "cleanse", name = "Cleanse", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 12, cd = 7.0,
 		text = "Removes a purple effect and earns 1 Holy Power."},
 	{id = "hammer", name = "Hammer Strike", key = KEY_E, on = "foe", cast = 0.0, mana = 4, cd = 4.0, reach = 110.0,
-		text = "150 damage. Earns 1 Holy Power. You have to stand next to the enemy."},
-	{id = "blessing", since = 1, name = "Blessing", key = KEY_R, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true, guards = true,
+		text = "260 damage. Earns 1 Holy Power. You have to stand next to the enemy."},
+	{id = "blessing", since = 1, name = "Blessing", key = KEY_R, on = "friend", cast = 0.0, mana = 0, cd = 30.0, off_gcd = true, guards = true,
 		text = "Waits for 12 s. The next heavy hit on the friend does nothing at all, and earns you 2 Holy Power."},
 	{id = "hands", since = 2, name = "Lay on Hands", key = KEY_F, on = "friend", cast = 0.0, mana = 0, cd = 150.0, off_gcd = true,
 		text = "Heals a friend completely."},
@@ -111,18 +113,18 @@ static func effect(sim, id: String, u) -> void:
 				sim.my_damage(u, 170.0)
 		"fol":
 			_earn(sim)
-			sim.heal(u, 320.0, "Flash of Light")
+			sim.heal(u, 350.0, "Flash of Light")
 		"glory":
-			sim.heal(u, 520.0, "Word of Glory")
+			sim.heal(u, 700.0, "Word of Glory")
 		"hammer":
 			_earn(sim)
-			sim.my_damage(u, 150.0)
+			sim.my_damage(u, 260.0)
 			if sim.relic == "sun_hammer":
 				sim.heal(sim.lowest(), 130.0, "Sunforged Hammer")
 		"dawn":
 			for p in sim.party:
 				# The Beacon gets its own share once, not a copy of every ray.
-				sim.heal(p, 190.0, "Light of Dawn", false)
+				sim.heal(p, 110.0, "Light of Dawn", false)
 		"cleanse":
 			sim.clean(u)
 			_earn(sim)

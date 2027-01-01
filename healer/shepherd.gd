@@ -4,6 +4,8 @@ extends "res://healer.gd"
 const NAME := "Spirit Shepherd"
 const ABOUT := "Your animals grow strong while they stay with a friend. Move one, and it starts small again: is it worth it?"
 const STRENGTH := 0.8  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const GOOD := "damage to one friend, groups"
+const BAD := "waves of damage on everyone"
 ## How this class deals with purple magic.
 const CURE := "No cleanse. Send the Hare (1) there: it eats the effect in 2 s, but starts small again."
 const TIPS := [
@@ -39,11 +41,11 @@ const SPELLS := [
 	{id = "owl", name = "Owl", key = KEY_3, on = "friend", cast = 0.0, mana = 8, cd = 0.0,
 		text = "When its friend drops below half health, it heals them: {220} when small, {650} when fully grown. Then it is small again."},
 	{id = "stroke", name = "Stroke", key = KEY_4, on = "friend", cast = 1.3, mana = 30, cd = 0.0,
-		text = "Heals {300}. Every animal with that friend grows as if 4 s had passed."},
+		text = "Heals {360}. Every animal with that friend grows as if 4 s had passed."},
 	{id = "herd", name = "Herd Call", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 45, cd = 14.0,
-		text = "Heals the whole party for {100}, and up to {190} more when all three animals are fully grown."},
+		text = "Heals the whole party for {60}, and up to {130} more when all three animals are fully grown."},
 	{id = "fox", name = "Fox", key = KEY_E, since = 1, on = "foe", cast = 0.0, mana = 0, cd = 16.0,
-		text = "The Fox bites the enemy for 12 s, 45 damage a second. Every bite brings back 4 mana."},
+		text = "The Fox bites for 12 s. It grows while it stays with the same enemy: 35 to 120 damage a second. Every bite brings back 4 mana."},
 	{id = "shell", name = "Into the Shell", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true, guards = true,
 		text = "The Tortoise runs to the friend without getting smaller, and they take half damage for 8 s."},
 	{id = "bear", name = "The Great Bear", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 20, cd = 70.0,
@@ -56,7 +58,7 @@ static func pause() -> float:
 
 
 static func start(sim) -> void:
-	sim.own = {hare = sim.party[0], tortoise = sim.party[0], owl = sim.party[3], age = {hare = 4.0, tortoise = 4.0, owl = 4.0}, tick = 1.0, fox = 0.0, bear = 0.0, meal = 0.0}
+	sim.own = {hare = sim.party[0], tortoise = sim.party[0], owl = sim.party[3], age = {hare = 4.0, tortoise = 4.0, owl = 4.0}, tick = 1.0, fox = 0.0, bear = 0.0, meal = 0.0, bites = 0.0, bitten = null}
 
 
 static func blocked(sim, id: String, u) -> String:
@@ -96,7 +98,10 @@ static func tick(sim, dt: float) -> void:
 	if own.fox > 0:
 		own.fox -= 1.0
 		if sim.foe and sim.foe.alive:
-			sim.my_damage(sim.foe, 45.0)
+			# It grows too, as long as it bites the same enemy.
+			own.bites = minf(1, own.bites + 0.04) if own.bitten == sim.foe else 0.0
+			own.bitten = sim.foe
+			sim.my_damage(sim.foe, lerpf(35.0, 120.0, own.bites))
 			sim.mana = minf(sim.MANA, sim.mana + 4)
 
 
@@ -129,11 +134,11 @@ static func effect(sim, id: String, u) -> void:
 		sim.own[who] = u
 	match id:
 		"stroke":
-			sim.heal(u, 300.0, "Stroke")
+			sim.heal(u, 360.0, "Stroke")
 			for a in with(sim, u):
 				sim.own.age[a] = minf(GROWN, sim.own.age[a] + 4.0)
 		"herd":
-			sim.heal_all(100.0 + 190.0 * (size(sim, "hare") + size(sim, "tortoise") + size(sim, "owl")) / 3.0, "Herd Call")
+			sim.heal_all(60.0 + 130.0 * (size(sim, "hare") + size(sim, "tortoise") + size(sim, "owl")) / 3.0, "Herd Call")
 		"fox":
 			sim.own.fox = 12.0
 		"shell":

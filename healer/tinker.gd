@@ -4,8 +4,10 @@ extends "res://healer.gd"
 const NAME := "Tinker"
 const ABOUT := "No mana, but heat. The hotter your tools, the stronger you heal. At 100 they blow up in your face."
 const STRENGTH := 1.14  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const GOOD := "short bursts of damage on everyone"
+const BAD := "it can't remove magic, long quiet damage"
 ## How this class deals with purple magic.
-const CURE := "No cleanse. Vent (3) with 50 heat or more blows it off everyone."
+const CURE := "You can't remove it. Keep Weld (1) on whoever has it until it ends. The Drone (T) helps too."
 const TIPS := [
 	["1.  Weld (1) and Big Patch (2) heal and make your tools hotter. Hot tools heal up to 60% more.", "2.  Vent (3) lets all heat out as healing for the whole party. The hotter, the more.", "3.  Never reach 100: everyone is hurt and you can't act for 3 s. Rivet Gun (E) cools you down."],
 	["New: Coolant (4) takes away 45 heat at once.", "New: Plating (R) protects the tank, better with hot tools. Use it when a Smash is coming."],
@@ -19,7 +21,6 @@ const HINTS := {
 	other = "Work between 50 and 90 heat: that is where your heals are strongest.",
 }
 const ANSWER := {heavy = ["plating", "weld"], all = ["generator", "vent"]}
-const HOT := 50.0     ## From here on, Vent removes magic.
 const WHY := {
 	weld = "Weld %s: quick heal",
 	patch = "Big Patch for %s: big heal",
@@ -33,15 +34,15 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "weld", name = "Weld", key = KEY_1, on = "friend", cast = 0.0, mana = 0, cd = 0.0,
-		text = "Heals {175} at once. 14 more heat."},
+		text = "Heals {140} at once. 14 more heat."},
 	{id = "patch", name = "Big Patch", key = KEY_2, on = "friend", cast = 1.3, mana = 0, cd = 0.0,
-		text = "Heals {300}. 19 more heat."},
+		text = "Heals {240}. 19 more heat."},
 	{id = "vent", name = "Vent", key = KEY_3, on = "self", cast = 0.0, mana = 0, cd = 7.0,
-		text = "Needs 30 heat. Lets everything out: heals the whole party for up to {260} at full heat. From 50 heat on, the steam also blows off purple effects."},
+		text = "Needs 30 heat. Lets everything out: heals the whole party for up to {320} at full heat. The steam scalds every enemy for up to 220."},
 	{id = "coolant", name = "Coolant", key = KEY_4, since = 1, on = "self", cast = 0.0, mana = 0, cd = 20.0, off_gcd = true,
 		text = "45 less heat, at once."},
 	{id = "generator", name = "Shield Generator", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, cd = 30.0,
-		text = "Absorbs {170} on everyone for 10 s. 20 more heat."},
+		text = "Absorbs {210} on everyone for 10 s. 20 more heat."},
 	{id = "rivet", name = "Rivet Gun", key = KEY_E, on = "foe", cast = 0.0, mana = 0, cd = 0.0,
 		text = "80 damage. 9 less heat."},
 	{id = "plating", name = "Plating", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true, guards = true,
@@ -106,35 +107,20 @@ static func tick(sim, dt: float) -> void:
 	sim.own.totems = sim.own.totems.filter(func(t): return t.left > 0)
 
 
-static func cure(sim, _u) -> Dictionary:
-	if sim.own.heat >= HOT or sim.cds.vent > 0:
-		return {id = "vent", left = sim.cds.vent}
-	return {id = "weld", left = 0.0}
-
-
-static func cleanse(sim, bot, u) -> bool:
-	if sim.cds.vent > 4:
-		return false
-	var c := cure(sim, u)
-	if not bot.ok(sim, c.id, sim.lowest()):
-		return false
-	bot.do(sim, c.id, sim.lowest())
-	return true
 
 
 static func effect(sim, id: String, u) -> void:
 	match id:
 		"weld":
-			sim.heal(u, 175.0, "Weld")
+			sim.heal(u, 140.0, "Weld")
 			_warm(sim, 14.0)
 		"patch":
-			sim.heal(u, 300.0, "Big Patch")
+			sim.heal(u, 240.0, "Big Patch")
 			_warm(sim, 19.0)
 		"vent":
-			sim.heal_all(2.6 * sim.own.heat, "Vent")
-			if sim.own.heat >= HOT:
-				for p in sim.party:
-					sim.wash(p)
+			sim.heal_all(3.2 * sim.own.heat, "Vent")
+			for f in sim.foes:
+				sim.my_damage(f, 2.2 * sim.own.heat)
 			if sim.own.drive <= 0:
 				sim.own.heat = 0.0
 		"rivet":
@@ -152,7 +138,7 @@ static func effect(sim, id: String, u) -> void:
 		"generator":
 			for p in sim.party:
 				if p.alive:
-					sim.absorb(p, 170.0, 10.0)
+					sim.absorb(p, 210.0, 10.0)
 			_warm(sim, 20.0)
 
 
@@ -184,7 +170,7 @@ static func plan(sim, bot, low, tank) -> void:
 		bot.do(sim, "patch", low)
 	elif health < 0.88 and (heat < 60 or free):
 		bot.do(sim, "weld", low)
-	elif heat > 75 and bot.ok(sim, "vent", sim.me) and health < 0.95:
+	elif (heat > 75 and health < 0.95 or good and heat > 60 and sim.foes.filter(func(f): return f.alive).size() >= 3) and bot.ok(sim, "vent", sim.me):
 		bot.do(sim, "vent")
 	else:
 		bot.do(sim, "rivet")

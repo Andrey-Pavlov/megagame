@@ -3,8 +3,10 @@ extends "res://healer.gd"
 
 const NAME := "Preservation Evoker"
 const ABOUT := "Put Echoes on friends, and your next heal reaches them too. Hold your breath longer for a bigger heal."
-const STRENGTH := 1.13  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 1.25  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const ECHO := 0.7
+const GOOD := "big waves of damage on everyone"
+const BAD := "groups, and steady damage on one friend"
 ## How this class deals with purple magic.
 const CURE := "Cauterize (Q) burns it away and heals. The stronger it has grown, the bigger the heal."
 const TIPS := [
@@ -33,19 +35,19 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "reversion", name = "Reversion", key = KEY_1, on = "friend", cast = 0.0, mana = 18, cd = 0.0,
-		text = "Heals {360} over 12 s. Instant."},
+		text = "Heals {288} over 12 s. Instant."},
 	{id = "flame", name = "Living Flame", key = KEY_2, on = "both", cast = 1.3, mana = 23, cd = 0.0,
-		text = "Heals {320} when you point at a friend, otherwise 130 damage."},
+		text = "Heals {260} when you point at a friend, otherwise 130 damage."},
 	{id = "breath", name = "Dream Breath", key = KEY_3, on = "self", cast = 2.4, mana = 28, cd = 14.0, hold = true,
-		text = "Press once to breathe in, again to let go. Heals the whole party for {90}, {180} or {310}, depending on the stage."},
+		text = "Press once to breathe in, again to let go. Heals the whole party for {90}, {220} or {370}, depending on the stage."},
 	{id = "echo", name = "Echo", key = KEY_4, on = "friend", cast = 0.0, mana = 10, cd = 0.0,
 		text = "Your next Living Flame or Reversion on someone else also works here, at 70%."},
 	{id = "blossom", name = "Emerald Blossom", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 28, cd = 11.0,
-		text = "A flower that opens after 2 s and heals the whole party for {230}."},
+		text = "A flower that opens after 2 s and heals the whole party for {280}."},
 	{id = "natural", name = "Cauterize", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 16, cd = 7.0,
 		text = "Burns a purple effect away and heals for six times what it hurt per second. It grows, so waiting pays, if the friend can take it."},
 	{id = "embrace", name = "Verdant Embrace", key = KEY_E, since = 1, on = "friend", cast = 0.0, mana = 20, cd = 14.0,
-		text = "You fly to the friend and heal them for {420}. Also gets you out of a red circle."},
+		text = "You fly to the friend and heal them for {330}. Also gets you out of a red circle."},
 	{id = "dilation", name = "Time Dilation", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true,
 		text = "For 8 s, 65% of the friend's damage comes later, spread over the next 10 s. Time to heal it."},
 	{id = "flight", name = "Dream Flight", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 30, cd = 60.0,
@@ -81,25 +83,25 @@ static func tick(sim, dt: float) -> void:
 		sim.own.flowers[i] -= dt
 		if sim.own.flowers[i] <= 0:
 			sim.own.flowers.remove_at(i)
-			sim.heal_all(230.0, "Emerald Blossom")
+			sim.heal_all(280.0, "Emerald Blossom")
 			sim.events.append({t = "spell", id = "blossom", unit = sim.me})
 
 
 static func effect(sim, id: String, u) -> void:
 	match id:
 		"reversion":
-			sim.hot(u, id, "Reversion", 12.0, 30.0)
+			sim.hot(u, id, "Reversion", 12.0, 24.0)
 			for p in _echoes(sim, u):
-				sim.hot(p, id, "Reversion", 12.0, 30.0 * ECHO)
+				sim.hot(p, id, "Reversion", 12.0, 24.0 * ECHO)
 		"flame":
 			if u.friend:
-				sim.heal(u, 320.0, "Living Flame")
+				sim.heal(u, 260.0, "Living Flame")
 				for p in _echoes(sim, u):
-					sim.heal(p, 320.0 * ECHO, "Echo")
+					sim.heal(p, 260.0 * ECHO, "Echo")
 			else:
 				sim.my_damage(u, 130.0)
 		"breath":
-			sim.heal_all([90.0, 180.0, 310.0][sim.own.stage - 1], "Dream Breath")
+			sim.heal_all([90.0, 220.0, 370.0][sim.own.stage - 1], "Dream Breath")
 		"echo":
 			sim.own.echo.append(u)
 		"blossom":
@@ -113,7 +115,7 @@ static func effect(sim, id: String, u) -> void:
 			sim.own.later_t = 8.0
 		"embrace":
 			sim.move(sim.me, u.pos + Vector2(-34, 12) if u != sim.me else u.pos)
-			sim.heal(u, 420.0, "Verdant Embrace")
+			sim.heal(u, 330.0, "Verdant Embrace")
 		"flight":
 			sim.heal_all(220.0, "Dream Flight")
 			sim.own.echo = sim.party.filter(func(p): return p.alive)

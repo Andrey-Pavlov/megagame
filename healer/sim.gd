@@ -20,6 +20,16 @@ const HEALERS := {
 	tarot = preload("res://tarot.gd"),
 	tinker = preload("res://tinker.gd"),
 }
+## Who may join you, by role. They differ in every dungeon run.
+const MATES := {
+	tank = ["Bram", "Hilda", "Torvin", "Maud", "Garrick", "Ysolde"],
+	melee = ["Sable", "Kett", "Rook", "Ivo", "Nessa", "Dagny"],
+	ranged = ["Wren", "Odo", "Fenn", "Lark", "Pim", "Tamsin", "Quill", "Isolde"],
+}
+const SKILLS := {-1: "Rookie", 0: "Solid", 1: "Veteran"}
+const GEARS := {-1: "worn gear", 0: "fair gear", 1: "great gear"}
+## A group is never further than this from average, so every dungeon can be won with every group.
+const SPREAD := 3
 const QUEUE := 0.35  ## A key pressed this long before you are free still counts.
 const ARENA := Rect2(70, 90, 1140, 350)
 const MANA := 1000.0
@@ -64,6 +74,8 @@ class Unit:
 	var bleed := {}       ## {name, left, total, tick, damage}
 	var melt := 0.0       ## Takes this much more damage, for a while.
 	var melt_t := 0.0
+	var skill := 0        ## -1 rookie, 0 solid, 1 veteran: reacts and attacks slower or faster.
+	var gear := 0         ## -1 worn, 0 fair, 1 great: less or more health and damage.
 	var dodge_at := -1.0
 	var dodge_to := Vector2.ZERO
 	var took := []        ## Damage of the last seconds: [time, amount]
@@ -106,7 +118,7 @@ var evangelism := 0.0     ## Priest.
 var holy := 0             ## Paladin: Holy Power.
 var beacon: Unit
 var own := {}             ## Whatever the healer class remembers.
-var cover := 0.0          ## Everyone takes 30% less damage.
+var cover := 0.0          ## Everyone takes 45% less damage.
 var hurry := 0.0          ## Friends attack faster.
 var quick_hots := 0.0     ## Heals over time run twice as fast.
 var strength := 1.0
@@ -146,6 +158,43 @@ func _init(seed_number: int, difficulty := "Normal", of_class := "disc", which :
 	me = party[1]
 	selected = party[0]
 	_prepare()
+
+
+## Random teammates for this run: other names, skill and gear. Without this everyone is average.
+func hire(seed_number: int, sum := 99) -> void:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = seed_number
+	var mates: Array = party.filter(func(p): return p != me)
+	while true:
+		for u in mates:
+			u.skill = [-1, 0, 0, 1][dice.randi() % 4]
+			u.gear = [-1, 0, 0, 1][dice.randi() % 4]
+		if absi(quality()) <= SPREAD and sum in [99, quality()]:
+			break
+	var taken := []
+	for u in mates:
+		var names: Array = MATES[u.role].filter(func(n): return n not in taken)
+		u.name = names[dice.randi() % names.size()]
+		taken.append(u.name)
+		u.base_hp *= 1.0 + 0.08 * u.gear
+		u.hit *= 1.0 + 0.10 * u.gear
+		u.every /= 1.0 + 0.10 * u.skill
+	_prepare()
+
+
+## Above 0 the group is better than average, below 0 it is worse.
+func quality() -> int:
+	return party.reduce(func(sum, p): return sum + p.skill + p.gear, 0)
+
+
+## A weaker group pays better: this much more dust and experience.
+func extra() -> float:
+	return maxf(0, -quality()) * 0.1
+
+
+## How long a friend needs to react to something on the ground.
+func _react(u: Unit, from: float, to: float) -> float:
+	return rng.randf_range(from, to) * [1.0, 0.6, 1.45][u.skill]
 
 
 ## Another step on the ladder, for the fights from here on.
@@ -269,7 +318,7 @@ func _prepare() -> void:
 	foes = []
 	var kinds: Array = fight().foes
 	for i in kinds.size():
-		foes.append(_enemy(kinds[i], Vector2(800 + 70 * (i % 2), 265 + (i - (kinds.size() - 1) / 2.0) * 78)))
+		foes.append(_enemy(kinds[i], Vector2(800 + 70 * (i % 2), 265 + (i - (kinds.size() - 1) / 2.0) * minf(78, 400.0 / kinds.size()))))
 	foe = foes[0]
 	healer.start(self)
 
@@ -608,7 +657,7 @@ func _hurt(u: Unit, amount: float, from: String) -> void:
 		if u.guard > 0:
 			amount *= 1.0 - u.guard_part
 		if cover > 0:
-			amount *= 0.7
+			amount *= 0.55
 		amount = healer.incoming(self, u, amount)
 		if not u.alive:
 			return
@@ -675,6 +724,8 @@ func _die(u: Unit, from: String) -> void:
 
 
 func _hint(from: String) -> String:
+	if Dungeons.HINTS.get(from, "").begins_with("Remove it with Q"):
+		return "Purple magic:  " + healer.CURE
 	if Dungeons.HINTS.has(from):
 		return Dungeons.HINTS[from]
 	if from == "The last bell":
@@ -1009,7 +1060,7 @@ func _land(u: Unit, c: Dictionary) -> void:
 func _run_away(u: Unit) -> void:
 	if u == me:
 		return
-	u.dodge_at = fight_time + rng.randf_range(0.3, 0.8)
+	u.dodge_at = fight_time + _react(u, 0.3, 0.8)
 	u.dodge_to = lonely(u)
 
 
@@ -1053,7 +1104,7 @@ func safe(from: Vector2) -> Vector2:
 func _scatter() -> void:
 	for p in party:
 		if p != me and p.alive and p.role != "tank" and in_zone(p.pos, 12):
-			p.dodge_at = fight_time + rng.randf_range(0.3, 1.1)
+			p.dodge_at = fight_time + _react(p, 0.3, 1.1)
 			p.dodge_to = safe(p.pos)
 
 
@@ -1066,7 +1117,7 @@ func _zone(at: Vector2, r: float, damage: float, from: String) -> void:
 			var away := p.pos - at
 			if away.length() < 5:
 				away = Vector2(-1, rng.randf_range(-0.6, 0.6))
-			p.dodge_at = fight_time + rng.randf_range(0.4, 1.7)
+			p.dodge_at = fight_time + _react(p, 0.4, 1.7)
 			p.dodge_to = _inside(at + away.normalized() * (r + 35))
 
 

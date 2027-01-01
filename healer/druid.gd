@@ -5,6 +5,8 @@ const NAME := "Restoration Druid"
 const ABOUT := "Plant heals that work over time. Each one makes all your healing on that friend stronger."
 const STRENGTH := 0.84  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const MASTERY := 0.12  ## Extra healing for every heal over time on the friend.
+const GOOD := "steady damage on several friends, long fights"
+const BAD := "sudden big hits on one friend"
 ## How this class deals with purple magic.
 const CURE := "Nature's Cure (Q) turns it into a Rejuvenation."
 const TIPS := [

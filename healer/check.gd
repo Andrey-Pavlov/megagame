@@ -164,6 +164,8 @@ func _run() -> void:
 	main.class_id = "bloodbinder"
 	main._play("Relaxed")
 	s = main.sim
+	# Without the random gear of earlier tests, which changes the numbers.
+	s.equip({fx = [], relic = "", hp = 0.0})
 	s.start()
 	s.press("transfuse", s.party[0])
 	_ok("The Bloodbinder pays with health", s.me.hp < s.me.max_hp - 80 and s.mana == 1000)
@@ -224,7 +226,7 @@ func _run() -> void:
 			s.foe.cast = {name = "Blow", left = 2.0, total = 2.0, target = s.party[0] if kind == "tank" else null, damage = 10, kind = kind}
 			var rows: Array = main.alerts()
 			_ok("%s: warns of a hit on %s, with a key" % [id, kind], rows.any(func(x): return x.kind == kind and x.key != ""))
-			_ok("%s: says whom to clean" % id, rows[0].kind == "magic" and "Wren" in rows[0].text and rows[0].key != "")
+			_ok("%s: says whom to clean" % id, rows[0].kind == "magic" and main.sim.party[3].name in rows[0].text and (rows[0].key != "" or rows[0].stuck and "can't" in s.healer.CURE))
 	main.class_id = "threadweaver"
 	main._play("Relaxed")
 	s = main.sim
@@ -418,7 +420,7 @@ func _keys() -> void:
 			if c.id and c.left <= 0 and first.gcd <= 0 and not first.casting:
 				first.press(c.id, first.foe if first.spell(c.id).on == "foe" else first.party[3])
 			first.step(0.1)
-		_ok("%s: gets rid of magic in the very first fight, in %.1f s" % [id, took], first.party[3].magic.is_empty() and took < 7)
+		_ok("%s: gets rid of magic in the very first fight, in %.1f s" % [id, took], first.party[3].magic.is_empty() and took < 7) if "can't" not in h.CURE else _ok("%s: says that it can't remove magic" % id, h.cure(first, first.party[3]).id == "")
 		_ok("%s: has all spells at once after a whole dungeon" % id, Sim.new(1, "Relaxed", id, 0, {all = true}).learned == 2)
 		# Every key named in a text belongs to the spell before it.
 		var all: Array = h.SPELLS.map(func(s): return OS.get_keycode_string(s.key))
@@ -428,6 +430,25 @@ func _keys() -> void:
 				for hit in re.search_all(t):
 					if hit.get_string(1) not in all:
 						_ok("%s: no spell on %s" % [id, hit.get_string()], false)
+	# Nothing is locked: every class can win every fight on Normal without gear, some with more trouble.
+	for id in Sim.HEALERS:
+		var m: Array = main.Matches.LEVELS[id]
+		var marks := range(9).map(func(i): return main.Matches.of(id, i / 3, i % 3))
+		_ok("%s: can win everywhere, suits some fights and is challenged in others" % id, m.size() == 8 and m.min() >= 1.05 and 1 in marks and -1 in marks)
+	var groups := {}
+	for i in 60:
+		var g = Sim.new(1, "Normal", "disc", 1)
+		g.hire(i)
+		groups[g.quality()] = true
+		if absi(g.quality()) > Sim.SPREAD or g.party[1].name != "You" or g.party[1].skill != 0 or g.party[3].name == g.party[4].name:
+			_ok("Teammates stay within bounds", false)
+	_ok("Teammates differ from run to run", groups.size() >= 5)
+	main._play("Normal")
+	var names: Array = main.sim.party.map(func(p): return [p.name, p.skill, p.gear])
+	main.sim.phase = "won"
+	main.sim.go_on()
+	_ok("The same group stays for the whole dungeon", names == main.sim.party.map(func(p): return [p.name, p.skill, p.gear]))
+	main._home()
 	var Icons = main.Icons
 	for id in Sim.HEALERS:
 		for s in Sim.HEALERS[id].SPELLS:

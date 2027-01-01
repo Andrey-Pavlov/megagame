@@ -3,7 +3,9 @@ extends "res://healer.gd"
 
 const NAME := "Bloodbinder"
 const ABOUT := "No mana. You pay for heals with your own health, and drain it back from enemies. Don't pay too much."
-const STRENGTH := 1.3  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 1.45  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const GOOD := "damage to one friend, small groups"
+const BAD := "damage to everyone, you included"
 ## How this class deals with purple magic.
 const CURE := "Draw Out (Q) takes it into your own blood. Cast it on yourself to burn it off."
 const TIPS := [
@@ -32,19 +34,19 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "transfuse", name = "Transfuse", key = KEY_1, on = "friend", cast = 0.0, mana = 0, blood = 85, cd = 0.0,
-		text = "Heals a friend for {330} at once."},
+		text = "Heals a friend for {390} at once."},
 	{id = "sacrifice", name = "Sacrifice", key = KEY_2, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 25.0,
 		text = "Gives all your health but 15% to a friend: heals twice what you lose. Drain right after it!"},
 	{id = "brother", name = "Blood Brother", key = KEY_3, on = "friend", cast = 0.0, mana = 0, cd = 14.0,
 		text = "For 8 s, half of the friend's damage goes to you, and only half of that hurts."},
 	{id = "even", name = "Even Out", key = KEY_4, on = "self", cast = 1.2, mana = 0, cd = 11.0,
-		text = "Heals everyone for {100}, then shares health so that everyone has the same part of it."},
+		text = "Heals everyone for {60}, then shares health so that everyone has the same part of it."},
 	{id = "brain", name = "Blood Rain", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, blood = 185, cd = 7.0,
-		text = "Heals everyone but you for {260}."},
+		text = "Heals everyone but you for {215}."},
 	{id = "draw", name = "Draw Out", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 0, cd = 5.0,
 		text = "Takes a purple effect into your own blood, where it hurts half as much, and heals you for {150}. On yourself: burns it off for 60 health."},
 	{id = "drain", name = "Drain", key = KEY_E, on = "foe", cast = 1.2, mana = 0, cd = 0.0,
-		text = "110 damage, and heals you for {235}."},
+		text = "100 damage, 24 more every time in a row on the same enemy, up to 220. Heals you for {235}."},
 	{id = "scab", name = "Scab", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, blood = 150, cd = 30.0, off_gcd = true,
 		text = "Your blood hardens around a friend: absorbs {650} damage within 10 s. What is left of it then flows back to you as health."},
 	{id = "drop", name = "Last Drop", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 0, cd = 75.0, off_gcd = true,
@@ -57,7 +59,7 @@ static func my_health() -> float:
 
 
 static func start(sim) -> void:
-	sim.own = {brother = null, left = 0.0, drop = 0.0, scab = null, scab_t = 0.0}
+	sim.own = {brother = null, left = 0.0, drop = 0.0, bites = 0, bitten = null, scab = null, scab_t = 0.0}
 
 
 static func blocked(sim, id: String, u) -> String:
@@ -116,9 +118,11 @@ static func effect(sim, id: String, u) -> void:
 			sim.me.hp -= pay
 			sim.heal(u, pay * 2.0, "Sacrifice")
 		"transfuse":
-			sim.heal(u, 330.0, "Transfuse")
+			sim.heal(u, 390.0, "Transfuse")
 		"drain":
-			sim.my_damage(u, 110.0)
+			sim.own.bites = mini(5, sim.own.bites + 1) if sim.own.bitten == u else 0
+			sim.own.bitten = u
+			sim.my_damage(u, 100.0 + 24.0 * sim.own.bites)
 			sim.heal(sim.me, 235.0, "Drain")
 			var weak = sim.lowest(sim.me)
 			if sim.relic == "chalice" and weak:
@@ -129,7 +133,7 @@ static func effect(sim, id: String, u) -> void:
 			sim.own.brother = u
 			sim.own.left = 8.0
 		"even":
-			sim.heal_all(100.0, "Even Out")
+			sim.heal_all(60.0, "Even Out")
 			var hp := 0.0
 			var most := 0.0
 			for p in sim.party:
@@ -143,7 +147,7 @@ static func effect(sim, id: String, u) -> void:
 		"brain":
 			for p in sim.party:
 				if p != sim.me:
-					sim.heal(p, 260.0, "Blood Rain")
+					sim.heal(p, 215.0, "Blood Rain")
 		"draw":
 			if u == sim.me:
 				sim.clean(u)

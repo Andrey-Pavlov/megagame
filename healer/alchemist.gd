@@ -3,7 +3,7 @@ extends "res://healer.gd"
 
 const NAME := "Alchemist"
 const ABOUT := "Two ingredients make a bottle. Fill your belt in quiet moments, throw the right bottle when it counts."
-const STRENGTH := 1.28  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 1.56  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const BELT := 4
 ## Ingredients in the order of the alphabet.
 const RECIPES := {
@@ -11,10 +11,12 @@ const RECIPES := {
 	"dew+ember": "steam", "dew+moss": "haze", "ember+moss": "powder",
 }
 const TITLES := {draught = "Red Draught", glass = "Glass Skin", sap = "Slow Sap", steam = "Steam", haze = "Green Haze", powder = "Blast Powder"}
+const GOOD := "damage to everyone, when you had time to prepare"
+const BAD := "groups, and one friend who is hit hard"
 ## How this class deals with purple magic.
 const CURE := "No cleanse. A Slow Sap (3+3) washes it off while it heals."
 const TIPS := [
-	["1.  Press two ingredients: Ember (1), Dew (2), Moss (3). The bottle goes to your belt, left of the spells.", "2.  Throw (4) the first bottle at a friend.   1+1 big heal    2+2 absorbs    3+3 heals over time", "For everyone:   1+2 heals the party    2+3 heals the party over time.   And 1+3 explodes at the enemy."],
+	["1.  Press two ingredients: Ember (1), Dew (2), Moss (3). The bottle goes to your belt, left of the spells.", "2.  Throw (4) the first bottle at a friend.   1+1 big heal    2+2 absorbs    3+3 heals over time", "For everyone:   1+2 heals the party    2+3 heals the party over time.   And 1+3 explodes among the enemies."],
 	["New: Next Bottle (E) turns the belt.", "Throw a Glass Skin (2+2) at the tank when a Smash is coming."],
 	["New: Uncork All (5) uses the whole belt at once. Fill it with Steam (1+2) before Toll.", "New: Philosopher's Stone (F): for 10 s, bottles for one friend also reach everyone else."],
 ]
@@ -37,11 +39,11 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "ember", name = "Ember", key = KEY_1, on = "self", cast = 0.0, mana = 11, cd = 0.0,
-		text = "Ember + Ember: heals {430}.\nEmber + Dew: heals the whole party for {170}.   Ember + Moss: 240 damage."},
+		text = "Ember + Ember: heals {430}.\nEmber + Dew: heals the whole party for {170}.   Ember + Moss: 260 damage to every enemy."},
 	{id = "dew", name = "Dew", key = KEY_2, on = "self", cast = 0.0, mana = 11, cd = 0.0,
 		text = "Dew + Dew: absorbs {340} damage.\nDew + Ember: heals the whole party for {170}.   Dew + Moss: heals the whole party for {175} over 7 s."},
 	{id = "moss", name = "Moss", key = KEY_3, on = "self", cast = 0.0, mana = 11, cd = 0.0,
-		text = "Moss + Moss: heals {552} over 12 s and washes off a purple effect.\nMoss + Dew: heals the whole party for {175} over 7 s.   Moss + Ember: 240 damage."},
+		text = "Moss + Moss: heals {552} over 12 s and washes off a purple effect.\nMoss + Dew: heals the whole party for {175} over 7 s.   Moss + Ember: 260 damage to every enemy."},
 	{id = "throw", name = "Throw", key = KEY_4, on = "friend", cast = 0.0, mana = 0, cd = 0.0,
 		text = "Uses the first bottle on your belt. Costs nothing, and works while you walk."},
 	{id = "uncork", name = "Uncork All", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, cd = 20.0,
@@ -130,7 +132,8 @@ static func _use(sim, bottle: String, u, strong: float) -> void:
 				sim.hot(p, "haze", "Green Haze", 7.0, 25.0 * strong)
 		"powder":
 			if sim.foe and sim.foe.alive:
-				sim.my_damage(sim.foe, 240.0 * strong)
+				for f in sim.foes:
+					sim.my_damage(f, 260.0 * strong)
 		_:
 			for p in sim.party:
 				var part := strong if p == u else strong * 0.45
@@ -188,6 +191,8 @@ static func plan(sim, bot, low, tank) -> void:
 		target = tank
 	elif health < 0.45 and belt and belt[0] != "powder":
 		wish = belt[0]
+	elif "powder" in belt and health > 0.7 and sim.foes.filter(func(f): return f.alive).size() >= 3:
+		wish = "powder"
 	elif belt.size() == BELT and health > 0.85:
 		wish = "powder" if "powder" in belt else ""
 	if wish:
@@ -204,6 +209,8 @@ static func plan(sim, bot, low, tank) -> void:
 		need = "draught"
 	elif belt.count("steam") < (2 if sim.learned == 2 else 0) or many >= 3:
 		need = "steam"
+	elif health > 0.85 and "glass" in belt and sim.foes.filter(func(f): return f.alive).size() >= 3:
+		need = "powder"
 	elif "glass" not in belt:
 		need = "glass"
 	elif "draught" not in belt:

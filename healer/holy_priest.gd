@@ -4,6 +4,8 @@ extends "res://healer.gd"
 const NAME := "Holy Priest"
 const ABOUT := "Two huge Holy Words with long waits. Every normal heal you cast brings one back sooner."
 const STRENGTH := 0.94  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const GOOD := "damage to everyone at once"
+const BAD := "one friend who is hit again and again"
 ## How this class deals with purple magic.
 const CURE := "Mass Dispel (Q) removes it from everyone at once, but takes a second to cast."
 const TIPS := [
@@ -33,15 +35,15 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "serenity", name = "Holy Word: Serenity", key = KEY_1, on = "friend", cast = 0.0, mana = 20, cd = 22.0,
-		text = "Heals {620} at once. Every Flash Heal brings it back 5 s sooner."},
+		text = "Heals {480} at once. Every Flash Heal brings it back 5 s sooner."},
 	{id = "hflash", name = "Flash Heal", key = KEY_2, on = "friend", cast = 1.3, mana = 32, cd = 0.0,
-		text = "Heals {340}. Serenity is back 5 s sooner."},
+		text = "Heals {270}. Serenity is back 5 s sooner."},
 	{id = "mending", name = "Prayer of Mending", key = KEY_3, on = "friend", cast = 0.0, mana = 18, cd = 8.0,
 		text = "Waits on a friend. The next hit on them heals {170}, then it jumps to another friend. Five times."},
 	{id = "prayer", name = "Prayer of Healing", key = KEY_4, on = "self", cast = 1.6, mana = 46, cd = 0.0,
-		text = "Heals the whole party for {150}. Sanctify is back 6 s sooner."},
+		text = "Heals the whole party for {190}. Sanctify is back 6 s sooner."},
 	{id = "sanctify", name = "Holy Word: Sanctify", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 30, cd = 30.0,
-		text = "Heals the whole party for {300} at once. Every Prayer of Healing brings it back 6 s sooner."},
+		text = "Heals the whole party for {350} at once. Every Prayer of Healing brings it back 6 s sooner."},
 	{id = "hpurify", name = "Mass Dispel", key = KEY_Q, on = "self", cast = 1.0, cures = true, mana = 24, cd = 9.0,
 		text = "Removes purple effects from the whole party at once."},
 	{id = "well", name = "Lightwell", key = KEY_E, since = 1, on = "self", cast = 0.0, mana = 34, cd = 30.0,
@@ -73,7 +75,7 @@ static func effect(sim, id: String, u) -> void:
 			sim.own.divine = 10.0
 			sim.sooner("serenity", 99.0)
 		"serenity":
-			sim.heal(u, 620.0, "Serenity")
+			sim.heal(u, 480.0, "Serenity")
 			if sim.relic == "echoing_word":
 				var others: Array = sim.party.filter(func(p): return p.alive and p != u)
 				others.sort_custom(func(a, b): return a.hp / a.max_hp < b.hp / b.max_hp)
@@ -81,16 +83,16 @@ static func effect(sim, id: String, u) -> void:
 					sim.heal(p, 250.0, "Echoing Word")
 					sim.events.append({t = "jump", from = u, unit = p, id = id})
 		"hflash":
-			sim.heal(u, 340.0, "Flash Heal")
+			sim.heal(u, 270.0, "Flash Heal")
 			sim.sooner("serenity", 5.0)
 		"mending":
 			sim.own.on = u
 			sim.own.jumps = 5
 		"prayer":
-			sim.heal_all(150.0, "Prayer of Healing")
+			sim.heal_all(190.0, "Prayer of Healing")
 			sim.sooner("sanctify", 6.0)
 		"sanctify":
-			sim.heal_all(300.0, "Sanctify")
+			sim.heal_all(350.0, "Sanctify")
 		"hpurify":
 			for p in sim.party:
 				sim.wash(p)

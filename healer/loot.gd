@@ -280,7 +280,7 @@ func roll_relic(who: String) -> String:
 
 
 ## A won fight. Returns what you got: {drops: [{item} or {relic}], dust, xp, scrapped}
-func reward(who: String, rung: int, dungeon: int, boss: bool, clean: bool, last := false) -> Dictionary:
+func reward(who: String, rung: int, dungeon: int, boss: bool, clean: bool, last := false, extra := 0.0) -> Dictionary:
 	var got := {drops = [], dust = 0, xp = 0, scrapped = 0, bounty = false, level = level_of(who), chance = relic_chance(rung) if boss else 0.0}
 	var many := 1 if boss or rng.randf() < 0.5 else 0
 	if boss and rng.randf() < 0.4:
@@ -306,8 +306,8 @@ func reward(who: String, rung: int, dungeon: int, boss: bool, clean: bool, last 
 				got.drops.append({relic = id})
 				if fits(id, who) and relic_of(who) == "":
 					active[who] = id
-	got.dust = (3 + rung * 2) * (2 if boss else 1) * (4 if got.bounty else 1)
-	got.xp = roundi((30 if boss else 12) * (1.0 + 0.4 * rung) * (1.25 if clean else 1.0))
+	got.dust = roundi((3 + rung * 2) * (2 if boss else 1) * (4 if got.bounty else 1) * (1.0 + extra))
+	got.xp = roundi((30 if boss else 12) * (1.0 + 0.4 * rung) * (1.25 if clean else 1.0) * (1.0 + extra))
 	dust += got.dust
 	xp[who] = xp.get(who, 0) + got.xp
 	# A full bag turns its weakest items into dust.

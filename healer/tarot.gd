@@ -6,14 +6,16 @@ const ABOUT := "You hold three cards and never know what comes next. Make the be
 const STRENGTH := 0.96  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const DECK := ["sun", "sun", "sun", "star", "star", "tower", "tower", "cups", "cups", "cups", "swords", "swords", "wheel", "hanged", "hanged"]
 const CARDS := {
-	sun = ["The Sun", "Heals {380}."],
+	sun = ["The Sun", "Heals {310}."],
 	star = ["The Star", "Heals {480} over 12 s and takes a purple effect away."],
 	tower = ["The Tower", "Absorbs {310} damage."],
-	cups = ["Three of Cups", "Heals the whole party for {145}."],
-	swords = ["Ace of Swords", "180 damage, and heals the whole party for {50}."],
+	cups = ["Three of Cups", "Heals the whole party for {175}."],
+	swords = ["Ace of Swords", "150 damage to every enemy, and heals the whole party for {70}."],
 	hanged = ["The Hanged Man", "For 7 s the friend takes 60% less damage. Takes a purple effect away."],
 	wheel = ["Wheel of Fortune", "Heals {240}, and you draw a whole new hand."],
 }
+const GOOD := "mixed damage, bosses with many tricks"
+const BAD := "groups that hit hard from the first second"
 ## How this class deals with purple magic.
 const CURE := "No cleanse. The Star and the Hanged Man take it away. None in your hand? Shuffle (4)."
 const TIPS := [
@@ -159,7 +161,7 @@ static func _play(sim, card: String, u) -> void:
 	sim.events.append({t = "jump", from = sim.me, unit = sim.foe if card == "swords" and sim.foe else u, id = card})
 	match card:
 		"sun":
-			sim.heal(u, 380.0, "The Sun")
+			sim.heal(u, 310.0, "The Sun")
 		"star":
 			# Played twice, it lasts twice as long.
 			var more: float = u.hots.star.left if u.hots.has("star") and sim.own.twice else 0.0
@@ -171,11 +173,12 @@ static func _play(sim, card: String, u) -> void:
 			sim.guard(u, 14.0 if sim.own.twice else 7.0, 0.6)
 			sim.wash(u)
 		"cups":
-			sim.heal_all(145.0, "Three of Cups")
+			sim.heal_all(175.0, "Three of Cups")
 		"swords":
 			if sim.foe and sim.foe.alive:
-				sim.my_damage(sim.foe, 180.0)
-			sim.heal_all(50.0, "Ace of Swords")
+				for f in sim.foes:
+					sim.my_damage(f, 150.0)
+			sim.heal_all(70.0, "Ace of Swords")
 		"wheel":
 			sim.heal(u, 240.0, "Wheel of Fortune")
 			sim.own.hand = []
@@ -226,6 +229,8 @@ static func plan(sim, bot, low, tank) -> void:
 				use = 0.9 - health
 			"swords":
 				use = 0.15 if many < 3 else 0.2
+				if sim.foes.filter(func(f): return f.alive).size() >= 3:
+					use += 0.15
 		if use > best[0]:
 			best = [use, i, target]
 	if best[1] >= 0 and best[0] > 0.1 and (best[0] >= 0.2 or sim.mana > 500):

@@ -2,7 +2,8 @@ extends RefCounted
 ## What every healer class can do. A class extends this and has to offer:
 ## NAME, ABOUT, TIPS (per fight), HINTS (after a death), ANSWER (to big hits), WHY (the coach) and SPELLS.
 ## SPELLS hold what makes sense for the class, no more.
-## CURE tells how the class deals with purple magic. Not every class has a spell for it, but every class has an answer: see cure().
+## CURE tells how the class deals with purple magic. Some can't remove it at all: see cure().
+## GOOD and BAD tell what the class is made for and what it fears; MATCH in matches.gd is measured.
 ## STRENGTH scales all healing; numbers in {braces} in texts are scaled along.
 ## A spell's `on` is friend, foe, self or both (friend when you point at one, otherwise foe).
 ## `sim.own` holds whatever a class has to remember during one fight.
@@ -64,7 +65,7 @@ static func cure(sim, _u) -> Dictionary:
 	for s in sim.healer.SPELLS:
 		if s.has("cleans") or s.has("cures"):
 			return {id = s.id, left = sim.cds[s.id] if sim.charges[s.id] < 1 else 0.0}
-	return {id = "", left = 0.0, say = ""}
+	return {id = "", left = 0.0, say = "heal through it"}
 
 
 ## What an automatic healer does about it. True when it did something.

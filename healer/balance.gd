@@ -9,6 +9,10 @@ const Bot := preload("res://bot.gd")
 const TRIES := 12
 const Loot := preload("res://loot.gd")
 var kit := {}
+## "one" and "all" keep only damage to the tank or to everyone, to see what a class is made for.
+var probe := ""
+## "weak" and "strong" try it with the worst and the best teammates a run can have.
+var team := 0
 
 
 func _init() -> void:
@@ -18,6 +22,11 @@ func _init() -> void:
 	for w in words:
 		if w.begins_with("fight"):
 			fights.append([int(w[5]) - 1, int(w[7]) - 1])
+	team = -Sim.SPREAD if "weak" in words else Sim.SPREAD if "strong" in words else 0
+	for w in ["one", "all"]:
+		if w in words:
+			probe = w
+			fights = [[2, 1] if w == "one" else [1, 2]]
 	if fights.is_empty():
 		fights = [[0, 2]]
 	for id in words:
@@ -39,13 +48,15 @@ func _init() -> void:
 		for f in fights:
 			var low := 0.5
 			var high := 1.9
-			for i in 5:
+			if probe:
+				high = 6.0
+			for i in 7 if probe else 5:
 				var middle := (low + high) / 2
 				if _wins(id, style, middle, strength, f) * 2 >= TRIES:
 					low = middle
 				else:
 					high = middle
-			line += " %.2f" % ((low + high) / 2)
+			line += " %d.%d=%.2f" % [f[0] + 1, f[1] + 1, (low + high) / 2]
 		print(line)
 	quit()
 
@@ -58,6 +69,14 @@ func _wins(id: String, style: String, level: float, strength: float, f: Array) -
 		s.strength = strength
 		s.pull = f[1]
 		s._prepare()
+		if team:
+			s.hire(i + 1, team)
+		if probe:
+			for e in s.foes:
+				e.info = e.info.duplicate()
+				e.info.erase("helpers_at")
+				e.hit = e.hit if probe == "one" else 0.0
+				e.moves = e.moves.filter(func(m): return m.kind == ("tank" if probe == "one" else "all"))
 		s.start()
 		var bot := Bot.new()
 		bot.style = style

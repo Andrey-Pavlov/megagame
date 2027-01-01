@@ -4,12 +4,14 @@ extends "res://healer.gd"
 
 const NAME := "Bard"
 const ABOUT := "Play three notes, then the Chorus repeats them for everyone. Press on the beat to play them stronger."
-const STRENGTH := 0.68  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 0.84  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const BEAT := 1.0
 const LATE := 0.14     ## This far from the beat still counts as on it.
 const COLORS := {warm = Color("8ff08a"), ward = Color("fff0b0"), sharp = Color("ff9d6a")}
+const GOOD := "damage to everyone, long boss fights"
+const BAD := "groups, and it can't remove magic"
 ## How this class deals with purple magic.
-const CURE := "No cleanse. A Chorus (3) with all three different notes washes it off everyone."
+const CURE := "You can't remove it, only stop it: Dissonance (R) breaks the spell before it lands, even a boss's."
 const TIPS := [
 	["1.  Notes: Warm (1) heals, Ward (2) protects, Sharp (E) hurts the enemy and gives back mana.", "2.  After three notes, the Chorus (3) plays all three for the whole party. You choose the mix.", "3.  The lines above the party meet on every beat. A note pressed right then is 40% stronger."],
 	["New: Dissonance (R) breaks an enemy spell: a Smash, a Rot or a Shadow Bolt.", "New: Fermata (4): the next Chorus is played twice."],
@@ -35,21 +37,21 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "warm", name = "Warm Note", key = KEY_1, on = "friend", cast = 0.0, mana = 20, cd = 0.0,
-		text = "Heals {110}. In the Chorus: heals everyone for {42}."},
+		text = "Heals {90}. In the Chorus: heals everyone for {56}."},
 	{id = "ward", name = "Ward Note", key = KEY_2, on = "friend", cast = 0.0, mana = 17, cd = 0.0,
-		text = "Absorbs {105}. In the Chorus: absorbs {36} on everyone."},
+		text = "Absorbs {88}. In the Chorus: absorbs {48} on everyone."},
 	{id = "chorus", name = "Chorus", key = KEY_3, on = "self", cast = 0.0, mana = 0, cd = 0.0,
-		text = "Needs three notes. Plays all three again for the whole party, free of mana. Three different notes also wash off purple effects."},
+		text = "Needs three notes. Plays all three again for the whole party, free of mana."},
 	{id = "fermata", name = "Fermata", key = KEY_4, since = 1, on = "self", cast = 0.0, mana = 0, cd = 18.0, off_gcd = true,
 		text = "Your next Chorus is played twice."},
 	{id = "lullaby", name = "Lullaby", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 30, cd = 20.0,
 		text = "All enemies hit 35% softer for 6 s."},
 	{id = "sharp", name = "Sharp Note", key = KEY_E, on = "foe", cast = 0.0, mana = 0, cd = 0.0,
-		text = "60 damage and gives back 11 mana. In the Chorus: 65 damage, and a little healing for everyone."},
+		text = "60 damage and gives back 11 mana. In the Chorus: 110 damage to every enemy, and a little healing for everyone."},
 	{id = "dissonance", name = "Dissonance", key = KEY_R, since = 1, on = "self", cast = 0.0, mana = 10, cd = 24.0, off_gcd = true,
-		text = "Breaks the most dangerous spell an enemy is casting. A boss only falters: the spell hits half as hard."},
+		text = "Breaks the most dangerous spell an enemy is casting. A boss only falters: the spell hits half as hard. Purple magic it always breaks."},
 	{id = "encore", name = "Encore", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 0, cd = 65.0, off_gcd = true,
-		text = "For 10 s, the whole party also gets 45% of every Warm and Ward note."},
+		text = "For 10 s, the whole party also gets 55% of every Warm and Ward note."},
 ]
 
 
@@ -108,27 +110,6 @@ static func incoming(sim, _u, amount: float) -> float:
 	return amount * 0.65 if sim.own.soft > 0 else amount
 
 
-## Three different notes, then the Chorus.
-static func cure(sim, _u) -> Dictionary:
-	var notes: Array = sim.own.notes
-	var last: Array = notes.slice(-2)
-	if notes.size() == 3 and notes[0] != notes[1] and notes[1] != notes[2] and notes[0] != notes[2]:
-		return {id = "chorus", left = 0.0}
-	if last.size() == 2 and last[0] == last[1]:
-		last.pop_front()
-	for n in ["sharp", "ward", "warm"]:
-		if n not in last:
-			return {id = n, left = 0.0}
-	return {id = "warm", left = 0.0}
-
-
-static func cleanse(sim, bot, u) -> bool:
-	var c := cure(sim, u)
-	if not bot.ok(sim, c.id, sim.foe if c.id == "sharp" else u):
-		return false
-	# The notes may go to whoever needs them, only the mix counts.
-	bot.do(sim, c.id, sim.foe if c.id == "sharp" else sim.lowest())
-	return true
 
 
 static func effect(sim, id: String, u) -> void:
@@ -141,15 +122,15 @@ static func effect(sim, id: String, u) -> void:
 			sim.own.notes.pop_front()
 	match id:
 		"warm":
-			sim.heal(u, 110.0 * strong, "Warm Note")
+			sim.heal(u, 90.0 * strong, "Warm Note")
 			if sim.own.encore > 0:
-				sim.heal_all(110.0 * strong * 0.45, "Encore")
+				sim.heal_all(100.0 * strong * 0.5, "Encore")
 		"ward":
-			sim.absorb_more(u, 105.0 * strong, 420.0, 12.0)
+			sim.absorb_more(u, 88.0 * strong, 420.0, 12.0)
 			if sim.own.encore > 0:
 				for p in sim.party:
 					if p != u and p.alive:
-						sim.absorb_more(p, 47.0 * strong, 420.0, 12.0)
+						sim.absorb_more(p, 48.0 * strong, 420.0, 12.0)
 		"sharp":
 			sim.my_damage(u, 60.0 * strong)
 			sim.mana = minf(sim.MANA, sim.mana + 11.0 * strong)
@@ -160,28 +141,26 @@ static func effect(sim, id: String, u) -> void:
 			if sim.own.twice:
 				notes = notes + notes
 				sim.own.twice = false
-			if "warm" in notes and "ward" in notes and "sharp" in notes:
-				for p in sim.party:
-					sim.wash(p)
 			sim.own.notes = []
 			for note in notes:
 				match note:
 					"warm":
-						sim.heal_all(42.0 * strong, "Chorus")
+						sim.heal_all(56.0 * strong, "Chorus")
 					"ward":
 						for p in sim.party:
 							if p.alive:
-								sim.absorb_more(p, 36.0 * strong, 420.0, 12.0)
+								sim.absorb_more(p, 48.0 * strong, 420.0, 12.0)
 					"sharp":
 						if sim.foe and sim.foe.alive:
-							sim.my_damage(sim.foe, 65.0 * strong)
+							for f in sim.foes:
+								sim.my_damage(f, 110.0 * strong)
 						sim.heal_all(25.0 * strong, "Chorus")
 		"lullaby":
 			sim.own.soft = 6.0
 		"dissonance":
 			var f = worst(sim)
 			sim.events.append({t = "jump", from = sim.me, unit = f, id = id})
-			if f.boss:
+			if f.boss and f.cast.kind != "magic":
 				f.cast.damage *= 0.5
 			else:
 				f.cast = {}
@@ -199,7 +178,7 @@ static func plan(sim, bot, low, tank) -> void:
 	var good: bool = bot.style == "good"
 	var health: float = low.hp / low.max_hp
 	var coming: Array = bot.coming(sim)
-	if good and bot.ok(sim, "dissonance", sim.me) and (coming[0] or coming[1] < 2 or not sim.foes.any(func(f): return f.boss)):
+	if good and bot.ok(sim, "dissonance", sim.me) and (coming[0] or coming[1] < 2 or worst(sim).cast.kind == "magic" or not sim.foes.any(func(f): return f.boss)):
 		bot.do(sim, "dissonance")
 	if bot.hurt(sim, 0.6 if good else 0.45) >= 3 and bot.ok(sim, "encore", sim.me):
 		bot.do(sim, "encore")
@@ -215,6 +194,8 @@ static func plan(sim, bot, low, tank) -> void:
 		bot.do(sim, "ward", tank)
 	elif good and coming[1] < 4:
 		bot.do(sim, "ward", low)
+	elif good and health > 0.8 and sim.foes.filter(func(f): return f.alive).size() >= 3:
+		bot.do(sim, "sharp")
 	elif health < 0.9 and sim.mana > 500:
 		bot.do(sim, "warm", low)
 	elif good and sim.mana > 800 and tank.alive and tank.shield < 200:

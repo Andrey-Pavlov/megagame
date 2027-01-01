@@ -13,14 +13,14 @@ const DUNGEONS := [
 	{name = "The Bell Crypt", about = "Learn your spells. One boss.", floor = [Color("262c32"), Color("2e3439")], fire = Color("ffb050"), fights = [
 		{name = "The crypt stairs", foes = ["skeleton", "skeleton", "skeleton", "cultist"],
 			brief = "Skeletons chew on the tank. The cultist shoots at random friends."},
-		{name = "The bone yard", foes = ["warlock", "brute", "brute", "warlock"],
+		{name = "The bone yard", foes = ["warlock", "skeleton", "brute", "brute", "skeleton", "warlock"],
 			brief = "Brutes wind up a Smash on the tank. Warlocks cast Rot, harmful magic, shown in purple."},
 		{name = "The Bell Keeper", foes = ["bell"],
 			brief = "Toll hits everyone, Crushing Blow the tank. Grave Mark grows until you remove it. Walk out of red circles. Help arrives at 60%, and below 30% the bell never stops."},
 	]},
 	{name = "The Drowned Temple", about = "Wounds that swallow healing. Two bosses.", floor = [Color("1d2f36"), Color("24393f")], fire = Color("58d8e0"), fights = [
-		{name = "The flooded stairs", foes = ["drowned", "leech", "drowned", "leech", "drowned"],
-			brief = "Leech Witches cast Barnacles: a green wound that swallows healing.",
+		{name = "The flooded stairs", foes = ["drowned", "leech", "drowned", "drowned", "drowned", "leech", "drowned"],
+			brief = "A whole group. Leech Witches cast Barnacles: a green wound that swallows healing.",
 			plan = ["Your approach: one big heal after another on the same friend.", "Close the green wound before its time runs out, or it bursts.", "The friend's health only rises again once the wound is closed."]},
 		{name = "The Twin Sirens", foes = ["sela", "mira"],
 			brief = "Two bosses at once. Their Duet hurts everyone for 6 s, again and again. When one sister dies, the other sings much faster.",
@@ -30,8 +30,8 @@ const DUNGEONS := [
 			plan = ["Your approach: protect before the tide, and heal while it rises, not after it.", "Close Barnacles before the next High Tide starts.", "Look for the gap between the geysers and walk there first."]},
 	]},
 	{name = "The Ember Forge", about = "Bombs, bleeding and a dragon. Two bosses.", floor = [Color("33241f"), Color("3d2a23")], fire = Color("ff6a30"), fights = [
-		{name = "The coal tunnels", foes = ["slag", "priest", "priest", "slag"],
-			brief = "Fire Priests turn a friend into a Living Bomb. Removing it makes it explode at once, and hurts everyone nearby.",
+		{name = "The coal tunnels", foes = ["imp", "slag", "priest", "priest", "slag", "imp"],
+			brief = "A whole group. Fire Priests turn a friend into a Living Bomb. Removing it makes it explode at once, and hurts everyone nearby.",
 			plan = ["Your approach: patience. The friend with the bomb runs away from the others.", "Wait until the warning says Press. If you carry it, walk away yourself."]},
 		{name = "The Anvil Golem", foes = ["golem"],
 			brief = "Every Hammer Blow melts the tank's armor, so the next one hurts more. Shrapnel makes three friends bleed, and nothing removes that.",
@@ -78,6 +78,7 @@ const ENEMIES := {
 		{name = "Barnacles", next = 5.0, every = 24.0, cast = 1.8, damage = 240, kind = "swallow", eats = 360, count = 2},
 		{name = "Geysers", next = 27.0, every = 19.0, cast = 1.0, damage = 300, kind = "zone", shape = "wall"}]},
 
+	imp = {name = "Imp", hp = 1300, hit = 44, every = 1.5, radius = 15},
 	slag = {name = "Slag Brute", hp = 3200, hit = 64, every = 2.0, radius = 25, moves = [
 		{name = "Molten Smash", next = [6, 12], every = 14.0, cast = 2.6, damage = 440, kind = "tank", melt = 0.15}]},
 	priest = {name = "Fire Priest", hp = 2500, first = true, moves = [

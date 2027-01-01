@@ -27,7 +27,7 @@ const COLORS := {
 	embrace = Color("58e0a0"), flight = Color("80ffc0"), hasten = Color("ffe080"), sacrifice = Color("ff5060"),
 	fermata = Color("ffc0e8"), dissonance = Color("ff6060"),
 	knot = Color("f0a0d0"), stitch = Color("ffd0e8"), tug = Color("d890e0"), needle = Color("d0d8e8"), web = Color("e8b0ff"),
-	unpick = Color("8fd8ff"), silk = Color("ff90c8"), lifeline = Color("a0c8ff"), cut = Color("ff78a8"),
+	silk = Color("ff90c8"), lifeline = Color("a0c8ff"), cut = Color("ff78a8"),
 	ember = Color("ff7040"), dew = Color("50b0ff"), moss = Color("70c850"), throw = Color("e8e0d0"), uncork = Color("ffd070"),
 	antidote = Color("8fd8ff"), turn = Color("c0c0c8"), philo = Color("ff5080"), draught = Color("ff4848"), glass = Color("b0e0ff"),
 	sap = Color("90d840"), steam = Color("f0e0ff"), haze = Color("60d0a0"), powder = Color("ffa030"),
@@ -49,7 +49,7 @@ const KIND := {
 	protect = ["shield", "suppress", "barrier", "guardian", "ironbark", "blessing", "stone", "cocoon", "dilation", "anchor", "stasis", "slow", "scab", "brother",
 		"ward", "lullaby", "dissonance", "lifeline", "dew", "glass", "tortoise", "shell", "tower", "hanged", "plating", "generator"],
 	attack = ["penance", "smite", "mindblast", "hammer", "dwrath", "bolt", "kick", "palm", "drain", "sharp", "needle", "fox", "swords", "omen", "rivet", "powder"],
-	magic = ["purify", "cure", "cleanse", "spirit", "hpurify", "detox", "natural", "undo", "draw", "unpick"],
+	magic = ["purify", "cure", "cleanse", "spirit", "hpurify", "detox", "natural", "undo", "draw"],
 	boost = ["evangelism", "apotheosis", "flourish", "beacon", "wrath", "swift", "tea", "roll", "echo", "hasten", "drop", "fermata", "encore", "silk",
 		"turn", "philo", "overdrive", "coolant", "shuffle", "twice", "wheel"],
 }
@@ -90,7 +90,7 @@ static func people(c: CanvasItem, at: Vector2, s: float) -> void:
 
 static func _picture(c: CanvasItem, id: String, m: Vector2, s: float, col: Color) -> void:
 	match id:
-		"purify", "cure", "cleanse", "spirit", "hpurify", "detox", "natural", "undo", "draw", "unpick":
+		"purify", "cure", "cleanse", "spirit", "hpurify", "detox", "natural", "undo", "draw":
 			# The purple effect, crossed out.
 			for k in 6:
 				c.draw_circle(m + Vector2.from_angle(k * TAU / 6) * 10 * s, 5 * s, Color("8a40d8"))
@@ -108,9 +108,6 @@ static func _picture(c: CanvasItem, id: String, m: Vector2, s: float, col: Color
 						c.draw_colored_polygon(_at(m + Vector2(-11 + k * 11, 0) * s, s, [0, -10, 11, 0, 0, 10]), Color.WHITE)
 				"draw":
 					_drop(c, m + Vector2(0, -1) * s, s, 0.9, Color("ff4058"))
-				"unpick":
-					c.draw_line(m + Vector2(-13, 13) * s, m + Vector2(12, -12) * s, Color.WHITE, 3.5 * s)
-					c.draw_arc(m + Vector2(-4, -4) * s, 9 * s, 1.2, 5.6, 14, Color("ffa0d8"), 2.5 * s)
 				"cleanse":
 					_cross(c, m, 12 * s, 3.5 * s, Color("ffe27a"))
 				_:

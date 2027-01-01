@@ -6,6 +6,8 @@ const NAME := "Hourkeeper"
 const ABOUT := "You take hits back. Rewind right after a blow, or save a good moment before it and return to it."
 const STRENGTH := 0.92  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const WINDOW := 4.0
+const GOOD := "huge sudden hits on one friend"
+const BAD := "damage to everyone, slow purple magic"
 ## How this class deals with purple magic.
 const CURE := "Hurry (Q) makes all its time pass at once: it hurts, then it is over. Rewind (1) the wound."
 const TIPS := [
@@ -41,9 +43,9 @@ const SPELLS := [
 	{id = "anchor", name = "Anchor", key = KEY_3, on = "friend", cast = 0.0, mana = 22, cd = 13.0,
 		text = "Remembers the friend's health. After 6 s, or when they would die, they return to it."},
 	{id = "repeat", name = "Repeat", key = KEY_4, on = "self", cast = 0.0, mana = 18, cd = 8.0,
-		text = "Your last Rewind or Mend happens again for the whole party, at 60% strength."},
+		text = "Your last Rewind or Mend happens again for the whole party, at 42% strength."},
 	{id = "hour", name = "Shared Hour", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 34, cd = 20.0,
-		text = "Gives everyone back 45% of the damage they took in the last 4 s."},
+		text = "Gives everyone back 35% of the damage they took in the last 4 s."},
 	{id = "undo", name = "Hurry", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 8, cd = 5.0,
 		text = "All the time of a purple effect passes at once: the friend takes 30% of what was left of it, and it is over. It can not kill. Rewind takes that back."},
 	{id = "hasten", name = "Hasten", key = KEY_E, since = 1, on = "self", cast = 0.0, mana = 20, cd = 32.0,
@@ -129,12 +131,12 @@ static func effect(sim, id: String, u) -> void:
 			sim.own.left = 6.0
 			sim.own.health = u.hp
 		"repeat":
-			sim.heal_all(minf(330.0, sim.own.last * 0.6), "Repeat")
+			sim.heal_all(minf(330.0, sim.own.last * 0.42), "Repeat")
 		"slow":
 			sim.slowed = 6.0
 		"hour":
 			for p in sim.party:
-				var lost: float = sim.recent(p, WINDOW) * 0.45
+				var lost: float = sim.recent(p, WINDOW) * 0.35
 				if p.alive and lost > 1:
 					p.took.clear()
 					sim.heal(p, lost, "Shared Hour")

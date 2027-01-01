@@ -23,6 +23,7 @@ func _init() -> void:
 		var rung: int = mini(loot.highest(), loot.fitting() + int(n % 3 == 2))
 		var d := loot.rng.randi() % 3
 		var s := Sim.new(n + 1, Loot.rung_name(rung), who, d, loot.kit(who))
+		s.hire(n + 1)
 		var bot := Bot.new()
 		bot.style = "good"
 		var lost := 0
@@ -37,7 +38,7 @@ func _init() -> void:
 			tries[rung] = tries.get(rung, 0) + 1
 			if s.phase == "won":
 				wins[rung] = wins.get(rung, 0) + 1
-				loot.reward(who, rung, d, s.foes.any(func(f): return f.boss), s.party.all(func(p): return p.alive), s.finished())
+				loot.reward(who, rung, d, s.foes.any(func(f): return f.boss), s.party.all(func(p): return p.alive), s.finished(), s.extra())
 				_dress(loot)
 				if s.finished():
 					loot.clear_dungeon(d, rung, who)

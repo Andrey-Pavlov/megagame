@@ -3,7 +3,9 @@ extends "res://healer.gd"
 
 const NAME := "Mistweaver Monk"
 const ABOUT := "Mist wanders between friends. Heal through all of it at once, and fight up close to keep it going."
-const STRENGTH := 1.0  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 1.05  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const GOOD := "damage to everyone, two enemies side by side"
+const BAD := "one friend who is hit hard"
 ## How this class deals with purple magic.
 const CURE := "Detox (Q) removes it from a friend, and from everyone who has your mist."
 const TIPS := [
@@ -35,21 +37,21 @@ const SPELLS := [
 	{id = "mist", name = "Renewing Mist", key = KEY_1, on = "friend", cast = 0.0, mana = 16, cd = 6.0, charges = 2,
 		text = "Heals {300} over 15 s. When the friend is healthy, it drifts to someone who is hurt. Two charges."},
 	{id = "vivify", name = "Vivify", key = KEY_2, on = "friend", cast = 1.3, mana = 34, cd = 0.0,
-		text = "Heals {260}, and everyone with your mist for {120}."},
+		text = "Heals {330}, and everyone with your mist for {85}."},
 	{id = "kick", name = "Rising Sun Kick", key = KEY_3, on = "foe", cast = 0.0, mana = 8, cd = 7.0, reach = 110.0,
-		text = "170 damage. All your mist lasts 5 s longer. You have to stand next to the enemy."},
+		text = "300 damage. All your mist lasts 5 s longer. You have to stand next to the enemy."},
 	{id = "tea", name = "Thunder Tea", key = KEY_4, since = 1, on = "self", cast = 0.0, mana = 0, cd = 25.0, off_gcd = true,
 		text = "Your next Vivify is instant, free and 50% stronger."},
 	{id = "wave", name = "Jade Wave", key = KEY_5, since = 2, on = "self", cast = 1.3, mana = 50, cd = 16.0,
-		text = "Heals the whole party for {110} and gives everyone Renewing Mist for 8 s."},
+		text = "Heals the whole party for {70} and gives everyone Renewing Mist for 8 s."},
 	{id = "detox", name = "Detox", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 14, cd = 8.0,
 		text = "Removes a purple effect from the friend, and from everyone who has your mist."},
 	{id = "palm", name = "Tiger Palm", key = KEY_E, on = "foe", cast = 0.0, mana = 3, cd = 0.0, reach = 110.0,
-		text = "80 damage, and heals the friend with the lowest health for {110}. Next to the enemy."},
+		text = "80 damage, and heals the friend with the lowest health for {140}. Next to the enemy."},
 	{id = "cocoon", name = "Life Cocoon", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 40.0, off_gcd = true,
 		text = "Absorbs {650} damage within 10 s."},
 	{id = "revival", name = "Revival", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 30, cd = 80.0,
-		text = "Heals the whole party for {450} at once and removes every magic effect."},
+		text = "Heals the whole party for {330} at once and removes every magic effect."},
 	{id = "roll", name = "Roll", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 0, cd = 8.0, off_gcd = true,
 		text = "Roll quickly the way you walk, or towards the enemy when you stand still."},
 ]
@@ -94,12 +96,12 @@ static func effect(sim, id: String, u) -> void:
 			if sim.own.tea:
 				sim.mana += sim.spell(id).mana
 			sim.own.tea = false
-			sim.heal(u, 260.0 * strong, "Vivify")
+			sim.heal(u, 330.0 * strong, "Vivify")
 			for p in sim.party:
 				if p != u and p.hots.has("mist"):
-					sim.heal(p, 120.0 * strong, "Vivify")
+					sim.heal(p, 85.0 * strong, "Vivify")
 		"kick":
-			sim.my_damage(u, 170.0)
+			sim.my_damage(u, 300.0)
 			for p in sim.party:
 				if p.hots.has("mist"):
 					if sim.relic == "jade_serpent":
@@ -108,9 +110,9 @@ static func effect(sim, id: String, u) -> void:
 					p.hots.mist.total = maxf(p.hots.mist.total, p.hots.mist.left)
 		"palm":
 			sim.my_damage(u, 80.0)
-			sim.heal(sim.lowest(), 110.0, "Tiger Palm")
+			sim.heal(sim.lowest(), 140.0, "Tiger Palm")
 		"wave":
-			sim.heal_all(110.0, "Jade Wave")
+			sim.heal_all(70.0, "Jade Wave")
 			for p in sim.party:
 				if not p.hots.has("mist") or p.hots.mist.left < 8:
 					sim.hot(p, "mist", "Renewing Mist", 8.0, 20.0)
@@ -122,7 +124,7 @@ static func effect(sim, id: String, u) -> void:
 		"cocoon":
 			sim.absorb(u, 650.0, 10.0)
 		"revival":
-			sim.heal_all(450.0, "Revival")
+			sim.heal_all(330.0, "Revival")
 			for p in sim.party:
 				if p.magic:
 					sim.clean(p)

@@ -4,8 +4,10 @@ extends "res://healer.gd"
 
 const NAME := "Discipline Priest"
 const ABOUT := "Mark friends with Atonement, then attack. Your damage heals everyone who is marked."
-const STRENGTH := 1.06  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 1.14  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const ATONEMENT := 0.55  ## Part of your damage that heals everyone with Atonement.
+const GOOD := "damage you can see coming, to one friend or to everyone"
+const BAD := "groups that hit one friend after another"
 ## How this class deals with purple magic.
 const CURE := "Purify (Q) removes it at once. Two charges."
 const TIPS := [
@@ -54,7 +56,7 @@ const SPELLS := [
 	{id = "evangelism", since = 2, name = "Evangelism", key = KEY_F, on = "self", cast = 0.0, mana = 0, cd = 50.0,
 		text = "All active Atonements last 7 s longer, and your damage heals 50% more for 7 s."},
 	{id = "barrier", name = "Barrier", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 30, cd = 75.0,
-		text = "Everyone takes 30% less damage for 8 s."},
+		text = "Everyone takes 45% less damage for 8 s."},
 ]
 
 
