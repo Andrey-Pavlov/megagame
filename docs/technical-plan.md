@@ -145,6 +145,9 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Feet, arms and blows are forces on a body with the real weight of its gear. Walking, climbing and being knocked over follow from those forces. Feet stay planted and step when the body would otherwise fall. Balance itself is not worked out from muscles: that costs too much and would make the controls vague.
 - Pain, fear, lost limbs and friends who die add up against the nerves of each person. Over the limit they freeze, run or give up, and some come round. The limit was set so that one rifle hit stops about 6 in 10 soldiers at once, as in one list of real shootings.
 - Hits in the brain, close blasts and fainting can set off seizures: muscles pull hard and in jerks, and a finger on the trigger pulls too.
+- Nobody in a battle is the same. Training (content) gives averages, a temper (content) changes them, and luck fixed at the start gives every person their own strength, stamina, weight, aim and nerve. The player is always exactly what was chosen.
+- The grenade in the hand is a real object moved by the arm. The simulation works out the arc and sends it; the screen only draws it. The real throw then misses by nerves, pain, tiredness, running and hurry.
+- A kick is the real foot hitting a real object. Where the boot meets it decides where it goes.
 - Weight, tiredness and lost blood slow every action by the same factor, so no action needs its own rule.
 - Nobody is told in advance that a climb will fail. The enemies also learn it by trying, and then look for another way.
 - Enemies think one at a time, every fifth of a second, with a plan of actions. They only know what somebody on their side saw or heard.

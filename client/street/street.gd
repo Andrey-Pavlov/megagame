@@ -18,6 +18,7 @@ const Flakes := preload("res://street/flakes.gd")
 const Diary := preload("res://street/diary.gd")
 
 const PLACES := [12, 100, 200]
+const OUTFITS := ["Light", "Medium", "Heavy"]
 const SLOWNESS := [5, 20, 100, 500, 2000]
 const MOUSE := 0.0022
 
@@ -54,6 +55,7 @@ var _walk_sent := ""
 var _stance_sent := ""
 var _me := {}
 var _shown := {}
+var _outfit := 1
 var _muscles := {fresh = 1.0, mass = 92.0, climbs = false, failures = 0}
 var _failed := ""
 var _failed_for := 0.0
@@ -465,7 +467,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			if event.pressed:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			return
-		if event.button_index == MOUSE_BUTTON_LEFT:
+		if battle and senses.arc.state > 0 and event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+			# With a grenade in the hand: let the lever go, or put it away.
+			link.send("grenade %d" % (2 if event.button_index == MOUSE_BUTTON_LEFT else 3))
+		elif event.button_index == MOUSE_BUTTON_LEFT:
 			trigger(event.pressed)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			change_pace(1)
@@ -493,7 +498,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_5: gun(1)
 			KEY_6: gun(2)
 			KEY_B: load_other()
-			KEY_G: link.send("throw")
+			KEY_G: link.send("grenade 1" if battle else "throw")
+			KEY_J when battle: outfit((_outfit + 1) % OUTFITS.size())
+			KEY_K when battle: link.send("kick")
 			KEY_R when battle: link.send("reload")
 			KEY_N when battle: link.send("reset")
 			KEY_E when battle: link.send("cover")
@@ -516,6 +523,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				var aside := Input.is_physical_key_pressed(KEY_A) != Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_S)
 				link.send("dodge" if battle and aside else "jump")
 				_prone = false
+	elif event is InputEventKey and not event.pressed and event.physical_keycode == KEY_G and battle:
+		link.send("grenade 0")
 	elif event is InputEventKey and not event.pressed and event.physical_keycode == KEY_Z and battle:
 		link.send("aid 0")
 
@@ -573,6 +582,14 @@ func turn(yaw: float, pitch: float) -> void:
 
 func trigger(on: bool) -> void:
 	link.send("trigger %d" % int(on))
+
+
+## Another set of gear. That starts a new battle.
+func outfit(n: int) -> void:
+	_outfit = n
+	link.send("outfit %d" % n)
+	_failed = "%s gear" % OUTFITS[n]
+	_failed_for = 3.0
 
 
 func gun(n: int) -> void:

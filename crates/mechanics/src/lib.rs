@@ -45,6 +45,7 @@ pub mod lattice;
 pub mod leak;
 pub mod loose;
 pub mod muscle;
+pub mod makeup;
 pub mod math;
 pub mod minds;
 pub mod network;

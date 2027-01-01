@@ -17,5 +17,7 @@ What the battle uses, and where it comes from. Numbers without a source here are
 | Blackout by G-force | 70% have convulsions, for about 4 seconds; 28 seconds until they can act again | pubmed.ncbi.nlm.nih.gov/2357157 |
 | Frozen comrades | Around half of soldiers asked had seen one who could not function in danger | pmc.ncbi.nlm.nih.gov/articles/PMC7488310 |
 | Lost blood | Weakness from 15 to 30%, confusion from 30%, near death above 40% | ncbi.nlm.nih.gov/books/NBK470382 |
+| Grenade fuses | American M67: 4 to 5.5 seconds; Russian F-1: 3.2 to 4.2 seconds | en.wikipedia.org/wiki/M67_grenade, en.wikipedia.org/wiki/F-1_grenade_(Russia) |
+| Kicks | A ball leaves a full kick at 18 to 35 m/s, 1.06 to 1.65 times as fast as the foot. A hurried kick at a small grenade is slower here | pmc.ncbi.nlm.nih.gov/articles/PMC3786235 |
 
 Used in: `content/folk.txt` (training), `crates/mechanics/src/vitals.rs` (wounds, blast, seizures), `crates/mechanics/src/resolve.rs` (who stops fighting), `crates/street/src/brain.rs` (fear, aim).

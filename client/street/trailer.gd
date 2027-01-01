@@ -298,3 +298,18 @@ func _hell() -> void:
 	await _skip(float(OS.get_environment("AT")))
 	await _begin("War is hell")
 	await _go(360, func(t, _s): _look(Vector3(-7, 2.4, 14.5).lerp(Vector3(-6, 1.8, 13.5), t), Vector3(-2, 0.7, 9)))
+
+
+## A kick at a live grenade, and one that is aimed through a window.
+func _nade() -> void:
+	s.turn(0.0 - s._yaw, -0.25 - s._pitch)
+	await _skip(0.4)
+	await _begin("K: kick it     G: hold, aim, let go")
+	s.link.send("grenade 1")
+	await _go(20)
+	for i in 20:
+		s.turn(0.0, 0.012)
+		await s.get_tree().process_frame
+	await _go(25)
+	s.link.send("grenade 0")
+	await _go(75)

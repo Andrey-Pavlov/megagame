@@ -27,6 +27,7 @@ pub struct Beam {
 /// Something with a burning fuse.
 pub struct Fuse {
     pub body: usize,
+    pub lit: u64,
     pub ends: u64,
 }
 
@@ -36,6 +37,8 @@ pub struct Grenade {
     pub shell: f64,
     pub filling: f64,
     pub fuse: f64,
+    /// Seconds that one fuse can burn longer than another.
+    pub spread: f64,
     pub throw: f64,
     pub fragment: RoundId,
     pub fragments: usize,
@@ -229,31 +232,34 @@ impl World {
         if !self.folk.all.is_empty() && self.start_toss(0) {
             return;
         }
-        if let Some(f) = self.folk.all.first_mut() {
-            if f.mind.grenades == 0 {
-                return;
-            }
-            f.mind.grenades -= 1;
+        if !self.folk.all.is_empty() {
+            self.take_out(0, self.player.body.feet, false);
+            return;
         }
         let v = self.view();
         let hand = v.shoulder + v.look * 0.35 + v3(0.0, 0.25, 0.0);
-        let speed = self.player_throw();
-        self.hurl(hand, speed);
+        self.hurl(hand, (v.look + v3(0.0, 0.22, 0.0)).unit() * (self.grenade.throw * 0.8) + self.player.body.speed);
     }
 
     /// A grenade with a burning fuse, from this hand with this speed.
     pub fn hurl(&mut self, hand: V3, speed: V3) {
+        let n = self.new_grenade(hand);
+        self.loose.bodies[n].put(hand, speed, speed.unit().cross(v3(0.0, 1.0, 0.0)).unit() * -9.0);
+        self.light(n);
+    }
+
+    pub(crate) fn new_grenade(&mut self, at: V3) -> usize {
         let id = self.scene.add("grenade", self.grenade_form, ZERO);
         self.scene.solids[id.0].grounded = false;
         let w = self.scene.weigh(id);
         let mut b = Body::new(vec![id.0 as u32], w, &self.scene);
         b.keep = true;
-        b.put(hand, speed, speed.unit().cross(v3(0.0, 1.0, 0.0)).unit() * -9.0);
+        b.put(at, ZERO, ZERO);
         let n = self.loose.add(b);
         self.scene.solids[id.0].body = Some(n);
         self.moved_to.push((n, id));
         self.touch_up(id);
-        self.fuses.push(Fuse { body: n, ends: self.time + (self.grenade.fuse * 1e3) as u64 * TICK });
+        n
     }
 
     pub(crate) fn burn_fuses(&mut self) {

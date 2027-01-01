@@ -42,6 +42,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `tactics` | Makes a plan from actions with needs and results (the idea behind F.E.A.R.), and works out how to throw something so that it lands on a spot | enemies, crews, helpers | yes |
 | `vitals` | A body with organs, bones, nerves and blood: bleeding, pain, shock, breath, fainting, seizures, weakness after losing blood, first aid, blast injury, blows that break bones, hearing, sight and a voice that fits the wounds. The body itself is a text file | crews, soldiers, animals, accidents | yes |
 | `resolve` | How much somebody can bear: pain, fear and sights add up until they freeze, run or give up, and some come round | soldiers, crews in danger, passengers, animals | yes |
+| `makeup` | What a body is made of: strength, staying power and weight differ per person, and strong ones are mostly heavier | crews, soldiers, athletes, animals | yes |
 | `steps` | Feet that stay planted and only step when the body would fall or moves on; weak legs limp | people, animals, walking machines | yes |
 | `climb` | Getting over something by force: a jump, arms that pull, a foot on the edge. It fails when the forces do not lift the weight | every game with people | yes |
 | `effort` | Getting tired: muscles keep up some power for ever, the rest comes out of a store that empties in a minute and fills with rest and breath | crews, sports, animals, batteries | yes |
@@ -110,9 +111,9 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `folk.rs` | People made of real solids: they walk, aim, crouch and lie, get wounds from what really goes through them, lose limbs, fall over, get up again by force, and pile up | yes |
 | `eye.rs` | The camera behind somebody: closer under a roof, over the other shoulder when there is no room, never in or behind a wall | yes |
 | `feet.rs` | Forces on people on foot: weight of gear, slippery ground, pushing chairs and boxes aside, running somebody over, finding an edge to climb | yes |
-| `brain.rs` | What people see, remember and decide: cover, flanking, moving up while others shoot, grenades, first aid, calls. Training is set in `content/folk.txt` | yes |
+| `brain.rs` | What people see, remember and decide: cover, flanking, moving up while others shoot, grenades, first aid, calls. Training and temper are set in `content/folk.txt` | yes |
 | `kit.rs` | Magazines, hot barrels, jams, broken weapons, sidearms, weapons on the ground, hands that fail, and cramped hands that keep firing | yes |
-| `toss.rs` | Picking up a live grenade and throwing it away again, or trying to | yes |
+| `toss.rs` | Picking up a live grenade and throwing it away again, or kicking it, or trying to; aiming a throw through an opening, cooking and putting away. Hand and foot have to get there by their muscles | yes |
 | `sense.rs` | Danger just ahead, the slow time it asks for, dodging, and cover that works by standing near it, without a mode | yes |
 | `crowd.gd`, `person.gdshader`, `splat.gdshader` | Draws twenty wounded people cheaply: one drawing per person, placed by the graphics card. Blood on clothes, stains, sprays, calls | yes |
 | `senses.gd`, `overlay.gdshader`, `blur.gdshader` | Marks danger; blood in the eyes, a lost eye, fainting, seeing double | yes |

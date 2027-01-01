@@ -88,6 +88,10 @@ pub enum Command {
     Gun(usize),
     Load(usize),
     Throw,
+    /// The grenade key: 1 pressed, 0 let go, 2 cooks it, 3 puts it away.
+    Grenade(u8),
+    /// At whatever lies in front.
+    Kick,
     Prone(bool),
     /// A quick jump aside.
     Dodge,
@@ -210,6 +214,7 @@ pub struct View {
     pub shoulder: V3,
     pub muzzle: V3,
     pub barrel: V3,
+    pub target: V3,
     /// From just before the shooter to what they look at.
     pub far: f64,
     /// Distance from the muzzle to what the player looks at.
@@ -374,7 +379,7 @@ pub struct World {
     pub beam: Option<Beam>,
     pub grenade: Grenade,
     pub(crate) grenade_form: FormId,
-    pub(crate) fuses: Vec<Fuse>,
+    pub fuses: Vec<Fuse>,
     pub(crate) liquids: Vec<SolidId>,
     /// Solids that joined a loose body since the screen last looked.
     pub moved_to: Vec<(usize, SolidId)>,
@@ -388,6 +393,8 @@ pub struct World {
     pub fire: crate::fire::Fire,
     pub folk: crate::folk::Folk,
     pub dangers: Vec<crate::sense::Danger>,
+    /// Where the grenade in the player's hand would fly, while they aim.
+    pub arc: Vec<V3>,
     pub senseless: bool,
     /// How far away the thing is that the player aims at, seen a moment ago.
     far_ahead: Option<f64>,
@@ -481,7 +488,7 @@ fn read_guns(holds: &str, ammo: &str, air: f64) -> Result<(Vec<Rifle>, Vec<Round
             rounds.push(read_round(kind, name, 0.0)?);
             grenade = Some(Grenade {
                 charge: e.above_zero("charge")?, shell: e.above_zero("shell")?, filling: e.above_zero("filling")?,
-                fuse: e.above_zero("fuse")?, throw: e.above_zero("throw")?, fragment: RoundId(rounds.len() - 1),
+                fuse: e.above_zero("fuse")?, spread: e.number("spread")?, throw: e.above_zero("throw")?, fragment: RoundId(rounds.len() - 1),
                 fragments: e.number("fragments")? as usize,
             });
             continue;
@@ -601,7 +608,7 @@ impl World {
             hits: vec![],
             fire,
             folk: Default::default(),
-            dangers: vec![],
+            dangers: vec![], arc: vec![],
             senseless: false, far_ahead: None,
             drapes,
             resting: vec![],
@@ -664,6 +671,10 @@ impl World {
             }
             Command::Gun(_) | Command::Load(_) => {}
             Command::Throw => self.throw(),
+            Command::Grenade(n) => self.grenade_key(n),
+            Command::Kick => {
+                self.start_kick(0);
+            }
             Command::Fire(on) => self.allow_fire(on),
             Command::Fog(on) => self.allow_fog(on),
             Command::Teleport(d) => {
@@ -873,7 +884,7 @@ impl World {
         let barrel = (line + above * (self.round().map_or(0.0, |r| r.rise) + up + sway_up + p.tuck.1) + level * (side + sway_side)).unit();
         let shoulder = shoulder - above * (p.tuck.0 * 0.3);
         let muzzle = shoulder + barrel * (self.rifle().reach - back - p.tuck.0);
-        View { camera, look, shoulder, muzzle, barrel, reach: (target - muzzle).length(), far }
+        View { target, camera, look, shoulder, muzzle, barrel, reach: (target - muzzle).length(), far }
     }
 
     /// Looks again how far away the thing is that the player aims at.
@@ -914,6 +925,7 @@ impl World {
             (g.legs, body.tilt) = self.legs(&g, body.feet, left);
             g.roof = if self.player.low > 0.15 { self.roof(body.feet) } else { 0.0 };
         }
+        let lunge = if self.folk.all.is_empty() { None } else { self.lunge(0) };
         let p = &mut self.player;
         let (sy, cy) = sin_cos(p.yaw);
         let wish = v3(-sy, 0.0, -cy) * p.ahead + v3(cy, 0.0, -sy) * p.side;
@@ -924,6 +936,10 @@ impl World {
         if let Some((go, how)) = cover {
             wish = go.map_or(wish, |g| g * left);
             low = low.max(how);
+        }
+        // Towards a grenade that the hand can't reach yet.
+        if let Some((w, l)) = lunge {
+            (wish, low) = (w, low.max(l));
         }
         // A dodge: both legs push aside as hard as they can, and then it carries on.
         if self.time < p.dodging {
@@ -955,7 +971,6 @@ impl World {
         // second to lie down or get up.
         let before = p.low;
         let heavy = self.folk.all.first().map_or(1.0, |f| f.weary());
-        let low = if self.folk.all.first().is_some_and(|f| f.toss.is_some_and(|t| !t.held)) { 1.3 } else { low };
         crate::folk::ease(&mut p.low, &mut p.low_rate, low, 9.0 / heavy, dt);
         p.low = p.low.clamp(0.0, 1.8);
         if !body.grounded {

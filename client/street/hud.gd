@@ -13,12 +13,13 @@ R  repair everything      L  picture quality      H  hide this help      Esc  fr
 
 const BATTLE_HELP := """W A S D  walk      Shift  run      C  crouch      Ctrl  lie down
 Left mouse  fire      Right mouse  aim      X  automatic / single shots
-R  reload, clear a jam      1  rifle      2  pistol      U  take a weapon      G  grenade, or throw back a live one at your feet
+R  reload, clear a jam      1  rifle      2  pistol      U  take a weapon      K  kick
+G  hold: aim a grenade, let go: throw. Left mouse: cook it. Right mouse: put it away. At a live one: throw it back
 Cover works by itself near walls: aim to lean out.      E  run to the best cover
 Space  jump, climb over what is ahead, or with A, S or D: dodge
 Z  hold: stop bleeding, yours or a friend's at your feet
 Q  slow motion      V  follow my bullets      Mouse wheel  how slow      M  danger sense
-N  new battle      L  picture quality      T  fire      Y  smoke      H  hide this      Esc  free the mouse, again: menu"""
+N  new battle      J  light, medium or heavy gear      L  picture quality      T  fire      Y  smoke      H  hide this      Esc  free the mouse, again: menu"""
 
 var help := HELP
 var aim := Vector2.ZERO

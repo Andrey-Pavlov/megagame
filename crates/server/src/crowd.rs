@@ -28,6 +28,7 @@ pub struct Crowd {
     voices: Vec<(Voice, i32)>,
     lines: [String; 3],
     dangers: bool,
+    arc: bool,
 }
 
 impl Crowd {
@@ -119,6 +120,18 @@ impl Crowd {
             packed("danger", &d, out);
         }
         self.dangers = !d.is_empty();
+        // The grenade in the player's hand.
+        let toss = w.folk.all.first().and_then(|f| f.toss).filter(|t| t.held);
+        if let Some(t) = toss {
+            let state = if !t.safe { 2 } else { 1 };
+            let burned = w.fuses.iter().find(|f| f.body == t.body).map_or(0.0, |f| w.time.saturating_sub(f.lit) as f64 * 1e-6);
+            let mut points = vec![];
+            w.arc.iter().for_each(|p| push(&mut points, *p));
+            packed(&format!("arc {state} {burned:.2}"), &points, out);
+        } else if self.arc {
+            *out += "arc 0 0 -\n";
+        }
+        self.arc = toss.is_some();
     }
 
     /// Where somebody bleeds, how much, and what is bound up.

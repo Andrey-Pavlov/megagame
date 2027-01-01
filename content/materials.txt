@@ -644,6 +644,13 @@ bounce = 0
 closes = 0.55
 bursts = 6000000
 look = 0.13 0.13 0.15 1
+[aramid]
+density = 1250
+toughness = 340000000
+spring = 0
+bounce = 0
+closes = 0.6
+look = 0.24 0.26 0.20 1
 [vest]
 density = 1100
 toughness = 260000000

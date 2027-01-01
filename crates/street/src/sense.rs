@@ -86,7 +86,8 @@ impl World {
                 }
             }
         }
-        for f in &self.fuses {
+        let mine = self.folk.all.first().and_then(|f| f.toss).filter(|t| t.held).map(|t| t.body);
+        for f in self.fuses.iter().filter(|f| Some(f.body) != mine) {
             let at = self.loose.bodies[f.body].at;
             let far = (at - chest).length();
             if far < 8.0 {
