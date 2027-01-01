@@ -20,6 +20,7 @@ const HINTS := {
 	bolt = "A few Ward notes (2) in quiet moments absorb most of it.",
 	other = "Play on the beat, and use the Chorus (3) after every third note.",
 }
+const ANSWER := {heavy = ["dissonance", "ward"], all = ["lullaby", "chorus"]}
 const WHY := {
 	warm = "Warm note for %s: heals",
 	ward = "Ward note for %s: absorbs the next hit",

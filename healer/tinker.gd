@@ -16,6 +16,7 @@ const HINTS := {
 	bolt = "Weld (1) is instant. Two of them make up for it.",
 	other = "Work between 50 and 90 heat: that is where your heals are strongest.",
 }
+const ANSWER := {heavy = ["plating", "weld"], all = ["generator", "vent"]}
 const WHY := {
 	weld = "Weld %s: quick heal",
 	patch = "Big Patch for %s: big heal",

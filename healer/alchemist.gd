@@ -23,6 +23,7 @@ const HINTS := {
 	bolt = "Keep a Red Draught (1+1) on the belt for hits like this.",
 	other = "Never stand with an empty belt: mix whenever nothing needs you.",
 }
+const ANSWER := {heavy = ["dew"], all = ["uncork"]}
 const WHY := {
 	ember = "Ember: for %s",
 	dew = "Dew: for %s",

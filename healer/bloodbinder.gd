@@ -16,6 +16,7 @@ const HINTS := {
 	bolt = "Keep enough health for yourself: a bolt may also hit you.",
 	other = "Transfuse (1) as soon as someone drops, and Drain (2) in every quiet moment.",
 }
+const ANSWER := {heavy = ["scab", "brother"], all = ["brain", "even"]}
 const WHY := {
 	sacrifice = "Sacrifice for %s: nearly dead, give what you have",
 	transfuse = "Transfuse %s: costs you health",

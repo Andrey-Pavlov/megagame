@@ -18,6 +18,7 @@ const HINTS := {
 	other = "Keep Lifebloom (4) and Rejuvenation (1) on the tank, and use Swiftmend (3) in an emergency.",
 }
 ## What the coach says. %s is the target.
+const ANSWER := {heavy = ["ironbark", "swiftmend"], all = ["growth", "tranquility"]}
 const WHY := {
 	dwrath = "Wrath: keeps your running heals alive a little longer",
 	flourish = "Flourish: many heals are running, speed them up",

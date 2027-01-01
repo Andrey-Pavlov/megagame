@@ -16,6 +16,7 @@ const HINTS := {
 	bolt = "Mist wanders to whoever was hit. Vivify (2) does the rest.",
 	other = "Keep mist (1) going and use Vivify (2) in an emergency.",
 }
+const ANSWER := {heavy = ["cocoon", "vivify"], all = ["wave", "revival"]}
 const WHY := {
 	tea = "Thunder Tea: the next Vivify is instant and stronger",
 	roll = "Roll: get out of here",

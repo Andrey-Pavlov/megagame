@@ -19,6 +19,7 @@ const HINTS := {
 	other = "Use Holy Shock (1) and Word of Glory (3) in an emergency.",
 }
 ## What the coach says. %s is the target.
+const ANSWER := {heavy = ["blessing", "glory"], all = ["dawn"]}
 const WHY := {
 	beacon = "Beacon on %s: gets a share of every heal",
 	wrath = "Avenging Wrath: you need a lot of Holy Power now",

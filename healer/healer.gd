@@ -1,6 +1,6 @@
 extends RefCounted
 ## What every healer class can do. A class extends this and has to offer:
-## NAME, ABOUT, TIPS (per fight), HINTS (after a death), WHY (the coach) and SPELLS.
+## NAME, ABOUT, TIPS (per fight), HINTS (after a death), ANSWER (to big hits), WHY (the coach) and SPELLS.
 ## SPELLS hold what makes sense for the class, no more. Q always removes magic.
 ## STRENGTH scales all healing; numbers in {braces} in texts are scaled along.
 ## A spell's `on` is friend, foe, self or both (friend when you point at one, otherwise foe).
@@ -44,6 +44,18 @@ static func was_hurt(_sim, _u) -> void:
 ## A friend is about to die. True when the class prevents it.
 static func saves(_sim, _u) -> bool:
 	return false
+
+## Where an automatic healer wants to stand, or INF.
+static func spot(_sim) -> Vector2:
+	return Vector2.INF
+
+## What the coach says about where you stand, or nothing.
+static func stand(_sim) -> String:
+	return ""
+
+## Spells that help against a hit on one friend ("heavy") or on everyone ("all"), best first.
+static func answers(sim, kind: String) -> Array:
+	return sim.healer.ANSWER[kind]
 
 ## Small pictures on a party frame: [{id, part}], part is the time left from 1 to 0.
 static func marks(_sim, _u) -> Array:

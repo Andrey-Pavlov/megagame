@@ -19,6 +19,7 @@ const HINTS := {
 	other = "Keep Shield and Atonement on the tank, and use Flash Heal (2) in an emergency.",
 }
 ## What the coach says. %s is the target.
+const ANSWER := {heavy = ["suppress", "shield"], all = ["barrier", "radiance"]}
 const WHY := {
 	mindblast = "Mind Blast: your hardest hit, heals everyone with a gold bar",
 	barrier = "Barrier: everyone is about to be hit hard",

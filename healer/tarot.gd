@@ -3,7 +3,7 @@ extends "res://healer.gd"
 
 const NAME := "Tarot Reader"
 const ABOUT := "You hold three cards and never know what comes next. Make the best of your hand."
-const STRENGTH := 1.0  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 0.96  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const DECK := ["sun", "sun", "sun", "star", "star", "tower", "tower", "cups", "cups", "cups", "swords", "swords", "wheel", "hanged", "hanged"]
 const CARDS := {
 	sun = ["The Sun", "Heals {380}."],
@@ -17,20 +17,22 @@ const CARDS := {
 const TIPS := [
 	["1.  Keys 1, 2 and 3 play the cards you hold. The played card is replaced by a new one.", "2.  Sun: big heal.   Star: over time.   Tower: absorbs.   Cups: everyone.   Swords: damage.   Hanged Man: protects.", "3.  Bad hand? Shuffle (4) draws three new ones. Keep a Cups for when many are hurt."],
 	["New: Cleansing Rite (Q) removes the purple effect. Omen (E) hurts the enemy and brings back mana.", "Keep a Hanged Man or a Tower for the tank when a Smash is coming."],
-	["New: Double Fate (5): your next card works twice. Save it for a Cups after Toll.", "New: The World (F) plays your whole hand for everyone at once."],
+	["New: Fortune (R) always finds a Three of Cups. Double Fate (5): your next card works twice. Both for Toll.", "New: The World (F) plays your whole hand for everyone at once."],
 ]
 const HINTS := {
 	heavy = "It shows on the party frame before it lands. Keep a Hanged Man or a Tower for it.",
-	all = "Watch the list on the right. Keep a Cups in your hand, and Double Fate (5) for it.",
+	all = "Watch the list on the right. Fortune (R) finds a Cups, and Double Fate (5) doubles it.",
 	last = "It gets worse every ring. Save The World (F) and Double Fate (5) for the last 30%.",
 	bolt = "Keep a Sun in your hand for hits like this.",
 	other = "Don't wait for the perfect card. Shuffle (4) costs almost nothing.",
 }
+const ANSWER := {heavy = [], all = []}
 const WHY := {
 	card1 = "", card2 = "", card3 = "",
 	shuffle = "Shuffle: nothing in your hand helps now",
 	twice = "Double Fate: the next card works twice",
 	rite = "Cleansing Rite for %s: removes the purple effect",
+	fortune = "Fortune: several friends are hurt, find a Three of Cups",
 	omen = "Omen: nobody needs a card, so hurt the enemy",
 	world = "The World: your whole hand, for everyone",
 }
@@ -46,6 +48,8 @@ const SPELLS := [
 		text = "Removes a magic effect, shown in purple on the party frame."},
 	{id = "omen", name = "Omen", key = KEY_E, since = 1, on = "foe", cast = 1.2, mana = 0, cd = 0.0,
 		text = "100 damage, and brings back 20 mana."},
+	{id = "fortune", name = "Fortune", key = KEY_R, since = 2, on = "self", cast = 0.0, mana = 0, cd = 16.0, off_gcd = true,
+		text = "Your most useless card becomes a Three of Cups, which heals the whole party."},
 	{id = "world", name = "The World", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 0, cd = 60.0,
 		text = "Plays all three cards for every friend at once, and you draw a new hand."},
 ]
@@ -75,6 +79,14 @@ static func face(sim, s: Dictionary) -> Array:
 	return [s.id, s.name, s.text]
 
 
+static func answers(sim, kind: String) -> Array:
+	var list := []
+	for i in 3:
+		if sim.own.hand[i] in (["hanged", "tower"] if kind == "heavy" else ["cups"]):
+			list.append("card%d" % (i + 1))
+	return list + (["shuffle"] if kind == "heavy" else ["fortune", "world"])
+
+
 static func why(sim, id: String, _u) -> String:
 	if id.begins_with("card"):
 		var c: String = sim.own.hand[int(id[4]) - 1]
@@ -95,6 +107,12 @@ static func effect(sim, id: String, u) -> void:
 		"shuffle":
 			sim.own.hand = []
 			_fill(sim)
+		"fortune":
+			var worst := 0
+			for c in ["cups", "sun", "hanged", "tower", "star", "wheel", "swords"]:
+				if c in sim.own.hand:
+					worst = sim.own.hand.find(c)
+			sim.own.hand[worst] = "cups"
 		"twice":
 			sim.own.twice = true
 		"rite":
@@ -150,6 +168,9 @@ static func plan(sim, bot, low, tank) -> void:
 	if bot.hurt(sim, 0.55 if good else 0.4) >= 3 and bot.ok(sim, "world", sim.me) and (not good or "cups" in hand or "sun" in hand):
 		bot.do(sim, "world")
 		return
+	if many >= 3 and "cups" not in hand and bot.ok(sim, "fortune", sim.me):
+		bot.do(sim, "fortune")
+		hand = sim.own.hand
 	# [how much it helps, card, whom]
 	var best := [0.0, -1, low]
 	for i in 3:

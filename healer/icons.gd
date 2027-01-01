@@ -27,7 +27,7 @@ const COLORS := {
 	embrace = Color("58e0a0"), flight = Color("80ffc0"), hasten = Color("ffe080"), sacrifice = Color("ff5060"),
 	fermata = Color("ffc0e8"), dissonance = Color("ff6060"),
 	knot = Color("f0a0d0"), stitch = Color("ffd0e8"), tug = Color("d890e0"), needle = Color("d0d8e8"), web = Color("e8b0ff"),
-	unpick = Color("8fd8ff"), tighten = Color("ff90c8"), lifeline = Color("a0c8ff"), cut = Color("ff78a8"),
+	unpick = Color("8fd8ff"), silk = Color("ff90c8"), lifeline = Color("a0c8ff"), cut = Color("ff78a8"),
 	ember = Color("ff7040"), dew = Color("50b0ff"), moss = Color("70c850"), throw = Color("e8e0d0"), uncork = Color("ffd070"),
 	antidote = Color("8fd8ff"), turn = Color("c0c0c8"), philo = Color("ff5080"), draught = Color("ff4848"), glass = Color("b0e0ff"),
 	sap = Color("90d840"), steam = Color("f0e0ff"), haze = Color("60d0a0"), powder = Color("ffa030"),
@@ -38,7 +38,7 @@ const COLORS := {
 	omen = Color("a080e0"), world = Color("60e0c0"),
 	weld = Color("ffb050"), patch = Color("c8d0d8"), vent = Color("ff8050"), rivet = Color("a8b0b8"), drone = Color("70d0e0"),
 	flush = Color("8fd8ff"), coolant = Color("60c0ff"), plating = Color("b0b8c8"), overdrive = Color("ff4020"), generator = Color("60e0ff"),
-	lullaby = Color("a0a8ff"), tone = Color("8fd8ff"), steady = Color("9fb4ff"), encore = Color("ff80c0"),
+	hour = Color("ffe0a0"), fortune = Color("ffc878"), lullaby = Color("a0a8ff"), tone = Color("8fd8ff"), steady = Color("9fb4ff"), encore = Color("ff80c0"),
 }
 
 
@@ -148,7 +148,7 @@ static func draw(c: CanvasItem, id: String, r: Rect2) -> void:
 			for k in 6:
 				_leaf(c, m + Vector2.from_angle(k * TAU / 6) * 9 * s, s, 0.5, k * TAU / 6 + PI / 2, col)
 			c.draw_circle(m, 4 * s, Color("fff0a0"))
-		"wheel", "turn", "roll", "reversion", "hrewind", "rewind", "back":
+		"wheel", "turn", "roll", "reversion", "hrewind", "rewind", "back", "hour":
 			c.draw_arc(m, 12 * s, -PI * 0.5, PI * 1.1, 24, col, 3 * s)
 			c.draw_colored_polygon(_at(m, s, [0, -19, 0, -6, -9, -12]), col)
 			if id in ["hrewind", "rewind"]:
@@ -202,7 +202,7 @@ static func draw(c: CanvasItem, id: String, r: Rect2) -> void:
 		"philo":
 			c.draw_colored_polygon(_at(m, s, [0, -17, 14, -4, 0, 17, -14, -4]), col)
 			c.draw_line(m + Vector2(-14, -4) * s, m + Vector2(14, -4) * s, col.darkened(0.5), 2 * s)
-		"knot", "tighten", "web", "lifeline", "cut":
+		"knot", "silk", "web", "lifeline", "cut":
 			if id == "web":
 				for k in 6:
 					c.draw_line(m, m + Vector2.from_angle(k * TAU / 6) * 17 * s, col, 2 * s)
@@ -213,7 +213,7 @@ static func draw(c: CanvasItem, id: String, r: Rect2) -> void:
 				c.draw_arc(m + Vector2(5, 0) * s, 8 * s, 0, TAU, 20, col, 3 * s)
 				if id == "cut":
 					c.draw_line(m + Vector2(-12, 14) * s, m + Vector2(12, -14) * s, Color.WHITE, 3 * s)
-				elif id == "tighten":
+				elif id == "silk":
 					c.draw_line(m + Vector2(-17, 0) * s, m + Vector2(17, 0) * s, col, 3 * s)
 				elif id == "lifeline":
 					c.draw_line(m + Vector2(-16, 14) * s, m + Vector2(16, 14) * s, col, 3 * s)
@@ -261,7 +261,7 @@ static func draw(c: CanvasItem, id: String, r: Rect2) -> void:
 			c.draw_rect(Rect2(m + Vector2(-8, -9) * s, Vector2(16, 25) * s), col)
 			for k in 3:
 				c.draw_rect(Rect2(m + Vector2(-11 + k * 8, -16) * s, Vector2(6, 8) * s), col)
-		"cups":
+		"cups", "fortune":
 			for k in 3:
 				c.draw_arc(m + Vector2(-10 + k * 10, 2 - 9 * (k % 2)) * s, 5 * s, 0, PI, 12, col, 4 * s)
 		"swords":

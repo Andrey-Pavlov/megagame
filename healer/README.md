@@ -13,6 +13,8 @@ It is a Godot project of its own and does not need the Rust simulation. Open thi
 | Space | Start a fight, or stop a cast |
 | Esc | Pause |
 
+Colours mean one thing everywhere: purple can be removed (Q), red is a heavy hit on one friend, orange hits everyone, brown circles are for walking out of. Each class lists its answers to big hits in `ANSWER`.
+
 - `sim.gd` the fight and its numbers, without graphics
 - `healer.gd` what a healer class can do, and one file per class: seven known from WoW and eight of our own
 - `main.gd`, `icons.gd`, `sounds.gd` screen, pictures and sound, all made in code

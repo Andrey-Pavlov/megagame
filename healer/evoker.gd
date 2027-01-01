@@ -17,6 +17,7 @@ const HINTS := {
 	bolt = "An Echo (4) on friends who are often hit makes your heals reach them too.",
 	other = "Keep Reversion (1) on the tank, and use Living Flame (2) in an emergency.",
 }
+const ANSWER := {heavy = ["dilation", "embrace"], all = ["blossom", "breath"]}
 const WHY := {
 	reversion = "Reversion on %s: heals over time",
 	flame = "Living Flame on %s: everyone with an Echo is healed along",

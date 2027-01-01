@@ -16,6 +16,7 @@ const HINTS := {
 	bolt = "Prayer of Mending (3) heals such hits by itself.",
 	other = "Keep Prayer of Mending (3) going, and use Serenity (1) in an emergency.",
 }
+const ANSWER := {heavy = ["guardian", "serenity"], all = ["sanctify", "prayer"]}
 const WHY := {
 	well = "Lightwell: friends drink from it by themselves",
 	apotheosis = "Apotheosis: you need your Holy Words back now",

@@ -4,26 +4,28 @@ extends "res://healer.gd"
 
 const NAME := "Hourkeeper"
 const ABOUT := "You take hits back. Rewind right after a blow, or save a good moment before it and return to it."
-const STRENGTH := 1.1  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 0.92  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const WINDOW := 4.0
 const TIPS := [
 	["1.  Rewind (1) gives back most of the damage a friend took in the last 4 s. Cast it right after a hit, not before.", "2.  Anchor (3) saves a friend's health. 6 s later, or when they would die, they return to it.", "So: Anchor when they are healthy and a hit is coming. Repeat (4) gives your last heal to everyone, a bit weaker."],
 	["New: Undo (Q) removes the purple effect.", "New: Stasis (R): nothing can hurt the friend for 3 s. Use it in the last second of a Smash.", "New: Hasten (E): your friends attack faster for 10 s. Use it in quiet moments."],
-	["New: Slow Time (5): enemies act at half speed for 6 s.", "New: Turn Back (F): everyone returns to the health of 5 s ago. Use it right after Toll."],
+	["New: Slow Time (5): enemies act at half speed for 6 s.", "New: Shared Hour (T) rewinds a blow for everyone at once. Use it right after Toll.", "New: Turn Back (F): everyone returns to the health of 5 s ago. Your second answer to Toll."],
 ]
 const HINTS := {
 	heavy = "It shows on the party frame before it lands. Anchor (3) the tank, or use Stasis (R) in the last second.",
-	all = "Watch the list on the right. Right after it, Turn Back (F), or Rewind (1) and then Repeat (4).",
+	all = "Watch the list on the right. Right after it, Shared Hour (T) or Turn Back (F), or Rewind (1) and then Repeat (4).",
 	last = "It gets worse every ring. Use Slow Time (5) and Turn Back (F) for the last 30%.",
 	bolt = "Rewind (1) right after it takes back most of it.",
 	other = "Rewind (1) only helps in the first 4 s after a hit. Later, use Mend (2).",
 }
+const ANSWER := {heavy = ["anchor", "stasis"], all = ["hour", "back", "repeat"]}
 const WHY := {
 	hasten = "Hasten: nobody needs you, so let your friends hit faster",
 	hrewind = "Rewind %s: they were just hit, take it back",
 	mend = "Mend %s: older wounds need a normal heal",
 	anchor = "Anchor %s: save this moment before the hit",
 	repeat = "Repeat: your last heal, for everyone",
+	hour = "Shared Hour: everyone was just hit, take it back",
 	slow = "Slow Time: enemies act at half speed",
 	undo = "Undo on %s: removes the purple effect",
 	stasis = "Stasis on %s: nothing can hurt them for 3 s",
@@ -48,6 +50,8 @@ const SPELLS := [
 		text = "Nothing can hurt the friend for 3 s."},
 	{id = "back", name = "Turn Back", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 20, cd = 70.0,
 		text = "Everyone who had more health 5 s ago gets it back."},
+	{id = "hour", name = "Shared Hour", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 34, cd = 20.0,
+		text = "Gives everyone back 45% of the damage they took in the last 4 s."},
 ]
 
 
@@ -110,6 +114,12 @@ static func effect(sim, id: String, u) -> void:
 			sim.heal_all(minf(330.0, sim.own.last * 0.6), "Repeat")
 		"slow":
 			sim.slowed = 6.0
+		"hour":
+			for p in sim.party:
+				var lost: float = sim.recent(p, WINDOW) * 0.45
+				if p.alive and lost > 1:
+					p.took.clear()
+					sim.heal(p, lost, "Shared Hour")
 		"undo":
 			sim.clean(u)
 		"stasis":
@@ -147,7 +157,10 @@ static func plan(sim, bot, low, tank) -> void:
 			if gain > best:
 				best = gain
 				most = p
-	if back > (1.3 if good else 1.8) and bot.ok(sim, "back", sim.me):
+	var fresh: int = sim.party.filter(func(p): return p.alive and p.hp < p.max_hp * 0.8 and sim.recent(p, WINDOW) > p.max_hp * 0.2).size()
+	if fresh >= 3 and bot.ok(sim, "hour", sim.me):
+		bot.do(sim, "hour")
+	elif back > (1.3 if good else 1.8) and bot.ok(sim, "back", sim.me):
 		bot.do(sim, "back")
 	elif good and coming[0] and tank.alive and tank.hp > tank.max_hp * 0.6 and bot.ok(sim, "anchor", tank):
 		bot.do(sim, "anchor", tank)

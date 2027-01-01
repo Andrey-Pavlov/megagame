@@ -21,6 +21,10 @@ func play(s, dt: float) -> void:
 	if s.healer.front() and style == "good" and s.walk == Vector2.ZERO and s.casting.is_empty() and s.foe and s.foe.alive:
 		if s.me.pos.distance_to(s.foe.pos) > s.foe.radius + 95 and not s.zones.any(func(z): return s.me.pos.distance_to(z.pos) < z.r + 40):
 			s.walk = s.foe.pos - s.me.pos
+	if style == "good" and s.walk == Vector2.ZERO and s.casting.is_empty():
+		var to: Vector2 = s.healer.spot(s)
+		if to != Vector2.INF and s.me.pos.distance_to(to) > 30 and s.lowest().hp > s.lowest().max_hp * 0.55:
+			s.walk = to - s.me.pos
 	if s.casting and s.casting.spell.has("hold"):
 		# A held breath: let go in the last stage.
 		if s.casting.left < 0.1 or style != "good" and s.casting.left < 1.2:
@@ -44,6 +48,9 @@ func advise(s) -> Dictionary:
 	for z in s.zones:
 		if s.me.pos.distance_to(z.pos) < z.r + 8:
 			return {text = "Walk out of the red circle (W A S D)"}
+	var place: String = s.healer.stand(s)
+	if place and s.lowest().hp > s.lowest().max_hp * 0.55:
+		return {text = place}
 	_choose(s)
 	var far: bool = s.foe and s.foe.alive and s.me.pos.distance_to(s.foe.pos) > s.foe.radius + 105
 	if s.healer.front() and far and advice.get("id", "") in ["", "shock", "fol", "vivify", "mist"]:

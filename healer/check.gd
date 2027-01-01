@@ -140,7 +140,7 @@ func _run() -> void:
 			if id == "tinker":
 				main.sim.own.heat = 50.0
 			if id == "threadweaver":
-				main.sim.own.tied = [main.sim.party[0], main.sim.party[2]]
+				main.sim.own.tied = [main.sim.party[0], main.sim.party[3]]
 			main.sim.foe.cast = {name = "Smash", left = 2.0, total = 2.0, target = main.sim.party[0], damage = 10, kind = "tank"}
 			var friend = main.sim.party[2]
 			friend.magic = main.sim.me.magic.duplicate()
@@ -165,6 +165,41 @@ func _run() -> void:
 	s.start()
 	s.press("transfuse", s.party[0])
 	_ok("The Bloodbinder pays with health", s.me.hp < s.me.max_hp - 80 and s.mana == 1000)
+	# What the screen warns about.
+	for id in main.Sim.HEALERS:
+		main.class_id = id
+		main._play("Relaxed")
+		s = main.sim
+		s.pull = 2
+		s._prepare()
+		s.start()
+		s.party[3].magic = {name = "Grave Mark", left = 9.0, tick = 1.0, damage = 1.0, grow = 0.0}
+		s.holy = 5
+		if id == "alchemist":
+			s.own.belt = ["steam"]
+		for kind in ["tank", "all"]:
+			s.foe.cast = {name = "Blow", left = 2.0, total = 2.0, target = s.party[0] if kind == "tank" else null, damage = 10, kind = kind}
+			var rows: Array = main.alerts()
+			_ok("%s: warns of a hit on %s, with a key" % [id, kind], rows.any(func(x): return x.kind == kind and x.key != ""))
+			_ok("%s: says whom to clean" % id, rows[0].kind == "magic" and "Wren" in rows[0].text and rows[0].key != "")
+	main.class_id = "threadweaver"
+	main._play("Relaxed")
+	s = main.sim
+	s.start()
+	s.press("knot", s.party[0])
+	s.me.pos = s.party[0].pos - Vector2(340, 0)
+	_ok("A long thread is tight", s.healer.tight(s, s.party[0]) > 0.7)
+	s.me.pos = Vector2(100, 260)
+	s.healer.tick(s, 0.01)
+	_ok("Too long a thread snaps", s.own.tied.is_empty())
+	main.class_id = "shepherd"
+	main._play("Relaxed")
+	s = main.sim
+	s.start()
+	s.healer.tick(s, 15.0)
+	var grown: float = s.healer.size(s, "hare")
+	s.press("hare", s.party[3])
+	_ok("Animals grow, and start small after a move", grown == 1.0 and s.healer.size(s, "hare") == 0.0)
 	for id in main.Sim.HEALERS:
 		for sp in main.Sim.HEALERS[id].SPELLS:
 			var key: int = sp.key

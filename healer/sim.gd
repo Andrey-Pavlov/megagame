@@ -442,12 +442,12 @@ func heal(u: Unit, amount: float, from: String, boosted := true) -> void:
 	if not u.alive:
 		return
 	amount *= rng.randf_range(0.95, 1.05)
-	if from not in ["Beacon", "Threads"]:
-		# Those are copies of a heal that was already scaled.
+	if from != "Beacon":
+		# That is a copy of a heal that was already scaled.
 		amount *= strength
 	if boosted:
 		amount *= healer.power(self, u, from)
-	var big := rng.randf() < 0.15 and from not in ["Beacon", "Threads"]
+	var big := rng.randf() < 0.15 and from not in ["Beacon", "Threads", "Hare"]
 	if big:
 		amount *= 1.5
 	var real := minf(amount, u.max_hp - u.hp)
@@ -850,9 +850,9 @@ func _check_end() -> void:
 func upcoming() -> Array:
 	var list := []
 	for f in foes:
-		if f.alive and f.kind in ["boss", "brute"]:
+		if f.alive:
 			for m in f.moves:
-				if f.cast.get("name", "") != m.name:
+				if m.kind != "random" and f.cast.get("name", "") != m.name:
 					list.append({name = m.name, left = maxf(0, m.next), kind = m.kind})
 	list.sort_custom(func(a, b): return a.left < b.left)
 	return list

@@ -17,6 +17,7 @@ const HINTS := {
 	bolt = "Riptide (1) is instant and makes up for it.",
 	other = "Keep a totem (3) down and Riptide (1) on the tank, and use Healing Surge (2) in an emergency.",
 }
+const ANSWER := {heavy = ["stone", "surge"], all = ["swift", "chain"]}
 const WHY := {
 	bolt = "Lightning Bolt: hurts the enemy and brings back mana",
 	swift = "Ancestral Winds: the next Chain Heal is instant and reaches everyone",
