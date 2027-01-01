@@ -26,19 +26,20 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `timber` | Wood that bends between its supports and breaks along the grain into long jagged ends and loose splinters | floors, masts, crates, trees, furniture | yes |
 | `blast` | Pressure wave, dents in thin metal and fragment speed of an explosion, from the weight of explosive and shell | mines, engines that blow up, meteorites | yes |
 | `flame` | Fire that spreads by heat only, climbs, burns things away, feeds `haze` with smoke and is blown out by quick air | ships, forests, engines, furnaces | yes |
-| `craters` | Holes that explosions dig in the ground, sized by the charge and its height, with a raised rim; later ones dig deeper | artillery, mines, meteor hits | yes |
+| `craters` | Holes that explosions dig in the ground, sized by the charge and its height, with a raised rim; later ones dig deeper. Each kind of ground has its own numbers, and hard layers only chip until a charge breaks through them | artillery, mines, meteor hits | yes |
 | `haze` | Smoke, dust, steam and heat that hang in the air, rise, drift with the wind, pass through real openings and are pushed away by blasts. Each kind can be switched off. Works in small slices, or as a copy next to everything else | fires, engine rooms, sand storms, gas | yes |
 | `cloth` | Cloth that hangs, swings, is pulled by moving air, gets holes, tears and burns; rests when nothing happens | curtains, clothes, flags, sails, truck covers | yes |
 | `flood` | Thin liquid that runs downhill, fills hollows, joins and leaves a film | rain, leaking trucks, flooded decks, lava | yes |
 | `skin` | The outside of a solid that has been cut, without gaps or hidden seams | everything that is drawn | yes |
-| `loose` | Loose solid objects that fall, turn, hit things, slide, pile up and come to rest | cargo, furniture, wreckage, thrown items | yes |
+| `loose` | Loose solid objects that fall, turn, hit things, slide, pile up and come to rest. Joints between them can have muscles that pull towards a pose with limited strength | cargo, furniture, wreckage, thrown items | yes |
 | `dent` | How a round body loses its shape: blunt tip, flat and bent side, flared base, from the pressure and energy of every hit. A lopsided body then flies crooked | bullets, meteorites, shells, pipes | yes |
 | `tumble` | A round body that flies, slows, turns over and gets stuck in 3D | shells, debris, thrown tools | yes |
 | `leak` | A tank that leaks through real holes, by weight and pressure | fuel lines, air out of a hull breach, water | yes |
+| `muscle` | Arms, legs and a trunk that are moved by muscles with limited strength: they swing, sag under weight, are flung aside by hits, tremble and go limp, without gaps at the joints | people, animals, robots, cranes | yes |
 | `recoil` | A kick that moves a tool, the arms and the body | any weapon, drills, fire hoses | yes |
 | `roads` | Finds the way for people around walls, and prefers ways where nobody can see them | crews, crowds, animals, robots | yes |
 | `tactics` | Makes a plan from actions with needs and results (the idea behind F.E.A.R.), and works out how to throw something so that it lands on a spot | enemies, crews, helpers | yes |
-| `vitals` | A body with organs, bones, nerves and blood: bleeding, pain, shock, breath, fainting, first aid, blast injury, hearing, sight and voice. The body itself is a text file | crews, soldiers, animals, accidents | yes |
+| `vitals` | A body with organs, bones, nerves and blood: bleeding, pain, shock, breath, fainting, first aid, blast injury, blows that break bones, hearing, sight and a voice that fits the wounds. The body itself is a text file | crews, soldiers, animals, accidents | yes |
 | `climb` | Getting over something by force: a jump, arms that pull, a foot on the edge. It fails when the forces do not lift the weight | every game with people | yes |
 | `effort` | Getting tired: muscles keep up some power for ever, the rest comes out of a store that empties in a minute and fills with rest and breath | crews, sports, animals, batteries | yes |
 | `walker` | A person on foot, moved by forces: grip, weight, slopes, steps, pushes from others, and losing balance | every game with people | yes |
@@ -105,14 +106,14 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `feet.rs` | Forces on people on foot: weight of gear, slippery ground, pushing chairs and boxes aside, running somebody over, finding an edge to climb | yes |
 | `brain.rs` | What people see, remember and decide: cover, flanking, moving up while others shoot, grenades, first aid, calls. Training is set in `content/folk.txt` | yes |
 | `kit.rs` | Magazines, hot barrels, jams, broken weapons, sidearms, weapons on the ground | yes |
-| `sense.rs` | Danger just ahead, the slow time it asks for, dodging, and cover that one slides into | yes |
+| `sense.rs` | Danger just ahead, the slow time it asks for, dodging, and cover that works by standing near it, without a mode | yes |
 | `crowd.gd`, `person.gdshader`, `splat.gdshader` | Draws twenty wounded people cheaply: one drawing per person, placed by the graphics card. Blood on clothes, stains, sprays, calls | yes |
 | `senses.gd`, `overlay.gdshader`, `blur.gdshader` | Marks danger; blood in the eyes, a lost eye, fainting, seeing double | yes |
-| `ground.gd`, `ground.gdshader` | Ground with real holes where craters are | yes |
+| `ground.gd`, `ground.gdshader`, `scar.gdshader`, `pit.gdshader` | Ground with real holes where craters are, chipped scars in concrete, and pits where bullets and fragments hit | yes |
 | `person.gd` | Low-poly person with moving arms and legs | yes |
 | `effects.gd` | Dust, splinters, steam, smoke, streams, puddles | yes |
 | `lines.gd` | Debug lines of bullet paths | yes |
-| `sounds.gd` | Sounds made from noise, without sound files; also voices from an imitated throat, and ears that ring or go deaf | yes |
+| `sounds.gd` | Sounds made from noise, without sound files; voices from files that `tools/voices.py` makes from free recordings and an imitated throat, and ears that ring or go deaf | yes |
 
 ## Space ships (`crates/ships`, `client/ships`)
 

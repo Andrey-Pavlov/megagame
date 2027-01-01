@@ -92,7 +92,7 @@ impl Crowd {
             }
             let back = f.recoil.tool().2;
             let gun = if f.armed && !f.limp { f.gun as f32 } else { -1.0 };
-            push(&mut people, if who == 0 { w.view().muzzle } else { f.shoulder + f.barrel * (w.guns[f.gun].reach - back) });
+            push(&mut people, if who == 0 { w.view().muzzle } else { f.shoulder + f.barrel * (w.guns[f.gun].reach - back - f.tuck.0) });
             people.push(gun);
             push(&mut people, f.barrel);
             people.push(if !f.vitals.alive { 2.0 } else if !f.vitals.awake { 1.0 } else { 0.0 });
@@ -143,6 +143,11 @@ impl Crowd {
             Voice::Moan => "moan",
             Voice::Scream => "scream",
             Voice::Gurgle => "gurgle",
+            Voice::Shriek => "shriek",
+            Voice::Cough => "cough",
+            Voice::Gasp => "gasp",
+            Voice::Whimper => "whimper",
+            Voice::Rattle => "rattle",
             Voice::Silent => "silent",
         };
         for (who, f) in w.folk.all.iter().enumerate() {
@@ -166,6 +171,13 @@ impl Crowd {
                 Shout::Hit => "hit",
                 Shout::ManDown => "man_down",
                 Shout::Medic => "medic",
+                Shout::Arm => "arm",
+                Shout::Leg => "leg",
+                Shout::Belly => "belly",
+                Shout::Eyes => "eyes",
+                Shout::Limb => "limb",
+                Shout::Dying => "dying",
+                Shout::Agony => "agony",
             };
             let _ = writeln!(out, "shout {who} {what}");
         }

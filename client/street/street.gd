@@ -123,7 +123,7 @@ func _ready() -> void:
 		$Layer.move_child(senses, 0)
 		hud.help = hud.BATTLE_HELP
 		sounds.prepare_battle()
-		crowd.called.connect(func(who: int, _what: String, clear: float): sounds.voice("shout", crowd.all[who].feet + Vector3.UP * 1.6, clear, crowd.all[who].pitch, _now.slower))
+		crowd.called.connect(func(who: int, what: String, clear: float): sounds.voice({hit = "yelp", arm = "yelp", leg = "yelp", belly = "yelp", eyes = "scream", limb = "shriek", dying = "whimper", agony = "scream"}.get(what, "shout"), crowd.all[who].feet + Vector3.UP * 1.6, clear, crowd.all[who].pitch, _now.slower))
 		person.queue_free()
 		person = null
 	link.most_time = 2.5
@@ -185,26 +185,6 @@ func _world() -> void:
 	add_child(_camera)
 	_camera.make_current()
 
-	# Every piece of ground has its own place, so nothing lies in the same plane.
-	var grass := Color("5c6e45") if not battle else Color("8d8b84")
-	var road := Color("55575a")
-	var slabs := 0.6 if battle else 0.0
-	ground.piece(-450, -450, 450, -3.5, grass, slabs)
-	ground.piece(-450, -3.5, 2.27, -2.3, grass, slabs)
-	ground.piece(3.57, -3.5, 450, -2.3, grass, slabs)
-	ground.piece(2.27, -3.5, 3.57, -2.3, Color("a8a69c"))
-	ground.piece(-450, -2.3, 450, 1.14, road)
-	ground.piece(-450, 1.14, 450, 1.26, Color("d8d8d0"))
-	ground.piece(-450, 1.26, 450, 4.1, road)
-	if battle:
-		ground.piece(-450, 4.1, 450, 9.5, grass, slabs)
-		ground.piece(-450, 9.5, 450, 12.6, road)
-		ground.piece(-450, 12.6, 450, 450, grass, slabs)
-	else:
-		ground.piece(-450, 4.1, -1.5, 450, grass)
-		ground.piece(1.5, 4.1, 450, 450, grass)
-		ground.piece(-1.5, 4.1, 1.5, 236, Color("8f8872"))
-		ground.piece(-1.5, 236, 1.5, 450, grass)
 	for z in [50, 100, 150, 200] if not battle else []:
 		_slab(Vector3(2.2, 0.6, z), Vector3(0.1, 1.2, 0.1), Color("f0f0ea"))
 		var l := Label3D.new()
@@ -349,7 +329,8 @@ func _on_line(w: PackedStringArray) -> void:
 		"leak":
 			effects.stream(int(w[1]), solids.stuffs[int(w[2])].colour, at.call(3), at.call(6), float(w[9]), float(w[10]), float(w[11]))
 		"tank": _tanks[w[2]] = float(w[3])
-		"crater": ground.crater(float(w[1]), float(w[2]), float(w[3]), float(w[4]), float(w[5]))
+		"crater": ground.crater(float(w[1]), float(w[2]), float(w[3]), float(w[4]), float(w[5]), solids.stuffs[int(w[6])].colour)
+		"land": ground.piece(float(w[1]), float(w[2]), float(w[3]), float(w[4]), Color(float(w[5]), float(w[6]), float(w[7])), float(w[8]))
 		"problem": hud.problem = " ".join(w.slice(1)).replace("_", " ")
 
 
@@ -428,7 +409,9 @@ func _on_spot(w: PackedStringArray, at: Vector3, way: Vector3) -> void:
 			if not battle and _me.feet.distance_to(at) < 5.0:
 				hud.hurt = 1.0
 				hud.hurt_text = "Too close: %.1f m from the blast" % _me.feet.distance_to(at)
-		"ground": effects.burst(at, way, size, colour)
+		"ground":
+			effects.burst(at, way, size, colour)
+			ground.pit(at, way, size, colour)
 		"struck" when battle: pass
 		"struck":
 			hud.hurt = 1.0
@@ -705,7 +688,7 @@ func _people(delta: float) -> void:
 			continue
 		f.moan_at -= delta / _now.slower
 		if f.moan_at <= 0.0:
-			f.moan_at = {scream = 1.9, moan = 2.6, grunt = 5.0, gurgle = 1.7}[f.voice] * randf_range(0.7, 1.5)
+			f.moan_at = {scream = 2.1, shriek = 2.6, moan = 2.6, grunt = 5.0, gurgle = 1.7, cough = 2.4, gasp = 1.3, whimper = 2.2, rattle = 3.4}[f.voice] * randf_range(0.7, 1.5)
 			sounds.voice(f.voice, f.feet + Vector3.UP * 1.3, f.clear, f.pitch, _now.slower)
 
 

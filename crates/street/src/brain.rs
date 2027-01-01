@@ -325,7 +325,9 @@ impl World {
 
     pub(crate) fn say(&mut self, who: usize, what: Shout) {
         let f = &mut self.folk.all[who];
-        if self.time < f.mind.said + 1_800_000 || !f.vitals.awake {
+        // Pain does not wait for its turn.
+        let pain = matches!(what, Shout::Hit | Shout::Arm | Shout::Leg | Shout::Belly | Shout::Eyes | Shout::Limb);
+        if self.time < f.mind.said + if what == Shout::Limb { 0 } else if pain { 700_000 } else { 1_800_000 } || !f.vitals.awake {
             return;
         }
         f.mind.said = self.time;
@@ -771,18 +773,18 @@ impl World {
         let t = now as f64 * 1e-6 + who as f64 * 7.0;
         let wave = |a: f64, b: f64| 0.8 * sin_cos(a * t).0 + 0.6 * sin_cos(b * t + who as f64).0;
         let (up, aside, back) = f.recoil.tool();
-        let (y, p) = (f.yaw + m.error * wave(1.9, 4.3) - aside, f.pitch + m.error * 0.7 * wave(2.3, 5.1) + up);
+        let (y, p) = (f.yaw + m.error * wave(1.9, 4.3) - aside, f.pitch + m.error * 0.7 * wave(2.3, 5.1) + up + f.tuck.1);
         let ((sy, cy), (sp, cp)) = (sin_cos(y), sin_cos(p));
         f.barrel = v3(-sy * cp, sp, -cy * cp);
         let (sy, cy) = sin_cos(f.yaw);
-        f.shoulder = shoulder + v3(cy, 0.0, -sy) * 0.17;
+        f.shoulder = shoulder + v3(cy, 0.0, -sy) * 0.17 - UP * (f.tuck.0 * 0.3);
         // One stance changes into the other like a body with weight does.
         f.low_wish = low;
         f.aids = aids;
         // Shots come in short bursts.
         let on_it = dy.abs() < 0.12 && (m.sees || m.act == Act::Suppress || now < m.seen_from + 700_000);
         let mut shoots = false;
-        if fires && ready && reacted && on_it && now >= m.shoot_at && aids.is_none() && f.down_rate.abs() < 0.8 {
+        if fires && ready && reacted && on_it && f.tuck.1 < 0.3 && now >= m.shoot_at && aids.is_none() && f.down_rate.abs() < 0.8 {
             if m.burst == 0 {
                 let far = (m.aim_at - feet).length();
                 m.burst = if far > 35.0 { 2 } else { 3 } + (luck.next() * 4.0) as u32;
@@ -791,7 +793,7 @@ impl World {
             m.shoot_at = now + self.guns[f.gun].cycle + if m.burst == 0 { ((180.0 + 350.0 * luck.next()) * slow) as u64 * TICK } else { 0 };
             shoots = true;
         }
-        let (gun, load, barrel, muzzle) = (f.gun, f.load, f.barrel, f.shoulder + f.barrel * (self.guns[f.gun].reach - back));
+        let (gun, load, barrel, muzzle) = (f.gun, f.load, f.barrel, f.shoulder + f.barrel * (self.guns[f.gun].reach - back - f.tuck.0));
         m.fires = fires && reacted && on_it;
         f.mind = m;
         if shoots && !self.friend_in_line(who, muzzle, barrel) && self.use_round(who) {

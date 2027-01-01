@@ -189,3 +189,66 @@ copies = 5,0,0.2,0 4,0,0,0.5
 material = soil
 box = -26.6,0,-3.6 -26.0,0.197,-3.103
 copies = 5,0,0.2,0 4,0,0,0.5
+
+# What the ground is made of, from corner x,z to corner x,z. Pieces must not
+# overlap. Where there is none it is soil.
+[ground north]
+made_of = paving
+area = -450,-450 450,-14.5
+colour = 0.553 0.545 0.518
+slabs = 0.6
+[ground north left]
+made_of = paving
+area = -450,-14.5 -8.5,-3.5
+colour = 0.553 0.545 0.518
+slabs = 0.6
+[ground garden]
+made_of = soil
+area = -8.5,-14.5 8.5,-3.5
+colour = 0.361 0.431 0.271
+[ground north right]
+made_of = paving
+area = 8.5,-14.5 450,-3.5
+colour = 0.553 0.545 0.518
+slabs = 0.6
+[ground pavement left]
+made_of = paving
+area = -450,-3.5 2.27,-2.3
+colour = 0.553 0.545 0.518
+slabs = 0.6
+[ground pavement right]
+made_of = paving
+area = 3.57,-3.5 450,-2.3
+colour = 0.553 0.545 0.518
+slabs = 0.6
+[ground path to the door]
+made_of = paving
+area = 2.27,-3.5 3.57,-2.3
+colour = 0.659 0.651 0.612
+slabs = 0.6
+[ground road]
+made_of = asphalt
+area = -450,-2.3 450,1.14
+colour = 0.333 0.341 0.353
+[ground line]
+made_of = asphalt
+area = -450,1.14 450,1.26
+colour = 0.847 0.847 0.816
+[ground road beyond the line]
+made_of = asphalt
+area = -450,1.26 450,4.1
+colour = 0.333 0.341 0.353
+[ground middle]
+made_of = paving
+area = -450,4.1 450,9.5
+colour = 0.553 0.545 0.518
+slabs = 0.6
+[ground second road]
+made_of = asphalt
+area = -450,9.5 450,12.6
+colour = 0.333 0.341 0.353
+[ground south]
+made_of = paving
+area = -450,12.6 450,450
+colour = 0.553 0.545 0.518
+slabs = 0.6

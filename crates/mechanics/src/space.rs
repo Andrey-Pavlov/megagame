@@ -155,6 +155,13 @@ impl Turn {
         let l = (w * w + v.dot(v)).sqrt();
         Turn { w: w / l, v: v * (1.0 / l) }
     }
+    /// Part of the way from one to the other, the short way round.
+    pub fn blend(self, o: Turn, t: f64) -> Turn {
+        let s = if self.w * o.w + self.v.dot(o.v) < 0.0 { -1.0 } else { 1.0 };
+        let (w, v) = (self.w * (1.0 - t) + o.w * t * s, self.v * (1.0 - t) + o.v * (t * s));
+        let l = (w * w + v.dot(v)).sqrt().max(1e-9);
+        Turn { w: w / l, v: v * (1.0 / l) }
+    }
     pub fn table(self) -> M3 {
         let (w, V3 { x, y, z }) = (self.w, self.v);
         M3([

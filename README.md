@@ -27,3 +27,7 @@ Speed test: `ships speed`. Windows zip: `./package_ships.sh`. Recording: `--ship
 
 Sword that slices a car, in a text window: `cargo run --release --bin slice`, or `slice 100 90 0.3 0 0 85` (km/h, car angle, car position, blade tilt, blade height with 0 = upright, sharpness 0 to 100). It ends with the speed test.
 In Godot without the menu: `-- --slice`. Recording: `--step --view=Blade --pace=10 --speed=100 --angle=90 --sharp=85 --lying`, and `--strokes` for blade mode. Self-test: `--selftest --step`.
+
+## Voices
+
+`client/street/voices` holds screams and shouts for the battle. `python3 tools/voices.py <folder with Freedoom sounds>` makes them again. They are partly made from recordings of the Freedoom project; its licence is next to them and goes into the zip.

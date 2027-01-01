@@ -22,6 +22,10 @@ var _ring: AudioStreamPlayer
 var _around: Array[AudioStreamPlayer3D] = []
 var _next_around := 0
 var _voices := {}
+var _last_voice := {}
+## Every kind of voice, and how loud it is (decibels).
+const LOUD := {scream = 5.0, shriek = 6.5, yelp = 3.5, shout = 3.0, muffled = -1.0, moan = -4.0, gurgle = -3.0, grunt = -4.0,
+	cough = -2.0, gasp = -5.0, whimper = -5.0, rattle = -8.0}
 var _click: AudioStreamWAV
 ## Twenty rifles together are much louder than one: this much is turned down (dB).
 const CROWDED := 9.0
@@ -189,64 +193,16 @@ func prepare_battle() -> void:
 	wave.loop_end = RATE
 	_ring.stream = wave
 	add_child(_ring)
-	WorkerThreadPool.add_task(_make_voices)
+	_load_voices()
 
 
-func _make_voices() -> void:
-	# Vowels are three tones that the mouth lets through best.
-	const AH := [820.0, 1250.0, 2700.0]
-	const AW := [640.0, 980.0, 2500.0]
-	const EH := [580.0, 1750.0, 2500.0]
-	const OO := [360.0, 780.0, 2300.0]
-	const MM := [260.0, 900.0, 2100.0]
-	var made := {
-		scream = [_voice(1.5, [330, 560, 610, 540, 380], [AH, AH, AW], 0.30, 0.0), _voice(1.1, [420, 640, 500, 300], [EH, AH, AW], 0.36, 0.0), _voice(1.9, [300, 470, 520, 560, 430, 260], [AW, AH, AH, AW], 0.28, 5.0)],
-		moan = [_voice(1.2, [135, 150, 120, 95], [AW, OO], 0.12, 0.0), _voice(0.9, [160, 140, 110], [EH, AW], 0.16, 4.0)],
-		grunt = [_voice(0.28, [170, 140, 105], [AW, OO], 0.22, 0.0), _voice(0.22, [150, 120], [EH, OO], 0.25, 0.0)],
-		gurgle = [_voice(1.3, [95, 110, 85], [OO, MM], 0.55, 17.0), _voice(1.0, [80, 90, 70], [MM, OO], 0.6, 23.0)],
-		muffled = [_voice(1.3, [280, 430, 460, 330], [MM, OO, MM], 0.25, 9.0), _voice(1.0, [240, 380, 260], [MM, MM], 0.3, 12.0)],
-		shout = [_voice(0.55, [230, 290, 180, 270, 200], [EH, AH, OO, AW], 0.2, 0.0), _voice(0.45, [250, 310, 240], [AH, EH], 0.2, 0.0), _voice(0.7, [220, 280, 230, 300, 210], [OO, EH, AW, AH], 0.2, 0.0)],
-	}
-	(func() -> void: _voices = made).call_deferred()
-
-
-## A throat and a mouth: pulses at the height of the voice through three filters.
-## `rough`: share of hiss. `shiver`: how often per second the voice breaks.
-func _voice(length: float, heights: Array, vowels: Array, rough: float, shiver: float) -> AudioStreamWAV:
-	const SLOW := 16000
-	var count := int(length * SLOW)
-	var data := PackedByteArray()
-	data.resize(count * 2)
-	var phase := 0.0
-	var a := [0.0, 0.0, 0.0]
-	var b := [0.0, 0.0, 0.0]
-	var luck := RandomNumberGenerator.new()
-	luck.seed = int(length * 1000) + heights.size()
-	var wobble := 0.0
-	for i in count:
-		var t := float(i) / count
-		var h := t * (heights.size() - 1)
-		var v := t * (vowels.size() - 1)
-		wobble = lerpf(wobble, luck.randf_range(-1, 1), 0.004)
-		phase = fposmod(phase + lerpf(heights[int(h)], heights[mini(int(h) + 1, heights.size() - 1)], fposmod(h, 1.0)) * (1.0 + wobble * 1.5) / SLOW, 1.0)
-		var push := (1.0 - 2.0 * phase) * (1.0 - rough) + luck.randf_range(-1, 1) * rough
-		if shiver > 0.0:
-			push *= 0.55 + 0.45 * sin(TAU * shiver * i / SLOW + wobble * 20.0)
-		var all := 0.0
-		for k in 3:
-			var f: float = lerpf(vowels[int(v)][k], vowels[mini(int(v) + 1, vowels.size() - 1)][k], fposmod(v, 1.0))
-			var r := exp(-PI * (90.0 + 50.0 * k) / SLOW)
-			var y: float = push * (1.0 - r) * 3.0 + 2.0 * r * cos(TAU * f / SLOW) * a[k] - r * r * b[k]
-			b[k] = a[k]
-			a[k] = y
-			all += y * [1.0, 0.7, 0.4][k]
-		var loud := minf(t * 18.0, 1.0) * minf((1.0 - t) * 5.0, 1.0)
-		data.encode_s16(i * 2, int(clampf(tanh(all * 1.6) * loud, -1, 1) * 26000))
-	var w := AudioStreamWAV.new()
-	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = SLOW
-	w.data = data
-	return w
+## Made beforehand by tools/voices.py: kind_number.wav.
+func _load_voices() -> void:
+	for kind in LOUD:
+		var all: Array[AudioStream] = []
+		while ResourceLoader.exists("res://street/voices/%s_%d.wav" % [kind, all.size()]):
+			all.append(load("res://street/voices/%s_%d.wav" % [kind, all.size()]))
+		_voices[kind] = all
 
 
 func _play_at(s: AudioStream, at: Vector3, volume: float, pitch: float, slower: float) -> void:
@@ -271,13 +227,18 @@ func click_at(at: Vector3, slower: float) -> void:
 	_play_at(_click, at, -4.0, randf_range(0.8, 1.2), slower)
 
 
-## kind: scream moan grunt gurgle shout.
+## kind: one of LOUD.
 func voice(kind: String, at: Vector3, clear: float, pitch: float, slower: float) -> void:
-	if clear < 0.55 and kind in ["scream", "shout", "moan"]:
+	if clear < 0.55 and kind in ["scream", "shriek", "shout", "yelp", "moan"]:
 		kind = "muffled"
-	if not _voices.has(kind):
+	if not _voices.has(kind) or _voices[kind].is_empty():
 		return
-	_play_at(_voices[kind].pick_random(), at, {scream = 5.0, shout = 3.0, muffled = -1.0, moan = -4.0, gurgle = -3.0, grunt = -4.0}[kind], pitch * randf_range(0.95, 1.05), slower)
+	# Never the same one twice in a row.
+	var n: int = randi_range(0, _voices[kind].size() - 1)
+	if n == _last_voice.get(kind, -1):
+		n = (n + 1) % _voices[kind].size()
+	_last_voice[kind] = n
+	_play_at(_voices[kind][n], at, LOUD[kind], pitch * randf_range(0.93, 1.07), slower)
 
 
 ## hearing: 1 is good. ringing: seconds left.

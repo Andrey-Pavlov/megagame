@@ -174,6 +174,16 @@ pub enum Voice {
     Grunt,
     Moan,
     Scream,
+    /// Torn nerves, a lost limb: beyond screaming.
+    Shriek,
+    /// Blood in the lungs.
+    Cough,
+    /// The wind knocked out.
+    Gasp,
+    /// Too weak to scream any more.
+    Whimper,
+    /// Out, but the body still breathes: the last breaths.
+    Rattle,
     /// Breath through blood: only gurgling is left.
     Gurgle,
     Silent,
@@ -354,6 +364,54 @@ impl Vitals {
         self.work_out(plan);
     }
 
+    /// A blow without a hole, in joules: falling, being thrown against a wall, a
+    /// brick on the head. Spread over a wide spot, so it takes more than a bullet.
+    pub fn bump(&mut self, plan: &Plan, part: usize, energy: f64) {
+        if energy < 15.0 || !self.there[part] {
+            return;
+        }
+        let head = plan.parts[part].job == Job::Head;
+        self.pain += (energy / 1500.0).min(0.3);
+        self.agony = (self.agony + energy / 400.0).min(1.5);
+        self.stunned = (self.stunned + energy / if head { 45.0 } else { 400.0 }).min(6.0);
+        for (i, o) in plan.organs.iter().enumerate().filter(|(_, o)| o.part == part) {
+            let most = match o.kind {
+                Kind::Bone => 3.0 * o.breaks,
+                Kind::Brain => 260.0,
+                // Liver and spleen burst from hard blows.
+                Kind::Gut => 900.0,
+                Kind::Lung => 1400.0,
+                _ => continue,
+            };
+            let harm = ((energy / most - 0.5) * 1.2).clamp(0.0, 1.0) * (1.0 - self.torn[i]);
+            if harm > 0.02 {
+                self.torn[i] += harm;
+                self.pain += 0.3 * harm;
+                if o.flow > 0.0 {
+                    self.bleeds.push(Bleed { part, at: o.a, flow: o.flow * harm * 0.5, inside: 1.0, artery: false, dressed: 0.0 });
+                }
+            }
+        }
+        self.work_out(plan);
+    }
+
+    /// How whole the bones of this part are, 1 is unbroken.
+    pub fn bones(&self, plan: &Plan, part: usize) -> f64 {
+        plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.part == part && o.kind == Kind::Bone).map(|(_, t)| 1.0 - t).fold(1.0, f64::min)
+    }
+
+    /// The bone of this part breaks.
+    pub fn snap(&mut self, plan: &Plan, part: usize) {
+        for (i, _) in plan.organs.iter().enumerate().filter(|(_, o)| o.part == part && o.kind == Kind::Bone) {
+            if self.torn[i] < 1.0 {
+                self.torn[i] = 1.0;
+                self.pain += 0.35;
+                self.agony = (self.agony + 0.6).min(1.5);
+            }
+        }
+        self.work_out(plan);
+    }
+
     /// How clear somebody can speak: a broken jaw or an open throat leaves noises.
     pub fn speech(&self, plan: &Plan) -> f64 {
         plan.organs.iter().zip(&self.torn).fold(1.0, |s, (o, t)| s * match o.kind {
@@ -493,10 +551,18 @@ impl Vitals {
 
     pub fn voice(&self, plan: &Plan) -> Voice {
         let throat = plan.organs.iter().zip(&self.torn).any(|(o, t)| o.kind == Kind::Windpipe && *t > 0.5);
+        let lung = plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Lung).map(|(_, t)| *t).fold(0.0, f64::max);
+        let brain = plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Brain).map(|(_, t)| *t).fold(0.0, f64::max);
         match self.felt() {
-            _ if !self.awake => Voice::Silent,
+            // A body breathes on for about a minute when the brain is whole.
+            _ if !self.awake => if self.alive && brain < 0.3 && self.dark < 50.0 { Voice::Rattle } else { Voice::Silent },
             _ if throat => Voice::Gurgle,
+            // No air, no scream.
+            _ if self.stunned > 0.75 => Voice::Gasp,
+            f if f > 0.3 && (self.oxygen < 0.6 || self.blood < 0.68 * self.full) => Voice::Whimper,
+            f if f > 1.3 => Voice::Shriek,
             f if f > 0.85 => Voice::Scream,
+            _ if lung > 0.3 => Voice::Cough,
             f if f > 0.4 => Voice::Moan,
             f if f > 0.12 => Voice::Grunt,
             _ => Voice::Calm,
@@ -627,7 +693,22 @@ mod tests {
         let n = p.organs.iter().find(|o| o.name == "left arm nerve").unwrap();
         let mut v = Vitals::new(&p);
         v.hit(&p, &Path { part: n.part, from: n.a + v3(0.0, -0.1, -0.1), to: n.a + v3(0.0, -0.1, 0.1), radius: 0.006, energy: 300.0, through: true });
-        assert!(v.voice(&p) == Voice::Scream && v.slowness() > 1.8 && v.arms[0] < 0.1 && v.arms[1] == 1.0, "{:?} {}", v.voice(&p), v.slowness());
+        assert!(matches!(v.voice(&p), Voice::Scream | Voice::Shriek) && v.slowness() > 1.8 && v.arms[0] < 0.1 && v.arms[1] == 1.0, "{:?} {}", v.voice(&p), v.slowness());
+    }
+
+    /// A fall from standing height hurts and breaks nothing. From the second floor
+    /// it breaks a leg, and a brick on the head knocks somebody out for seconds.
+    #[test]
+    fn blows_break_bones_without_holes() {
+        let p = plan();
+        let drop = |high: f64, part: &str, mass: f64| {
+            let mut v = Vitals::new(&p);
+            v.bump(&p, p.part(part).unwrap(), mass * 9.81 * high);
+            v
+        };
+        let (trip, fall, brick) = (drop(0.9, "left shin", 12.0), drop(5.0, "left shin", 12.0), drop(3.0, "head", 4.0));
+        assert!(trip.legs[0] == 1.0 && trip.pain > 0.0 && !fall.can_stand() && fall.awake, "{} {}", trip.legs[0], fall.legs[0]);
+        assert!(brick.stunned > 2.0 && brick.alive, "{}", brick.stunned);
     }
 
     /// A grenade at three metres leaves ringing ears and whole lungs; right beside

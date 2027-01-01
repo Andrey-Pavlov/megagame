@@ -75,7 +75,11 @@ impl World {
         // Which shoulder has room?
         let (r, l) = (self.clear(neck, right, 0.6), self.clear(neck, -right, 0.6));
         let (here, there) = if e.left { (l, r) } else { (r, l) };
-        if here < 0.28 && there > here + 0.15 || e.left && r > 0.55 {
+        // In cover the camera looks over the open side.
+        let open = self.open_side().filter(|&left| if left { l > 0.3 } else { r > 0.3 });
+        if let Some(left) = open {
+            e.left = left;
+        } else if here < 0.28 && there > here + 0.15 || e.left && r > 0.55 {
             e.left = !e.left;
         }
         let gently = |v: &mut f64, to: f64, rate: f64| *v += (to - *v) * (rate * dt).min(1.0);

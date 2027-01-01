@@ -1224,3 +1224,51 @@ held = top
 # haste: how many times quicker than in reality solid things heat up and burn away.
 [fire]
 haste = 6
+
+# What the ground is made of, from corner x,z to corner x,z. Pieces must not
+# overlap. Where there is none it is soil.
+[ground behind]
+made_of = soil
+area = -450,-450 450,-3.5
+colour = 0.361 0.431 0.271
+[ground verge left]
+made_of = soil
+area = -450,-3.5 2.27,-2.3
+colour = 0.361 0.431 0.271
+[ground verge right]
+made_of = soil
+area = 3.57,-3.5 450,-2.3
+colour = 0.361 0.431 0.271
+[ground path to the door]
+made_of = paving
+area = 2.27,-3.5 3.57,-2.3
+colour = 0.659 0.651 0.612
+slabs = 0.6
+[ground road]
+made_of = asphalt
+area = -450,-2.3 450,1.14
+colour = 0.333 0.341 0.353
+[ground line]
+made_of = asphalt
+area = -450,1.14 450,1.26
+colour = 0.847 0.847 0.816
+[ground road beyond the line]
+made_of = asphalt
+area = -450,1.26 450,4.1
+colour = 0.333 0.341 0.353
+[ground field left]
+made_of = soil
+area = -450,4.1 -1.5,450
+colour = 0.361 0.431 0.271
+[ground field right]
+made_of = soil
+area = 1.5,4.1 450,450
+colour = 0.361 0.431 0.271
+[ground track]
+made_of = soil
+area = -1.5,4.1 1.5,236
+colour = 0.561 0.533 0.447
+[ground field end]
+made_of = soil
+area = -1.5,236 1.5,450
+colour = 0.361 0.431 0.271

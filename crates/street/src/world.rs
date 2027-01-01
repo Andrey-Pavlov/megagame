@@ -184,7 +184,17 @@ pub struct Player {
     kicks: Vec<(u64, f64)>,
     pub dodge_at: u64,
     pub dodging: u64,
+    /// Hidden behind this now, without having asked for it.
     pub cover: Option<crate::brain::Spot>,
+    /// On the way to this cover, because the player asked for it.
+    pub run_to: Option<crate::brain::Spot>,
+    /// Where the body stood before it leaned out to aim.
+    pub home: Option<[f64; 2]>,
+    /// Seconds since the player went slowly.
+    pub slow: f64,
+    /// The weapon held closer, because something is in the way: how far back (m),
+    /// and how far up (radians).
+    pub tuck: (f64, f64),
     pub eye: crate::eye::Eye,
     pub aiding: bool,
     pub going: crate::feet::Going,
@@ -391,7 +401,7 @@ pub struct World {
     /// Microseconds.
     pub time: u64,
     air_density: f64,
-    pub(crate) soil: StuffId,
+    pub soil: StuffId,
     /// Seconds of work: bullets, damage, falling, rest, air. Only for looking.
     pub spent: [f64; 5],
 }
@@ -573,7 +583,7 @@ impl World {
                 yaw: 0.0, pitch: 0.0, ahead: 0.0, side: 0.0,
                 sprint: false, crouch: false, aim: false, low: 0.0, low_rate: 0.0, down: 0.0, down_rate: 0.0, prone: false, jump: false,
                 trigger: false, automatic: true, fresh: false, ready_at: 0,
-                recoil: Recoil::default(), kicks: vec![], dodge_at: 0, dodging: 0, cover: None, going: Default::default(), aiding: false,
+                recoil: Recoil::default(), kicks: vec![], dodge_at: 0, dodging: 0, cover: None, run_to: None, home: None, slow: 0.0, tuck: (0.0, 0.0), going: Default::default(), aiding: false,
             },
             bullets: vec![],
             live: vec![],
@@ -819,8 +829,9 @@ impl World {
         let line = (target - shoulder).unit();
         let level = line.cross(v3(0.0, 1.0, 0.0)).unit();
         let above = level.cross(line);
-        let barrel = (line + above * (self.round().map_or(0.0, |r| r.rise) + up + sway_up) + level * (side + sway_side)).unit();
-        let muzzle = shoulder + barrel * (self.rifle().reach - back);
+        let barrel = (line + above * (self.round().map_or(0.0, |r| r.rise) + up + sway_up + p.tuck.1) + level * (side + sway_side)).unit();
+        let shoulder = shoulder - above * (p.tuck.0 * 0.3);
+        let muzzle = shoulder + barrel * (self.rifle().reach - back - p.tuck.0);
         View { camera, look, shoulder, muzzle, barrel, reach: (target - muzzle).length(), far }
     }
 
@@ -866,11 +877,12 @@ impl World {
         let (sy, cy) = sin_cos(p.yaw);
         let wish = v3(-sy, 0.0, -cy) * p.ahead + v3(cy, 0.0, -sy) * p.side;
         let l = wish.length();
-        let pace = left * g.quick() * if p.down > 0.4 { 0.55 } else if p.crouch || p.aim || p.low > 0.5 { 1.6 } else if p.sprint { 6.2 } else { 3.4 };
+        let pace = left * g.quick() * if p.down > 0.4 { 0.55 } else if p.crouch || p.aim || g.roof > 0.5 { 1.6 } else if cover.is_some_and(|c| c.1 > 0.3) { 2.3 } else if p.sprint { 6.2 } else { 3.4 };
         let mut wish = if l > 1.0 { wish * (pace / l) } else { wish * pace };
         let mut low = f64::from(p.crouch).max(g.roof);
         if let Some((go, how)) = cover {
-            (wish, low) = (go * left, how);
+            wish = go.map_or(wish, |g| g * left);
+            low = low.max(how);
         }
         // A dodge: both legs push aside as hard as they can, and then it carries on.
         if self.time < p.dodging {
@@ -911,9 +923,10 @@ impl World {
         crate::folk::ease(&mut p.down, &mut p.down_rate, f64::from(flat), if falls { 7.0 } else if flat { 3.8 } else { 3.0 }, dt);
         if self.time % FEET_TICK == 0 {
             let top = 1.75 - 0.5 * p.low;
-            self.keep_feet(&mut body, top, &g);
+            let lies = (p.down > 0.05).then(|| v3(-sy, 0.0, -cy) * p.down);
+            self.keep_feet(&mut body, top, &g, lies);
             for f in self.folk.all.iter_mut().skip(1).filter(|f| !f.limp) {
-                let hit = body.bump(g.mass, &mut f.body, f.going.mass, 0.36);
+                let hit = body.bump(g.mass, &mut f.body, f.going.mass, crate::folk::APART);
                 if f.side == 1 {
                     crate::feet::shoulder(&body, hit, &mut f.body, f.going.mass);
                 }
@@ -952,7 +965,7 @@ impl World {
             } else if now % BEAM_TICK == 0 {
                 self.burn();
             }
-        } else if wants && now >= p.ready_at {
+        } else if wants && now >= p.ready_at && p.tuck.1 < 0.3 {
             self.beam = None;
             p.fresh = false;
             p.ready_at = now + self.guns[self.gun].cycle;
@@ -1294,14 +1307,15 @@ impl World {
         }
         // The ground is a solid too, and a shallow bullet leaves it again.
         if next.y < 0.0 && !touched {
-            let m = &self.scene.stuff[self.soil.0];
+            let land = self.scene.land(lead.x, lead.z).unwrap_or(self.soil);
+            let m = &self.scene.stuff[land.0];
             if b.under.is_none() {
                 b.under = Some(lead);
                 let energy = b.t.energy(body);
                 b.trail.push((lead, b.t.speed.length()));
                 self.events.push(Event {
                     what: Happening::Ground, at: v3(lead.x, 0.0, lead.z), way: v3(way.x * 0.5, 1.0, way.z * 0.5).unit(),
-                    size: energy * -way.y / m.toughness * 1e6, stuff: self.soil, solid: None,
+                    size: energy * -way.y / m.toughness * 1e6, stuff: land, solid: None,
                 });
                 b.dug = -b.t.speed.y;
             }

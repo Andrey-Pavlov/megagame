@@ -39,6 +39,7 @@ pub mod hull;
 pub mod lattice;
 pub mod leak;
 pub mod loose;
+pub mod muscle;
 pub mod math;
 pub mod minds;
 pub mod network;

@@ -140,6 +140,12 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Feet, arms and blows are forces on a body with the real weight of its gear. Walking, climbing and being knocked over follow from those forces. How legs step and arms aim stays a rule, because balancing on simulated muscles costs too much and would make the controls vague.
 - Nobody is told in advance that a climb will fail. The enemies also learn it by trying, and then look for another way.
 - Enemies think one at a time, every fifth of a second, with a plan of actions. They only know what somebody on their side saw or heard.
+- Arms, legs and trunk are moved by muscles with limited strength. Where a limb should be is a rule; whether it gets there is physics: weight, hits, pain and broken bones decide. Somebody who falls is a set of solid parts with joints, and uses the same muscles to curl up and to get up again.
+- Blasts tear a limb off above a pressure that depends on how much flesh and bone is left there; half of that breaks the bone. The limits are estimates.
+- Cover has no mode. Being close to something solid lowers the head; aiming leans out over the nearest free side. Nothing holds the player.
+- Weapons and lying people stay out of walls: the weapon is pulled in, then tilted up, and then it cannot fire.
+- What the ground is made of is content (`[ground ...]` in the house and city files). Soil gets craters, asphalt a flat dish, concrete a chipped scar.
+- Voices are 48 sound files made by `tools/voices.py`, partly from Freedoom recordings (BSD licence, its text must go with the game).
 - Danger slows time on the screen only. The simulation keeps its steps, so the same battle always ends the same way.
 - The screen gets one packed line per picture for all people, and the graphics card puts the parts in place.
 - Path finding, planning and body joints are our own code: a library would bring its own solids next to ours, and wounds, cuts and exact repeats have to work with ours.

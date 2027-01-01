@@ -6,7 +6,7 @@ use crate::{
     world::{Event, Happening, World, TICK},
 };
 use mechanics::{
-    blast, carve::{ball, Shape, Tool}, chance::Chance, craters::Craters, loose::Body, math::{sin_cos, PI}, pierce::{self, Piece},
+    blast, carve::{ball, Shape, Tool}, chance::Chance, craters::{self, Craters}, loose::Body, math::{sin_cos, PI}, pierce::{self, Piece},
     space::{side, v3, V3, ZERO}, tumble::Tumbler,
 };
 
@@ -298,14 +298,15 @@ impl World {
 
     /// The hole in the ground under an explosion. What stood on it loses its hold.
     fn dig(&mut self, at: V3, charge: f64) {
-        // A road is harder than a field.
-        const ROAD: f64 = 0.8;
+        let land = self.scene.land(at.x, at.z).unwrap_or(self.soil);
+        let kind = self.scene.stuff[land.0].crater.unwrap_or(craters::PLAIN);
+        let under = self.scene.stuff[self.soil.0].crater.unwrap_or(craters::PLAIN);
         if self.scene.look(at, v3(0.0, -1.0, 0.0), at.y).is_some_and(|l| l.0 < at.y - 0.02) {
             return;
         }
-        let Some(c) = self.scene.craters.dig(at.x, at.z, at.y, charge, ROAD) else { return };
-        self.events.push(Event { what: Happening::Crater, at: v3(c.x, c.from, c.z), way: v3(c.radius, c.deep, 0.0), size: Craters::volume(&c) * 1e6, stuff: self.soil, solid: None });
-        self.dust(self.soil, at, v3(0.0, 1.0, 0.0), Craters::volume(&c) * 0.02);
+        let Some(c) = self.scene.craters.dig(at.x, at.z, at.y, charge, kind, under) else { return };
+        self.events.push(Event { what: Happening::Crater, at: v3(c.x, c.from, c.z), way: v3(c.radius, c.deep, 0.0), size: Craters::volume(&c) * 1e6, stuff: land, solid: None });
+        self.dust(land, at, v3(0.0, 1.0, 0.0), Craters::volume(&c) * 0.02);
         let (low, high) = (v3(c.x - c.radius, -0.5, c.z - c.radius), v3(c.x + c.radius, 0.1, c.z + c.radius));
         self.loose.scenery_changed(low - v3(0.5, 0.0, 0.5), high + v3(0.5, 1.0, 0.5));
         let mut near = vec![];
@@ -479,6 +480,11 @@ impl World {
             let push = echo * blast::shove(charge, (far - b.reach).max(0.05)) * PI * 0.4 * b.reach * b.reach * if blocked { 0.15 } else { 1.0 };
             let push = push.min(b.mass * 26.0);
             let hurt = self.scene.solids[b.parts[0] as usize].owner.filter(|_| b.group != 0);
+            if let Some(o) = hurt.filter(|o| o.main) {
+                let near = (far - b.reach * 0.5).max(0.05);
+                self.blast_part(o.who, o.part, echo * blast::pressure(charge, near) * if blocked { 0.3 } else { 1.0 });
+            }
+            let b = &self.loose.bodies[i];
             if let Some(o) = hurt.filter(|o| o.part == 1) {
                 let kpa = echo * blast::pressure(charge, (far - b.reach * 0.5).max(0.05)) * if blocked { 0.3 } else { 1.0 };
                 let v = &mut self.folk.all[o.who].vitals;

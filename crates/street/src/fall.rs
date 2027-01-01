@@ -417,6 +417,15 @@ impl World {
                 continue;
             }
             let id = SolidId(b.parts[0] as usize);
+            // Somebody fell: what hits the ground or a wall first takes the blow.
+            if let Some(o) = self.scene.solids[id.0].owner.filter(|o| o.main && b.group != 0 && t.speed > 2.0) {
+                let joules = 0.5 * (1.5 * b.mass).min(18.0) * t.speed * t.speed;
+                let f = &mut self.folk.all[o.who];
+                if f.vitals.there[o.part] {
+                    f.vitals.bump(&self.folk.plan, o.part, joules);
+                }
+            }
+            let b = &self.loose.bodies[t.body];
             let stuff = self.scene.stuff_of(id);
             let kind = self.scene.forms[self.scene.solids[id.0].form.0].stuff;
             let breaks = b.parts.len() == 1 && stuff.lands > 0.0 && t.speed > stuff.lands;

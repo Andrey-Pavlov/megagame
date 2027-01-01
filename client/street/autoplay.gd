@@ -75,7 +75,7 @@ func _check_battle() -> void:
 	var g := func() -> Dictionary: return s.senses.gear
 	if c.all.size() != 20 or c.all[0].node.mesh == null:
 		return _end("the people are not drawn", 1)
-	if not await _until(func(): return s.sounds._voices.size() == 6):
+	if not await _until(func(): return s.sounds._voices.size() == s.sounds.LOUD.size() and not s.sounds._voices.shriek.is_empty()):
 		return _end("no voices", 1)
 	s._script = {stance = [0, 0, 1]}
 	s.trigger(true)

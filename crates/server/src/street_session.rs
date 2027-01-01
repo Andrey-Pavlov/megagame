@@ -144,6 +144,10 @@ impl StreetSession {
             let [r, g, b, a] = m.look;
             let _ = writeln!(out, "stuff {i} {} {r} {g} {b} {a}", m.name.replace(' ', "_"));
         }
+        for l in &s.lands {
+            let ([a, b], [c, d], [r, g, blue]) = (l.low, l.high, l.colour);
+            let _ = writeln!(out, "land {a} {b} {c} {d} {r} {g} {blue} {}", l.slabs);
+        }
         for (i, f) in s.forms.iter().enumerate() {
             let _ = write!(out, "form {i} {}", f.stuff.0);
             triangles(&skin(&f.pieces), ZERO, out);
@@ -368,7 +372,9 @@ impl StreetSession {
         self.haze(out);
         self.crowd.report(&mut self.world, self.focus / FOCUS, out);
         for c in &self.world.scene.craters.all[self.craters..] {
-            let _ = writeln!(out, "crater {:.3} {:.3} {:.3} {:.3} {:.3}", c.x, c.z, c.radius, c.deep, c.from);
+            let soil = self.world.soil;
+            let stuff = if c.through { soil } else { self.world.scene.land(c.x, c.z).unwrap_or(soil) };
+            let _ = writeln!(out, "crater {:.3} {:.3} {:.3} {:.3} {:.3} {}", c.x, c.z, c.radius, c.deep, c.from, stuff.0);
         }
         self.craters = self.world.scene.craters.all.len();
         let mut shifted = std::mem::take(&mut self.world.shifted);

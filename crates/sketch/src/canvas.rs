@@ -171,14 +171,19 @@ impl Canvas {
 
     /// Flat ground around a place, in squares so that depth can be seen.
     pub fn ground(&mut self, middle: V, colour: Colour) {
+        self.grounds(middle, 5.0, |_, _| colour);
+    }
+
+    /// The same with a colour for each place.
+    pub fn grounds(&mut self, middle: V, size: f32, colour: impl Fn(f32, f32) -> Colour) {
         let before = self.drawn;
-        for i in -12..12 {
-            for j in -12..12 {
-                let size = 5.0;
+        let far = (60.0 / size) as i32;
+        for i in -far..far {
+            for j in -far..far {
                 let c = [(middle[0] / size).round() * size + i as f32 * size, 0.0, (middle[2] / size).round() * size + j as f32 * size];
                 let p = [c, add(c, [size, 0.0, 0.0]), add(c, [size, 0.0, size]), add(c, [0.0, 0.0, size])].map(|p| [p[0], -0.01, p[2]]);
                 let even = (c[0] / size + c[2] / size).round() as i64 % 2 == 0;
-                self.quad(p, by(colour, if even { 1.0 } else { 0.94 }), 1.0);
+                self.quad(p, by(colour(c[0] + size * 0.5, c[2] + size * 0.5), if even { 1.0 } else { 0.94 }), 1.0);
             }
         }
         self.drawn = before;
