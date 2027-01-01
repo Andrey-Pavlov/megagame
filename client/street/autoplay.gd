@@ -18,6 +18,8 @@ func _ready() -> void:
 		await _costs()
 	elif "--stills" in OS.get_cmdline_user_args():
 		await _stills()
+	elif s._film and s.battle:
+		await load("res://street/trailer.gd").new(s, self).play()
 	elif s._film:
 		await _play_film()
 	elif s.battle:
@@ -172,8 +174,8 @@ func _check() -> void:
 	if absf(s._me.feet.z - 200.0) > 0.1:
 		return _end("teleport failed", 1)
 	s.link.send("reset")
-	await _frames(60)
-	if s.solids.damaged != 0 or s.solids.solids.size() < 10000:
+	# Building everything anew takes longer on a busy PC.
+	if not await _until(func(): return s.solids.damaged == 0 and s.solids.solids.size() >= 10000):
 		return _end("repair failed", 1)
 	_end("shot, cut, blown up, leaked, teleported and repaired", 0)
 

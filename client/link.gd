@@ -45,7 +45,9 @@ func _ready() -> void:
 	if not FileAccess.file_exists(program):
 		_stop.call_deferred("The simulation program is missing: " + program + "\nKeep all files of the zip in one folder.")
 		return
-	if OS.create_process(program, [str(_port), folder.path_join("content"), scene]) < 0:
+	# Films and trials may bring content of their own.
+	var content := OS.get_environment("CONTENT") if OS.has_feature("editor") else ""
+	if OS.create_process(program, [str(_port), content if content else folder.path_join("content"), scene]) < 0:
 		_stop.call_deferred("Windows did not allow the simulation program to start: " + program)
 
 

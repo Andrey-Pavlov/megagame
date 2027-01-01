@@ -23,6 +23,8 @@ var _around: Array[AudioStreamPlayer3D] = []
 var _next_around := 0
 var _voices := {}
 var _click: AudioStreamWAV
+## Twenty rifles together are much louder than one: this much is turned down (dB).
+const CROWDED := 9.0
 var _breaths: Array[AudioStreamWAV] = []
 var _breathed := 0
 
@@ -37,6 +39,11 @@ func _ready() -> void:
 	_muffle.cutoff_hz = 20000.0
 	AudioServer.add_bus_effect(bus, _muffle)
 	AudioServer.set_bus_volume_db(bus, 0.0)
+	# However much happens at once, the speakers never crackle.
+	if AudioServer.get_bus_effect_count(0) == 0:
+		var limit := AudioEffectHardLimiter.new()
+		limit.ceiling_db = -1.0
+		AudioServer.add_bus_effect(0, limit)
 	for i in 10:
 		var p := AudioStreamPlayer.new()
 		p.bus = "World"
@@ -166,7 +173,7 @@ func prepare_battle() -> void:
 	for i in 18:
 		var p := AudioStreamPlayer3D.new()
 		p.bus = "World"
-		p.unit_size = 9.0
+		p.unit_size = 6.0
 		p.max_distance = 160.0
 		p.attenuation_filter_cutoff_hz = 9000.0
 		add_child(p)
@@ -276,7 +283,7 @@ func voice(kind: String, at: Vector3, clear: float, pitch: float, slower: float)
 ## hearing: 1 is good. ringing: seconds left.
 func ears(hearing: float, ringing: float) -> void:
 	_muffle.cutoff_hz = lerpf(260.0, 20000.0, hearing * hearing)
-	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("World"), linear_to_db(clampf(0.15 + hearing, 0.0, 1.0)))
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("World"), linear_to_db(clampf(0.15 + hearing, 0.0, 1.0)) - CROWDED)
 	var loud := clampf(ringing / 14.0, 0.0, 1.0)
 	if _ring.playing != (loud > 0.01):
 		_ring.playing = loud > 0.01

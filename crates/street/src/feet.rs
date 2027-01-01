@@ -60,6 +60,16 @@ impl Going {
     }
 }
 
+/// Who runs into an enemy on purpose puts a shoulder into it: the arms and legs
+/// push on for a moment after the bodies met. `hit` is how fast they met.
+pub(crate) fn shoulder(body: &Walker, hit: f64, other: &mut Walker, mass: f64) {
+    const THRUST: f64 = 110.0;
+    if hit > 2.5 {
+        let way = v3(other.feet.x - body.feet.x, 0.0, other.feet.z - body.feet.z).unit();
+        other.shove(way * THRUST, mass);
+    }
+}
+
 impl World {
     /// Body, weapons, magazines, grenades and armour.
     pub(crate) fn weigh_gear(&self, who: usize) -> f64 {
