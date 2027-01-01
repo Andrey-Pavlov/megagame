@@ -1,0 +1,8 @@
+# Who fights in the city, and where they start: kind x z turn
+# (degrees, 0 looks towards -z, -90 towards +x). The first one is the player.
+[team west]
+side = 0
+people = player -28 7.8 -90, soldier -29 4 -90, soldier -28 14 -90, medic -31 7 -90, soldier -29 -10 -90, guard -27.5 -12 -90, conscript -30 3 -90, conscript -29 18 -90, soldier -28 20 -90, elite -30 -14 -90
+[team east]
+side = 1
+people = guard 28 3 90, raider 27.5 -12 90, conscript 27 16 90, conscript 28.5 1 90, raider 28 20 90, elite 28.5 -9 90, soldier 26.5 18 90, conscript 29 5 90, guard 27 -14 90, medic 30 2 90

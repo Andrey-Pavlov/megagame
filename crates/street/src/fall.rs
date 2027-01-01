@@ -40,6 +40,9 @@ impl World {
     /// Something changed at this solid: what lies on it must look again.
     pub(crate) fn touch_up(&mut self, id: SolidId) {
         let s = &self.scene.solids[id.0];
+        if let Some(o) = s.owner {
+            self.folk.touched.push(o.who);
+        }
         if s.body.is_none() && s.liquid_of.is_none() {
             self.air.changed(s.low, s.high);
         }
@@ -51,6 +54,7 @@ impl World {
     pub(crate) fn new_solid(&mut self, like: SolidId, pieces: Vec<Piece>) -> SolidId {
         let s = &self.scene.solids[like.0];
         let (name, form, at, body, item) = (s.name.clone(), s.form, s.at, s.body, s.item);
+        let owner = s.owner.map(|o| crate::folk::Owner { main: false, ..o });
         let grounded = item == 0;
         let id = self.scene.add(&name, form, at);
         self.scene.reshape(id, pieces);
@@ -59,7 +63,12 @@ impl World {
         (s.body, s.cracked) = (body, 1);
         s.grounded &= grounded;
         s.item = item;
-        self.scene.into_grid(id);
+        s.owner = owner;
+        if let Some(o) = owner {
+            self.folk.all[o.who].solids.push(id);
+        } else {
+            self.scene.into_grid(id);
+        }
         if body.is_none() {
             let s = &self.scene.solids[id.0];
             self.loose.scenery_changed(s.low, s.high);
@@ -119,7 +128,12 @@ impl World {
         parts.append(&mut wet);
         let mut body = Body::new(parts.clone(), w, &self.scene);
         if let Some(p) = parent {
-            body = body.like(&self.loose.bodies[p]);
+            let old = &self.loose.bodies[p];
+            body = body.like(old);
+            // Somebody's arm stays that arm, as long as it carries it.
+            (body.group, body.keep) = (old.group, old.group != 0);
+            body.led = old.led && solids.iter().any(|s| self.scene.solids[s.0].owner.is_some_and(|o| o.main));
+            body.asleep = body.led;
         }
         let n = self.loose.add(body);
         for &p in &parts {
@@ -260,6 +274,7 @@ impl World {
             let mass: f64 = hit.iter().map(|&n| self.scene.weigh(n).mass).sum();
             for n in hit {
                 let m = self.scene.weigh(n).mass;
+                let grown = self.scene.solids[n.0].owner.is_some();
                 let push = b.push * (m / mass);
                 let push = push * (FASTEST * m / push.length().max(1e-12)).min(1.0);
                 pushes.push((n, b.at + at, push));
@@ -267,6 +282,10 @@ impl World {
                 let give = if stuff.tension > 0.0 { GIVE.0 } else { GIVE.1 };
                 let force = push.dot(push) / (2.0 * m * give);
                 let holds: f64 = self.scene.solids[n.0].links.iter().map(|l| l.strength).sum();
+                // Flesh and bone are grown together: only what is cut away comes off.
+                if grown {
+                    continue;
+                }
                 if force > holds {
                     self.scene.cut_loose(n);
                 } else {
@@ -332,9 +351,11 @@ impl World {
                     .chain(look.iter().map(|l| l.0 as u32).filter(|l| self.scene.solids[*l as usize].body == Some(b)))
                     .filter(|p| !self.scene.solids[*p as usize].gone && self.scene.solids[*p as usize].body == Some(b)).collect();
                 let mut clumps = self.scene.clumps(&parts);
-                // A big thing that loses a little stays the same body.
+                // A big thing that loses a little stays the same body, and so does
+                // the part of somebody that still has its flesh.
+                let own = self.keep_together(&mut clumps);
                 let most = (0..clumps.len()).max_by_key(|&i| clumps[i].len());
-                if let Some(i) = most.filter(|&i| clumps[i].len() > BIG && clumps[i].len() * 20 > parts.len() * 19) {
+                if let Some(i) = own.or(most.filter(|&i| clumps[i].len() > BIG && clumps[i].len() * 20 > parts.len() * 19)) {
                     let rest = clumps.swap_remove(i);
                     let mut old = std::mem::take(&mut self.loose.bodies[b].parts);
                     old.sort();
@@ -353,6 +374,26 @@ impl World {
                 }
             }
         }
+    }
+
+    /// Which clump carries a part of somebody? Broken bones that still sit in its
+    /// flesh go with it.
+    fn keep_together(&self, clumps: &mut Vec<Vec<u32>>) -> Option<usize> {
+        let owner = |p: u32| self.scene.solids[p as usize].owner;
+        let mut own = clumps.iter().position(|c| c.iter().any(|&p| owner(p).is_some_and(|o| o.main)))?;
+        let flesh = SolidId(*clumps[own].iter().find(|&&p| owner(p).is_some_and(|o| o.main)).unwrap() as usize);
+        for i in (0..clumps.len()).rev().filter(|&i| i != own).collect::<Vec<_>>() {
+            let inside = clumps[i].iter().all(|&p| {
+                let s = &self.scene.solids[p as usize];
+                s.owner.is_some_and(|o| !o.flesh) && crate::hold::distance(self.scene.pieces(flesh), (s.low + s.high) * 0.5 - s.at).0 < 0.02
+            });
+            if inside {
+                let more = clumps.remove(i);
+                own -= usize::from(i < own);
+                clumps[own].extend(more);
+            }
+        }
+        Some(own)
     }
 
     pub(crate) fn move_loose(&mut self, dt: f64) {
@@ -449,7 +490,7 @@ impl World {
     fn tidy(&mut self) {
         let b = &self.loose.bodies;
         let (mut still, mut awake) = (vec![], vec![]);
-        for i in (0..b.len()).filter(|&i| b[i].alive) {
+        for i in (0..b.len()).filter(|&i| b[i].alive && b[i].group == 0) {
             if b[i].asleep { still.push(i) } else { awake.push(i) }
         }
         let many = (still.len() + awake.len()).saturating_sub(MOST_BODIES);
@@ -476,8 +517,13 @@ impl World {
 
     /// The first solid on a line, big loose ones included.
     pub fn look(&self, from: V3, way: V3, most: f64) -> Option<(f64, SolidId)> {
+        self.look_past(from, way, most, 0)
+    }
+
+    /// The same, but this group of bodies is not in the way.
+    pub fn look_past(&self, from: V3, way: V3, most: f64, group: u32) -> Option<(f64, SolidId)> {
         let mut best = self.scene.look(from, way, most);
-        for b in self.loose.bodies.iter().filter(|b| b.alive && b.reach > 0.25) {
+        for b in self.loose.bodies.iter().filter(|b| b.alive && b.reach > if b.group != 0 { 0.1 } else { 0.25 } && (group == 0 || b.group != group)) {
             let t = (b.at - from).dot(way).max(0.0);
             if (from + way * t - b.at).length() > b.reach {
                 continue;

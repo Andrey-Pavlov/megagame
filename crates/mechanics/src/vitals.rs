@@ -1,0 +1,651 @@
+//! What injuries do to a living body. A body has parts, and in them organs,
+//! vessels, nerves and bones, all from a content file. A wound is a path through
+//! it with a width and an energy. What that path tears decides how fast blood is
+//! lost, outside and inside, which arms and legs still work, how much it hurts
+//! and how long somebody stays awake. There are no hit points.
+//!
+//! The limits follow textbook numbers: about 5 litres of blood, fainting after
+//! losing some 40%, about ten seconds awake once the heart stops. Flow through
+//! torn organs and the weight of pain are estimates.
+
+use crate::{datafile::read, space::{v3, V3}};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Brain,
+    Cord,
+    Heart,
+    Lung,
+    Windpipe,
+    /// Bleeds inside: liver, kidneys, spleen, bowels.
+    Gut,
+    Vessel,
+    Nerve,
+    Bone,
+    Eye,
+}
+
+/// A rounded rod between two points, where the body was built.
+#[derive(Clone, Debug)]
+pub struct Organ {
+    pub name: String,
+    pub kind: Kind,
+    pub part: usize,
+    pub a: V3,
+    pub b: V3,
+    pub radius: f64,
+    /// Litres per minute when it is torn right through, at full pressure.
+    pub flow: f64,
+    /// Part of the blood that stays inside the body.
+    pub inside: f64,
+    /// Joules that break it: only bones.
+    pub breaks: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Job {
+    Head,
+    Trunk,
+    /// Left is 0, right is 1.
+    Arm(usize),
+    Leg(usize),
+}
+
+#[derive(Clone, Debug)]
+pub struct Part {
+    pub name: String,
+    pub job: Job,
+    pub parent: Option<usize>,
+    /// Where it turns against its parent, and where the next part begins.
+    pub joint: V3,
+    pub end: V3,
+}
+
+/// What every body of one sort looks like inside.
+#[derive(Clone, Debug, Default)]
+pub struct Plan {
+    pub parts: Vec<Part>,
+    pub organs: Vec<Organ>,
+    /// Litres.
+    pub blood: f64,
+}
+
+impl Plan {
+    pub fn load(text: &str) -> Result<Plan, String> {
+        let entries = read(text)?;
+        let mut p = Plan::default();
+        let points = |e: &crate::datafile::Entry, key: &str| -> Result<Vec<V3>, String> {
+            e.text(key)?.split_whitespace().map(|w| {
+                let n: Vec<f64> = w.split(',').filter_map(|n| n.parse().ok()).collect();
+                let [x, y, z] = n[..] else { return Err(format!("[{}] cannot read '{key}'", e.name)) };
+                Ok(v3(x, y, z))
+            }).collect()
+        };
+        for e in &entries {
+            if e.name == "body" {
+                p.blood = e.above_zero("blood")?;
+            } else if let Some(name) = e.name.strip_prefix("part ") {
+                let side = usize::from(name.starts_with("right"));
+                let job = match e.text("job")? {
+                    "head" => Job::Head,
+                    "arm" => Job::Arm(side),
+                    "leg" => Job::Leg(side),
+                    _ => Job::Trunk,
+                };
+                let parent = match e.text("parent") {
+                    Ok(n) => Some(p.parts.iter().position(|q| q.name == n).ok_or(format!("[{}] unknown parent '{n}'", e.name))?),
+                    Err(_) => None,
+                };
+                let l = points(e, "line")?;
+                let [joint, end] = l[..] else { return Err(format!("[{}] 'line' needs two points", e.name)) };
+                p.parts.push(Part { name: name.to_string(), job, parent, joint, end });
+            } else if let Some(name) = e.name.strip_prefix("organ ") {
+                let part = e.text("part")?;
+                let part = p.parts.iter().position(|q| q.name == part).ok_or(format!("[{}] unknown part '{part}'", e.name))?;
+                let kind = match e.text("kind")? {
+                    "brain" => Kind::Brain, "cord" => Kind::Cord, "heart" => Kind::Heart, "lung" => Kind::Lung,
+                    "windpipe" => Kind::Windpipe, "gut" => Kind::Gut, "vessel" => Kind::Vessel, "nerve" => Kind::Nerve,
+                    "bone" => Kind::Bone, "eye" => Kind::Eye,
+                    k => return Err(format!("[{}] unknown kind '{k}'", e.name)),
+                };
+                let or_zero = |k: &str| if e.text(k).is_ok() { e.number(k) } else { Ok(0.0) };
+                let l = points(e, "line")?;
+                let [a, b] = l[..] else { return Err(format!("[{}] 'line' needs two points", e.name)) };
+                p.organs.push(Organ {
+                    name: name.to_string(), kind, part, a, b, radius: e.above_zero("radius")?,
+                    flow: or_zero("flow")?, inside: or_zero("inside")?, breaks: or_zero("breaks")?,
+                });
+            }
+        }
+        if p.parts.is_empty() || p.blood <= 0.0 {
+            return Err("the body needs parts and blood".into());
+        }
+        Ok(p)
+    }
+
+    pub fn part(&self, name: &str) -> Option<usize> {
+        self.parts.iter().position(|p| p.name == name)
+    }
+
+    /// This part and everything that hangs on it.
+    pub fn beyond(&self, part: usize) -> Vec<usize> {
+        let mut all = vec![part];
+        for (i, p) in self.parts.iter().enumerate() {
+            if p.parent.is_some_and(|q| all.contains(&q)) {
+                all.push(i);
+            }
+        }
+        all
+    }
+}
+
+/// Something that went through a part, where the body was built.
+#[derive(Clone, Copy, Debug)]
+pub struct Path {
+    pub part: usize,
+    pub from: V3,
+    pub to: V3,
+    /// Half the width of the hole.
+    pub radius: f64,
+    /// Joules it left behind.
+    pub energy: f64,
+    /// It came out again.
+    pub through: bool,
+}
+
+/// One place where blood is lost.
+#[derive(Clone, Debug)]
+pub struct Bleed {
+    pub part: usize,
+    pub at: V3,
+    /// Litres per minute at full pressure.
+    pub flow: f64,
+    pub inside: f64,
+    /// A torn artery spurts and hardly closes by itself.
+    pub artery: bool,
+    /// How well it is pressed shut: 0 not, 1 completely.
+    pub dressed: f64,
+}
+
+/// What somebody would let hear now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Voice {
+    Calm,
+    Grunt,
+    Moan,
+    Scream,
+    /// Breath through blood: only gurgling is left.
+    Gurgle,
+    Silent,
+}
+
+#[derive(Clone, Debug)]
+pub struct Vitals {
+    pub blood: f64,
+    pub full: f64,
+    pub bleeds: Vec<Bleed>,
+    /// Per organ: 0 whole, 1 gone.
+    pub torn: Vec<f64>,
+    /// Per part: it still hangs on the body.
+    pub there: Vec<bool>,
+    /// 1 working, 0 useless.
+    pub arms: [f64; 2],
+    pub legs: [f64; 2],
+    pub sight: f64,
+    /// Pain as the wounds would give it, and how much of it is felt.
+    pub pain: f64,
+    pub adrenaline: f64,
+    /// Fresh pain of the last hit and of nerves, that comes and goes.
+    pub agony: f64,
+    /// Oxygen left in the brain: 1 full, 0 nothing.
+    pub oxygen: f64,
+    /// A lung that slowly falls together, per lung.
+    air: [f64; 2],
+    /// A blow that takes the breath away, seconds.
+    pub stunned: f64,
+    pub awake: bool,
+    pub alive: bool,
+    dark: f64,
+    /// Hearing of both ears together, 1 is good, and seconds of ringing left.
+    pub hearing: f64,
+    pub ringing: f64,
+    /// Share of pain this person feels. Many wounded soldiers feel little at first.
+    pub feels: f64,
+    /// Blood, dirt or smoke in the eyes: 1 is blind. It wears off.
+    pub smeared: f64,
+}
+
+/// The shortest way between two stretches of line.
+pub fn between(a: V3, b: V3, c: V3, d: V3) -> f64 {
+    let (u, v, w) = (b - a, d - c, a - c);
+    let (uu, uv, vv, uw, vw) = (u.dot(u).max(1e-12), u.dot(v), v.dot(v).max(1e-12), u.dot(w), v.dot(w));
+    let n = uu * vv - uv * uv;
+    let mut s = if n > 1e-12 { ((uv * vw - vv * uw) / n).clamp(0.0, 1.0) } else { 0.0 };
+    let t = ((uv * s + vw) / vv).clamp(0.0, 1.0);
+    s = ((uv * t - uw) / uu).clamp(0.0, 1.0);
+    (a + u * s - c - v * t).length()
+}
+
+impl Vitals {
+    pub fn new(plan: &Plan) -> Vitals {
+        Vitals {
+            blood: plan.blood, full: plan.blood, bleeds: vec![], torn: vec![0.0; plan.organs.len()], there: vec![true; plan.parts.len()],
+            arms: [1.0; 2], legs: [1.0; 2], sight: 1.0, pain: 0.0, adrenaline: 0.0, agony: 0.0, oxygen: 1.0, air: [1.0; 2],
+            stunned: 0.0, awake: true, alive: true, dark: 0.0, hearing: 1.0, ringing: 0.0, feels: 1.0, smeared: 0.0,
+        }
+    }
+
+    /// Something went through here. Gives the names of what it tore.
+    pub fn hit(&mut self, plan: &Plan, p: &Path) -> Vec<usize> {
+        let long = (p.to - p.from).length().max(0.01);
+        // Flesh is pushed aside around the path, further the more energy it gets.
+        // What stretches survives that; liver, brain and nerves do not.
+        let stretch = (p.energy / long / (crate::math::PI * 1.0e6)).max(0.0).sqrt().min(0.09);
+        let mut found = vec![];
+        for (i, o) in plan.organs.iter().enumerate().filter(|(_, o)| o.part == p.part) {
+            let far = between(p.from, p.to, o.a, o.b);
+            let (cut, near) = (far - o.radius - p.radius, far - o.radius);
+            let harm = match o.kind {
+                Kind::Vessel | Kind::Nerve => if cut < 0.0 { 1.0 } else if o.kind == Kind::Nerve && near < stretch * 0.6 { 0.6 } else { 0.0 },
+                Kind::Bone => if near < p.radius { (p.energy / o.breaks.max(1.0)).min(1.0) } else { 0.0 },
+                Kind::Brain | Kind::Gut => {
+                    let torn = if cut < 0.0 { 0.25 + p.radius / o.radius } else { 0.0 };
+                    torn.max(((stretch - near) / o.radius).clamp(0.0, 1.0) * if o.kind == Kind::Brain { 1.0 } else { 0.7 })
+                }
+                Kind::Cord => if cut < 0.0 || near < stretch * 0.4 { 1.0 } else { 0.0 },
+                // A heart full of blood bursts more easily than muscle does.
+                Kind::Heart => if cut < 0.0 { (0.35 + stretch / o.radius * 0.6).min(1.0) } else { ((stretch * 0.6 - near) / o.radius).clamp(0.0, 0.8) },
+                Kind::Lung => if cut < 0.0 { (0.2 + 2.0 * p.radius / o.radius + 0.4 * stretch / o.radius).min(1.0) } else { 0.0 },
+                Kind::Windpipe | Kind::Eye => if cut < 0.0 { 1.0 } else { 0.0 },
+            };
+            if harm <= 0.02 {
+                continue;
+            }
+            found.push(i);
+            let more = harm * (1.0 - self.torn[i]);
+            self.torn[i] += more;
+            if o.flow > 0.0 {
+                let at = p.from + (p.to - p.from) * 0.5;
+                self.bleeds.push(Bleed { part: p.part, at, flow: o.flow * more, inside: o.inside, artery: o.kind == Kind::Vessel, dressed: 0.0 });
+            }
+            match o.kind {
+                Kind::Nerve => {
+                    self.agony += 0.8 * more;
+                    self.pain += 0.45 * more;
+                }
+                Kind::Bone => self.pain += 0.35 * more,
+                Kind::Gut => self.pain += 0.25 * more,
+                _ => self.pain += 0.1 * more,
+            }
+        }
+        // Muscle and skin: by the size of the hole and what was stretched.
+        let size = long * (p.radius + 0.25 * stretch) * 2.0 * 1e4;
+        self.bleeds.push(Bleed {
+            part: p.part, at: p.from, flow: (0.0012 * size).min(0.35), inside: if p.through { 0.15 } else { 0.35 }, artery: false, dressed: 0.0,
+        });
+        self.pain += (0.002 * size).min(0.35);
+        self.agony = (self.agony + (0.002 * size).min(0.3)).min(1.5);
+        self.adrenaline = (self.adrenaline + 0.5).min(1.0);
+        self.stunned = (self.stunned + 0.05 + 0.25 * (p.energy / 1000.0).min(2.0)).min(1.2);
+        self.work_out(plan);
+        found
+    }
+
+    /// A limb is cut somewhere along its length. The stump stays.
+    pub fn sever(&mut self, plan: &Plan, part: usize, at: V3) {
+        for b in self.bleeds.iter_mut().filter(|b| b.part == part && b.at.y < at.y) {
+            b.flow = 0.0;
+        }
+        for (o, t) in plan.organs.iter().zip(&mut self.torn).filter(|(o, _)| o.part == part && o.kind != Kind::Eye) {
+            if o.a.y.min(o.b.y) < at.y && o.a.y.max(o.b.y) > at.y {
+                *t = 1.0;
+            }
+        }
+        let flow = match plan.parts[part].job { Job::Head => 6.0, Job::Trunk => 8.0, Job::Arm(_) => 0.8, Job::Leg(_) => 1.8 };
+        self.bleeds.push(Bleed { part, at, flow, inside: 0.0, artery: true, dressed: 0.0 });
+        self.pain += 0.6;
+        self.agony = (self.agony + 1.0).min(1.5);
+        self.adrenaline = 1.0;
+        self.work_out(plan);
+    }
+
+    /// A part is gone, with everything on it.
+    pub fn lose(&mut self, plan: &Plan, part: usize) {
+        if !self.there[part] {
+            return;
+        }
+        for i in plan.beyond(part) {
+            self.there[i] = false;
+        }
+        self.bleeds.retain(|b| self.there[b.part]);
+        let stump = plan.parts[part].parent.unwrap_or(part);
+        // Everything that ran through here is cut: the arteries of a limb.
+        let flow = match plan.parts[part].job { Job::Head => 6.0, Job::Trunk => 8.0, Job::Arm(_) => 0.8, Job::Leg(_) => 1.8 };
+        self.bleeds.push(Bleed { part: stump, at: plan.parts[part].joint, flow, inside: 0.0, artery: true, dressed: 0.0 });
+        self.pain += 0.6;
+        self.agony = (self.agony + 1.0).min(1.5);
+        self.adrenaline = 1.0;
+        self.work_out(plan);
+    }
+
+    /// A pressure wave, in kilopascal: ears suffer first, then lungs. The limits are
+    /// those for short pulses: ears from 34, half of them torn at 103, lungs from
+    /// 207 and badly at 552.
+    pub fn blast(&mut self, plan: &Plan, pressure: f64) {
+        if pressure < 8.0 {
+            return;
+        }
+        self.stunned = (self.stunned + pressure / 90.0).min(5.0);
+        self.ringing = (self.ringing + pressure / 4.0).min(45.0);
+        self.adrenaline = 1.0;
+        if pressure > 34.0 {
+            let torn = (0.5 * crate::math::ln(pressure / 34.0) / 1.108).min(1.0);
+            self.hearing = self.hearing.min(1.0 - 0.85 * torn);
+            self.pain += 0.15 * torn;
+        }
+        let much = ((pressure - 207.0) / 345.0).clamp(0.0, 1.0);
+        if much > 0.0 {
+            for (i, o) in plan.organs.iter().enumerate().filter(|(_, o)| o.kind == Kind::Lung) {
+                self.torn[i] = (self.torn[i] + much).min(1.0);
+                self.bleeds.push(Bleed { part: o.part, at: o.a, flow: o.flow * much, inside: 1.0, artery: false, dressed: 0.0 });
+            }
+            self.pain += 0.4 * much;
+        }
+        self.work_out(plan);
+    }
+
+    /// How clear somebody can speak: a broken jaw or an open throat leaves noises.
+    pub fn speech(&self, plan: &Plan) -> f64 {
+        plan.organs.iter().zip(&self.torn).fold(1.0, |s, (o, t)| s * match o.kind {
+            Kind::Windpipe => 1.0 - t,
+            Kind::Bone if o.name == "jaw" => 1.0 - 0.9 * t,
+            _ => 1.0,
+        })
+    }
+
+    /// How much is heard now.
+    pub fn hears(&self) -> f64 {
+        self.hearing / (1.0 + 0.4 * self.ringing)
+    }
+
+    /// What still works follows from what is torn.
+    fn work_out(&mut self, plan: &Plan) {
+        self.arms = [1.0; 2];
+        self.legs = [1.0; 2];
+        for (i, p) in plan.parts.iter().enumerate() {
+            if !self.there[i] {
+                match p.job {
+                    Job::Arm(s) => self.arms[s] = 0.0,
+                    Job::Leg(s) => self.legs[s] = 0.0,
+                    Job::Head | Job::Trunk => self.alive = false,
+                }
+            }
+        }
+        let mut eyes = (0.0, 0.0);
+        for (o, &t) in plan.organs.iter().zip(&self.torn) {
+            if o.kind == Kind::Eye {
+                eyes = (eyes.0 + t, eyes.1 + 1.0);
+            }
+            if t < 0.05 {
+                continue;
+            }
+            let left = match o.kind { Kind::Bone => (1.0 - 1.4 * t).max(0.0), Kind::Nerve => 1.0 - t, _ => 1.0 };
+            match (o.kind, plan.parts[o.part].job) {
+                (Kind::Bone | Kind::Nerve, Job::Arm(s)) => self.arms[s] *= left,
+                (Kind::Bone | Kind::Nerve, Job::Leg(s)) => self.legs[s] *= left,
+                // The hip carries both.
+                (Kind::Bone, Job::Trunk) if o.name.contains("pelvis") => self.legs = self.legs.map(|l| l * left),
+                (Kind::Cord, Job::Head) => {
+                    self.arms = [0.0; 2];
+                    self.legs = [0.0; 2];
+                    self.air = [0.0; 2];
+                }
+                (Kind::Cord, _) => self.legs = [0.0; 2],
+                (Kind::Brain, _) if t > 0.3 => self.awake = false,
+                _ => {}
+            }
+            if o.kind == Kind::Brain && t > 0.45 || o.kind == Kind::Cord && plan.parts[o.part].job == Job::Head && t > 0.5 {
+                self.alive = false;
+            }
+        }
+        self.sight = if eyes.1 > 0.0 { 1.0 - eyes.0 / eyes.1 } else { 1.0 };
+        if !self.alive {
+            self.awake = false;
+        }
+    }
+
+    /// Blood pressure, 1 is normal. The body keeps it up for the first losses.
+    pub fn pressure(&self, plan: &Plan) -> f64 {
+        let left = self.blood / self.full;
+        let heart = plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Heart).map(|(_, t)| 1.0 - t).fold(1.0, f64::min);
+        if self.alive { ((left - 0.42) / 0.43).clamp(0.0, 1.0) * heart } else { 0.0 }
+    }
+
+    /// Some time passes. Gives the litres that ran out of each bleed to the outside.
+    pub fn live(&mut self, plan: &Plan, dt: f64) -> Vec<(usize, f64)> {
+        let push = self.pressure(plan);
+        let mut out = vec![];
+        for (i, b) in self.bleeds.iter_mut().enumerate() {
+            let run = b.flow * (1.0 - b.dressed * (1.0 - b.inside)) * push.max(if self.alive { 0.0 } else { 0.02 }) * dt / 60.0;
+            let run = run.min(self.blood);
+            self.blood -= run;
+            let seen = run * (1.0 - b.inside);
+            if seen > 0.0 {
+                out.push((i, seen));
+            }
+            // Small wounds close in minutes, a torn artery hardly at all.
+            b.flow *= 1.0 - dt / if b.artery { 1800.0 } else { 240.0 };
+        }
+        for (k, (o, t)) in plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Lung).enumerate().take(2) {
+            // A lung with a hole falls together in minutes.
+            let _ = o;
+            self.air[k] = (self.air[k] - t * dt / 150.0).max((1.0 - 1.3 * t).max(0.0) * 0.8 * f64::from(*t > 0.0)).min(self.air[k]);
+        }
+        let choked = plan.organs.iter().zip(&self.torn).any(|(o, t)| o.kind == Kind::Windpipe && *t > 0.5);
+        let breath = (self.air[0] + self.air[1]).min(1.0) * if choked { 0.35 } else { 1.0 };
+        let supply = push.min(breath);
+        // Full supply fills up in seconds. Without any, about ten seconds are left.
+        self.oxygen = (self.oxygen + if supply > 0.45 { (supply - 0.45) * dt * 0.4 } else { (supply - 0.45) / 0.45 * dt / 13.0 }).clamp(0.0, 1.0);
+        self.dark = if self.oxygen <= 0.0 { self.dark + dt } else { 0.0 };
+        if self.dark > 200.0 {
+            self.alive = false;
+        }
+        self.adrenaline = (self.adrenaline - dt / 90.0).max(0.0);
+        self.agony = (self.agony - self.agony * dt / 6.0).max(self.nerve_pain(plan) * 0.5);
+        self.stunned = (self.stunned - dt).max(0.0);
+        self.ringing = (self.ringing - dt).max(0.0);
+        self.smeared = (self.smeared - dt / 9.0).max(0.0);
+        let brain = plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Brain).map(|(_, t)| *t).fold(0.0, f64::max);
+        // Nobody wakes up at the same point where they fainted.
+        self.awake = self.alive && brain < 0.3 && self.oxygen > if self.awake { 0.25 } else { 0.5 };
+        out
+    }
+
+    fn nerve_pain(&self, plan: &Plan) -> f64 {
+        plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Nerve && self.there[o.part]).map(|(_, t)| *t).fold(0.0, f64::max)
+    }
+
+    /// Pain that gets through. Right after a hit adrenaline hides much of it.
+    pub fn felt(&self) -> f64 {
+        if self.awake { (self.pain * self.feels * (1.0 - 0.65 * self.adrenaline) + self.agony).min(2.0) } else { 0.0 }
+    }
+
+    /// How many times slower somebody reacts.
+    pub fn slowness(&self) -> f64 {
+        1.0 + 1.2 * self.felt() + 2.0 * (1.0 - self.oxygen) + 1.5 * self.stunned.min(1.0)
+    }
+
+    /// How much the hands shake, 1 is calm.
+    pub fn shaking(&self) -> f64 {
+        let hands = self.arms[0].min(self.arms[1]);
+        1.0 + 3.0 * self.felt() + 3.0 * (1.0 - self.oxygen) + 2.5 * (1.0 - hands) + 1.0 * self.adrenaline
+    }
+
+    pub fn can_stand(&self) -> bool {
+        self.awake && self.legs[0].min(self.legs[1]) > 0.35 && self.oxygen > 0.4
+    }
+
+    /// Share of the normal walking speed that is left.
+    pub fn pace(&self) -> f64 {
+        let legs = self.legs[0].min(self.legs[1]);
+        (legs * (1.0 - 0.3 * self.felt().min(1.0)) * (0.4 + 0.6 * self.oxygen)).clamp(0.0, 1.0)
+    }
+
+    pub fn voice(&self, plan: &Plan) -> Voice {
+        let throat = plan.organs.iter().zip(&self.torn).any(|(o, t)| o.kind == Kind::Windpipe && *t > 0.5);
+        match self.felt() {
+            _ if !self.awake => Voice::Silent,
+            _ if throat => Voice::Gurgle,
+            f if f > 0.85 => Voice::Scream,
+            f if f > 0.4 => Voice::Moan,
+            f if f > 0.12 => Voice::Grunt,
+            _ => Voice::Calm,
+        }
+    }
+
+    /// The wound that loses the most blood to the outside and can be pressed shut.
+    pub fn worst(&self) -> Option<usize> {
+        let lost = |b: &Bleed| b.flow * (1.0 - b.inside) * (1.0 - b.dressed);
+        (0..self.bleeds.len()).filter(|&i| lost(&self.bleeds[i]) > 0.012).max_by(|&i, &j| lost(&self.bleeds[i]).total_cmp(&lost(&self.bleeds[j])))
+    }
+
+    /// First aid: everything on that part is bound up. A strap stops an arm or leg
+    /// almost completely, a bandage on the trunk helps less, and nothing outside
+    /// helps against bleeding inside or broken bones.
+    pub fn dress(&mut self, plan: &Plan, bleed: usize) {
+        let part = self.bleeds[bleed].part;
+        let hold = match plan.parts[part].job { Job::Arm(_) | Job::Leg(_) => 0.95, Job::Trunk => 0.6, Job::Head => 0.5 };
+        // Only what is outside counts for a strap: all of a limb lies outside it.
+        for b in self.bleeds.iter_mut().filter(|b| b.part == part) {
+            b.dressed = b.dressed.max(hold);
+            if matches!(plan.parts[part].job, Job::Arm(_) | Job::Leg(_)) {
+                b.inside = b.inside.min(0.05);
+            }
+        }
+    }
+
+    /// Litres per minute that run out now, outside and inside.
+    pub fn losing(&self, plan: &Plan) -> (f64, f64) {
+        let p = self.pressure(plan);
+        self.bleeds.iter().fold((0.0, 0.0), |s, b| (s.0 + b.flow * (1.0 - b.inside) * (1.0 - b.dressed) * p, s.1 + b.flow * b.inside * p))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan() -> Plan {
+        Plan::load(include_str!("../../../content/body.txt")).unwrap()
+    }
+
+    /// A bullet from front to back through a part, beside or above its middle.
+    fn shot(p: &Plan, part: &str, x: f64, y: f64, energy: f64) -> Path {
+        Path { part: p.part(part).unwrap(), from: v3(x, y, -0.12), to: v3(x, y, 0.12), radius: 0.005, energy, through: true }
+    }
+
+    fn seconds_awake(p: &Plan, v: &mut Vitals) -> f64 {
+        let mut t = 0.0;
+        while v.awake && t < 3600.0 {
+            v.live(p, 0.05);
+            t += 0.05;
+        }
+        t
+    }
+
+    /// Shot through the heart, somebody can fight on for five to twenty seconds.
+    #[test]
+    fn a_shot_heart_leaves_seconds() {
+        let p = plan();
+        let mut v = Vitals::new(&p);
+        v.hit(&p, &shot(&p, "chest", -0.02, 1.30, 1500.0));
+        assert!(v.awake && v.arms == [1.0, 1.0]);
+        let t = seconds_awake(&p, &mut v);
+        assert!((5.0..20.0).contains(&t), "{t}");
+    }
+
+    /// A hit in the brain drops somebody at once; a graze of the arm does not
+    /// make anybody faint.
+    #[test]
+    fn brain_and_graze() {
+        let p = plan();
+        let mut v = Vitals::new(&p);
+        v.hit(&p, &shot(&p, "head", 0.0, 1.69, 900.0));
+        assert!(!v.awake && !v.alive);
+        let mut v = Vitals::new(&p);
+        v.hit(&p, &Path { energy: 60.0, ..shot(&p, "right upper arm", 0.255, 1.3, 60.0) });
+        assert!(seconds_awake(&p, &mut v) >= 3600.0 && v.arms[1] > 0.9, "{:?}", v.arms);
+    }
+
+    /// A torn leg artery kills in minutes; a strap around the leg in time saves.
+    #[test]
+    fn a_strap_saves_a_leg_wound() {
+        let p = plan();
+        let artery = p.organs.iter().find(|o| o.name == "right femoral artery").unwrap();
+        let hit = Path { part: artery.part, from: artery.a + v3(0.0, -0.1, -0.1), to: artery.a + v3(0.0, -0.1, 0.1), radius: 0.006, energy: 600.0, through: true };
+        let mut v = Vitals::new(&p);
+        v.hit(&p, &hit);
+        let alone = seconds_awake(&p, &mut v);
+        assert!((60.0..420.0).contains(&alone), "{alone}");
+        let mut v = Vitals::new(&p);
+        v.hit(&p, &hit);
+        for _ in 0..400 {
+            v.live(&p, 0.05);
+        }
+        v.dress(&p, v.worst().unwrap());
+        let helped = seconds_awake(&p, &mut v);
+        assert!(helped > 3.0 * alone, "{helped} {alone}");
+    }
+
+    /// First aid does nothing against a torn liver, and does not mend bones.
+    #[test]
+    fn a_bandage_does_not_help_inside() {
+        let p = plan();
+        let go = |help: bool| {
+            let mut v = Vitals::new(&p);
+            v.hit(&p, &shot(&p, "belly", 0.07, 1.14, 1800.0));
+            if help {
+                v.dress(&p, v.worst().unwrap());
+            }
+            seconds_awake(&p, &mut v)
+        };
+        let (alone, helped) = (go(false), go(true));
+        assert!(alone < 1500.0 && helped < alone * 1.5, "{alone} {helped}");
+        let mut v = Vitals::new(&p);
+        v.hit(&p, &Path { part: p.part("left thigh").unwrap(), from: v3(-0.09, 0.7, -0.1), to: v3(-0.09, 0.7, 0.1), radius: 0.006, energy: 900.0, through: true });
+        assert!(!v.can_stand());
+        for i in 0..v.bleeds.len() {
+            v.dress(&p, i);
+        }
+        assert!(!v.can_stand() && v.awake);
+    }
+
+    /// A torn nerve gives agony: screaming, and reactions that are much slower.
+    #[test]
+    fn nerves_make_people_scream() {
+        let p = plan();
+        let n = p.organs.iter().find(|o| o.name == "left arm nerve").unwrap();
+        let mut v = Vitals::new(&p);
+        v.hit(&p, &Path { part: n.part, from: n.a + v3(0.0, -0.1, -0.1), to: n.a + v3(0.0, -0.1, 0.1), radius: 0.006, energy: 300.0, through: true });
+        assert!(v.voice(&p) == Voice::Scream && v.slowness() > 1.8 && v.arms[0] < 0.1 && v.arms[1] == 1.0, "{:?} {}", v.voice(&p), v.slowness());
+    }
+
+    /// A grenade at three metres leaves ringing ears and whole lungs; right beside
+    /// it eardrums and lungs tear. A broken jaw takes the words away.
+    #[test]
+    fn blasts_hurt_ears_before_lungs() {
+        let p = plan();
+        let near = |far: f64| {
+            let mut v = Vitals::new(&p);
+            v.blast(&p, crate::blast::pressure(0.11, far));
+            v
+        };
+        let (far, close) = (near(3.0), near(0.4));
+        assert!(far.ringing > 3.0 && far.hearing == 1.0 && far.torn.iter().all(|t| *t == 0.0), "{far:?}");
+        assert!(close.hearing < 0.5 && close.torn.iter().any(|t| *t > 0.5));
+        let mut v = Vitals::new(&p);
+        let i = p.organs.iter().position(|o| o.name == "jaw").unwrap();
+        v.torn[i] = 1.0;
+        assert!(v.speech(&p) < 0.2 && v.awake);
+    }
+}

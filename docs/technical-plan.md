@@ -118,6 +118,15 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Libraries, looked at on 2026-12-30: Rapier is ready-made and repeatable for hard objects, and worth trying for debris that hits things. For metal that tears we keep our own code: the ready-made soft-body libraries found are very young.
 - The report is not a guess. The whole ship is copied at every decision. After the game each decision is played again with other orders, everything else unchanged. "Best" means the best of what was tried, up to 3 other choices per decision.
 
+## People in a battle
+
+- A person is eleven loose bodies made of the same solids as everything else: flesh, bone and armour. A bullet cuts them the way it cuts a wall. What the hole went through decides which organs, nerves, bones and vessels are hurt.
+- People walk and aim by rules; as soon as they faint or are thrown over, the same bodies fall by physics.
+- Enemies think one at a time, every fifth of a second, with a plan of actions. They only know what somebody on their side saw or heard.
+- Danger slows time on the screen only. The simulation keeps its steps, so the same battle always ends the same way.
+- The screen gets one packed line per picture for all people, and the graphics card puts the parts in place.
+- Path finding, planning and body joints are our own code: a library would bring its own solids next to ours, and wounds, cuts and exact repeats have to work with ours.
+
 ## Reusable mechanics
 
 - General rules live in their own library, `crates/mechanics`, which knows nothing about a particular game.

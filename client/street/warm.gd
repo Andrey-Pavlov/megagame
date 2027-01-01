@@ -29,6 +29,9 @@ func run() -> int:
 	_samples(show)
 	while s._me.is_empty():
 		await get_tree().process_frame
+	if s.battle:
+		s.crowd.sample(show)
+		s.senses.sample(true)
 	s._holds.beam = true
 	s._script = {eye = Vector3(1.5, 1.7, 9.5), at = Vector3(0, 1.3, 0)}
 	s.smoke.sample(Vector3(-3, 0, -2), Vector3(3, 3, 7))
@@ -57,6 +60,8 @@ func run() -> int:
 				break
 			best = level
 	show.queue_free()
+	if s.battle:
+		s.senses.sample(false)
 	s._script = {}
 	s.smoke.visible = false
 	s.fire.clear()

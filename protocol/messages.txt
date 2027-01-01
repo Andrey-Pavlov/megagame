@@ -76,6 +76,22 @@ up slow times_slower
 up reset
 # From now on time only passes by this much for each such line. For recording films.
 up film seconds
+# Only in a battle ("ship-sim <port> <content> battle").
+up prone on
+# A quick jump aside, the way one walks.
+up dodge
+# Into the nearest cover, and out of it. Aiming leans out.
+up cover
+# A new magazine, or a jam cleared.
+up reload
+# 0 rifle, 1 sidearm
+up swap weapon
+# First aid for as long as it is on: a wounded friend at one's feet, or else oneself.
+up aid on
+# The weapon on the ground here.
+up take
+# Feel danger coming, and slow down for it?
+up sense on
 
 # clear: forget everything. Then: what all is made of and where it stands.
 down clear
@@ -83,7 +99,7 @@ down stuff id name red green blue solidness
 # Triangles travel as packed numbers: how many corners belong to the old surface
 # and how many a hole has laid bare, then all points, then all directions.
 down form id stuff old fresh points directions
-# hidden: 1 when others stand all around it, so only two sides can be seen.
+# hidden: 1 when others stand all around it, so only two sides can be seen; 2: part of a person.
 down solid id form name x y z hidden
 # How a kind of bullet looks at each stage of flattening: length:radius pairs.
 down shape kind stage outline...
@@ -123,11 +139,12 @@ down hit bullet solid ex ey ez lx ly lz nx ny nz before after stuck
 # free: how far a leak sprays before it hits something and runs down.
 # what: shot chips broke ground, size in cubic centimetres; struck (a bullet came
 # back and hit the player), size in joules; landed, size in kilograms; burned (a
-# beam cuts here); blast, size in grams of explosive.
+# beam cuts here); blast, size in grams of explosive. In a battle also blood (it sprays, millilitres),
+# splat (it lands), dropped, jammed, handled, clang (a weapon was hit) and crater.
 down spot what stuff solid x y z wx wy wz size
 down leak id stuff x y z wx wy wz speed flow free
-# Liquid on the ground: a block of squares from x0 z0 on, three bytes each:
-# petrol, coolant, oil. (byte/255)^2 x 4 is the depth in millimetres.
+# Liquid on the ground: a block of squares from x0 z0 on, four bytes each:
+# petrol, coolant, oil, blood. (byte/255)^2 x 4 is the depth in millimetres.
 # Cloth: how many points across and down, its width and height in metres, which
 # squares are there (one byte each), and what it is made of. Then where all its
 # points are, squares that went, and new holes (square, place in it, radius).
@@ -139,6 +156,35 @@ down hole id square u v radius
 # char: how black a solid has become, 0 to 4.
 down fires x y z kilowatts lean_x lean_z ...
 down char solid amount
+# ---- people in a battle ----
+# side 0 is the player's; number 0 is the player. parts: how many the body has.
+down fighter number side kind parts
+# This loose body is that part of that person. All limbs are placed by "parts", never by "pose".
+down limb body fighter part
+# Per person, per part, eight 4-byte numbers: a place, 1 when it exists, and a turn x y z w.
+# A point goes to place + turn of where it was built.
+down parts packed
+# Per person twelve: muzzle x y z, weapon (-1: none in the hands), barrel x y z, 0 awake 1 out 2 dead,
+# feet x y z, glow of the barrel.
+down people packed
+# A place that bleeds, where the body was built; litres per minute; artery; bound up.
+down wound fighter number part x y z flow artery dressed
+# How somebody sounds: calm grunt moan scream gurgle silent; clear: 1, or less with a broken jaw or throat.
+down voice fighter sound clear
+# contact flank grenade throwing reload covering pinned advance helping hit man_down medic
+down shout fighter what
+# What is about to hurt the player, ten numbers each: x y z, 0 bullet 1 somebody aims 2 fuse, seconds left,
+# metres it will miss by, joules, and which way it goes. "-": nothing.
+down danger packed
+# state: 0 awake 1 out 2 dead. All others: 1 is well, except pain, smeared (1 is blind), ringing and stunned (seconds),
+# outside and inside (litres per minute lost). aids: who gets first aid now, or -1.
+down health state blood oxygen pain sight smeared hearing ringing stunned left_arm right_arm left_leg right_leg outside inside aids
+down gear weapon rounds magazine spares degrees jammed broken busy grenades other
+# How many of each side are still awake, the weapon at one's feet, 1 in cover,
+# and how much of the slowed time for danger is left (0 to 1).
+down sides west east near cover focus
+# from: how low the ground already was
+down crater x z radius deep from
 down flood x0 z0 nx nz packed
 down tank id name full pressure
 

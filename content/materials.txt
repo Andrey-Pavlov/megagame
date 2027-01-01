@@ -543,3 +543,90 @@ bounce = 0
 bolt = 100
 closes = 0.6
 look = 0.24 0.25 0.27 1
+# Living tissue, uniformed or bare. "bursts": pressure that tears it open where
+# something leaves with much energy (pascal, estimate).
+[skin]
+density = 1040
+toughness = 500000
+spring = 0
+bounce = 0
+closes = 0.55
+bursts = 6000000
+look = 0.78 0.58 0.45 1
+[green cloth body]
+density = 1040
+toughness = 500000
+spring = 0
+bounce = 0
+closes = 0.55
+bursts = 6000000
+look = 0.34 0.41 0.27 1
+[grey cloth body]
+density = 1040
+toughness = 500000
+spring = 0
+bounce = 0
+closes = 0.55
+bursts = 6000000
+look = 0.33 0.35 0.39 1
+[brown cloth body]
+density = 1040
+toughness = 500000
+spring = 0
+bounce = 0
+closes = 0.55
+bursts = 6000000
+look = 0.50 0.38 0.25 1
+[dark cloth body]
+density = 1040
+toughness = 500000
+spring = 0
+bounce = 0
+closes = 0.55
+bursts = 6000000
+look = 0.27 0.26 0.25 1
+[bone]
+density = 1850
+toughness = 160000000
+spring = 0
+bounce = 0
+splinter = 0:0.0003 0.002:0.0012 0.010:0.0012 0.014:0.0003
+splinters = 3
+look = 0.90 0.86 0.74 1
+[blood]
+density = 1060
+toughness = 0
+spring = 0
+bounce = 0
+look = 0.35 0.01 0.01 1
+[armor steel]
+density = 7850
+toughness = 8500000000
+spring = 0
+bounce = 0
+splinter = 0:0.0004 0.001:0.0012 0.003:0.0012 0.0045:0.0004
+splinters = 2
+look = 0.20 0.21 0.19 1
+[helmet steel]
+density = 7850
+toughness = 5000000000
+spring = 0
+bounce = 0
+splinter = 0:0.0004 0.001:0.0012 0.003:0.0012 0.0045:0.0004
+splinters = 2
+look = 0.22 0.25 0.19 1
+[black cloth body]
+density = 1040
+toughness = 500000
+spring = 0
+bounce = 0
+closes = 0.55
+bursts = 6000000
+look = 0.13 0.13 0.15 1
+[vest]
+density = 1100
+toughness = 260000000
+spring = 0
+bounce = 0
+closes = 0.6
+look = 0.29 0.31 0.22 1

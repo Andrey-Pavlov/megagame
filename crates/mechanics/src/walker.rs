@@ -14,6 +14,8 @@ pub struct Walker {
     pub feet: V3,
     pub speed: V3,
     pub grounded: bool,
+    /// How high the ground is here.
+    pub floor: f64,
 }
 
 impl Walker {
@@ -33,8 +35,8 @@ impl Walker {
             self.speed.y -= GRAVITY * dt;
         }
         self.feet += self.speed * dt;
-        if self.feet.y <= 0.0 {
-            self.feet.y = 0.0;
+        if self.feet.y <= self.floor || self.grounded {
+            self.feet.y = self.floor;
             self.speed.y = 0.0;
             self.grounded = true;
         }

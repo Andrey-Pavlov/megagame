@@ -11,6 +11,12 @@ pub fn shove(charge: f64, far: f64) -> f64 {
     340.0 * size * size / far
 }
 
+/// Highest pressure of the wave in the open, in kilopascal (Mills' fit).
+pub fn pressure(charge: f64, far: f64) -> f64 {
+    let z = (far / charge.powf(1.0 / 3.0)).max(0.4);
+    1772.0 / (z * z * z) - 114.0 / (z * z) + 108.0 / z
+}
+
 /// Speed of the fragments of a round shell around the charge (Gurney's rule).
 /// `energy` is about 2700 m/s for the usual filling.
 pub fn fragment_speed(charge: f64, shell: f64, energy: f64) -> f64 {

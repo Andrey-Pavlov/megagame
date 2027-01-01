@@ -26,6 +26,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `timber` | Wood that bends between its supports and breaks along the grain into long jagged ends and loose splinters | floors, masts, crates, trees, furniture | yes |
 | `blast` | Pressure wave, dents in thin metal and fragment speed of an explosion, from the weight of explosive and shell | mines, engines that blow up, meteorites | yes |
 | `flame` | Fire that spreads by heat only, climbs, burns things away, feeds `haze` with smoke and is blown out by quick air | ships, forests, engines, furnaces | yes |
+| `craters` | Holes that explosions dig in the ground, sized by the charge and its height, with a raised rim; later ones dig deeper | artillery, mines, meteor hits | yes |
 | `haze` | Smoke, dust, steam and heat that hang in the air, rise, drift with the wind, pass through real openings and are pushed away by blasts. Each kind can be switched off. Works in small slices, so no moment has to do it all | fires, engine rooms, sand storms, gas | yes |
 | `cloth` | Cloth that hangs, swings, is pulled by moving air, gets holes, tears and burns; rests when nothing happens | curtains, clothes, flags, sails, truck covers | yes |
 | `flood` | Thin liquid that runs downhill, fills hollows, joins and leaves a film | rain, leaking trucks, flooded decks, lava | yes |
@@ -35,6 +36,9 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `tumble` | A round body that flies, slows, turns over and gets stuck in 3D | shells, debris, thrown tools | yes |
 | `leak` | A tank that leaks through real holes, by weight and pressure | fuel lines, air out of a hull breach, water | yes |
 | `recoil` | A kick that moves a tool, the arms and the body | any weapon, drills, fire hoses | yes |
+| `roads` | Finds the way for people around walls, and prefers ways where nobody can see them | crews, crowds, animals, robots | yes |
+| `tactics` | Makes a plan from actions with needs and results (the idea behind F.E.A.R.), and works out how to throw something so that it lands on a spot | enemies, crews, helpers | yes |
+| `vitals` | A body with organs, bones, nerves and blood: bleeding, pain, shock, breath, fainting, first aid, blast injury, hearing, sight and voice. The body itself is a text file | crews, soldiers, animals, accidents | yes |
 | `walker` | A person on foot who cannot walk through things | every game with people | yes |
 | `chance` | Chance that repeats: same seed, same numbers | everything | yes |
 | `shell` | Thin plates that bend, stay bent, crumple and split along seams, thousands at once. Each material has its own stiffness; brittle ones shatter into splinters | ship hulls, containers, cans, aircraft, car bodies | yes |
@@ -93,10 +97,17 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `solids.gd` | Draws any world of solids quickly, and swaps in damaged shapes | yes |
 | `hold.rs` | What holds what: mortar, glue and bolts, the way down to the ground, and balance | yes |
 | `fall.rs` | After a hit: solids split, joints give way, and what is not held falls | yes |
+| `folk.rs` | People made of real solids: they walk, aim, crouch and lie, get wounds from what really goes through them, lose limbs, fall over and pile up | yes |
+| `brain.rs` | What people see, remember and decide: cover, flanking, moving up while others shoot, grenades, first aid, calls. Training is set in `content/folk.txt` | yes |
+| `kit.rs` | Magazines, hot barrels, jams, broken weapons, sidearms, weapons on the ground | yes |
+| `sense.rs` | Danger just ahead, the slow time it asks for, dodging, and cover that one slides into | yes |
+| `crowd.gd`, `person.gdshader`, `splat.gdshader` | Draws twenty wounded people cheaply: one drawing per person, placed by the graphics card. Blood on clothes, stains, sprays, calls | yes |
+| `senses.gd`, `overlay.gdshader`, `blur.gdshader` | Marks danger; blood in the eyes, a lost eye, fainting, seeing double | yes |
+| `ground.gd`, `ground.gdshader` | Ground with real holes where craters are | yes |
 | `person.gd` | Low-poly person with moving arms and legs | yes |
 | `effects.gd` | Dust, splinters, steam, smoke, streams, puddles | yes |
 | `lines.gd` | Debug lines of bullet paths | yes |
-| `sounds.gd` | Sounds made from noise, without sound files | yes |
+| `sounds.gd` | Sounds made from noise, without sound files; also voices from an imitated throat, and ears that ring or go deaf | yes |
 
 ## Space ships (`crates/ships`, `client/ships`)
 

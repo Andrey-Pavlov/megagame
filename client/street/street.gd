@@ -11,6 +11,9 @@ const Fire := preload("res://street/fire.gd")
 const Cloth := preload("res://street/cloth.gd")
 const Smoke := preload("res://street/smoke.gd")
 const Sounds := preload("res://street/sounds.gd")
+const Crowd := preload("res://street/crowd.gd")
+const Senses := preload("res://street/senses.gd")
+const Ground := preload("res://street/ground.gd")
 
 const PLACES := [12, 100, 200]
 const SLOWNESS := [5, 20, 100, 500, 2000]
@@ -28,6 +31,15 @@ var smoke: Node3D
 var cloth: Node3D
 var fire: Node3D
 var flood: Node3D
+
+## Only in the battle: other people, and what the player feels.
+var battle := false
+var crowd: Node3D
+var senses: Control
+var ground: Node3D
+var _prone := false
+var _senses_on := true
+var _over := ""
 
 var _camera := Camera3D.new()
 var _sun := DirectionalLight3D.new()
@@ -76,6 +88,12 @@ var _holds := {gun = 0, name = "AK-103", round = "", beam = false}
 
 func _ready() -> void:
 	_film = "--film" in OS.get_cmdline_user_args()
+	battle = link.scene == "battle"
+	if battle:
+		# The others come from there.
+		_yaw = -PI / 2.0
+	ground = Ground.new()
+	add_child(ground)
 	_world()
 	person = Person.new()
 	effects = Effects.new()
@@ -88,6 +106,20 @@ func _ready() -> void:
 	for n in [person, effects, lines, sounds, smoke, flood, cloth, fire]:
 		add_child(n)
 	lines.show_lines(false)
+	if battle:
+		crowd = Crowd.new()
+		add_child(crowd)
+		solids.crowd = crowd
+		crowd.solids = solids
+		senses = Senses.new()
+		senses.camera = _camera
+		$Layer.add_child(senses)
+		$Layer.move_child(senses, 0)
+		hud.help = hud.BATTLE_HELP
+		sounds.prepare_battle()
+		crowd.called.connect(func(who: int, _what: String, clear: float): sounds.voice("shout", crowd.all[who].feet + Vector3.UP * 1.6, clear, crowd.all[who].pitch, _now.slower))
+		person.queue_free()
+		person = null
 	link.most_time = 2.5
 	link.beat = 0.0 if _film else 0.006
 	link.unpack = {mesh = func(w: PackedStringArray) -> Dictionary: return solids.unpack(w, 2), air = smoke.unpack}
@@ -144,20 +176,26 @@ func _world() -> void:
 	_camera.make_current()
 
 	# Every piece of ground has its own place, so nothing lies in the same plane.
-	var grass := Color("5c6e45")
+	var grass := Color("5c6e45") if not battle else Color("8d8b84")
 	var road := Color("55575a")
-	_ground(-450, -450, 450, -3.5, grass)
-	_ground(-450, -3.5, 2.27, -2.3, grass)
-	_ground(3.57, -3.5, 450, -2.3, grass)
-	_ground(2.27, -3.5, 3.57, -2.3, Color("a8a69c"))
-	_ground(-450, -2.3, 450, 1.14, road)
-	_ground(-450, 1.14, 450, 1.26, Color("d8d8d0"))
-	_ground(-450, 1.26, 450, 4.1, road)
-	_ground(-450, 4.1, -1.5, 450, grass)
-	_ground(1.5, 4.1, 450, 450, grass)
-	_ground(-1.5, 4.1, 1.5, 236, Color("8f8872"))
-	_ground(-1.5, 236, 1.5, 450, grass)
-	for z in [50, 100, 150, 200]:
+	var slabs := 0.6 if battle else 0.0
+	ground.piece(-450, -450, 450, -3.5, grass, slabs)
+	ground.piece(-450, -3.5, 2.27, -2.3, grass, slabs)
+	ground.piece(3.57, -3.5, 450, -2.3, grass, slabs)
+	ground.piece(2.27, -3.5, 3.57, -2.3, Color("a8a69c"))
+	ground.piece(-450, -2.3, 450, 1.14, road)
+	ground.piece(-450, 1.14, 450, 1.26, Color("d8d8d0"))
+	ground.piece(-450, 1.26, 450, 4.1, road)
+	if battle:
+		ground.piece(-450, 4.1, 450, 9.5, grass, slabs)
+		ground.piece(-450, 9.5, 450, 12.6, road)
+		ground.piece(-450, 12.6, 450, 450, grass, slabs)
+	else:
+		ground.piece(-450, 4.1, -1.5, 450, grass)
+		ground.piece(1.5, 4.1, 450, 450, grass)
+		ground.piece(-1.5, 4.1, 1.5, 236, Color("8f8872"))
+		ground.piece(-1.5, 236, 1.5, 450, grass)
+	for z in [50, 100, 150, 200] if not battle else []:
 		_slab(Vector3(2.2, 0.6, z), Vector3(0.1, 1.2, 0.1), Color("f0f0ea"))
 		var l := Label3D.new()
 		l.text = "%d m" % z
@@ -188,6 +226,8 @@ func _world() -> void:
 		var at := Vector3(side * luck.randf_range(9, 60), 0, luck.randf_range(-45, 215))
 		if absf(at.z - 0.9) < 6.0:
 			at.z -= 14.0
+		if battle and absf(at.x) < 38.0 and at.z > -26.0 and at.z < 34.0:
+			continue
 		var size := luck.randf_range(0.8, 1.6)
 		for part in [[trunk, 1.2], [crown, 3.7]]:
 			var n := MeshInstance3D.new()
@@ -195,17 +235,6 @@ func _world() -> void:
 			n.scale = Vector3.ONE * size
 			n.position = at + Vector3.UP * part[1] * size
 			add_child(n)
-
-
-func _ground(x0: float, z0: float, x1: float, z1: float, colour: Color) -> void:
-	var p := PlaneMesh.new()
-	p.size = Vector2(x1 - x0, z1 - z0)
-	p.material = Models.paint(colour, 0.95)
-	var n := MeshInstance3D.new()
-	n.mesh = p
-	n.position = Vector3((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5)
-	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(n)
 
 
 func _slab(at: Vector3, size: Vector3, colour: Color) -> void:
@@ -221,6 +250,8 @@ func _slab(at: Vector3, size: Vector3, colour: Color) -> void:
 # ---- from the simulation ----
 
 func _on_line(w: PackedStringArray) -> void:
+	if battle and (crowd.receive(w) or senses.receive(w)):
+		return
 	if solids.receive(w, link.unpacked):
 		if w[0] == "ready" and not _loaded and not _preparing:
 			_prepare()
@@ -229,6 +260,16 @@ func _on_line(w: PackedStringArray) -> void:
 	match w[0]:
 		"clear":
 			solids.clear()
+			ground.clear()
+			if battle:
+				crowd.clear()
+				_prone = false
+				_over = ""
+				_yaw = -PI / 2.0
+				_pitch = -0.04
+				_shown = {}
+				for k in ["_look_sent", "_walk_sent", "_stance_sent"]:
+					set(k, Vector2(INF, INF) if k == "_look_sent" else "")
 			cloth.clear()
 			fire.clear()
 			effects.clear()
@@ -249,6 +290,8 @@ func _on_line(w: PackedStringArray) -> void:
 			effects.slower = _now.slower
 			_new_state()
 			fire.slower = _now.slower
+			if battle:
+				crowd.slower = _now.slower
 			smoke.slower = _now.slower
 			effects.engine(_now.steam, _now.smoke)
 		"shape": _shapes[w[1] + w[2]] = Models.lathe(w.slice(3))
@@ -267,7 +310,8 @@ func _on_line(w: PackedStringArray) -> void:
 		"flood": flood.fill(w)
 		"holds":
 			_holds = {gun = int(w[1]), name = w[2].replace("_", " "), round = w[3].replace("_", " "), beam = w[4] == "1"}
-			person.hold(_holds.gun)
+			if person:
+				person.hold(_holds.gun)
 			sounds.beam(_holds.beam)
 		"round": _on_round(w, at.call(2), at.call(5))
 		"trail": lines.point(int(w[1]), at.call(2), float(w[5]))
@@ -283,6 +327,7 @@ func _on_line(w: PackedStringArray) -> void:
 		"leak":
 			effects.stream(int(w[1]), solids.stuffs[int(w[2])].colour, at.call(3), at.call(6), float(w[9]), float(w[10]), float(w[11]))
 		"tank": _tanks[w[2]] = float(w[3])
+		"crater": ground.crater(float(w[1]), float(w[2]), float(w[3]), float(w[4]), float(w[5]))
 		"problem": hud.problem = " ".join(w.slice(1)).replace("_", " ")
 
 
@@ -327,6 +372,18 @@ func _on_spot(w: PackedStringArray, at: Vector3, way: Vector3) -> void:
 	var colour: Color = solids.stuffs[int(w[2])].colour
 	var size := float(w[10])
 	match w[1]:
+		"shot" when battle:
+			crowd.shot(at, way)
+			if at.distance_to(_shown.get("muzzle", _me.muzzle)) < 0.6:
+				sounds.shot(_now.slower)
+			else:
+				sounds.shot_at(at, _now.slower)
+		"blood": crowd.spray(at, way, size)
+		"splat": crowd.splat(at, way, size, int(w[3]))
+		"clang":
+			sounds.clang_at(at, _now.slower)
+			effects.burst(at, way, 0.5, Color("ffcf70"))
+		"jammed", "handled", "dropped": sounds.click_at(at, _now.slower)
 		"shot":
 			effects.shot(at, way)
 			sounds.shot(_now.slower)
@@ -344,10 +401,11 @@ func _on_spot(w: PackedStringArray, at: Vector3, way: Vector3) -> void:
 			var far := _camera.global_position.distance_to(at)
 			effects.blast(at, far)
 			sounds.blast(far, _now.slower)
-			if _me.feet.distance_to(at) < 5.0:
+			if not battle and _me.feet.distance_to(at) < 5.0:
 				hud.hurt = 1.0
 				hud.hurt_text = "Too close: %.1f m from the blast" % _me.feet.distance_to(at)
 		"ground": effects.burst(at, way, size, colour)
+		"struck" when battle: pass
 		"struck":
 			hud.hurt = 1.0
 			hud.hurt_text = "Hit by a piece that flew your way: %d J" % size
@@ -400,6 +458,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				trigger(false)
 			KEY_Q: set_slow(not _slow, _pace)
 			KEY_F: lines.show_lines(not lines.on)
+			KEY_1 when battle: link.send("swap 0")
+			KEY_2 when battle: link.send("swap 1")
+			KEY_3, KEY_4, KEY_5, KEY_6, KEY_B, KEY_V when battle: pass
 			KEY_V: _ride = not _ride
 			KEY_X: automatic(not _automatic)
 			KEY_1: teleport(0)
@@ -410,6 +471,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_6: gun(2)
 			KEY_B: load_other()
 			KEY_G: link.send("throw")
+			KEY_R when battle: link.send("reload")
+			KEY_N when battle: link.send("reset")
+			KEY_E when battle: link.send("cover")
+			KEY_U when battle: link.send("take")
+			KEY_Z when battle: link.send("aid 1")
+			KEY_CTRL when battle: lie_down(not _prone)
+			KEY_M when battle:
+				_senses_on = not _senses_on
+				link.send("sense %d" % int(_senses_on))
 			KEY_R: link.send("reset")
 			KEY_L:
 				# Round and round, and then by itself again.
@@ -418,7 +488,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_T: allow_fire(not burns)
 			KEY_Y: allow_fog(not foggy)
 			KEY_H: hud.show_help = not hud.show_help
-			KEY_SPACE: link.send("jump")
+			KEY_SPACE:
+				# Sideways or back: a dodge. Otherwise a jump.
+				var aside := Input.is_physical_key_pressed(KEY_A) != Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_S)
+				link.send("dodge" if battle and aside else "jump")
+				_prone = false
+	elif event is InputEventKey and not event.pressed and event.physical_keycode == KEY_Z and battle:
+		link.send("aid 0")
+
+
+func lie_down(on: bool) -> void:
+	_prone = on
+	link.send("prone %d" % int(on))
 
 
 ## What each step down leaves out: size of the picture, soft edges, shadows.
@@ -560,7 +641,10 @@ func _process(delta: float) -> void:
 		_shown = _me.duplicate()
 	for k in ["feet", "camera", "shoulder", "barrel", "muzzle", "kick"]:
 		_shown[k] = _shown[k].lerp(_me[k], near)
-	person.pose(_shown.feet, _me.low, _me.speed, _shown.shoulder, _shown.barrel.normalized(), _shown.muzzle, delta / _now.slower)
+	if battle:
+		_people(delta)
+	else:
+		person.pose(_shown.feet, _me.low, _me.speed, _shown.shoulder, _shown.barrel.normalized(), _shown.muzzle, delta / _now.slower)
 	spent.person = (Time.get_ticks_usec() - begun) / 1000.0
 	begun = Time.get_ticks_usec()
 	effects.beam(_holds.beam, _shown.muzzle, _shown.barrel.normalized())
@@ -582,6 +666,21 @@ func _process(delta: float) -> void:
 	spent.rest = (Time.get_ticks_usec() - begun) / 1000.0
 
 
+## Everybody else, how they sound, and what is still heard of it.
+func _people(delta: float) -> void:
+	crowd.eye = _camera.global_position
+	crowd.hears = senses.hears()
+	crowd.draw(clampf(_state_age / maxf(_gap, 0.001), 0.0, 1.0), delta)
+	sounds.ears(senses.hears(), senses.health.ringing if senses.health.state == 0 else 0.0)
+	for f in crowd.all:
+		if f.voice == "calm" or f.voice == "silent":
+			continue
+		f.moan_at -= delta / _now.slower
+		if f.moan_at <= 0.0:
+			f.moan_at = {scream = 1.9, moan = 2.6, grunt = 5.0, gurgle = 1.7}[f.voice] * randf_range(0.7, 1.5)
+			sounds.voice(f.voice, f.feet + Vector3.UP * 1.3, f.clear, f.pitch, _now.slower)
+
+
 ## Which part of the way to the latest state to go in this picture. Everything
 ## then arrives just when the next state comes, at an even speed. So a state that
 ## is a little early or late does not show.
@@ -599,7 +698,6 @@ func _new_state() -> void:
 func _place_camera(delta: float) -> void:
 	var b: Dictionary = _bullets.get(_latest, {})
 	var riding: bool = _ride and _slow and not b.is_empty() and (b.fate == "flying" or _ride_hold > 0.0)
-	person.visible = true
 	if riding:
 		_ride_hold = 1.2 if b.fate == "flying" else _ride_hold - delta
 		var way: Vector3 = b.get("way", _me.barrel)
@@ -627,7 +725,24 @@ func _place_camera(delta: float) -> void:
 	hud.aim = Vector2.ZERO if riding or _camera.is_position_behind(point) else _camera.unproject_position(point)
 
 
+func _write_battle() -> void:
+	hud.aim = Vector2.ZERO if senses.health.state or crowd.all.is_empty() or crowd.all[0].gun < 0 else hud.aim
+	hud.info = "Your side %d      Enemies %d%s" % [senses.sides.west, senses.sides.east, senses.body_text()]
+	if not _film:
+		hud.info += "\n\n%d fps, picture %s" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality]]
+	hud.shot = senses.gear_text() + ("\nIn cover" if senses.sides.cover else "") + ("\nLying down" if _prone else "") + ("" if _senses_on else "\nDanger sense OFF")
+	if _over == "" and senses.sides.east == 0:
+		_over = "The other side is beaten.  N  fight again"
+	elif senses.health.state == 2:
+		_over = "You are dead. War is hell.  N  fight again"
+	hud.banner = _over
+	if _over == "" and _now.slower > 1.5:
+		hud.banner = "Slow motion %d×" % roundi(_now.slower)
+
+
 func _write() -> void:
+	if battle:
+		return _write_battle()
 	var engine := "idling" if _now.running else "stopped"
 	hud.info = "%d m from the car\n%s  %s\nEngine %s, %d °C" % [
 		roundi(_me.feet.z), _holds.name.to_upper(), "beam without end" if _holds.round == "beam" else "%s, %s   ammo ∞" % [_holds.round, "automatic" if _automatic else "single shots"], engine, roundi(_now.heat)]
