@@ -3,51 +3,58 @@ extends "res://healer.gd"
 
 const NAME := "Restoration Shaman"
 const ABOUT := "Chain Heal jumps from friend to friend. Totems heal by themselves while you do the rest."
+const STRENGTH := 0.91  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const REACH := 240.0
 const TIPS := [
 	["1.  Put down a Healing Stream Totem (3) whenever it is ready.", "2.  Riptide (1) on someone hurt, then Chain Heal (4) on the same friend: it is stronger there.", "Chain Heal jumps to the nearest friends, so start with one who stands close to others."],
-	["New: Purify Spirit (Q) removes the purple effect.", "New: Stone Skin (R) halves damage on the tank. Use it when a Smash is coming."],
-	["New: Healing Rain (5) heals everyone who stands in it. Good on the tank and Sable.", "New: Healing Tide (F) is a totem that heals everyone. Put it down right after Toll."],
+	["New: Purify Spirit (Q) removes the purple effect.", "New: Stone Totem (R) takes half of every hit. Put it down when a Smash is coming.", "New: Lightning Bolt (E) in quiet moments brings back mana."],
+	["New: Healing Rain (5) heals everyone who stands in it. Good on the tank and Sable.", "New: Healing Tide (F) is a totem that heals everyone. Put it down right after Toll.", "New: Ancestral Winds (T), then Chain Heal (4): instant, and for everyone."],
 ]
 const HINTS := {
-	heavy = "It shows on the party frame before it lands. Stone Skin (R) halves it.",
+	heavy = "It shows on the party frame before it lands. Stone Totem (R) takes half of it.",
 	all = "Watch the list on the right. Cast Chain Heal (4) right after it, or Healing Tide (F).",
 	last = "It gets worse every ring. Save Healing Tide (F) and mana for the last 30%.",
 	bolt = "Riptide (1) is instant and makes up for it.",
 	other = "Keep a totem (3) down and Riptide (1) on the tank, and use Healing Surge (2) in an emergency.",
 }
 const WHY := {
+	bolt = "Lightning Bolt: hurts the enemy and brings back mana",
+	swift = "Ancestral Winds: the next Chain Heal is instant and reaches everyone",
 	riptide = "Riptide on %s: heals, and makes the next Chain Heal there stronger",
 	surge = "Healing Surge on %s: low health, heal now",
 	stream = "Healing Stream Totem: heals by itself",
 	chain = "Chain Heal on %s: several friends are hurt",
 	rain = "Healing Rain under %s: heals everyone who stands in it",
 	spirit = "Purify Spirit on %s: removes the purple effect",
-	stone = "Stone Skin on %s: a heavy hit is coming",
+	stone = "Stone Totem: a heavy hit is coming",
 	tide = "Healing Tide: everyone is hurt",
 }
 const SPELLS := [
 	{id = "riptide", name = "Riptide", key = KEY_1, on = "friend", cast = 0.0, mana = 20, cd = 5.0,
-		text = "Heals 170, and 264 more over 12 s. Chain Heal on this friend is 30% stronger."},
+		text = "Heals {170}, and {264} more over 12 s. Chain Heal on this friend is 30% stronger."},
 	{id = "surge", name = "Healing Surge", key = KEY_2, on = "friend", cast = 1.3, mana = 38, cd = 0.0,
-		text = "Heals 340. Quick but expensive."},
+		text = "Heals {340}. Quick but expensive."},
 	{id = "stream", name = "Healing Stream Totem", key = KEY_3, on = "self", cast = 0.0, mana = 18, cd = 16.0,
-		text = "A totem for 12 s. Every 1.5 s it heals the friend with the lowest health for 80."},
+		text = "A totem for 12 s. Every 1.5 s it heals the friend with the lowest health for {80}."},
 	{id = "chain", name = "Chain Heal", key = KEY_4, on = "friend", cast = 1.6, mana = 42, cd = 0.0,
-		text = "Heals 250 and jumps to the three nearest friends, 15% weaker each time."},
+		text = "Heals {250} and jumps to the three nearest friends, 15% weaker each time."},
 	{id = "rain", name = "Healing Rain", key = KEY_5, since = 2, on = "friend", cast = 1.3, mana = 40, cd = 12.0,
-		text = "Rain for 10 s where the friend stands now. Heals everyone inside for 42 a second."},
+		text = "Rain for 10 s where the friend stands now. Heals everyone inside for {42} a second."},
 	{id = "spirit", name = "Purify Spirit", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
-	{id = "stone", name = "Stone Skin", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true,
-		text = "The friend takes half damage for 8 s. Save it for a heavy hit."},
+	{id = "bolt", name = "Lightning Bolt", key = KEY_E, since = 1, on = "foe", cast = 1.2, mana = 0, cd = 0.0,
+		text = "100 damage, and brings back 12 mana."},
+	{id = "stone", name = "Stone Totem", key = KEY_R, since = 1, on = "self", cast = 0.0, mana = 10, cd = 45.0, off_gcd = true,
+		text = "A totem for 12 s that takes half of every hit on anyone, until it has taken {750}."},
 	{id = "tide", name = "Healing Tide Totem", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 20, cd = 70.0,
-		text = "A totem for 10 s. Every 2 s it heals the whole party for 120."},
+		text = "A totem for 10 s. Every 2 s it heals the whole party for {120}."},
+	{id = "swift", name = "Ancestral Winds", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 0, cd = 35.0, off_gcd = true,
+		text = "Your next Chain Heal is instant, reaches everyone at any distance, and does not get weaker."},
 ]
 
 
 static func start(sim) -> void:
-	sim.own = {totems = []}
+	sim.own = {totems = [], swift = false}
 
 
 ## Totems and rain. main.gd draws them.
@@ -87,22 +94,44 @@ static func effect(sim, id: String, u) -> void:
 			var amount := 250.0 * (1.3 if u.hots.has("riptide") else 1.0)
 			var done := []
 			var at = u
-			while at and done.size() < 4:
+			while at and done.size() < (5 if sim.own.swift else 4):
 				sim.heal(at, amount, "Chain Heal")
 				done.append(at)
-				amount *= 0.85
+				amount *= 1.0 if sim.own.swift else 0.85
 				var next = null
 				for p in sim.party:
-					if p.alive and p not in done and p.pos.distance_to(at.pos) < REACH:
+					if p.alive and p not in done and (sim.own.swift or p.pos.distance_to(at.pos) < REACH):
 						if next == null or p.pos.distance_to(at.pos) < next.pos.distance_to(at.pos):
 							next = p
 				if next:
 					sim.events.append({t = "jump", from = at, unit = next, id = id})
 				at = next
+			sim.own.swift = false
 		"spirit":
 			sim.clean(u)
 		"stone":
-			u.guard = 8.0
+			_put(sim, id, sim.me.pos + Vector2(70, -10), 12.0, 1.0)
+			sim.own.totems[-1].wall = 750.0 * sim.strength
+		"bolt":
+			sim.my_damage(u, 100.0)
+			sim.mana = minf(sim.MANA, sim.mana + 12)
+		"swift":
+			sim.own.swift = true
+
+
+static func cast_time(sim, s: Dictionary) -> float:
+	return 0.0 if s.id == "chain" and sim.own.swift else s.cast
+
+
+static func incoming(sim, _u, amount: float) -> float:
+	for t in sim.own.totems:
+		if t.id == "stone" and t.wall > 0:
+			var took: float = minf(amount * 0.5, t.wall)
+			t.wall -= took
+			if t.wall <= 0:
+				t.left = 0.0
+			return amount - took
+	return amount
 
 
 static func _put(sim, id: String, at: Vector2, seconds: float, every: float, r := 0.0) -> void:
@@ -113,7 +142,13 @@ static func _put(sim, id: String, at: Vector2, seconds: float, every: float, r :
 static func plan(sim, bot, low, tank) -> void:
 	var good: bool = bot.style == "good"
 	var health: float = low.hp / low.max_hp
-	guard_tank(sim, bot, tank, "stone")
+	if good and bot.coming(sim)[0] and bot.ok(sim, "stone", sim.me):
+		bot.do(sim, "stone")
+	if bot.hurt(sim, 0.65) >= 4 and sim.mana > 60 and bot.ok(sim, "swift", sim.me):
+		bot.do(sim, "swift")
+	if sim.own.swift:
+		bot.do(sim, "chain", low)
+		return
 	if bot.hurt(sim, 0.6 if good else 0.45) >= 3 and bot.ok(sim, "tide", sim.me):
 		bot.do(sim, "tide")
 	elif health < 0.55 and bot.ok(sim, "riptide", low):
@@ -132,3 +167,5 @@ static func plan(sim, bot, low, tank) -> void:
 		bot.do(sim, "surge", low)
 	elif health < 0.8 and bot.ok(sim, "riptide", low):
 		bot.do(sim, "riptide", low)
+	elif bot.still(sim):
+		bot.do(sim, "bolt")

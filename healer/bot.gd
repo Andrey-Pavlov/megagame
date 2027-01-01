@@ -71,14 +71,21 @@ func _choose(s) -> void:
 	var tank = s.party[0]
 	if style == "flash":
 		if health < 0.85:
-			do(s, s.healer.SPELLS[0 if s.healer.NAME in ["Bard", "Bloodbinder"] else 1].id, low)
+			do(s, s.healer.SPELLS[0 if s.healer.NAME in ["Bard", "Bloodbinder", "Tarot Reader", "Tinker", "Alchemist"] else 1].id, low)
 		return
-	var clean: String = s.healer.SPELLS[5].id
+	var clean: String = _cleaner(s)
 	for p in s.party:
 		if p.alive and p.magic and ok(s, clean, p):
 			do(s, clean, p)
 			return
 	s.healer.plan(s, self, low, tank)
+
+
+func _cleaner(s) -> String:
+	for x in s.healer.SPELLS:
+		if x.has("cleans"):
+			return x.id
+	return ""
 
 
 func ok(s, id: String, target) -> bool:

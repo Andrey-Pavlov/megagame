@@ -3,10 +3,11 @@ extends "res://healer.gd"
 
 const NAME := "Mistweaver Monk"
 const ABOUT := "Mist wanders between friends. Heal through all of it at once, and fight up close to keep it going."
+const STRENGTH := 1.0  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const TIPS := [
 	["1.  Renewing Mist (1) whenever it is ready. It moves on by itself to friends who are hurt.", "2.  Vivify (2) heals your target, and everyone who has mist.", "3.  Next to the enemy: Rising Sun Kick (3) makes all mist last longer, Tiger Palm (4) heals whoever is lowest."],
-	["New: Detox (Q) removes the purple effect.", "New: Life Cocoon (R) absorbs a heavy hit. Use it when a Smash is coming."],
-	["New: Jade Wave (5) gives everyone mist. Cast it before Toll, then Vivify.", "New: Revival (F) heals everyone at once and removes all magic."],
+	["New: Detox (Q) removes the purple effect.", "New: Life Cocoon (R) absorbs a heavy hit. Use it when a Smash is coming.", "New: Thunder Tea (E), then Vivify (2): instant, free and stronger."],
+	["New: Jade Wave (5) gives everyone mist. Cast it before Toll, then Vivify.", "New: Revival (F) heals everyone at once and removes all magic.", "New: Roll (T) gets you out of a red circle, or back to the enemy."],
 ]
 const HINTS := {
 	heavy = "It shows on the party frame before it lands. Life Cocoon (R) absorbs most of it.",
@@ -16,6 +17,8 @@ const HINTS := {
 	other = "Keep mist (1) going and use Vivify (2) in an emergency.",
 }
 const WHY := {
+	tea = "Thunder Tea: the next Vivify is instant and stronger",
+	roll = "Roll: get out of here",
 	mist = "Renewing Mist on %s: keep it going on as many as you can",
 	vivify = "Vivify on %s: also heals everyone with mist",
 	kick = "Rising Sun Kick: all mist lasts longer",
@@ -27,26 +30,38 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "mist", name = "Renewing Mist", key = KEY_1, on = "friend", cast = 0.0, mana = 16, cd = 6.0, charges = 2,
-		text = "Heals 300 over 15 s. When the friend is healthy, it drifts to someone who is hurt. Two charges."},
+		text = "Heals {300} over 15 s. When the friend is healthy, it drifts to someone who is hurt. Two charges."},
 	{id = "vivify", name = "Vivify", key = KEY_2, on = "friend", cast = 1.3, mana = 34, cd = 0.0,
-		text = "Heals 260, and everyone with your mist for 120."},
+		text = "Heals {260}, and everyone with your mist for {120}."},
 	{id = "kick", name = "Rising Sun Kick", key = KEY_3, on = "foe", cast = 0.0, mana = 8, cd = 7.0, reach = 110.0,
 		text = "170 damage. All your mist lasts 5 s longer. You have to stand next to the enemy."},
 	{id = "palm", name = "Tiger Palm", key = KEY_4, on = "foe", cast = 0.0, mana = 3, cd = 0.0, reach = 110.0,
-		text = "80 damage, and heals the friend with the lowest health for 110. Next to the enemy."},
+		text = "80 damage, and heals the friend with the lowest health for {110}. Next to the enemy."},
 	{id = "wave", name = "Jade Wave", key = KEY_5, since = 2, on = "self", cast = 1.3, mana = 50, cd = 16.0,
-		text = "Heals the whole party for 110 and gives everyone Renewing Mist for 8 s."},
+		text = "Heals the whole party for {110} and gives everyone Renewing Mist for 8 s."},
 	{id = "detox", name = "Detox", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
+	{id = "tea", name = "Thunder Tea", key = KEY_E, since = 1, on = "self", cast = 0.0, mana = 0, cd = 25.0, off_gcd = true,
+		text = "Your next Vivify is instant, free and 50% stronger."},
 	{id = "cocoon", name = "Life Cocoon", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 40.0, off_gcd = true,
-		text = "Absorbs 650 damage within 10 s."},
+		text = "Absorbs {650} damage within 10 s."},
 	{id = "revival", name = "Revival", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 30, cd = 80.0,
-		text = "Heals the whole party for 450 at once and removes every magic effect."},
+		text = "Heals the whole party for {450} at once and removes every magic effect."},
+	{id = "roll", name = "Roll", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 0, cd = 8.0, off_gcd = true,
+		text = "Roll quickly the way you walk, or towards the enemy when you stand still."},
 ]
 
 
 static func front() -> bool:
 	return true
+
+
+static func start(sim) -> void:
+	sim.own = {tea = false}
+
+
+static func cast_time(sim, s: Dictionary) -> float:
+	return 0.0 if s.id == "vivify" and sim.own.tea else s.cast
 
 
 static func tick(sim, _dt: float) -> void:
@@ -64,13 +79,22 @@ static func tick(sim, _dt: float) -> void:
 
 static func effect(sim, id: String, u) -> void:
 	match id:
+		"tea":
+			sim.own.tea = true
+		"roll":
+			var to: Vector2 = sim.walk if sim.walk != Vector2.ZERO else (sim.foe.pos - sim.me.pos if sim.foe else Vector2.RIGHT)
+			sim.move(sim.me, sim.me.pos + to.normalized() * 150)
 		"mist":
 			sim.hot(u, id, "Renewing Mist", 15.0, 20.0)
 		"vivify":
-			sim.heal(u, 260.0, "Vivify")
+			var strong := 1.5 if sim.own.tea else 1.0
+			if sim.own.tea:
+				sim.mana += sim.spell(id).mana
+			sim.own.tea = false
+			sim.heal(u, 260.0 * strong, "Vivify")
 			for p in sim.party:
 				if p != u and p.hots.has("mist"):
-					sim.heal(p, 120.0, "Vivify")
+					sim.heal(p, 120.0 * strong, "Vivify")
 		"kick":
 			sim.my_damage(u, 170.0)
 			for p in sim.party:
@@ -101,6 +125,11 @@ static func plan(sim, bot, low, tank) -> void:
 	var health: float = low.hp / low.max_hp
 	guard_tank(sim, bot, tank, "cocoon")
 	var misty: int = sim.party.filter(func(p): return p.hots.has("mist")).size()
+	if health < 0.5 and bot.ok(sim, "tea", sim.me):
+		bot.do(sim, "tea")
+		if sim.own.tea:
+			bot.do(sim, "vivify", low)
+			return
 	if bot.hurt(sim, 0.5 if good else 0.4) >= 3 and bot.ok(sim, "revival", sim.me):
 		bot.do(sim, "revival")
 	elif misty < 3 and (bot.hurt(sim, 0.8) >= 3 or good and bot.coming(sim)[1] < 2.5) and bot.still(sim) and bot.ok(sim, "wave", sim.me):

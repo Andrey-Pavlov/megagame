@@ -240,7 +240,7 @@ func _read_events() -> void:
 			"heal":
 				# Healing that comes by itself is quiet, the rest is not.
 				var atone: bool = e.from in ["Atonement", "Beacon", "Rejuvenation", "Lifebloom", "Wild Growth",
-					"Riptide", "Healing Stream", "Healing Rain", "Renewing Mist", "Reversion", "Chorus", "Warm Note", "Encore"]
+					"Riptide", "Healing Stream", "Healing Rain", "Renewing Mist", "Reversion", "Chorus", "Warm Note", "Encore", "Threads", "Needle", "Hare", "Lightwell", "Repair Drone", "Slow Sap", "Green Haze", "The Star", "Great Bear"]
 				if atone:
 					rings.append({pos = e.unit.pos, r = 22.0, color = GOLD, age = 0.1})
 					sounds.play("atone", randf_range(0.95, 1.1))
@@ -321,24 +321,24 @@ func _read_events() -> void:
 
 
 func _spell_look(e: Dictionary) -> void:
-	var c: Color = Icons.COLORS[e.id]
+	var c: Color = Icons.COLORS.get(e.id, GOLD)
 	var at: Vector2 = e.unit.pos
 	match e.id:
 		"shield":
 			rings.append({pos = at, r = 30.0, color = c, age = 0.0})
 			sounds.play("shield")
-		"radiance", "growth", "tranquility", "dawn", "tide", "prayer", "sanctify", "hymn", "wave", "revival", "breath", "blossom", "repeat", "even", "brain", "chorus", "encore":
+		"radiance", "growth", "tranquility", "dawn", "tide", "prayer", "sanctify", "hymn", "wave", "revival", "breath", "blossom", "repeat", "even", "brain", "chorus", "encore", "web", "cut", "herd", "world", "vent", "generator", "uncork", "flight":
 			for p in sim.party:
 				if p.alive:
 					_beam(sim.me.pos, p.pos, c, 2.0)
 					_burst(p.pos, c, 5)
 			if e.id != "chorus":
 				sounds.play("power", 1.3)
-		"suppress", "ironbark", "blessing", "evangelism", "hands", "stone", "guardian", "cocoon", "dilation", "scab", "steady", "drop", "lullaby", "slow", "back", "rewind", "stasis":
+		"suppress", "ironbark", "blessing", "evangelism", "hands", "stone", "guardian", "cocoon", "dilation", "scab", "steady", "drop", "lullaby", "slow", "back", "stasis", "barrier", "lifeline", "shell", "bear", "plating", "overdrive", "philo", "flourish", "wrath", "apotheosis", "swift", "hasten", "tighten", "tea", "twice":
 			rings.append({pos = at, r = 54.0, color = c, age = 0.0})
 			_burst(at, c, 20)
-			sounds.play("clock" if e.id in ["slow", "back", "rewind", "stasis"] else "power")
-		"purify", "cure", "cleanse", "spirit", "hpurify", "detox", "natural", "undo", "draw", "tone":
+			sounds.play("clock" if e.id in ["slow", "back", "stasis", "hasten"] else "power")
+		"purify", "cure", "cleanse", "spirit", "hpurify", "detox", "natural", "undo", "draw", "tone", "unpick", "antidote", "lick", "rite", "flush":
 			_beam(sim.me.pos, at, c, 3.0)
 			_burst(at, c, 12)
 			sounds.play("purify")
@@ -351,7 +351,7 @@ func _spell_look(e: Dictionary) -> void:
 				sounds.play("clock", 1.2)
 			elif not e.unit.friend:
 				sounds.play("holy", 1.25 if e.id == "penance" else 1.0)
-			elif e.id in ["rejuv", "lifebloom", "mist", "reversion", "echo", "mending", "stream", "brother"]:
+			elif e.id in ["rejuv", "lifebloom", "mist", "reversion", "echo", "mending", "stream", "brother", "knot", "hare", "tortoise", "owl", "ember", "dew", "moss", "well", "drone", "beacon", "card1", "card2", "card3"]:
 				sounds.play("shield", 1.3)
 
 
@@ -643,11 +643,11 @@ func _coach() -> void:
 		return
 	var text: String = advice.get("text", "")
 	if text == "":
-		text = sim.healer.WHY[advice.id]
+		text = sim.healer.why(sim, advice.id, advice.target)
 		if "%s" in text:
 			text = text % ("yourself" if advice.target == sim.me else advice.target.name)
 		var spell := sim.spell(advice.id)
-		if spell.on == "both" and not advice.target.friend and "%s" in sim.healer.WHY[advice.id]:
+		if spell.on == "both" and not advice.target.friend and "%s" in text:
 			text = "%s on the enemy: nobody needs you right now" % spell.name
 		var k: int = spell.key
 		text = "%s   %s" % [OS.get_keycode_string(k), text]
@@ -693,7 +693,7 @@ func _party_frame(i: int) -> void:
 	_text(h.position + Vector2(8, 28), u.name, 17)
 	_text(h.position + Vector2(8, 48), "%d%%" % ceili(u.hp / u.max_hp * 100), 15, Color(INK, 0.85))
 	if u.guard > 0:
-		Icons.draw(self, sim.healer.SPELLS[6].id, Rect2(h.end - Vector2(26, 26), Vector2(22, 22)))
+		Icons.draw(self, _guard_icon(), Rect2(h.end - Vector2(26, 26), Vector2(22, 22)))
 	if u.magic:
 		var m := h.end - Vector2(42, 20)
 		draw_circle(m, 15 + 1.5 * sin(clock * 10), MAGIC)
@@ -732,29 +732,54 @@ func _party_frame(i: int) -> void:
 		draw_rect(Rect2(a.position + Vector2(0, 10), Vector2(a.size.x * u.weak / 6.0, 3)), Color("77808f"))
 
 
+## Where the spell bar starts.
+func sim_left() -> float:
+	return (1280 - sim.healer.SPELLS.size() * (BUTTON + 8) + 8) / 2
+
+
+func _guard_icon() -> String:
+	for s in sim.healer.SPELLS:
+		if s.has("guards"):
+			return s.id
+	return "hanged"
+
+
+## Numbers in {braces} follow the strength of the class.
+func _numbers(text: String) -> String:
+	var parts := text.split("{")
+	for i in range(1, parts.size()):
+		var two := parts[i].split("}")
+		parts[i] = str(roundi(two[0].to_float() * sim.strength / 5) * 5) + two[1]
+	return "".join(parts)
+
+
 func _spell_bar() -> void:
 	var n: int = sim.healer.SPELLS.size()
-	var left: float = (1280 - n * (BUTTON + 8) + 8) / 2
+	var left := sim_left()
 	var mana := Rect2(left, 606, n * (BUTTON + 8) - 8, 16)
-	if sim.healer.NAME == "Bloodbinder":
-		_bar(mana, sim.me.hp / sim.me.max_hp, Color("b8283a"))
-		_middle(619, "%d of your own health" % sim.me.hp, 13)
-	else:
-		_bar(mana, sim.mana / Sim.MANA, Color("3f74d6"))
-		_middle(619, "%d mana" % sim.mana, 13)
+	var b: Dictionary = sim.healer.bar(sim)
+	_bar(mana, b.part, b.color)
+	_middle(619, b.text, 13)
 	var tip := {}
 	var pips: Dictionary = sim.healer.pips(sim)
 	if pips:
 		for i in pips.most:
 			var d := Vector2(left - 128 + i * 25, 664)
-			draw_colored_polygon(Icons._at(d, 0.62, [0, -17, 14, 0, 0, 17, -14, 0]), pips.colors[i] if i < pips.colors.size() else Color("2b2618"))
+			if pips.has("icons"):
+				var q := Rect2(d - Vector2(11, 13), Vector2(23, 23))
+				draw_rect(q, PANEL)
+				if i < pips.icons.size():
+					Icons.draw(self, pips.icons[i], q)
+				continue
+			draw_colored_polygon(Icons._at(d, 0.62, [0, -17, 14, 0, 0, 17, -14, 0]), pips.colors[i] if i < pips.get("colors", []).size() else Color("2b2618"))
 		_text(Vector2(left - 142, 696), pips.name, 13, DIM)
 	for i in n:
 		var s: Dictionary = sim.healer.SPELLS[i]
 		var r := Rect2(left + i * (BUTTON + 8), BAR_Y, BUTTON, BUTTON)
 		var armed: bool = sim.casting and sim.casting.spell.id == s.id or sim.queued and sim.queued.id == s.id
 		draw_rect(r.grow(2), GOLD if armed else Color("3a3e4a"))
-		Icons.draw(self, s.id, r)
+		var face: Array = sim.healer.face(sim, s)
+		Icons.draw(self, face[0], r)
 		var since: int = s.get("since", 0)
 		if since > sim.pull:
 			draw_rect(r, Color(0.05, 0.05, 0.07, 0.86))
@@ -783,11 +808,11 @@ func _spell_bar() -> void:
 		if sim.phase == "fight" and not paused:
 			clicks.append([r, _cast.bind(s.id)])
 	if tip:
-		var b := Rect2(390, 508, 500, 92)
-		draw_rect(b.grow(2), GOLD)
-		draw_rect(b, PANEL)
-		_text(b.position + Vector2(14, 25), "%s   %s%s" % [tip.name, "%d Holy Power" % tip.power if tip.has("power") else "%d of your health" % tip.blood if tip.has("blood") else "free" if tip.mana == 0 else "%d mana" % tip.mana, "   every %d s" % tip.cd if tip.cd else ""], 17, GOLD)
-		draw_multiline_string(font, b.position + Vector2(14, 48), tip.text, HORIZONTAL_ALIGNMENT_LEFT, 472, 15, -1, INK)
+		var box := Rect2(390, 500, 500, 100)
+		draw_rect(box.grow(2), GOLD)
+		draw_rect(box, PANEL)
+		_text(box.position + Vector2(14, 25), "%s   %s%s" % [sim.healer.face(sim, tip)[1], "%d Holy Power" % tip.power if tip.has("power") else "%d of your health" % tip.blood if tip.has("blood") else "free" if tip.mana == 0 else "%d mana" % tip.mana, "   every %d s" % tip.cd if tip.cd else ""], 17, GOLD)
+		draw_multiline_string(font, box.position + Vector2(14, 48), _numbers(sim.healer.face(sim, tip)[2]), HORIZONTAL_ALIGNMENT_LEFT, 472, 15, -1, INK)
 
 
 func _between() -> void:
@@ -802,7 +827,7 @@ func _between() -> void:
 			draw_multiline_string(font, Vector2(300, 196), fight.brief, HORIZONTAL_ALIGNMENT_CENTER, 680, 17)
 			var tips: Array = sim.healer.TIPS[sim.pull]
 			for i in tips.size():
-				_middle(276 + i * 27, tips[i], 17, Color("ffdca0"))
+				_middle(258 + i * 26, tips[i], 16, Color("ffdca0"))
 			_button(Rect2(520, 360, 240, 50), "Pull  (Space)", _next, true)
 			_middle(442, "Point at a friend and press a key. Without pointing, the spell goes to the friend you clicked.", 15, DIM)
 			_middle(464, "W A S D walk    Tab or click changes enemy    Esc pauses    H switches the coach " + ("off" if coach else "on"), 15, DIM)
@@ -866,21 +891,20 @@ func _menu() -> void:
 	var about := class_id
 	for id in Sim.HEALERS:
 		var h: GDScript = Sim.HEALERS[id]
-		var r := Rect2(92 + (n % 5) * 221, 176 + (n / 5) * 122, 210, 108)
+		var r := Rect2(92 + (n % 5) * 221, 172 + (n / 5) * 84, 210, 70)
 		var on: bool = id == class_id
-		var own: bool = id in ["hourkeeper", "bloodbinder", "bard"]
 		if r.has_point(mouse):
 			about = id
 		draw_rect(r.grow(3), GOLD if on else Color("2b2e38"))
 		draw_rect(r, PANEL.lightened(0.05 if on or r.has_point(mouse) else 0.0))
-		_text(r.position + Vector2(12, 26), h.NAME, 17, GOLD if on else INK)
+		_text(r.position + Vector2(10, 26), h.NAME, 17, GOLD if on else INK if n < 7 else COACH)
 		for i in h.SPELLS.size():
-			Icons.draw(self, h.SPELLS[i].id, Rect2(r.position + Vector2(12 + (i % 4) * 34, 37 + (i / 4) * 34), Vector2(30, 30)))
-		if own:
-			_text(r.position + Vector2(150, 92), "Original", 13, COACH)
+			var icon: String = h.DECK[[0, 3, 5][i]] if h.SPELLS[i].id.begins_with("card") else h.SPELLS[i].id
+			Icons.draw(self, icon, Rect2(r.position + Vector2(10 + i * 19.3, 42), Vector2(18, 18)))
 		clicks.append([r, func(): class_id = id])
 		n += 1
-	_text(Vector2(92, 446), Sim.HEALERS[about].ABOUT, 18, Color("ffdca0"))
+	_text(Vector2(92, 452), Sim.HEALERS[about].ABOUT, 18, Color("ffdca0"))
+	_text(Vector2(92, 678), "Classes in green are our own.", 14, COACH)
 	var x := 92.0
 	var texts := {"Relaxed": "Half the damage. Start here", "Normal": "The boss asks for a plan", "Brutal": "For people who miss raiding"}
 	for l in texts:

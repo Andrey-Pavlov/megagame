@@ -3,16 +3,17 @@ extends "res://healer.gd"
 
 const NAME := "Preservation Evoker"
 const ABOUT := "Put Echoes on friends, and your next heal reaches them too. Hold your breath longer for a bigger heal."
+const STRENGTH := 1.08  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const ECHO := 0.7
 const TIPS := [
 	["1.  Echo (4) on a friend or two. Your next Living Flame (2) or Reversion (1) on someone else also heals them.", "2.  Dream Breath (3): press once to breathe in, press again to let go. Three stages, the longer the stronger.", "Living Flame (2) hurts an enemy when you don't point at a friend."],
-	["New: Naturalize (Q) removes the purple effect.", "New: Time Dilation (R) halves damage on the tank. Use it when a Smash is coming."],
-	["New: Emerald Blossom (5) opens after 2 s and heals everyone. Plant it while Toll is coming.", "New: Rewind (F) undoes half of all damage of the last 5 s. Use it right after Toll."],
+	["New: Naturalize (Q) removes the purple effect.", "New: Time Dilation (R) spreads the damage of a heavy hit over 10 s. Use it when a Smash is coming.", "New: Verdant Embrace (E): fly to a friend and heal them."],
+	["New: Emerald Blossom (5) opens after 2 s and heals everyone. Plant it while Toll is coming.", "New: Dream Flight (F) heals everyone and puts an Echo on all. Follow it with Living Flame (2)."],
 ]
 const HINTS := {
-	heavy = "It shows on the party frame before it lands. Time Dilation (R) halves it.",
+	heavy = "It shows on the party frame before it lands. Time Dilation (R) spreads it over 10 s.",
 	all = "Watch the list on the right. Plant Emerald Blossom (5) just before it, then Dream Breath (3).",
-	last = "It gets worse every ring. Save Rewind (F) and Dream Breath (3) for the last 30%.",
+	last = "It gets worse every ring. Save Dream Flight (F) and Dream Breath (3) for the last 30%.",
 	bolt = "An Echo (4) on friends who are often hit makes your heals reach them too.",
 	other = "Keep Reversion (1) on the tank, and use Living Flame (2) in an emergency.",
 }
@@ -24,37 +25,55 @@ const WHY := {
 	blossom = "Emerald Blossom: opens after 2 s, for everyone",
 	natural = "Naturalize %s: removes the purple effect",
 	dilation = "Time Dilation on %s: a heavy hit is coming",
-	rewind = "Rewind: undoes half of the damage everyone just took",
+	embrace = "Verdant Embrace: fly to %s and heal them",
+	flight = "Dream Flight: heals everyone and puts Echoes on all",
 }
 const SPELLS := [
 	{id = "reversion", name = "Reversion", key = KEY_1, on = "friend", cast = 0.0, mana = 18, cd = 0.0,
-		text = "Heals 360 over 12 s. Instant."},
+		text = "Heals {360} over 12 s. Instant."},
 	{id = "flame", name = "Living Flame", key = KEY_2, on = "both", cast = 1.3, mana = 23, cd = 0.0,
-		text = "Heals 320 when you point at a friend, otherwise 130 damage."},
+		text = "Heals {320} when you point at a friend, otherwise 130 damage."},
 	{id = "breath", name = "Dream Breath", key = KEY_3, on = "self", cast = 2.4, mana = 28, cd = 14.0, hold = true,
-		text = "Press once to breathe in, again to let go. Heals the whole party for 90, 180 or 310, depending on the stage."},
+		text = "Press once to breathe in, again to let go. Heals the whole party for {90}, {180} or {310}, depending on the stage."},
 	{id = "echo", name = "Echo", key = KEY_4, on = "friend", cast = 0.0, mana = 10, cd = 0.0,
 		text = "Your next Living Flame or Reversion on someone else also works here, at 70%."},
 	{id = "blossom", name = "Emerald Blossom", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 28, cd = 11.0,
-		text = "A flower that opens after 2 s and heals the whole party for 230."},
+		text = "A flower that opens after 2 s and heals the whole party for {230}."},
 	{id = "natural", name = "Naturalize", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
+	{id = "embrace", name = "Verdant Embrace", key = KEY_E, since = 1, on = "friend", cast = 0.0, mana = 20, cd = 14.0,
+		text = "You fly to the friend and heal them for {420}. Also gets you out of a red circle."},
 	{id = "dilation", name = "Time Dilation", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true,
-		text = "The friend takes half damage for 8 s. Save it for a heavy hit."},
-	{id = "rewind", name = "Rewind", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 20, cd = 70.0,
-		text = "Gives everyone back 60% of the damage they took in the last 5 s."},
+		text = "For 8 s, 65% of the friend's damage comes later, spread over the next 10 s. Time to heal it."},
+	{id = "flight", name = "Dream Flight", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 30, cd = 60.0,
+		text = "Heals the whole party for {220} and puts an Echo on everyone. Your next heal then reaches all of them."},
 ]
 
 
 static func start(sim) -> void:
-	sim.own = {echo = [], stage = 1, flowers = []}
+	sim.own = {echo = [], stage = 1, flowers = [], later = null, later_t = 0.0, debts = []}
 
 
 static func blocked(sim, id: String, u) -> String:
 	return "Already has an Echo" if id == "echo" and u in sim.own.echo else ""
 
 
+static func incoming(sim, u, amount: float) -> float:
+	if u == sim.own.later and sim.own.later_t > 0:
+		sim.own.debts.append({unit = u, each = amount * 0.065, times = 10, tick = 1.0})
+		return amount * 0.35
+	return amount
+
+
 static func tick(sim, dt: float) -> void:
+	sim.own.later_t -= dt
+	for d in sim.own.debts:
+		d.tick -= dt
+		if d.tick <= 0 and d.unit.alive:
+			d.tick += 1.0
+			d.times -= 1
+			sim.lose(d.unit, d.each, "Delayed damage")
+	sim.own.debts = sim.own.debts.filter(func(d): return d.times > 0 and d.unit.alive)
 	for i in range(sim.own.flowers.size() - 1, -1, -1):
 		sim.own.flowers[i] -= dt
 		if sim.own.flowers[i] <= 0:
@@ -85,10 +104,14 @@ static func effect(sim, id: String, u) -> void:
 		"natural":
 			sim.clean(u)
 		"dilation":
-			u.guard = 8.0
-		"rewind":
-			for p in sim.party:
-				sim.heal(p, sim.recent(p, 5.0) * 0.6, "Rewind")
+			sim.own.later = u
+			sim.own.later_t = 8.0
+		"embrace":
+			sim.move(sim.me, u.pos + Vector2(-34, 12) if u != sim.me else u.pos)
+			sim.heal(u, 420.0, "Verdant Embrace")
+		"flight":
+			sim.heal_all(220.0, "Dream Flight")
+			sim.own.echo = sim.party.filter(func(p): return p.alive)
 
 
 static func _echoes(sim, u) -> Array:
@@ -100,18 +123,22 @@ static func _echoes(sim, u) -> Array:
 
 
 static func marks(sim, u) -> Array:
-	return [{id = "echo", part = 1.0}] if u in sim.own.echo else []
+	var list := [{id = "echo", part = 1.0}] if u in sim.own.echo else []
+	if u == sim.own.later and sim.own.later_t > 0:
+		list.append({id = "dilation", part = sim.own.later_t / 8.0})
+	return list
 
 
 static func plan(sim, bot, low, tank) -> void:
 	var good: bool = bot.style == "good"
 	var health: float = low.hp / low.max_hp
 	guard_tank(sim, bot, tank, "dilation")
-	var lost := 0.0
-	for p in sim.party:
-		lost += sim.recent(p, 5.0) / p.max_hp if p.alive else 0.0
-	if lost > (1.3 if good else 2.0) and bot.hurt(sim, 0.65) >= 3 and bot.ok(sim, "rewind", sim.me):
-		bot.do(sim, "rewind")
+	if bot.hurt(sim, 0.65 if good else 0.5) >= 3 and bot.ok(sim, "flight", sim.me):
+		bot.do(sim, "flight")
+	elif health < 0.5 and bot.ok(sim, "embrace", low) and (not sim.zones.any(func(z): return low.pos.distance_to(z.pos) < z.r + 40)):
+		bot.do(sim, "embrace", low)
+	elif sim.own.echo.size() >= 3 and bot.still(sim) and health < 0.85:
+		bot.do(sim, "flame", low)
 	elif (good and bot.coming(sim)[1] < 1.8 or bot.hurt(sim, 0.75) >= 3) and bot.ok(sim, "blossom", sim.me):
 		bot.do(sim, "blossom")
 	elif health < 0.4 and bot.still(sim):

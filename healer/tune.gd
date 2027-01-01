@@ -18,7 +18,7 @@ func _init() -> void:
 	var level := levels[0] if levels.size() > 0 else "Normal"
 	for id in levels.slice(1) if levels.size() > 1 else PackedStringArray(Sim.HEALERS.keys()):
 		for style in ["new", "good"] if quick else ["none", "flash", "new", "good"]:
-			var line := "%-8s %-11s %-6s" % [level, id, style]
+			var line := "%-8s %-12s %-6s" % [level, id, style]
 			for pull in Sim.PULLS.size():
 				var won := 0
 				var time := 0.0

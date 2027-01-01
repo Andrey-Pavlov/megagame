@@ -3,10 +3,11 @@ extends "res://healer.gd"
 
 const NAME := "Holy Priest"
 const ABOUT := "Two huge Holy Words with long waits. Every normal heal you cast brings one back sooner."
+const STRENGTH := 0.94  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const TIPS := [
 	["1.  Prayer of Mending (3) waits on a friend, heals when they are hit, and jumps on. Keep it going.", "2.  Serenity (1) is your huge heal. Every Flash Heal (2) brings it back 5 s sooner.", "Prayer of Healing (4) heals everyone a little."],
-	["New: Purify (Q) removes the purple effect.", "New: Guardian Spirit (R) halves damage, and saves a friend who would die."],
-	["New: Sanctify (5) is the huge heal for everyone. Prayer of Healing (4) brings it back sooner.", "New: Divine Hymn (F) heals everyone for 4 s. Stand still for it."],
+	["New: Purify (Q) removes the purple effect.", "New: Guardian Spirit (R) halves damage, and saves a friend who would die.", "New: Lightwell (E). Put it down early, friends use it by themselves."],
+	["New: Sanctify (5) is the huge heal for everyone. Prayer of Healing (4) brings it back sooner.", "New: Divine Hymn (F) heals everyone for 4 s. Stand still for it.", "New: Apotheosis (T) brings your Holy Words back again and again for 10 s."],
 ]
 const HINTS := {
 	heavy = "It shows on the party frame before it lands. Guardian Spirit (R) halves it and prevents one death.",
@@ -16,6 +17,8 @@ const HINTS := {
 	other = "Keep Prayer of Mending (3) going, and use Serenity (1) in an emergency.",
 }
 const WHY := {
+	well = "Lightwell: friends drink from it by themselves",
+	apotheosis = "Apotheosis: you need your Holy Words back now",
 	serenity = "Serenity on %s: a huge heal at once",
 	hflash = "Flash Heal on %s: and Serenity is back sooner",
 	mending = "Prayer of Mending on %s: heals when they are hit, then jumps",
@@ -27,30 +30,39 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "serenity", name = "Holy Word: Serenity", key = KEY_1, on = "friend", cast = 0.0, mana = 20, cd = 22.0,
-		text = "Heals 620 at once. Every Flash Heal brings it back 5 s sooner."},
+		text = "Heals {620} at once. Every Flash Heal brings it back 5 s sooner."},
 	{id = "hflash", name = "Flash Heal", key = KEY_2, on = "friend", cast = 1.3, mana = 32, cd = 0.0,
-		text = "Heals 340. Serenity is back 5 s sooner."},
+		text = "Heals {340}. Serenity is back 5 s sooner."},
 	{id = "mending", name = "Prayer of Mending", key = KEY_3, on = "friend", cast = 0.0, mana = 18, cd = 8.0,
-		text = "Waits on a friend. The next hit on them heals 170, then it jumps to another friend. Five times."},
+		text = "Waits on a friend. The next hit on them heals {170}, then it jumps to another friend. Five times."},
 	{id = "prayer", name = "Prayer of Healing", key = KEY_4, on = "self", cast = 1.6, mana = 46, cd = 0.0,
-		text = "Heals the whole party for 150. Sanctify is back 6 s sooner."},
+		text = "Heals the whole party for {150}. Sanctify is back 6 s sooner."},
 	{id = "sanctify", name = "Holy Word: Sanctify", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 30, cd = 30.0,
-		text = "Heals the whole party for 300 at once. Every Prayer of Healing brings it back 6 s sooner."},
+		text = "Heals the whole party for {300} at once. Every Prayer of Healing brings it back 6 s sooner."},
 	{id = "hpurify", name = "Purify", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
-	{id = "guardian", name = "Guardian Spirit", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 50.0, off_gcd = true,
+	{id = "well", name = "Lightwell", key = KEY_E, since = 1, on = "self", cast = 0.0, mana = 34, cd = 30.0,
+		text = "A well with 8 portions. Friends below 75% health drink from it by themselves, one each second, and get {130}."},
+	{id = "guardian", name = "Guardian Spirit", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 50.0, off_gcd = true, guards = true,
 		text = "For 8 s the friend takes half damage. If they would die, they get 40% health instead."},
 	{id = "hymn", name = "Divine Hymn", key = KEY_F, since = 2, on = "self", cast = 4.0, mana = 40, cd = 75.0, channel = 5,
-		text = "Five waves that heal the whole party for 140 each. Stand still for 4 s."},
+		text = "Five waves that heal the whole party for {140} each. Stand still for 4 s."},
+	{id = "apotheosis", name = "Apotheosis", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 0, cd = 80.0, off_gcd = true,
+		text = "For 10 s both Holy Words come back four times as fast, and Serenity is ready at once."},
 ]
 
 
 static func start(sim) -> void:
-	sim.own = {on = null, jumps = 0, angel = null}
+	sim.own = {on = null, jumps = 0, angel = null, totems = [], divine = 0.0}
 
 
 static func effect(sim, id: String, u) -> void:
 	match id:
+		"well":
+			sim.own.totems = [{id = id, pos = sim.me.pos + Vector2(40, 10), left = 8.0, total = 8.0, tick = 1.0, every = 1.0, r = 0.0}]
+		"apotheosis":
+			sim.own.divine = 10.0
+			sim.sooner("serenity", 99.0)
 		"serenity":
 			sim.heal(u, 620.0, "Serenity")
 		"hflash":
@@ -67,10 +79,27 @@ static func effect(sim, id: String, u) -> void:
 		"hpurify":
 			sim.clean(u)
 		"guardian":
-			u.guard = 8.0
+			sim.guard(u, 8.0, 0.5)
 			sim.own.angel = u
 		"hymn":
 			sim.heal_all(140.0, "Divine Hymn")
+
+
+static func tick(sim, dt: float) -> void:
+	if sim.own.divine > 0:
+		sim.own.divine -= dt
+		sim.sooner("serenity", dt * 3)
+		sim.sooner("sanctify", dt * 3)
+	for t in sim.own.totems:
+		t.tick -= dt
+		if t.tick <= 0:
+			t.tick += 1.0
+			var low = sim.lowest()
+			if low and low.hp < low.max_hp * 0.75:
+				sim.heal(low, 130.0, "Lightwell")
+				sim.events.append({t = "jump", from = t, unit = low, id = "well"})
+				t.left -= 1.0
+	sim.own.totems = sim.own.totems.filter(func(t): return t.left > 0)
 
 
 static func was_hurt(sim, u) -> void:
@@ -101,12 +130,16 @@ static func plan(sim, bot, low, tank) -> void:
 	var good: bool = bot.style == "good"
 	var health: float = low.hp / low.max_hp
 	guard_tank(sim, bot, tank, "guardian")
+	if health < 0.45 and sim.charges.serenity < 1 and bot.hurt(sim, 0.6) >= 2 and bot.ok(sim, "apotheosis", sim.me):
+		bot.do(sim, "apotheosis")
 	if sim.own.on == null and bot.ok(sim, "mending", low):
 		bot.do(sim, "mending", tank if tank.alive else low)
 	elif health < 0.5 and bot.ok(sim, "serenity", low):
 		bot.do(sim, "serenity", low)
 	elif bot.hurt(sim, 0.7 if good else 0.6) >= 3 and bot.ok(sim, "sanctify", sim.me):
 		bot.do(sim, "sanctify")
+	elif health < 0.9 and sim.own.totems.is_empty() and bot.ok(sim, "well", sim.me):
+		bot.do(sim, "well")
 	elif bot.hurt(sim, 0.55 if good else 0.4) >= 3 and bot.still(sim) and bot.ok(sim, "hymn", sim.me):
 		bot.do(sim, "hymn")
 	elif health < 0.45 and bot.still(sim):

@@ -3,12 +3,13 @@ extends "res://healer.gd"
 
 const NAME := "Holy Paladin"
 const ABOUT := "Fight at the front to earn Holy Power, then spend it on free heals. Your Beacon copies healing to the tank."
+const STRENGTH := 0.97  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const BEACON := 0.4    ## Part of every heal that also reaches the friend with the Beacon.
 const MAX_POWER := 5
 const TIPS := [
 	["1.  Earn: Hammer Strike (4) next to the enemy and Holy Shock (1) earn Holy Power, the gold diamonds.", "2.  Spend: three diamonds pay for Word of Glory (3), a big free heal.", "The tank also gets 40% of every heal you cast on someone else."],
-	["New: Cleanse (Q) removes the purple effect.", "New: Blessing (R) halves damage on the tank. Use it when a Smash is coming."],
-	["New: Light of Dawn (5) heals everyone for three diamonds. Have them ready when Toll lands.", "New: Lay on Hands (F) fills one friend completely, once in a while."],
+	["New: Cleanse (Q) removes the purple effect.", "New: Blessing (R) halves damage on the tank. Use it when a Smash is coming.", "New: Beacon (E) moves your Beacon, for when someone else needs it more than the tank."],
+	["New: Light of Dawn (5) heals everyone for three diamonds. Have them ready when Toll lands.", "New: Lay on Hands (F) fills one friend completely, once in a while.", "New: Avenging Wrath (T) doubles the Holy Power you earn for 10 s."],
 ]
 const HINTS := {
 	heavy = "It shows on the party frame before it lands. Blessing (R) halves it, Lay on Hands (F) undoes it.",
@@ -19,6 +20,8 @@ const HINTS := {
 }
 ## What the coach says. %s is the target.
 const WHY := {
+	beacon = "Beacon on %s: gets a share of every heal",
+	wrath = "Avenging Wrath: you need a lot of Holy Power now",
 	shock = "Holy Shock: instant, and earns Holy Power",
 	fol = "Flash of Light on %s: low health, heal now",
 	glory = "Word of Glory on %s: big free heal",
@@ -30,21 +33,25 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "shock", name = "Holy Shock", key = KEY_1, on = "both", cast = 0.0, mana = 22, cd = 5.5,
-		text = "Heals 300 when you point at a friend, otherwise 170 damage. Earns 1 Holy Power."},
+		text = "Heals {300} when you point at a friend, otherwise 170 damage. Earns 1 Holy Power."},
 	{id = "fol", name = "Flash of Light", key = KEY_2, on = "friend", cast = 1.3, mana = 34, cd = 0.0,
-		text = "Heals 320. Earns 1 Holy Power."},
+		text = "Heals {320}. Earns 1 Holy Power."},
 	{id = "glory", name = "Word of Glory", key = KEY_3, on = "friend", cast = 0.0, mana = 0, cd = 0.0, power = 3,
-		text = "Costs 3 Holy Power. Heals 520 at once."},
+		text = "Costs 3 Holy Power. Heals {520} at once."},
 	{id = "hammer", name = "Hammer Strike", key = KEY_4, on = "foe", cast = 0.0, mana = 4, cd = 4.0, reach = 110.0,
 		text = "150 damage. Earns 1 Holy Power. You have to stand next to the enemy."},
 	{id = "dawn", since = 2, name = "Light of Dawn", key = KEY_5, on = "self", cast = 0.0, mana = 0, cd = 0.0, power = 3,
-		text = "Costs 3 Holy Power. Heals the whole party for 190."},
+		text = "Costs 3 Holy Power. Heals the whole party for {190}."},
 	{id = "cleanse", since = 1, name = "Cleanse", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
-	{id = "blessing", since = 1, name = "Blessing", key = KEY_R, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true,
-		text = "The friend takes half damage for 8 s. Save it for a heavy hit."},
+	{id = "beacon", name = "Beacon of Light", key = KEY_E, since = 1, on = "friend", cast = 0.0, mana = 8, cd = 0.0,
+		text = "Moves your Beacon. Its owner gets 40% of every heal you cast on someone else."},
+	{id = "blessing", since = 1, name = "Blessing", key = KEY_R, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true, guards = true,
+		text = "The friend takes half damage for 8 s, and every hit on them earns you 1 Holy Power."},
 	{id = "hands", since = 2, name = "Lay on Hands", key = KEY_F, on = "friend", cast = 0.0, mana = 0, cd = 150.0, off_gcd = true,
 		text = "Heals a friend completely."},
+	{id = "wrath", name = "Avenging Wrath", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 0, cd = 60.0, off_gcd = true,
+		text = "For 10 s you earn twice as much Holy Power."},
 ]
 
 
@@ -61,6 +68,20 @@ static func pips(sim) -> Dictionary:
 
 static func start(sim) -> void:
 	sim.beacon = sim.party[0]
+	sim.own = {wrath = 0.0, blessed = null}
+
+
+static func tick(sim, dt: float) -> void:
+	sim.own.wrath -= dt
+
+
+static func was_hurt(sim, u) -> void:
+	if u == sim.own.blessed and u.guard > 0:
+		sim.holy = mini(MAX_POWER, sim.holy + 1)
+
+
+static func blocked(sim, id: String, u) -> String:
+	return "Already has the Beacon" if id == "beacon" and sim.beacon == u else ""
 
 
 static func healed(sim, u, amount: float, from: String) -> void:
@@ -70,6 +91,10 @@ static func healed(sim, u, amount: float, from: String) -> void:
 
 static func effect(sim, id: String, u) -> void:
 	match id:
+		"beacon":
+			sim.beacon = u
+		"wrath":
+			sim.own.wrath = 10.0
 		"shock":
 			_earn(sim)
 			if u.friend:
@@ -91,13 +116,14 @@ static func effect(sim, id: String, u) -> void:
 		"cleanse":
 			sim.clean(u)
 		"blessing":
-			u.guard = 8.0
+			sim.guard(u, 8.0, 0.5)
+			sim.own.blessed = u
 		"hands":
 			sim.heal(u, u.max_hp, "Lay on Hands", false)
 
 
 static func _earn(sim) -> void:
-	sim.holy = mini(MAX_POWER, sim.holy + 1)
+	sim.holy = mini(MAX_POWER, sim.holy + (2 if sim.own.wrath > 0 else 1))
 
 
 static func plan(sim, bot, low, tank) -> void:
@@ -108,6 +134,11 @@ static func plan(sim, bot, low, tank) -> void:
 		bot.do(sim, "blessing", tank)
 	if health < 0.25 and bot.ok(sim, "hands", sim.me):
 		bot.do(sim, "hands", low)
+	if bot.hurt(sim, 0.65) >= 3 and sim.holy < 3 and bot.ok(sim, "wrath", sim.me):
+		bot.do(sim, "wrath")
+	if sim.beacon and not sim.beacon.alive and bot.ok(sim, "beacon", low):
+		bot.do(sim, "beacon", low)
+		return
 	if sim.holy >= 3:
 		if bot.hurt(sim, 0.82 if good else 0.65) >= 3 and bot.ok(sim, "dawn", sim.me):
 			bot.do(sim, "dawn")

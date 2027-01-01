@@ -1,7 +1,8 @@
 extends RefCounted
 ## What every healer class can do. A class extends this and has to offer:
 ## NAME, ABOUT, TIPS (per fight), HINTS (after a death), WHY (the coach) and SPELLS.
-## Order of SPELLS: keys 1 to 5, then Q removes magic, R protects, F is the big one.
+## SPELLS hold what makes sense for the class, no more. Q always removes magic.
+## STRENGTH scales all healing; numbers in {braces} in texts are scaled along.
 ## A spell's `on` is friend, foe, self or both (friend when you point at one, otherwise foe).
 ## `sim.own` holds whatever a class has to remember during one fight.
 
@@ -48,7 +49,7 @@ static func saves(_sim, _u) -> bool:
 static func marks(_sim, _u) -> Array:
 	return []
 
-## A counter next to the spells: {name, colors, most}
+## A counter next to the spells: {name, most, colors} or {name, most, icons}
 static func pips(_sim) -> Dictionary:
 	return {}
 
@@ -57,6 +58,21 @@ static func pause() -> float:
 
 static func my_health() -> float:
 	return 1000.0
+
+static func cast_time(_sim, s: Dictionary) -> float:
+	return s.cast
+
+## What a key shows now: [picture, name, text]
+static func face(_sim, s: Dictionary) -> Array:
+	return [s.id, s.name, s.text]
+
+## What the coach says about a spell. %s becomes the friend's name.
+static func why(sim, id: String, _u) -> String:
+	return sim.healer.WHY[id]
+
+## The long bar above the spells.
+static func bar(sim) -> Dictionary:
+	return {text = "%d mana" % sim.mana, part = sim.mana / sim.MANA, color = Color("3f74d6")}
 
 ## Seconds between two beats, for a class that plays to a rhythm.
 static func beat() -> float:

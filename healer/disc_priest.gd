@@ -4,11 +4,12 @@ extends "res://healer.gd"
 
 const NAME := "Discipline Priest"
 const ABOUT := "Mark friends with Atonement, then attack. Your damage heals everyone who is marked."
+const STRENGTH := 1.06  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const ATONEMENT := 0.55  ## Part of your damage that heals everyone with Atonement.
 const TIPS := [
 	["1.  Mark: Shield (1) or Flash Heal (2) gives a friend Atonement, the gold bar.", "2.  Attack: Penance (3) when it is ready, otherwise Smite (4). Everyone with a gold bar is healed by it.", "That is the whole idea. Renew a gold bar when it runs out."],
-	["New: Purify (Q) removes the purple effect.", "New: Pain Suppression (R) halves damage on the tank. Use it when a Smash is coming."],
-	["New: Radiance (5) marks the whole party at once. Cast it while Toll is coming, then attack to heal everyone.", "New: Evangelism (F) makes the marks last longer and heal more. Use it right after Radiance."],
+	["New: Purify (Q) removes the purple effect.", "New: Pain Suppression (R) halves damage on the tank. Use it when a Smash is coming.", "New: Mind Blast (E) is a hard hit. Best while many friends have a gold bar."],
+	["New: Radiance (5) marks the whole party at once. Cast it while Toll is coming, then attack to heal everyone.", "New: Evangelism (F) makes the marks last longer and heal more. Use it right after Radiance.", "New: Barrier (T) softens everything for 8 s. Good for a Toll when Radiance is not ready."],
 ]
 const HINTS := {
 	heavy = "It shows on the party frame before it lands. Shield (1) or Pain Suppression (R) first.",
@@ -19,6 +20,8 @@ const HINTS := {
 }
 ## What the coach says. %s is the target.
 const WHY := {
+	mindblast = "Mind Blast: your hardest hit, heals everyone with a gold bar",
+	barrier = "Barrier: everyone is about to be hit hard",
 	shield = "Shield %s: absorbs the next hits and gives the gold bar",
 	flash = "Flash Heal %s: low health, heal now",
 	penance = "Penance: your best attack, heals everyone with a gold bar",
@@ -30,21 +33,25 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "shield", name = "Shield", key = KEY_1, on = "friend", cast = 0.0, mana = 30, cd = 0.0,
-		text = "Absorbs 330 damage and gives Atonement for 15 s. The same friend can't be shielded again for 6 s."},
+		text = "Absorbs {330} damage and gives Atonement for 15 s. The same friend can't be shielded again for 6 s."},
 	{id = "flash", name = "Flash Heal", key = KEY_2, on = "friend", cast = 1.4, mana = 38, cd = 0.0,
-		text = "Heals 340 and gives Atonement for 15 s. Quick but expensive."},
+		text = "Heals {340} and gives Atonement for 15 s. Quick but expensive."},
 	{id = "penance", name = "Penance", key = KEY_3, on = "both", cast = 1.6, mana = 16, cd = 9.0, channel = 3, mobile = true,
-		text = "Three bolts of 145 damage, or 200 healing each when you point at a friend. You can walk during it."},
+		text = "Three bolts of 145 damage, or {200} healing each when you point at a friend. You can walk during it."},
 	{id = "smite", name = "Smite", key = KEY_4, on = "foe", cast = 1.3, mana = 5, cd = 0.0,
 		text = "115 damage, nearly free. Cast it whenever nothing else is needed: more than half of it heals every friend with Atonement."},
 	{id = "radiance", since = 2, name = "Radiance", key = KEY_5, on = "friend", cast = 1.6, mana = 60, cd = 16.0, charges = 2,
-		text = "Heals the whole party for 120 and gives everyone Atonement for 9 s. Two charges."},
+		text = "Heals the whole party for {120} and gives everyone Atonement for 9 s. Two charges."},
 	{id = "purify", since = 1, name = "Purify", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
-	{id = "suppress", since = 1, name = "Pain Suppression", key = KEY_R, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true,
+	{id = "mindblast", name = "Mind Blast", key = KEY_E, since = 1, on = "foe", cast = 1.3, mana = 18, cd = 11.0,
+		text = "250 damage. Your hardest hit: best when many friends have Atonement."},
+	{id = "suppress", since = 1, name = "Pain Suppression", key = KEY_R, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true, guards = true,
 		text = "The friend takes half damage for 8 s. Save it for a heavy hit."},
 	{id = "evangelism", since = 2, name = "Evangelism", key = KEY_F, on = "self", cast = 0.0, mana = 0, cd = 50.0,
 		text = "All active Atonements last 7 s longer, and your damage heals 50% more for 7 s."},
+	{id = "barrier", name = "Barrier", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 30, cd = 75.0,
+		text = "Everyone takes 30% less damage for 8 s."},
 ]
 
 
@@ -68,9 +75,12 @@ static func _atone(u, seconds: float) -> void:
 
 static func effect(sim, id: String, u) -> void:
 	match id:
+		"mindblast":
+			sim.my_damage(u, 250.0)
+		"barrier":
+			sim.cover = 8.0
 		"shield":
-			u.shield = 330.0
-			u.shield_t = 15.0
+			sim.absorb(u, 330.0, 15.0)
 			u.weak = 6.0
 			_atone(u, 15.0)
 		"flash":
@@ -91,7 +101,7 @@ static func effect(sim, id: String, u) -> void:
 		"purify":
 			sim.clean(u)
 		"suppress":
-			u.guard = 8.0
+			sim.guard(u, 8.0, 0.5)
 		"evangelism":
 			sim.evangelism = 7.0
 			for p in sim.party:
@@ -138,6 +148,9 @@ static func plan(sim, bot, low, tank) -> void:
 	if covered >= 4 and hurt >= 3 and bot.ok(sim, "evangelism", sim.me):
 		bot.do(sim, "evangelism")
 		return
+	if toll < 0.9 and bot.ok(sim, "barrier", sim.me) or hurt >= 4 and covered < 3 and bot.ok(sim, "barrier", sim.me):
+		bot.do(sim, "barrier")
+		return
 	if (toll < 2.2 or hurt >= 3) and covered < 4 and bot.ok(sim, "radiance", tank):
 		bot.do(sim, "radiance", tank)
 		return
@@ -146,6 +159,8 @@ static func plan(sim, bot, low, tank) -> void:
 		return
 	if health < 0.75 and low.atonement <= 0 and bot.ok(sim, "shield", low):
 		bot.do(sim, "shield", low)
+	elif covered >= 2 and hurt >= 1 and bot.ok(sim, "mindblast", sim.foe):
+		bot.do(sim, "mindblast")
 	elif bot.ok(sim, "penance", sim.foe):
 		bot.do(sim, "penance")
 	else:

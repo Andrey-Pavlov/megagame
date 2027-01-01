@@ -4,10 +4,11 @@ extends "res://healer.gd"
 
 const NAME := "Hourkeeper"
 const ABOUT := "You take hits back. Rewind right after a blow, or save a good moment before it and return to it."
+const STRENGTH := 1.1  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const WINDOW := 4.0
 const TIPS := [
 	["1.  Rewind (1) gives back most of the damage a friend took in the last 4 s. Cast it right after a hit, not before.", "2.  Anchor (3) saves a friend's health. 6 s later, or when they would die, they return to it.", "So: Anchor when they are healthy and a hit is coming. Repeat (4) gives your last heal to everyone, a bit weaker."],
-	["New: Undo (Q) removes the purple effect.", "New: Stasis (R): nothing can hurt the friend for 3 s. Use it in the last second of a Smash."],
+	["New: Undo (Q) removes the purple effect.", "New: Stasis (R): nothing can hurt the friend for 3 s. Use it in the last second of a Smash.", "New: Hasten (E): your friends attack faster for 10 s. Use it in quiet moments."],
 	["New: Slow Time (5): enemies act at half speed for 6 s.", "New: Turn Back (F): everyone returns to the health of 5 s ago. Use it right after Toll."],
 ]
 const HINTS := {
@@ -18,6 +19,7 @@ const HINTS := {
 	other = "Rewind (1) only helps in the first 4 s after a hit. Later, use Mend (2).",
 }
 const WHY := {
+	hasten = "Hasten: nobody needs you, so let your friends hit faster",
 	hrewind = "Rewind %s: they were just hit, take it back",
 	mend = "Mend %s: older wounds need a normal heal",
 	anchor = "Anchor %s: save this moment before the hit",
@@ -31,7 +33,7 @@ const SPELLS := [
 	{id = "hrewind", name = "Rewind", key = KEY_1, on = "friend", cast = 0.0, mana = 17, cd = 0.0,
 		text = "Gives back 85% of the damage the friend took in the last 4 s. The sand on their frame shows how much."},
 	{id = "mend", name = "Mend", key = KEY_2, on = "friend", cast = 1.3, mana = 29, cd = 0.0,
-		text = "Heals 345. For wounds that are too old to rewind."},
+		text = "Heals {345}. For wounds that are too old to rewind."},
 	{id = "anchor", name = "Anchor", key = KEY_3, on = "friend", cast = 0.0, mana = 22, cd = 13.0,
 		text = "Remembers the friend's health. After 6 s, or when they would die, they return to it."},
 	{id = "repeat", name = "Repeat", key = KEY_4, on = "self", cast = 0.0, mana = 18, cd = 8.0,
@@ -40,6 +42,8 @@ const SPELLS := [
 		text = "All enemies act at half speed for 6 s."},
 	{id = "undo", name = "Undo", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
+	{id = "hasten", name = "Hasten", key = KEY_E, since = 1, on = "self", cast = 0.0, mana = 20, cd = 32.0,
+		text = "Your friends attack 60% faster for 10 s. For moments when nobody needs you."},
 	{id = "stasis", name = "Stasis", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 40.0, off_gcd = true,
 		text = "Nothing can hurt the friend for 3 s."},
 	{id = "back", name = "Turn Back", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 20, cd = 70.0,
@@ -89,6 +93,8 @@ static func saves(sim, u) -> bool:
 
 static func effect(sim, id: String, u) -> void:
 	match id:
+		"hasten":
+			sim.hurry = 10.0
 		"hrewind":
 			sim.own.last = sim.recent(u, WINDOW) * 0.85
 			u.took.clear()
@@ -157,3 +163,5 @@ static func plan(sim, bot, low, tank) -> void:
 		bot.do(sim, "hrewind", most)
 	elif health < (0.78 if good else 0.6) and bot.still(sim):
 		bot.do(sim, "mend", low)
+	elif health > 0.6 and bot.ok(sim, "hasten", sim.me):
+		bot.do(sim, "hasten")

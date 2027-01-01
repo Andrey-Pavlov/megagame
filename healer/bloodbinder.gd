@@ -3,19 +3,21 @@ extends "res://healer.gd"
 
 const NAME := "Bloodbinder"
 const ABOUT := "No mana. You pay for heals with your own health, and drain it back from enemies. Don't pay too much."
+const STRENGTH := 1.16  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const TIPS := [
 	["1.  Transfuse (1) gives a friend a big heal and costs you health. Your own health is your mana.", "2.  Drain (2) hurts the enemy and fills you up again.", "3.  Blood Brother (3) takes half a friend's damage onto you. Even Out (4) shares everyone's health equally."],
-	["New: Draw Out (Q) removes the purple effect, and you drink it: it heals you.", "New: Scab (R) halves damage on the tank. Use it when a Smash is coming."],
+	["New: Draw Out (Q) removes the purple effect, and you drink it: it heals you.", "New: Scab (R) absorbs a heavy hit, for 150 of your health. Use it when a Smash is coming.", "New: Sacrifice (E) gives nearly all your health to a friend, doubled. Drain (2) right after it."],
 	["New: Blood Rain (5) heals everyone else, for a lot of your health.", "New: Last Drop (F): for 8 s everything is free and you can't die. Use it when it gets bad."],
 ]
 const HINTS := {
-	heavy = "It shows on the party frame before it lands. Scab (R) halves it, Blood Brother (3) shares it.",
+	heavy = "It shows on the party frame before it lands. Scab (R) absorbs most of it, Blood Brother (3) shares it.",
 	all = "Watch the list on the right. Be full before it lands, then Blood Rain (5) and Drain (2).",
 	last = "It gets worse every ring. Last Drop (F) makes everything free for 8 s.",
 	bolt = "Keep enough health for yourself: a bolt may also hit you.",
 	other = "Transfuse (1) as soon as someone drops, and Drain (2) in every quiet moment.",
 }
 const WHY := {
+	sacrifice = "Sacrifice for %s: nearly dead, give what you have",
 	transfuse = "Transfuse %s: costs you health",
 	drain = "Drain: fill yourself up again",
 	brother = "Blood Brother with %s: you take half of their damage",
@@ -27,21 +29,23 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "transfuse", name = "Transfuse", key = KEY_1, on = "friend", cast = 0.0, mana = 0, blood = 85, cd = 0.0,
-		text = "Heals a friend for 330 at once."},
+		text = "Heals a friend for {330} at once."},
 	{id = "drain", name = "Drain", key = KEY_2, on = "foe", cast = 1.2, mana = 0, cd = 0.0,
-		text = "110 damage, and heals you for 235."},
+		text = "110 damage, and heals you for {235}."},
 	{id = "brother", name = "Blood Brother", key = KEY_3, on = "friend", cast = 0.0, mana = 0, cd = 14.0,
 		text = "For 8 s, half of the friend's damage goes to you, and only half of that hurts."},
 	{id = "even", name = "Even Out", key = KEY_4, on = "self", cast = 1.2, mana = 0, cd = 11.0,
-		text = "Heals everyone for 100, then shares health so that everyone has the same part of it."},
+		text = "Heals everyone for {100}, then shares health so that everyone has the same part of it."},
 	{id = "brain", name = "Blood Rain", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, blood = 185, cd = 7.0,
-		text = "Heals everyone but you for 260."},
+		text = "Heals everyone but you for {260}."},
 	{id = "draw", name = "Draw Out", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 7.0, cleans = true,
-		text = "Removes a magic effect, shown in purple on the party frame, and heals you for 150."},
-	{id = "scab", name = "Scab", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true,
-		text = "The friend takes half damage for 8 s. Save it for a heavy hit."},
+		text = "Removes a magic effect, shown in purple on the party frame, and heals you for {150}."},
+	{id = "sacrifice", name = "Sacrifice", key = KEY_E, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 25.0,
+		text = "Gives all your health but 15% to a friend: heals twice what you lose. Drain right after it!"},
+	{id = "scab", name = "Scab", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, blood = 150, cd = 30.0, off_gcd = true,
+		text = "Your blood hardens around a friend: absorbs {650} damage within 10 s."},
 	{id = "drop", name = "Last Drop", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 0, cd = 75.0, off_gcd = true,
-		text = "For 8 s your spells cost nothing, you can't die, and Drain heals everyone for 110."},
+		text = "For 8 s your spells cost nothing, you can't die, and Drain heals everyone for {110}."},
 ]
 
 
@@ -54,7 +58,7 @@ static func start(sim) -> void:
 
 
 static func blocked(sim, id: String, u) -> String:
-	if id == "transfuse" and u == sim.me:
+	if id in ["transfuse", "sacrifice"] and u == sim.me:
 		return "For yourself, use Drain"
 	if id == "brother" and u == sim.me:
 		return "Choose someone else"
@@ -84,6 +88,10 @@ static func saves(sim, u) -> bool:
 
 static func effect(sim, id: String, u) -> void:
 	match id:
+		"sacrifice":
+			var pay: float = maxf(0, sim.me.hp - sim.me.max_hp * 0.15)
+			sim.me.hp -= pay
+			sim.heal(u, pay * 2.0, "Sacrifice")
 		"transfuse":
 			sim.heal(u, 330.0, "Transfuse")
 		"drain":
@@ -114,9 +122,13 @@ static func effect(sim, id: String, u) -> void:
 			sim.clean(u)
 			sim.heal(sim.me, 150.0, "Draw Out")
 		"scab":
-			u.guard = 8.0
+			sim.absorb(u, 650.0, 10.0)
 		"drop":
 			sim.own.drop = 8.0
+
+
+static func bar(sim) -> Dictionary:
+	return {text = "%d of your own health" % sim.me.hp, part = sim.me.hp / sim.me.max_hp, color = Color("b8283a")}
 
 
 static func marks(sim, u) -> Array:
@@ -140,7 +152,9 @@ static func plan(sim, bot, _low, tank) -> void:
 	var keep := 0.62 if good and coming[1] < 4 else (0.38 if good else 0.3)
 	if (mine < 0.42 or health < 0.35 and mine < 0.55) and bot.hurt(sim, 0.6) >= 2 and bot.ok(sim, "drop", me):
 		bot.do(sim, "drop")
-	if (mine > keep + 0.15 or free) and bot.hurt(sim, 0.78 if good else 0.6) >= 3 and bot.ok(sim, "brain", me):
+	if low and health < 0.25 and mine > 0.5 and coming[1] > 4 and bot.ok(sim, "sacrifice", low):
+		bot.do(sim, "sacrifice", low)
+	elif (mine > keep + 0.15 or free) and bot.hurt(sim, 0.78 if good else 0.6) >= 3 and bot.ok(sim, "brain", me):
 		bot.do(sim, "brain")
 	elif low and health < (0.72 if good else 0.55) and (mine > keep or free or health < 0.25 and mine > 0.2):
 		bot.do(sim, "transfuse", low)

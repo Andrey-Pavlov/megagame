@@ -14,11 +14,16 @@ const HEALERS := {
 	hourkeeper = preload("res://hourkeeper.gd"),
 	bloodbinder = preload("res://bloodbinder.gd"),
 	bard = preload("res://bard.gd"),
+	threadweaver = preload("res://threadweaver.gd"),
+	alchemist = preload("res://alchemist.gd"),
+	shepherd = preload("res://shepherd.gd"),
+	tarot = preload("res://tarot.gd"),
+	tinker = preload("res://tinker.gd"),
 }
 const QUEUE := 0.35  ## A key pressed this long before you are free still counts.
 const ARENA := Rect2(70, 90, 1140, 350)
 const MANA := 1000.0
-const DIFFICULTY := {"Relaxed": 0.56, "Normal": 1.0, "Brutal": 1.1}
+const DIFFICULTY := {"Relaxed": 0.56, "Normal": 1.0, "Brutal": 1.2}
 
 const PULLS := [
 	{name = "The crypt stairs", foes = ["skeleton", "skeleton", "skeleton", "cultist"],
@@ -46,7 +51,8 @@ class Unit:
 	var weak := 0.0       ## Can't be shielded again yet.
 	var atonement := 0.0
 	var atonement_max := 15.0
-	var guard := 0.0      ## Pain Suppression.
+	var guard := 0.0      ## Seconds of less damage, and how much less.
+	var guard_part := 0.5
 	var magic := {}       ## {name, left, tick, damage, grow}
 	var hots := {}        ## Your heals over time: {name, left, total, tick, amount, bloom, less}
 	var swing := 0.0
@@ -83,6 +89,10 @@ var evangelism := 0.0     ## Priest.
 var holy := 0             ## Paladin: Holy Power.
 var beacon: Unit
 var own := {}             ## Whatever the healer class remembers.
+var cover := 0.0          ## Everyone takes 30% less damage.
+var hurry := 0.0          ## Friends attack faster.
+var quick_hots := 0.0     ## Heals over time run twice as fast.
+var strength := 1.0
 var slowed := 0.0         ## Enemies act at half speed.
 var free_blood := false
 var snapshot := 0.0
@@ -99,6 +109,7 @@ var next_id := 0
 
 func _init(seed_number: int, difficulty := "Normal", class_id := "disc") -> void:
 	healer = HEALERS[class_id]
+	strength = healer.STRENGTH
 	rng.seed = seed_number
 	level = DIFFICULTY[difficulty]
 	stats = {healing = 0.0, over = 0.0, absorbed = 0.0, by = {}, damage = 0.0, deaths = 0, purified = 0, wipes = 0, time = 0.0}
@@ -192,6 +203,9 @@ func _prepare() -> void:
 	beacon = null
 	own = {}
 	slowed = 0.0
+	cover = 0.0
+	hurry = 0.0
+	quick_hots = 0.0
 	free_blood = false
 	zones = []
 	summoned = false
@@ -296,7 +310,7 @@ func can_cast(s: Dictionary, target: Unit) -> String:
 	var no: String = healer.blocked(self, s.id, target)
 	if no:
 		return no
-	if s.cast > 0 and walk != Vector2.ZERO and not s.get("mobile", false):
+	if healer.cast_time(self, s) > 0 and walk != Vector2.ZERO and not s.get("mobile", false):
 		return "Stand still to cast"
 	return ""
 
@@ -308,8 +322,9 @@ func _begin(s: Dictionary, target: Unit) -> void:
 		return
 	if not s.get("off_gcd", false):
 		gcd = healer.pause()
-	if s.cast > 0:
-		casting = {spell = s, left = s.cast, total = s.cast, target = target, bolts = 0}
+	var seconds: float = healer.cast_time(self, s)
+	if seconds > 0:
+		casting = {spell = s, left = seconds, total = seconds, target = target, bolts = 0}
 		if s.has("channel"):
 			_pay(s)
 		events.append({t = "cast"})
@@ -374,8 +389,28 @@ func heal_exact(u: Unit, amount: float, from: String) -> void:
 
 
 func absorb(u: Unit, amount: float, seconds: float) -> void:
-	u.shield = maxf(u.shield, amount)
+	if u.alive:
+		u.shield = maxf(u.shield, amount * strength)
 	u.shield_t = seconds
+
+
+## Adds to what is there, up to `most`.
+func absorb_more(u: Unit, amount: float, most: float, seconds: float) -> void:
+	absorb(u, minf(most, u.shield / strength + amount), seconds)
+
+
+## Less damage for a while: part 0.5 is half.
+func guard(u: Unit, seconds: float, part: float) -> void:
+	u.guard = seconds
+	u.guard_part = part
+
+
+## Moves someone at once. Friends then stay there until the ground is safe.
+func move(u: Unit, to: Vector2) -> void:
+	u.pos = _inside(to)
+	if u != me and zones:
+		u.dodge_at = fight_time
+		u.dodge_to = u.pos
 
 
 ## Brings a spell back earlier.
@@ -407,9 +442,12 @@ func heal(u: Unit, amount: float, from: String, boosted := true) -> void:
 	if not u.alive:
 		return
 	amount *= rng.randf_range(0.95, 1.05)
+	if from not in ["Beacon", "Threads"]:
+		# Those are copies of a heal that was already scaled.
+		amount *= strength
 	if boosted:
 		amount *= healer.power(self, u, from)
-	var big := rng.randf() < 0.15 and from != "Beacon"
+	var big := rng.randf() < 0.15 and from not in ["Beacon", "Threads"]
 	if big:
 		amount *= 1.5
 	var real := minf(amount, u.max_hp - u.hp)
@@ -448,7 +486,9 @@ func _hurt(u: Unit, amount: float, from: String) -> void:
 	if u.friend:
 		amount *= level * rng.randf_range(0.94, 1.06)
 		if u.guard > 0:
-			amount *= 0.5
+			amount *= 1.0 - u.guard_part
+		if cover > 0:
+			amount *= 0.7
 		amount = healer.incoming(self, u, amount)
 		if not u.alive:
 			return
@@ -523,6 +563,9 @@ func step(dt: float) -> void:
 			while u.took and u.took[0][0] < fight_time - 6:
 				u.took.pop_front()
 	slowed = maxf(0, slowed - dt)
+	cover = maxf(0, cover - dt)
+	hurry = maxf(0, hurry - dt)
+	quick_hots = maxf(0, quick_hots - dt)
 	healer.tick(self, dt)
 	_my_turn(dt)
 	for u in party:
@@ -625,7 +668,7 @@ func _friend_turn(u: Unit, dt: float) -> void:
 	for id in u.hots.keys():
 		var h: Dictionary = u.hots[id]
 		h.left -= dt
-		h.tick -= dt
+		h.tick -= dt * (2 if quick_hots > 0 else 1)
 		if h.tick <= 0.001:
 			h.tick += 1.0
 			heal(u, h.amount, h.name)
@@ -647,7 +690,7 @@ func _friend_turn(u: Unit, dt: float) -> void:
 		if zones.is_empty():
 			u.dodge_at = -1.0
 	u.pos = u.pos.move_toward(goal, 170 * dt)
-	u.swing -= dt
+	u.swing -= dt * (1.6 if hurry > 0 else 1.0)
 	if u.swing <= 0:
 		u.swing += u.every
 		var f := focus()

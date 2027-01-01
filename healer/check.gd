@@ -85,7 +85,7 @@ func _run() -> void:
 	s.my_damage(s.foe, 100.0)
 	_ok("Damage heals through Atonement", s.party[2].hp > 540)
 	await _wait(80)
-	var button := Vector2(640 - 244 + 27 + 62 * 3, 665)
+	var button := Vector2(main.sim_left() + 27 + 62 * 3, 665)
 	await _mouse(button, true)
 	_ok("Clicking a spell casts it", not s.casting.is_empty() and s.casting.spell.id == "smite")
 	await _wait(20)
@@ -135,6 +135,13 @@ func _run() -> void:
 				main.sim.own.echo = []
 			if id == "bard":
 				main.sim.own.notes = ["warm", "ward", "sharp"]
+			if id == "alchemist":
+				main.sim.own.belt = ["draught", "steam"]
+			if id == "tinker":
+				main.sim.own.heat = 50.0
+			if id == "threadweaver":
+				main.sim.own.tied = [main.sim.party[0], main.sim.party[2]]
+			main.sim.foe.cast = {name = "Smash", left = 2.0, total = 2.0, target = main.sim.party[0], damage = 10, kind = "tank"}
 			var friend = main.sim.party[2]
 			friend.magic = main.sim.me.magic.duplicate()
 			if sp.id == "swiftmend":
@@ -142,7 +149,7 @@ func _run() -> void:
 			var target = main.sim.foe if sp.on == "foe" else friend if sp.on != "self" else main.sim.me
 			_ok("%s: %s can be cast" % [id, sp.name], main.sim.can_cast(sp, target) == "")
 			main.sim.press(sp.id, friend)
-			_ok("%s has an explanation" % sp.name, main.sim.healer.WHY.has(sp.id) and main.Icons.COLORS.has(sp.id))
+			_ok("%s has an explanation" % sp.name, main.sim.healer.why(main.sim, sp.id, friend) != "" and main.Icons.COLORS.has(main.sim.healer.face(main.sim, sp)[0]))
 			await _wait(1)
 	main.class_id = "evoker"
 	main._play("Relaxed")
@@ -158,5 +165,10 @@ func _run() -> void:
 	s.start()
 	s.press("transfuse", s.party[0])
 	_ok("The Bloodbinder pays with health", s.me.hp < s.me.max_hp - 80 and s.mana == 1000)
+	for id in main.Sim.HEALERS:
+		for sp in main.Sim.HEALERS[id].SPELLS:
+			var key: int = sp.key
+			if main.Sim.HEALERS[id].SPELLS.filter(func(x): return x.key == key).size() != 1:
+				_ok("%s: every spell has its own key" % id, false)
 	print("All fine" if bad == 0 else "%d wrong" % bad)
 	quit(bad)

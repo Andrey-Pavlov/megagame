@@ -4,16 +4,17 @@ extends "res://healer.gd"
 
 const NAME := "Bard"
 const ABOUT := "Play three notes, then the Chorus repeats them for everyone. Press on the beat to play them stronger."
-const BEAT := 0.8
+const STRENGTH := 0.7  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const BEAT := 1.0
 const LATE := 0.14     ## This far from the beat still counts as on it.
 const COLORS := {warm = Color("8ff08a"), ward = Color("fff0b0"), sharp = Color("ff9d6a")}
 const TIPS := [
 	["1.  Notes: Warm (1) heals, Ward (2) protects, Sharp (4) hurts the enemy and gives back mana.", "2.  After three notes, the Chorus (3) plays all three for the whole party. You choose the mix.", "3.  The lines above the party meet on every beat. A note pressed right then is 40% stronger."],
-	["New: Clear Tone (Q) removes the purple effect.", "New: Steady Hymn (R) halves damage on the tank. Use it when a Smash is coming."],
+	["New: Clear Tone (Q) removes the purple effect.", "New: Dissonance (R) breaks an enemy spell: a Smash, a Rot or a Shadow Bolt.", "New: Fermata (E): the next Chorus is played twice."],
 	["New: Lullaby (5): enemies hit 35% softer for 6 s. Sing it while Toll is coming.", "New: Encore (F): for 10 s every note is also heard by the whole party.", "Before Toll play three Ward notes and the Chorus, after it three Warm notes."],
 ]
 const HINTS := {
-	heavy = "It shows on the party frame before it lands. Steady Hymn (R) halves it, Ward (2) absorbs some.",
+	heavy = "It shows on the party frame before it lands. Dissonance (R) breaks it or halves it, Ward (2) absorbs some.",
 	all = "Watch the list on the right. Lullaby (5) or a Chorus of three Ward notes before it, Warm notes after.",
 	last = "It gets worse every ring. Save Encore (F) for the last 30%.",
 	bolt = "A few Ward notes (2) in quiet moments absorb most of it.",
@@ -26,14 +27,15 @@ const WHY := {
 	sharp = "Sharp note: hurts the enemy and gives back mana",
 	lullaby = "Lullaby: enemies hit softer",
 	tone = "Clear Tone for %s: removes the purple effect",
-	steady = "Steady Hymn for %s: a heavy hit is coming",
+	dissonance = "Dissonance: break that spell",
+	fermata = "Fermata: the next Chorus is played twice",
 	encore = "Encore: everyone hears every note",
 }
 const SPELLS := [
 	{id = "warm", name = "Warm Note", key = KEY_1, on = "friend", cast = 0.0, mana = 20, cd = 0.0,
-		text = "Heals 125. In the Chorus: heals everyone for 62."},
+		text = "Heals {110}. In the Chorus: heals everyone for {42}."},
 	{id = "ward", name = "Ward Note", key = KEY_2, on = "friend", cast = 0.0, mana = 17, cd = 0.0,
-		text = "Absorbs 120. In the Chorus: absorbs 52 on everyone."},
+		text = "Absorbs {105}. In the Chorus: absorbs {36} on everyone."},
 	{id = "chorus", name = "Chorus", key = KEY_3, on = "self", cast = 0.0, mana = 0, cd = 0.0,
 		text = "Needs three notes. Plays all three again for the whole party, free of mana."},
 	{id = "sharp", name = "Sharp Note", key = KEY_4, on = "foe", cast = 0.0, mana = 0, cd = 0.0,
@@ -42,15 +44,17 @@ const SPELLS := [
 		text = "All enemies hit 35% softer for 6 s."},
 	{id = "tone", name = "Clear Tone", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
-	{id = "steady", name = "Steady Hymn", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true,
-		text = "The friend takes half damage for 8 s. Save it for a heavy hit."},
+	{id = "fermata", name = "Fermata", key = KEY_E, since = 1, on = "self", cast = 0.0, mana = 0, cd = 18.0, off_gcd = true,
+		text = "Your next Chorus is played twice."},
+	{id = "dissonance", name = "Dissonance", key = KEY_R, since = 1, on = "self", cast = 0.0, mana = 10, cd = 24.0, off_gcd = true,
+		text = "Breaks the most dangerous spell an enemy is casting. A boss only falters: the spell hits half as hard."},
 	{id = "encore", name = "Encore", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 0, cd = 65.0, off_gcd = true,
 		text = "For 10 s, the whole party also gets 45% of every Warm and Ward note."},
 ]
 
 
 static func pause() -> float:
-	return 0.6
+	return 0.8
 
 
 static func beat() -> float:
@@ -58,11 +62,26 @@ static func beat() -> float:
 
 
 static func start(sim) -> void:
-	sim.own = {notes = [], on_beat = false, soft = 0.0, encore = 0.0, beat = 0}
+	sim.own = {notes = [], on_beat = false, soft = 0.0, encore = 0.0, beat = 0, twice = false}
 
 
 static func blocked(sim, id: String, _u) -> String:
+	if id == "dissonance" and worst(sim) == null:
+		return "Nobody is casting"
 	return "Play three notes first" if id == "chorus" and sim.own.notes.size() < 3 else ""
+
+
+## The enemy with the spell that hurts most.
+static func worst(sim):
+	var f = null
+	for e in sim.foes:
+		if e.alive and e.cast and e.cast.kind != "zone" and (f == null or _harm(e.cast) > _harm(f.cast)):
+			f = e
+	return f
+
+
+static func _harm(c: Dictionary) -> float:
+	return c.damage * (4 if c.kind == "all" else 8 if c.kind == "magic" else 1)
 
 
 ## Seconds to the nearest beat.
@@ -99,29 +118,32 @@ static func effect(sim, id: String, u) -> void:
 			sim.own.notes.pop_front()
 	match id:
 		"warm":
-			sim.heal(u, 125.0 * strong, "Warm Note")
+			sim.heal(u, 110.0 * strong, "Warm Note")
 			if sim.own.encore > 0:
-				sim.heal_all(125.0 * strong * 0.45, "Encore")
+				sim.heal_all(110.0 * strong * 0.45, "Encore")
 		"ward":
-			sim.absorb(u, minf(420.0, u.shield + 120.0 * strong), 12.0)
+			sim.absorb_more(u, 105.0 * strong, 420.0, 12.0)
 			if sim.own.encore > 0:
 				for p in sim.party:
 					if p != u and p.alive:
-						sim.absorb(p, minf(420.0, p.shield + 54.0 * strong), 12.0)
+						sim.absorb_more(p, 47.0 * strong, 420.0, 12.0)
 		"sharp":
 			sim.my_damage(u, 60.0 * strong)
 			sim.mana = minf(sim.MANA, sim.mana + 11.0 * strong)
 		"chorus":
 			var notes: Array = sim.own.notes
+			if sim.own.twice:
+				notes = notes + notes
+				sim.own.twice = false
 			sim.own.notes = []
 			for note in notes:
 				match note:
 					"warm":
-						sim.heal_all(62.0 * strong, "Chorus")
+						sim.heal_all(42.0 * strong, "Chorus")
 					"ward":
 						for p in sim.party:
 							if p.alive:
-								sim.absorb(p, minf(420.0, p.shield + 52.0 * strong), 12.0)
+								sim.absorb_more(p, 36.0 * strong, 420.0, 12.0)
 					"sharp":
 						if sim.foe and sim.foe.alive:
 							sim.my_damage(sim.foe, 65.0 * strong)
@@ -130,8 +152,15 @@ static func effect(sim, id: String, u) -> void:
 			sim.own.soft = 6.0
 		"tone":
 			sim.clean(u)
-		"steady":
-			u.guard = 8.0
+		"dissonance":
+			var f = worst(sim)
+			sim.events.append({t = "jump", from = sim.me, unit = f, id = id})
+			if f.kind == "boss":
+				f.cast.damage *= 0.5
+			else:
+				f.cast = {}
+		"fermata":
+			sim.own.twice = true
 		"encore":
 			sim.own.encore = 10.0
 
@@ -143,13 +172,16 @@ static func pips(sim) -> Dictionary:
 static func plan(sim, bot, low, tank) -> void:
 	var good: bool = bot.style == "good"
 	var health: float = low.hp / low.max_hp
-	guard_tank(sim, bot, tank, "steady")
 	var coming: Array = bot.coming(sim)
+	if good and bot.ok(sim, "dissonance", sim.me) and (coming[0] or coming[1] < 2 or sim.pull < 2):
+		bot.do(sim, "dissonance")
 	if bot.hurt(sim, 0.6 if good else 0.45) >= 3 and bot.ok(sim, "encore", sim.me):
 		bot.do(sim, "encore")
 	if good and coming[1] < 2.0 and bot.ok(sim, "lullaby", sim.me):
 		bot.do(sim, "lullaby")
 	elif bot.ok(sim, "chorus", sim.me) and health > 0.3:
+		if bot.hurt(sim, 0.85) >= 2 and bot.ok(sim, "fermata", sim.me):
+			bot.do(sim, "fermata")
 		bot.do(sim, "chorus")
 	elif health < (0.8 if good else 0.65):
 		bot.do(sim, "warm", low)

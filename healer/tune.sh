@@ -6,7 +6,7 @@ GODOT="${GODOT:-/opt/godot/Godot_v4.7.2-stable_linux.x86_64}"
 if [ $# -gt 0 ]; then
 	exec "$GODOT" --headless --path . -s res://tune.gd -- "$@"
 fi
-for class in disc holy druid paladin shaman monk evoker hourkeeper bloodbinder bard; do
+for class in disc holy druid paladin shaman monk evoker hourkeeper bloodbinder bard threadweaver alchemist shepherd tarot tinker; do
 	for level in Relaxed Normal Brutal; do
 		echo "$level quick $class"
 	done
