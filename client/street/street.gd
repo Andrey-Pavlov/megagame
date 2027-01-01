@@ -525,7 +525,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				quality(0 if _by_itself else (_quality + 1) % LEVELS.size())
 			KEY_T: allow_fire(not burns)
 			KEY_Y: allow_fog(not foggy)
-			KEY_P: physics(not new_physics)
+			KEY_O: physics(not new_physics)
 			KEY_H: hud.show_help = not hud.show_help
 			KEY_SPACE:
 				# Sideways or back: a dodge. Otherwise a jump.
@@ -834,7 +834,7 @@ func _write_battle() -> void:
 	hud.aim = Vector2.ZERO if senses.health.state or crowd.all.is_empty() or crowd.all[0].gun < 0 else hud.aim
 	hud.info = "Your side %d      Enemies %d%s" % [senses.sides.west, senses.sides.east, senses.body_text() + _muscle_text()]
 	if not _film:
-		hud.info += "\n\n%d fps, picture %s%s" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], "" if new_physics else "\nOld physics (P)"]
+		hud.info += "\n\n%d fps, picture %s%s" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], "" if new_physics else "\nOld physics (O)"]
 	hud.shot = senses.gear_text() + ("\nIn cover" if senses.sides.cover else "") + ("\nLying down" if _prone else "") + ("" if _senses_on else "\nDanger sense OFF")
 	if _over == "" and senses.sides.east == 0:
 		_over = "The other side is beaten.  N  fight again"
@@ -859,7 +859,7 @@ func _write() -> void:
 	for t in _tanks:
 		hud.info += "\n%s %d%%" % [{"fuel": "Petrol", "cooling": "Coolant", "oil": "Oil"}.get(t, t), roundi(_tanks[t] * 100)]
 	if not _film:
-		hud.info += "\n%d fps, picture %s%s\nFire %s, smoke and dust %s\nPhysics %s (P)" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], " (chosen by itself)" if _by_itself else "", "on" if burns else "OFF", "on" if foggy else "OFF", "new" if new_physics else "OLD"]
+		hud.info += "\n%d fps, picture %s%s\nFire %s, smoke and dust %s\nPhysics %s (O)" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], " (chosen by itself)" if _by_itself else "", "on" if burns else "OFF", "on" if foggy else "OFF", "new" if new_physics else "OLD"]
 	hud.info += _muscle_text()
 	hud.banner = _failed if _failed_for > 0.0 else ""
 	if _slow:
