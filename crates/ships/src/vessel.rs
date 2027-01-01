@@ -297,6 +297,8 @@ pub struct SteeringJet {
 #[derive(Clone)]
 pub struct Vessel {
     pub built: Built,
+    /// Lowest corner of the hull as it was built, without wings.
+    low: V3,
     /// Where each corner was when it was built, in the ship's own space.
     pub homes: Vec<V3>,
     pub kinds: Vec<RoomType>,
@@ -590,7 +592,7 @@ impl Vessel {
             mass: built.shell.joints.iter().map(|j| j.mass).sum(),
             homes: built.shell.joints.iter().map(|j| j.at).collect(),
             built, kinds, rooms, carries, ways: BTreeMap::new(), gaps: vec![], loads: vec![], kicks: vec![], holds: vec![], jets: vec![],
-            things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], minds: vec![], helping: vec![], followed: vec![None; n], was_like: vec![(1.0, 0); n], patched: BTreeMap::new(), skills: vec![], futile: BTreeSet::new(), kits: vec![[2, 1]; n], agent: vec![EMPTIES; n], deeds: Deeds::default(), sensors: (0..n as u64).map(Sensor::new).collect(), live: vec![], airing: vec![false; n], holding: vec![false; n], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, ducts: None, main: None, fans: true, sprinklers: vec![false; n], radiators: vec![], cooled: true, steering: vec![], spin: ZERO, powered: vec![true; n],
+            low: ZERO, things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], minds: vec![], helping: vec![], followed: vec![None; n], was_like: vec![(1.0, 0); n], patched: BTreeMap::new(), skills: vec![], futile: BTreeSet::new(), kits: vec![[2, 1]; n], agent: vec![EMPTIES; n], deeds: Deeds::default(), sensors: (0..n as u64).map(Sensor::new).collect(), live: vec![], airing: vec![false; n], holding: vec![false; n], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, ducts: None, main: None, fans: true, sprinklers: vec![false; n], radiators: vec![], cooled: true, steering: vec![], spin: ZERO, powered: vec![true; n],
             obeys: vec![true; n], computers: vec![], data: None, battery_power: vec![true; n], batteries: usize::MAX, ajar: vec![], hatch_ajar: vec![0.0; n], valve_open: 1.0,
             timing: Timing::default(), alarm: false, pods: vec![], lockers: vec![], suit_kind: 0, flown: 0, recoils: vec![], passages: vec![], doors_shut: false, valves_shut: false,
             engines: true, engine_runs: true, reactor_heat: 600.0, reactor_on: true, engine_push: 0.0,
@@ -660,6 +662,8 @@ impl Vessel {
             Trained::new(n as u64, m.nature, &content.jobs, &self.kinds[self.things[b.thing as usize].room as usize].kind)
         }).collect();
         self.helping = vec![None; self.crew.len()];
+        let hull = self.built.parts.iter().zip(&self.built.shell.plates).filter(|p| *p.0 != Part::Wing).flat_map(|p| p.1.corners);
+        self.low = hull.map(|c| self.homes[c as usize]).fold(v3(1e9, 1e9, 1e9), |l, p| l.min(p));
         self.thing_homes = self.things.iter().map(|t| t.at).collect();
         self.plates_of_room = vec![vec![]; self.kinds.len()];
         for (p, [front, back]) in self.built.sides.iter().enumerate().filter(|(_, s)| s[0] != s[1]) {
@@ -862,15 +866,14 @@ impl Vessel {
         if self.working() == Some(0) { self.timing.thinks } else { self.timing.backup_thinks }
     }
 
-    /// The control cables for the screen: both ends in squares, decks and share
-    /// of the width, and 0 cut, 1 reached by a computer, 2 not reached.
-    pub fn cables(&self) -> Vec<[f64; 7]> {
-        let Some(line) = &self.data else { return vec![] };
-        let far = v3(1e9, 1e9, 1e9);
-        let (l, h) = self.homes.iter().fold((far, -far), |(l, h), p| (l.min(*p), h.max(*p)));
+    /// Cables and pipes for the map: 0 control, 1 power, 2 fuel, 3 cooling water,
+    /// 4 air ducts, 5 water main. Per stretch both ends in squares from the stern,
+    /// decks from below and squares across; then 0 cut, 1 fed, 2 not fed.
+    pub fn system(&self, which: usize) -> Vec<[f64; 7]> {
+        let Some(line) = [&self.data, &self.power, &self.fuel, &self.coolant, &self.ducts, &self.main].get(which).and_then(|l| l.as_ref()) else { return vec![] };
         let place = |j: u32| {
-            let p = self.homes[j as usize] - l;
-            [p.x / 2.0, p.y / 3.0, p.z / (h.z - l.z)]
+            let p = self.homes[j as usize] - self.low;
+            [p.x / 2.0, p.y / 3.0, p.z / 2.0]
         };
         line.net.stretches.iter().map(|s| {
             let (a, b) = (place(s.a), place(s.b));

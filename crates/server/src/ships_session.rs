@@ -42,7 +42,9 @@ pub struct ShipsSession {
     adviser: bool,
     /// The player wants less slow motion.
     hurry: bool,
-    cables_seen: usize,
+    /// What the screen knows about each net of pipes and cables, and which was looked at last.
+    cables_seen: [usize; SYSTEMS],
+    looked: usize,
     alone: Option<Receiver<(u8, Outcome)>>,
     /// Every decision so far; after the game what comes out when they are
     /// played again with other choices, and how many of those are done.
@@ -52,6 +54,9 @@ pub struct ShipsSession {
     /// What the screen knows about each radio call.
     calls_sent: Vec<(u32, bool, bool)>,
 }
+
+/// Nets of pipes and cables in a ship.
+const SYSTEMS: usize = 6;
 
 fn word(kind: Kind) -> &'static str {
     match kind {
@@ -160,7 +165,7 @@ impl ShipsSession {
         ShipsSession {
             content, world: None, governor: Governor::new(0.001, SHARE), normal: 1.0, slower: 1.0, paused: false,
             ticks: None, since_picture: 0.0, sent_torn: vec![], sent_events: 0, sent_holes: 0, sent_bursts: 0,
-            game: None, over: false, adviser: false, hurry: false, cables_seen: usize::MAX, alone: None,
+            game: None, over: false, adviser: false, hurry: false, cables_seen: [usize::MAX; SYSTEMS], looked: 0, alone: None,
             review: None, tried: None, done: (0, 0), calls_sent: vec![],
         }
     }
@@ -180,7 +185,7 @@ impl ShipsSession {
         (self.review, self.tried) = (None, None);
         self.calls_sent.clear();
         (self.sent_events, self.sent_holes, self.sent_bursts) = (0, 0, 0);
-        self.cables_seen = usize::MAX;
+        self.cables_seen = [usize::MAX; SYSTEMS];
         self.sent_torn = vec![0; world.ships.len()];
         let _ = writeln!(out, "begin {what} {} {}", world.ships.len(), world.dt);
         for (n, k) in self.content.items.iter().enumerate() {
@@ -413,11 +418,15 @@ impl ShipsSession {
         self.calls(out);
         let Some(world) = &mut self.world else { return };
         let target = world.target();
-        let cables = world.ships[target].cables();
-        let state = cables.iter().enumerate().map(|(n, c)| (n + 1) * c[6] as usize).sum();
-        if state != self.cables_seen && !cables.is_empty() {
-            self.cables_seen = state;
-            let _ = writeln!(out, "cables {target} {}", floats(cables.into_iter().flatten()));
+        // Once in a while is enough: pipes and cables only change when something breaks.
+        self.looked = (self.looked + 1) % SYSTEMS;
+        for n in if self.cables_seen[0] == usize::MAX { 0..SYSTEMS } else { self.looked..self.looked + 1 } {
+            let list = world.ships[target].system(n);
+            let state = list.iter().enumerate().map(|(i, c)| (i + 1) * c[6] as usize).sum();
+            if state != self.cables_seen[n] && !list.is_empty() {
+                self.cables_seen[n] = state;
+                let _ = writeln!(out, "system {target} {n} {}", floats(list.into_iter().flatten()));
+            }
         }
         let _ = writeln!(out, "pods {}", floats(world.ships.iter().flat_map(|s| &s.pods).flat_map(|p| {
             let state = match p.berth { Berth::Docked => 0.0, Berth::Away => 1.0, Berth::Lost => 2.0 };

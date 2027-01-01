@@ -22,8 +22,9 @@ const RAMS := [30, 45, 80]
 const HOW_TO_PLAY := """You are the computer of this ship, and it is about to be hit.
 Save people: keep them in rooms with air, or get them into escape pods.
 
-1.  Click an orange line: shuts all doors through that bulkhead.
-2.  Click a room: shuts its doors.
+1.  The model below: drag to turn it. Click a knob on top: shuts all doors through that bulkhead.
+2.  Click a room: shuts its doors. The buttons above the model choose what a click does
+     (doors, hatches, oxygen, sprinklers) and show those pipes and cables, red where cut.
 3.  Right click a burning room: opens its hatch. No air, no fire. People there lose their air too.
 4.  Abandon ship: people walk to the pods (P), which takes 20 to 60 seconds.
      Who is near a locker (S) may take a spacesuit and fly out through a hole.
@@ -82,6 +83,7 @@ var _panel := PanelContainer.new()
 var _game_panel := PanelContainer.new()
 var _facts := Label.new()
 var _valve: Button
+var _tabs := {}
 var _fans: Button
 var _abandon: Button
 var _faster: Button
@@ -140,6 +142,8 @@ var _frame_times: Array[float] = []
 func _ready() -> void:
 	OS.low_processor_usage_mode = false
 	for option in _options:
+		if option.begins_with("--system="):
+			_map.choose(option.trim_prefix("--system="))
 		if option.begins_with("--view="):
 			_view = option.trim_prefix("--view=")
 		if option.begins_with("--pace="):
@@ -276,8 +280,8 @@ func _on_line(w: PackedStringArray) -> void:
 			_flying.shots(_floats(w[1]))
 		"holes":
 			_ships[int(w[1])].pierce(_floats(w[2]))
-		"cables":
-			_map.cables = _floats(w[2])
+		"system":
+			_map.nets[int(w[2])] = _floats(w[3])
 		"pods":
 			_flying.pods(_floats(w[1]))
 		"bursts":
@@ -375,8 +379,7 @@ func _begin(can: bool, count: int, game := false) -> void:
 		_buttons[name_of].set_pressed_no_signal(false)
 	if game:
 		_map.ship = _ships[-1]
-		_map.rooms = PackedFloat32Array()
-		_map.cables = PackedFloat32Array()
+		_map.forget()
 	_choose_view(_view)
 	if game:
 		_turn = -24.0
@@ -557,9 +560,12 @@ func _try_clicking() -> void:
 		var click := InputEventMouseButton.new()
 		click.button_index = MOUSE_BUTTON_LEFT
 		click.pressed = true
-		click.position = _map.global_position + _map._wall(3).get_center()
+		click.position = _map.global_position + _map.knob(3)
 		click.global_position = click.position
 		get_viewport().push_input(click, true)
+		var up := click.duplicate()
+		up.pressed = false
+		get_viewport().push_input(up, true)
 	elif _clock.time > 1.5:
 		_finish_test("a click did nothing", 1)
 
@@ -810,7 +816,19 @@ func _build_game(layer: CanvasLayer, style: StyleBoxFlat) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	_game_panel.add_child(row)
-	row.add_child(_map)
+	var picture := VBoxContainer.new()
+	picture.add_theme_constant_override("separation", 0)
+	row.add_child(picture)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 4)
+	picture.add_child(tabs)
+	var group := ButtonGroup.new()
+	for what in Rescue.SYSTEMS:
+		var tab := _switch(tabs, what, 104, func(on: bool): if on: _map.choose(what))
+		tab.button_group = group
+		tab.set_pressed_no_signal(what == _map.shown)
+		_tabs[what] = tab
+	picture.add_child(_map)
 	_map.order.connect(func(what: int, which: int): link.send("order %d %d" % [what, which]))
 	_facts.custom_minimum_size.x = 176
 	_facts.add_theme_font_size_override("font_size", 14)
@@ -820,12 +838,6 @@ func _build_game(layer: CanvasLayer, style: StyleBoxFlat) -> void:
 	for column in [act, other]:
 		column.add_theme_constant_override("separation", 4)
 		row.add_child(column)
-	var hatches := _switch(act, "Click opens hatches", 132, func(on: bool): _map.click = Rescue.HATCH if on else Rescue.DOORS)
-	var oxygen := _switch(act, "Click gives oxygen", 132, func(on: bool): _map.click = Rescue.AIR if on else Rescue.DOORS)
-	var water := _switch(act, "Click sprinklers", 132, func(on: bool): _map.click = Rescue.WATER if on else Rescue.DOORS)
-	var modes := [hatches, oxygen, water]
-	for one in modes:
-		one.pressed.connect(func(): modes.map(func(b): if b != one: b.set_pressed_no_signal(false)))
 	_fans = _switch(act, "Stop ventilation", 132, func(_on: bool): link.send("order 9 0"))
 	_valve = _switch(act, "Shut fuel valve", 132, func(_on: bool): link.send("order 3 0"))
 	_abandon = _button(act, "Abandon ship", 132)

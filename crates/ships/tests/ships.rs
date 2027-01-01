@@ -326,10 +326,15 @@ fn explosive_shells_burst_inside() {
 }
 
 /// Pressure and fire inside do not push the ship away by themselves; only gas
-/// that streams out does, and that is little for such a heavy ship.
+/// that streams out does, and that is little for such a heavy ship. The main
+/// engine is off, or it would speed up the ship on purpose.
 #[test]
 fn pressure_inside_does_not_move_the_ship() {
-    let w = attacked(3, 1, 4.5);
+    let mut w = World::new(&content(), Start { attack: Some((3, 1)), aim: 0.1, height: 0.0, ..START }).unwrap();
+    w.ships[0].order(false, false, false);
+    while w.time() < 4.5 {
+        w.step();
+    }
     let (mass, moved) = w.ships[0].built.shell.motion();
     let speed = moved * (1.0 / mass);
     assert!((speed - mechanics::space::v3(0.0, 0.0, START.other_speed)).length() < 1.5, "{speed:?}");

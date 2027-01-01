@@ -252,9 +252,10 @@ down rocks values
 down shots values
 # New holes: plate, place along its sides (0 to 1), radius in metres, seconds since the start.
 down holes ship values
-# Control cables of the ship that is hit, sent when something changes. Per stretch both ends in squares
-# from the stern, decks from below and share of the width; then 0 cut, 1 reached by a computer, 2 not reached.
-down cables ship values
+# A net of the ship that is hit, sent when something changes. which: 0 control cables, 1 power, 2 fuel,
+# 3 cooling water, 4 air ducts, 5 water main. Per stretch both ends in squares from the stern, decks from
+# below and squares across; then 0 cut, 1 fed (control: reached by a computer), 2 not fed.
+down system ship which values
 # Escape pods of all ships: x y z, direction x y z, speed x y z, 0 docked 1 away 2 lost, people, seats.
 down pods values
 # New explosions: x y z, kilograms of explosive.

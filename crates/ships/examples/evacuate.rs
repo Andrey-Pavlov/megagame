@@ -6,7 +6,7 @@ fn main() {
     let content = Content::load(include_str!("../../../content/ships.txt")).unwrap();
     let start = Start { attack: Some((n.first().copied().unwrap_or(1), n.get(1).copied().unwrap_or(0))), aim: 0.1, height: if n.is_empty() { 500.0 } else { 0.0 }, ..START };
     let mut w = World::new(&content, start).unwrap();
-    println!("{} pods, {} people, {:?}, {} cables", w.ships[0].pods.len(), w.ships[0].crew.len(), w.ships[0].computers, w.ships[0].cables().len());
+    println!("{} pods, {} people, {:?}, {} cables", w.ships[0].pods.len(), w.ships[0].crew.len(), w.ships[0].computers, w.ships[0].system(0).len());
     if n.is_empty() {
         w.cruising = false;
     }
