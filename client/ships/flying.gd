@@ -15,6 +15,10 @@ var _shot_list := PackedFloat32Array()
 
 var _pods := MultiMeshInstance3D.new()
 var _pod_list := PackedFloat32Array()
+## Per pod the room it stood in when first seen, or -1.
+var _pod_rooms := {}
+## The rooms of the ship while it is drawn as a plan, else nothing.
+var rooms: Node3D
 
 
 func _ready() -> void:
@@ -104,6 +108,7 @@ func clear() -> void:
 	_rock_list.clear()
 	_shot_list.clear()
 	_pod_list.clear()
+	_pod_rooms.clear()
 
 
 func rocks(list: PackedFloat32Array) -> void:
@@ -121,6 +126,8 @@ func shots(list: PackedFloat32Array) -> void:
 ## `late` is how far the picture is behind the simulation, `long` how much time
 ## one picture takes: a fast shot is as long as its way in that time.
 func draw_at(time: float, late: float, long: float) -> void:
+	# The plan pulls the decks apart; that must not stretch what flies around it.
+	var back := (get_parent() as Node3D).transform.basis.inverse() if rooms != null else Basis.IDENTITY
 	var count := mini(_rock_list.size() / 10, MOST_ROCKS)
 	_rocks.multimesh.visible_instance_count = count
 	for n in count:
@@ -131,7 +138,7 @@ func draw_at(time: float, late: float, long: float) -> void:
 		var basis := Basis.IDENTITY
 		if turn.length() > 0.001:
 			basis = Basis(turn.normalized(), turn.length() * time)
-		_rocks.multimesh.set_instance_transform(n, Transform3D(basis.scaled(Vector3.ONE * _rock_list[i + 3]), at))
+		_rocks.multimesh.set_instance_transform(n, Transform3D(back * basis.scaled(Vector3.ONE * _rock_list[i + 3]), at))
 	count = mini(_shot_list.size() / 8, MOST_SHOTS)
 	_shots.multimesh.visible_instance_count = count
 	for n in count:
@@ -154,7 +161,14 @@ func draw_at(time: float, late: float, long: float) -> void:
 		var at := Vector3(_pod_list[i], _pod_list[i + 1], _pod_list[i + 2]) - Vector3(_pod_list[i + 6], _pod_list[i + 7], _pod_list[i + 8]) * late
 		if way.length() < 0.5:
 			continue
-		_pods.multimesh.set_instance_transform(count, Transform3D(Basis.looking_at(way, Vector3.UP if absf(way.y) < 0.95 else Vector3.RIGHT), at))
+		if rooms != null:
+			# A docked pod stands on the floor of the room it belongs to.
+			var n := i / 12
+			if not _pod_rooms.has(n):
+				_pod_rooms[n] = rooms.room_around(at)
+			if _pod_list[i + 9] < 0.5 and _pod_rooms[n] >= 0:
+				at = rooms.stand(_pod_rooms[n], at)
+		_pods.multimesh.set_instance_transform(count, Transform3D(back * Basis.looking_at(way, Vector3.UP if absf(way.y) < 0.95 else Vector3.RIGHT), at))
 		# Orange with people, white and empty while it waits.
 		_pods.multimesh.set_instance_color(count, Color("ff7a1a") if _pod_list[i + 10] > 0.0 else Color("b8a888"))
 		count += 1

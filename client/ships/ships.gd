@@ -19,6 +19,9 @@ const HITS := ["Another ship", "Meteor", "Barrage of shells", "Rail shots", "Exp
 const LEVELS := [["30 m/s", "45 m/s", "80 m/s"], ["4 m", "9 m", "20 m"], ["4x", "12x", "30x"], ["3x", "8x", "20x"], ["3x", "8x", "20x"], ["25x", "70x", "160x"], ["30 m", "50 m", "80 m"]]
 const GIANT := 6
 const RAMS := [30, 45, 80]
+## Opening of the lens in degrees, for the real ship and for the plan.
+const WIDE := 50.0
+const FLAT := 14.0
 const VIEWS := {
 	"Game": {turn = 66.0, tilt = 33.0, away = 140.0},
 	"Both": {turn = -30.0, tilt = 32.0, away = 175.0},
@@ -47,6 +50,9 @@ var _ships: Array[Node3D] = []
 var _dust: MeshInstance3D = Dust.new()
 var _world := Node3D.new()
 var _camera := Camera3D.new()
+var _planet := MeshInstance3D.new()
+## How much of the straight plan one sees: 0 the real ship, 1 the plan.
+var _plain := 0.0
 var _lamps: Array[OmniLight3D] = []
 var _view := "Impact"
 var _turn := 0.0
@@ -214,6 +220,13 @@ func _on_failed(reason: String) -> void:
 
 
 func _finish_test(text: String, code: int) -> void:
+	# The plan of the ship must stay straight, however bent the real one is.
+	if _game and _plain >= 1.0:
+		var off: float = _inside[-1].skewed(_world.transform)
+		text = "plan %.4f from straight, real ship in %d pieces | " % [off, _ships[-1].state.get("pieces", 1)] + text
+		if off > 0.001:
+			text = "SKEWED " + text
+			code = 1
 	print("work per picture %.1f ms" % (_work / maxi(_frames, 1)))
 	print("SELFTEST ", "ok: " if code == 0 else "FAILED: ", text)
 	get_tree().quit(code)
@@ -261,6 +274,8 @@ func _on_line(w: PackedStringArray) -> void:
 			var homes := _raw(w[2])
 			if not homes.is_empty():
 				_ships[int(w[1])].things.setup(_kinds, homes)
+				if not _can:
+					_inside[int(w[1])].stow(homes)
 		"things":
 			_ships[int(w[1])].things.move(_raw(w[2]))
 		"corners":
@@ -562,10 +577,10 @@ func _process(delta: float) -> void:
 	_shown_time = lerpf(_old_time, _clock.time, slide)
 	for s in _ships:
 		s.draw_at(_shown_time, slide)
+	_look = _old_middle.lerp(_new_middle, slide)
 	_open_up(delta)
 	_dust.draw_at(_shown_time)
 	_flying.draw_at(_shown_time, _clock.time - _shown_time, maxf(_clock.time - _old_time, 0.0005))
-	_look = _old_middle.lerp(_new_middle, slide)
 	_place_camera()
 	_place_lamps()
 	_write()
@@ -606,18 +621,32 @@ func _open_up(delta: float) -> void:
 			_inside[i].visible = true
 		else:
 			_inside[i].hide_all()
+	# In the game the inside is a straight plan; a bent ship pulled apart looked skewed.
+	_plain = far if _game else 0.0
+	var tidy := _plain >= 1.0
+	_flying.rooms = _inside[-1] if _plain > 0.0 else null
+	_dust.visible = not tidy
+	_ships[-1].bare(tidy)
 	_marks.visible = _open > 0.9 and not _bridge.starting()
-	var stretch: float = 1.0 + _bridge.pulled * far
-	var up: Vector3 = _inside[-1].up
-	var middle := _old_middle.lerp(_new_middle, clampf(_since / _between, 0.0, 1.0))
+	var stretch: float = 1.0 + (_bridge.pulled * far if _game else 0.0)
+	var middle := _look
+	var slide := 1.0 if _step else clampf(_since / _between, 0.0, 1.0)
+	for n in _inside:
+		n.lie(slide, _look)
+	_inside[-1].straight = _plain
+	var up: Vector3 = _inside[-1].frame.y
 	var k := stretch - 1.0
 	var b := Basis(Vector3(1, 0, 0) + up * up.x * k, Vector3(0, 1, 0) + up * up.y * k, Vector3(0, 0, 1) + up * up.z * k)
 	_world.transform = Transform3D(b, middle - b * middle)
+	# The other ship stays as it is: no plan, and not stretched with this one.
+	if _game and _ships.size() > 1:
+		var other: Vector3 = _ships[0].middle
+		_ships[0].transform = Transform3D(b.inverse(), other - b.inverse() * other)
+		_inside[0].visible = false
 	if glass:
 		var eye: Vector3 = _world.transform.affine_inverse() * _camera.position
-		var slide := 1.0 if _step else clampf(_since / _between, 0.0, 1.0)
 		for n in _inside:
-			n.draw_at(slide, eye, Time.get_ticks_msec() / 1000.0 if not _step else _frames / 30.0, stretch)
+			n.draw_at(eye, Time.get_ticks_msec() / 1000.0 if not _step else _frames / 30.0, stretch)
 	_frames += 1
 
 
@@ -757,9 +786,17 @@ func _place_camera() -> void:
 		var ahead: Vector3 = _inside[-1].ahead
 		if ahead.length() > 0.5:
 			yaw = -atan2(ahead.z, ahead.x) + _first_yaw
-	var back := Vector3(0, 0, _away).rotated(Vector3.RIGHT, -deg_to_rad(_tilt)).rotated(Vector3.UP, deg_to_rad(_turn) + yaw)
+	# The plan always lies the same way on the screen, whatever way the ship tumbles.
+	var turned := Basis(Vector3.UP, yaw)
+	if _plain > 0.0:
+		turned = turned.slerp(_inside[-1].frame * Basis(Vector3.UP, _first_yaw), _plain)
+	# From far away with a long lens: nearly the same size in front and behind.
+	_camera.fov = lerpf(WIDE, FLAT, _plain)
+	var longer := tan(deg_to_rad(WIDE * 0.5)) / tan(deg_to_rad(_camera.fov * 0.5))
+	_planet.scale = Vector3.ONE / longer
+	var back := turned * Vector3(0, 0, _away * longer).rotated(Vector3.RIGHT, -deg_to_rad(_tilt)).rotated(Vector3.UP, deg_to_rad(_turn))
 	var look := _look + _shift
-	_camera.look_at_from_position(look + back, look)
+	_camera.look_at_from_position(look + back, look, turned.y)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -826,7 +863,7 @@ func _build_space() -> void:
 	add_child(_world)
 	_world.add_child(_dust)
 	_world.add_child(_flying)
-	_camera.fov = 50
+	_camera.fov = WIDE
 	_camera.near = 0.5
 	_camera.far = 9000
 	add_child(_camera)
@@ -876,7 +913,7 @@ func _build_space() -> void:
 	ball.radius = 1500
 	ball.height = 3000
 	ball.material = Models.paint(Color("35597a"), 1.0)
-	var planet := MeshInstance3D.new()
+	var planet := _planet
 	planet.mesh = ball
 	planet.position = Vector3(-1900, -2300, -4600)
 	add_child(planet)
