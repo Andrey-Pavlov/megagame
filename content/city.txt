@@ -102,30 +102,38 @@ box = 4.4,0,-9.1 9.4,1.9,-8.9
 material = red steel
 box = -31.5,0,-6.0 -29.1,2.5,0.0
 hollow = 0.003
+panels = 1.5,1.25,1.5
 [container two]
 material = dark steel
 box = 29.0,0,8.5 31.4,2.5,14.5
 hollow = 0.003
+panels = 1.5,1.25,1.5
 [dumpster one]
 material = dark steel
 box = -8.8,0,-6.4 -7.6,1.25,-4.6
 hollow = 0.0025
+panels = 1.2,1.25,0.9
 [dumpster two]
 material = dark steel
 box = 0.4,0,17.2 1.6,1.25,19.0
 hollow = 0.0025
+panels = 1.2,1.25,0.9
 [sand bags a]
 material = soil
-box = -21.0,0,1.2 -20.4,1.0,3.4
+box = -21.0,0,1.2 -20.4,0.197,1.697
+copies = 5,0,0.2,0 4,0,0,0.5
 [sand bags b]
 material = soil
-box = 24.0,0,8.4 24.6,1.0,10.6
+box = 24.0,0,8.4 24.6,0.197,8.897
+copies = 5,0,0.2,0 4,0,0,0.5
 [sand bags c]
 material = soil
-box = 8.4,0,7.6 9.0,1.0,9.6
+box = 8.4,0,7.6 9.0,0.197,8.097
+copies = 5,0,0.2,0 4,0,0,0.5
 [sand bags d]
 material = soil
-box = -13.4,0,7.8 -12.8,1.0,9.8
+box = -13.4,0,7.8 -12.8,0.197,8.297
+copies = 5,0,0.2,0 4,0,0,0.5
 [crate one]
 material = wood
 box = -15.6,0,12.6 -14.6,0.95,13.6
@@ -140,14 +148,17 @@ item = crate two
 material = body steel
 box = 1.0,0,7.6 7.0,2.5,10.0
 hollow = 0.003
+panels = 1.5,1.25,1.5
 [container four]
 material = red steel
 box = -20.5,0,9.4 -14.5,2.5,11.8
 hollow = 0.003
+panels = 1.5,1.25,1.5
 [container five]
 material = white steel
 box = 13.0,0,2.6 15.4,2.5,8.6
 hollow = 0.003
+panels = 1.5,1.25,1.5
 [kiosk]
 material = concrete
 box = -8.6,0,1.6 -6.8,2.4,3.4
@@ -172,7 +183,9 @@ material = concrete
 box = 21.0,0,6.6 21.5,0.9,8.8
 [sand bags e]
 material = soil
-box = 0.6,0,3.8 1.2,1.0,5.8
+box = 0.6,0,3.8 1.2,0.197,4.297
+copies = 5,0,0.2,0 4,0,0,0.5
 [sand bags f]
 material = soil
-box = -26.6,0,-3.6 -26.0,1.0,-1.4
+box = -26.6,0,-3.6 -26.0,0.197,-3.103
+copies = 5,0,0.2,0 4,0,0,0.5

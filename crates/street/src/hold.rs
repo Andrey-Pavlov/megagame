@@ -389,7 +389,7 @@ impl Scene {
 
 fn moved(p: &Piece, by: V3) -> Piece {
     let mut p = p.clone();
-    for f in &mut p.shape.faces {
+    for f in &mut p.change().faces {
         f.limit += f.normal.dot(by);
         f.corners.iter_mut().for_each(|c| *c += by);
     }

@@ -195,7 +195,7 @@ impl World {
             let o = &self.scene.solids[l.to.0];
             o.item != item && !o.gone
         }));
-        if held || all.iter().any(|&s| self.scene.solids[s.0].liquid_of.is_some()) || all.iter().map(|&s| self.scene.weigh(s).mass).sum::<f64>() > LIGHT {
+        if held || all.iter().any(|&s| self.scene.solids[s.0].liquid_of.is_some()) || all.iter().map(|&s| self.scene.mass(s)).sum::<f64>() > LIGHT {
             return;
         }
         // What stood on it must look for another place.
@@ -269,7 +269,7 @@ impl World {
         for id in panes {
             let s = &self.scene.solids[id.0];
             let at = (s.low + s.high) * 0.5 - s.at;
-            self.blows.push(crate::fall::Blow { solid: id, at, push: over * 40.0, shatter: true });
+            self.blows.push(crate::fall::Blow { solid: id, at, push: over * 40.0, shatter: true, lost: None });
         }
         Some(climb)
     }

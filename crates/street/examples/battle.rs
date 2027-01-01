@@ -21,7 +21,7 @@ fn main() {
     let mut was: Vec<(bool, bool)> = vec![(false, false); w.folk.all.len()];
     while (w.time as f64) < seconds * 1e6 {
         let end = w.time + 16_000;
-        let f = Instant::now();
+        let (f, had) = (Instant::now(), w.spent);
         while w.time < end {
             let (s, was) = (Instant::now(), w.spent);
             w.step();
@@ -41,7 +41,22 @@ fn main() {
             fails += usize::from(f.going.failed.is_some());
             *old = now;
         }
-        frame.push(f.elapsed().as_secs_f64() * 1e3);
+        let ms = f.elapsed().as_secs_f64() * 1e3;
+        if ms > 30.0 {
+            let d: Vec<String> = ["bullets", "damage", "falling", "people", "air"].iter().enumerate().map(|(k, n)| format!("{n} {:.0}", (w.spent[k] - had[k]) * 1e3)).collect();
+            println!("{} picture: {ms:.0} = {}; flying {}, moving {}", w.time / 1000, d.join(" "), w.bullets.iter().filter(|b| b.fate == street::world::Fate::Flying).count(), w.loose.moving());
+        }
+        if w.loose.moving() > 250 && next % 2 == 0 && args.get(2).is_some() {
+            let mut names: BTreeMap<String, usize> = BTreeMap::new();
+            for b in w.loose.bodies.iter().filter(|b| b.alive && !b.asleep) {
+                let s = &w.scene.solids[b.parts[0] as usize];
+                *names.entry(format!("{} {:?}", s.name, s.owner.map(|o| o.who))).or_default() += 1;
+            }
+            let mut n: Vec<_> = names.into_iter().collect();
+            n.sort_by(|a, b| b.1.cmp(&a.1));
+            println!("moving: {:?}", &n[..n.len().min(12)]);
+        }
+        frame.push(ms);
         for f in w.folk.all.iter().skip(1).filter(|f| !f.limp) {
             for p in f.mind.plan.iter().take(1) {
                 *acts.entry(p.to_string()).or_default() += 1;
@@ -69,5 +84,8 @@ fn main() {
     println!("climbs {climbs}, failed {fails}, knocked over {falls}, tired {:?}", w.folk.all.iter().map(|f| (f.going.effort.fresh() * 100.0) as i32).collect::<Vec<_>>());
     println!("ms per 16 ms of the world: middle {:.2}, 1 in 20 {:.2}, worst {:.2}; longest step {:.2}; in all {:.1} s", frame[frame.len() / 2], frame[frame.len() * 19 / 20], frame[frame.len() - 1], steps[steps.len() - 1], begun.elapsed().as_secs_f64());
     println!("spent: bullets {:.1} damage {:.1} falling {:.1} people {:.1} air {:.1}", w.spent[0], w.spent[1], w.spent[2], w.spent[3], w.spent[4]);
+    let mut most: Vec<(usize, usize)> = (0..w.scene.solids.len()).map(|i| (w.scene.pieces(street::scene::SolidId(i)).len(), i)).collect();
+    most.sort_by(|a, b| b.cmp(a));
+    println!("most pieces: {}", most[..8].iter().map(|(n, i)| { let s = &w.scene.solids[*i]; let d = s.high - s.low; format!("{n} {} {} {:.1}x{:.1}x{:.1}, ", s.name, w.scene.stuff_of(street::scene::SolidId(*i)).name, d.x, d.y, d.z) }).collect::<String>());
     println!("{acts:?}\nslow steps: {:?}", slow.iter().take(12).collect::<Vec<_>>());
 }

@@ -1,7 +1,8 @@
 //! The outside of a solid that is stored as convex pieces: every surface that can
 //! really be seen or touched, exactly once, and none of the hidden seams.
 
-use crate::{pierce::Piece, space::V3};
+use crate::{pierce::{Piece, Rows}, space::V3};
+use std::collections::BTreeMap;
 
 pub struct Patch {
     pub normal: V3,
@@ -103,8 +104,20 @@ fn unite(a: &[V3], b: &[V3], n: V3) -> Option<Vec<V3>> {
 }
 
 /// Joins patches of the same surface, so that there is less to draw.
-fn gather(mut all: Vec<Patch>) -> Vec<Patch> {
+fn gather(all: Vec<Patch>) -> Vec<Patch> {
+    // Patches of one surface come from the same cut, so they face exactly the same way.
+    let mut sides: BTreeMap<(bool, [u64; 3]), Vec<Patch>> = BTreeMap::new();
+    for p in all {
+        sides.entry((p.raw, p.normal.array().map(|v| (v + 0.0).to_bits()))).or_default().push(p);
+    }
     let mut done: Vec<Patch> = vec![];
+    for side in sides.into_values() {
+        gather_side(side, &mut done);
+    }
+    done
+}
+
+fn gather_side(mut all: Vec<Patch>, done: &mut Vec<Patch>) {
     while let Some(mut p) = all.pop() {
         let level = p.normal.dot(p.corners[0]);
         let mut i = 0;
@@ -123,19 +136,19 @@ fn gather(mut all: Vec<Patch>) -> Vec<Patch> {
         }
         done.push(p);
     }
-    done
 }
 
 pub fn skin(pieces: &[Piece]) -> Vec<Patch> {
     let mut all = vec![];
+    let rows = Rows::of(pieces);
+    let e = V3 { x: SAME, y: SAME, z: SAME };
     for (i, p) in pieces.iter().enumerate() {
-        let touching: Vec<&Piece> = pieces.iter().enumerate()
-            .filter(|(j, q)| {
-                *j != i && p.low.x <= q.high.x + SAME && q.low.x <= p.high.x + SAME
+        let touching: Vec<&Piece> = rows.near(pieces, p.low - e, p.high + e)
+            .filter(|q| {
+                !std::ptr::eq(*q, &pieces[i]) && p.low.x <= q.high.x + SAME && q.low.x <= p.high.x + SAME
                     && p.low.y <= q.high.y + SAME && q.low.y <= p.high.y + SAME
                     && p.low.z <= q.high.z + SAME && q.low.z <= p.high.z + SAME
             })
-            .map(|(_, q)| q)
             .collect();
         for f in &p.shape.faces {
             let mut patches = vec![f.corners.clone()];

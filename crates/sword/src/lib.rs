@@ -171,7 +171,7 @@ impl Content {
             let form = &scene.forms[solid.form.0];
             let turns = ["tyre", "rim", "brake disc"].contains(&solid.name.trim_start_matches("rear "));
             for p in &form.pieces {
-                let mut shape = p.shape.clone();
+                let mut shape = (*p.shape).clone();
                 shape.faces.iter_mut().for_each(|f| f.raw = false);
                 let scrap = Scrap { shape, stuff: form.stuff.0 as u32, part: n as u32 };
                 if turns {
@@ -193,7 +193,7 @@ impl Content {
         for solid in &scene.solids {
             let Some(t) = solid.liquid_of else { continue };
             let form = &scene.forms[solid.form.0];
-            liquids.extend(form.pieces.iter().map(|p| Scrap { shape: p.shape.clone(), stuff: form.stuff.0 as u32, part: t.0 as u32 }));
+            liquids.extend(form.pieces.iter().map(|p| Scrap { shape: (*p.shape).clone(), stuff: form.stuff.0 as u32, part: t.0 as u32 }));
         }
         pool.fill(0, V3::from_array(from), size, counts, &liquids, (1.0, 0.0), kind(e, "body")?);
         let wet = pool.cells.into_iter().flat_map(|c| {

@@ -3,19 +3,74 @@
 //! crater where a brittle material breaks out. `carve` then does the cutting.
 
 use crate::{carve::{shared, Face, Shape, Tool}, chance::Chance, math::{sin_cos, PI}, space::{side, v3, V3, ZERO}};
+use std::sync::Arc;
 
-/// A convex piece of a solid, with the box around it for quick looks.
+/// A convex piece of a solid, with the box around it for quick looks. Copies
+/// share the same shape, so a solid with hundreds of pieces is quick to copy.
 #[derive(Clone, Debug)]
 pub struct Piece {
-    pub shape: Shape,
+    pub shape: Arc<Shape>,
     pub low: V3,
     pub high: V3,
+    /// Cubic metres.
+    pub volume: f64,
+}
+
+/// Boxes around every few pieces in a row. Pieces that lie next to each other in
+/// the list mostly lie next to each other in space too, because a cut puts them
+/// where the piece was that they came from. So a look at a solid full of holes
+/// only has to go through the few rows near the place it is about.
+#[derive(Clone, Debug, Default)]
+pub struct Rows(Vec<(V3, V3)>);
+
+const ROW: usize = 12;
+/// Fewer pieces than this are quicker to go through one by one.
+const WORTH_ROWS: usize = 24;
+
+impl Rows {
+    pub fn of(pieces: &[Piece]) -> Rows {
+        if pieces.len() < WORTH_ROWS {
+            return Rows(vec![]);
+        }
+        let far = V3 { x: 1e9, y: 1e9, z: 1e9 };
+        Rows(pieces.chunks(ROW).map(|c| c.iter().fold((far, -far), |(l, h), p| (l.min(p.low), h.max(p.high)))).collect())
+    }
+
+    /// The pieces whose row comes near this box, in the order of the list.
+    pub fn near<'a>(&'a self, pieces: &'a [Piece], low: V3, high: V3) -> impl Iterator<Item = &'a Piece> + 'a {
+        let few = self.0.is_empty();
+        let all = if few { pieces } else { &[] };
+        let rows = self.0.iter().enumerate().filter(move |(_, (l, h))| {
+            !(l.x > high.x || l.y > high.y || l.z > high.z || h.x < low.x || h.y < low.y || h.z < low.z)
+        });
+        all.iter().chain(rows.flat_map(move |(n, _)| pieces[n * ROW..((n + 1) * ROW).min(pieces.len())].iter()))
+    }
+
+    /// Like `share`, for a solid with many pieces.
+    pub fn share(&self, pieces: &[Piece], a: V3, b: V3) -> f64 {
+        self.near(pieces, a.min(b), a.max(b)).filter_map(|p| p.within(a, b)).map(|(f, t)| t - f).sum::<f64>().min(1.0)
+    }
 }
 
 impl Piece {
     pub fn new(shape: Shape) -> Piece {
         let (low, high) = shape.bounds();
-        Piece { shape, low, high }
+        Piece { volume: shape.volume(), shape: Arc::new(shape), low, high }
+    }
+
+    /// The shape, to change it. Other copies stay as they are.
+    pub fn change(&mut self) -> &mut Shape {
+        Arc::make_mut(&mut self.shape)
+    }
+
+    /// True when one side of the tool has this whole piece outside.
+    fn misses(&self, tool: &Tool) -> bool {
+        tool.iter().any(|(n, l)| {
+            let least = n.x * if n.x > 0.0 { self.low.x } else { self.high.x }
+                + n.y * if n.y > 0.0 { self.low.y } else { self.high.y }
+                + n.z * if n.z > 0.0 { self.low.z } else { self.high.z };
+            least - l > 1e-9
+        })
     }
 
     /// Where the straight line from a to b is inside, as shares of the way.
@@ -167,10 +222,40 @@ pub fn islands(pieces: &[Piece], welded: bool) -> Vec<Vec<usize>> {
         }
         all[place[r]].push(i);
     }
-    let size = |g: &Vec<usize>| g.iter().map(|&i| pieces[i].shape.volume()).sum::<f64>();
+    let size = |g: &Vec<usize>| g.iter().map(|&i| pieces[i].volume).sum::<f64>();
     let mut sized: Vec<(f64, Vec<usize>)> = all.into_iter().map(|g| (size(&g), g)).collect();
     sized.sort_by(|a, b| b.0.total_cmp(&a.0));
     sized.into_iter().map(|s| s.1).collect()
+}
+
+/// True when everything around this box still hangs together. Then a solid that
+/// was one before, and changed only in this box, is still one. Much quicker than
+/// `islands` for a solid with many holes. False: it has to be looked at.
+pub fn joined_around(pieces: &[Piece], low: V3, high: V3, welded: bool) -> bool {
+    let e = V3 { x: 1e-4, y: 1e-4, z: 1e-4 };
+    let (low, high) = (low - e, high + e);
+    let near: Vec<Piece> = pieces.iter().filter(|p| p.low.x <= high.x && p.low.y <= high.y && p.low.z <= high.z
+        && p.high.x >= low.x && p.high.y >= low.y && p.high.z >= low.z).cloned().collect();
+    !near.is_empty() && islands(&near, welded).len() == 1
+}
+
+/// Takes the smallest bits out of a solid that has been shot to shreds, until no
+/// more than `most` are left. Returns the volume that is gone.
+pub fn crumble(pieces: &mut Vec<Piece>, most: usize) -> f64 {
+    if pieces.len() <= most {
+        return 0.0;
+    }
+    let mut sizes: Vec<f64> = pieces.iter().map(|p| p.volume).collect();
+    let over = pieces.len() - most;
+    let limit = *sizes.select_nth_unstable_by(over - 1, f64::total_cmp).1;
+    let (mut gone, mut left) = (0.0, over);
+    pieces.retain(|p| {
+        let small = left > 0 && p.volume <= limit;
+        left -= small as usize;
+        gone += if small { p.volume } else { 0.0 };
+        !small
+    });
+    gone
 }
 
 /// How much surface of two pieces lies against each other, in square metres.
@@ -208,17 +293,22 @@ pub fn cut_out(pieces: &mut Vec<Piece>, tool: &Tool, dust: f64, out: &mut Vec<Pi
     let (mut gone, mut hit) = (0.0, false);
     let mut next = Vec::with_capacity(pieces.len() + 8);
     for p in pieces.drain(..) {
+        if p.misses(tool) {
+            next.push(p);
+            continue;
+        }
         match minus(&p.shape, tool) {
             None => next.push(p),
             Some((rest, core)) => {
                 hit = true;
                 out.push(Piece::new(core));
-                gone += p.shape.volume();
+                gone += p.volume;
                 for s in rest {
-                    let v = s.volume();
+                    let s = Piece::new(s);
+                    let v = s.volume;
                     gone -= v;
                     if v > dust {
-                        next.push(Piece::new(s));
+                        next.push(s);
                     } else {
                         gone += v;
                     }
@@ -276,7 +366,7 @@ fn one(a: &Piece, b: &Piece, slack: f64) -> Option<Piece> {
     for (n, l, raw) in sides {
         shape = shape.split(n, l, raw).0?;
     }
-    let (was, now) = (a.shape.volume() + b.shape.volume(), shape.volume());
+    let (was, now) = (a.volume + b.volume, shape.volume());
     (now > was * 0.98 && now < was * 1.03).then(|| Piece::new(shape))
 }
 
@@ -290,9 +380,9 @@ pub fn exposed(pieces: &[Piece], face: &Face) -> bool {
 }
 
 /// Which way the surface faces where something that goes this `way` enters.
-pub fn facing(pieces: &[Piece], at: V3, way: V3) -> V3 {
+pub fn facing<'a>(pieces: impl IntoIterator<Item = &'a Piece>, at: V3, way: V3) -> V3 {
     let mut best = (f64::MAX, -way);
-    for p in pieces.iter().filter(|p| p.near(at)) {
+    for p in pieces.into_iter().filter(|p| p.near(at)) {
         for f in p.shape.faces.iter().filter(|f| f.normal.dot(way) < -0.05) {
             let d = (f.normal.dot(at) - f.limit).abs();
             if d < best.0 {
@@ -564,6 +654,38 @@ mod tests {
         assert_eq!(share(&b, from, to), 0.0);
         let aside = v3(0.02, 0.0, 0.0);
         assert!(share(&b, from + aside, to + aside) > 0.8);
+    }
+
+    /// A wall with sixty holes is looked at only where it matters, with the same answers
+    /// as when everything is looked at; the smallest bits can crumble away.
+    #[test]
+    fn a_solid_full_of_holes_is_quick_and_the_same() {
+        let mut luck = Chance::new(5);
+        let mut quick = 0;
+        let mut b = vec![Piece::new(Shape::cuboid(v3(0.0, 0.0, 0.0), v3(2.0, 1.0, 0.2)))];
+        for _ in 0..60 {
+            let p = v3(0.05 + 1.9 * luck.next(), 0.05 + 0.9 * luck.next(), -0.02);
+            let q = p + v3(0.02, 0.01, 0.24);
+            let mut core = vec![];
+            cut_out(&mut b, &tunnel(p, q, 0.004, 0.004, v3(0.0, 1.0, 0.0), 6), DUST, &mut core);
+            let (l, h) = core.iter().fold((core[0].low, core[0].high), |(l, h), p| (l.min(p.low), h.max(p.high)));
+            // Whoever looks only around the hole and says "still one" must be right.
+            let one = joined_around(&b, l, h, false);
+            quick += usize::from(one);
+            assert!(!one || islands(&b, false).len() == 1);
+            let rows = Rows::of(&b);
+            for _ in 0..10 {
+                let (x, y) = (v3(2.0 * luck.next(), luck.next(), 0.3), v3(2.0 * luck.next(), luck.next(), -0.1));
+                assert_eq!(rows.share(&b, x, y), share(&b, x, y));
+            }
+        }
+        assert!(b.len() > 250 && quick > 40, "{} {quick}", b.len());
+        // A slot right through makes two of it, and that is noticed.
+        cut(&mut b, &vec![(v3(1.0, 0.0, 0.0), 1.01), (v3(-1.0, 0.0, 0.0), -1.0)], DUST);
+        assert!(!joined_around(&b, v3(1.0, 0.0, 0.0), v3(1.01, 1.0, 0.2), false));
+        let (n, before) = (b.len(), b.iter().map(|p| p.volume).sum::<f64>());
+        let gone = crumble(&mut b, n * 4 / 5);
+        assert!(b.len() == n * 4 / 5 && gone < before * 0.01, "{gone} of {before}");
     }
 
     /// A crater is wide at the surface and closed at its point.

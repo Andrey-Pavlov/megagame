@@ -66,8 +66,20 @@ pub struct Haze {
     /// Kinds that are left out. Heat and used-up oxygen always count.
     pub without: [bool; KINDS],
     gusts: Vec<Gust>,
+    /// While a copy is being worked on elsewhere: what is added here meanwhile.
+    log: Option<Vec<Change>>,
     /// The step that is being done in slices.
     under_way: Option<Step>,
+}
+
+/// Something that happened to the air from outside.
+#[derive(Clone, Copy)]
+enum Change {
+    Open([usize; 3], usize, f64),
+    Add([f64; 3], usize, f64),
+    Burst([f64; 3], f64, f64),
+    Blast([f64; 3], f64),
+    Clear(usize),
 }
 
 /// How far a step has come. All its slices work on the same boxes.
@@ -89,7 +101,7 @@ impl Haze {
             open: [many(1.0), many(1.0), many(1.0)],
             flow: [many(wind[0] as f32), many(0.0), many(wind[1] as f32)],
             carried: std::array::from_fn(|_| many(0.0)),
-            press: many(0.0), wind: [wind[0] as f32, wind[1] as f32], busy: None, spare: many(0.0), any: [false; KINDS], without: [false; KINDS], gusts: vec![], under_way: None,
+            press: many(0.0), wind: [wind[0] as f32, wind[1] as f32], busy: None, spare: many(0.0), any: [false; KINDS], without: [false; KINDS], gusts: vec![], log: None, under_way: None,
         }
     }
 
@@ -120,6 +132,7 @@ impl Haze {
 
     /// How much of the side of box `c` towards the next one along `axis` is open.
     pub fn set_open(&mut self, c: [usize; 3], axis: usize, share: f64) {
+        self.note(Change::Open(c, axis, share));
         let i = self.index(c);
         self.open[axis][i] = if share < 0.02 { 0.0 } else { share as f32 };
     }
@@ -150,6 +163,7 @@ impl Haze {
     /// Adds kilograms of something (or, for heat, joules) in the box at a point.
     pub fn add(&mut self, at: [f64; 3], kind: usize, amount: f64) {
         let Some(c) = self.place(at).filter(|_| !self.without[kind]) else { return };
+        self.note(Change::Add(at, kind, amount));
         let volume = self.cell * self.cell * self.cell;
         let i = self.index(c);
         let more = if kind == HEAT { amount / (volume * 1.2 * 1005.0) } else { amount / volume };
@@ -168,6 +182,7 @@ impl Haze {
     /// A blast throws the air outwards, in metres per second at one metre.
     pub fn burst(&mut self, at: [f64; 3], speed: f64, reach: f64) {
         let Some(c) = self.place(at) else { return };
+        self.note(Change::Burst(at, speed, reach));
         let r = (reach / self.cell) as usize + 1;
         let a: [usize; 3] = std::array::from_fn(|k| c[k].saturating_sub(r).max(1 - (k == 1) as usize));
         let b: [usize; 3] = std::array::from_fn(|k| (c[k] + r).min(self.size[k] - 2));
@@ -197,38 +212,44 @@ impl Haze {
         self.close_walls(a, b);
     }
 
+    /// Every other box, so the order does not matter. A whole row at a time, all
+    /// boxes alike and then only half of them counted: a processor does several of
+    /// those at once.
     fn even_round(&mut self, (a, b): ([usize; 3], [usize; 3]), eager: f32, round: usize) {
-        let s = self.stride();
-        let nx = self.size[0];
-        {
-            // Every other box, so the order does not matter.
-            for y in a[1]..b[1] {
-                for z in a[2]..b[2] {
-                    let row = (y * self.size[2] + z) * nx;
-                    let first = a[0] + ((a[0] + y + z + round) & 1);
-                    for i in (row + first..row + b[0]).step_by(2) {
-                        let o = [
-                            self.open[0][i], self.open[0][i - 1], self.open[1][i],
-                            if y > 0 { self.open[1][i - s[1]] } else { 0.0 }, self.open[2][i], self.open[2][i - nx],
-                        ];
-                        let all = o[0] + o[1] + o[2] + o[3] + o[4] + o[5];
-                        if all < 0.02 {
-                            continue;
-                        }
-                        let down = if y > 0 { self.flow[1][i - s[1]] } else { 0.0 };
-                        let too_much = o[0] * self.flow[0][i] - o[1] * self.flow[0][i - 1] + o[2] * self.flow[1][i] - o[3] * down
-                            + o[4] * self.flow[2][i] - o[5] * self.flow[2][i - nx];
-                        let p = -too_much / all * eager;
-                        self.flow[0][i] += p;
-                        self.flow[0][i - 1] -= p;
-                        self.flow[1][i] += p;
-                        if y > 0 {
-                            self.flow[1][i - s[1]] -= p;
-                        }
-                        self.flow[2][i] += p;
-                        self.flow[2][i - nx] -= p;
+        let (s, nx) = (self.stride(), self.size[0]);
+        let n = b[0] - a[0];
+        let (none, mut push) = (vec![0.0f32; n], vec![0.0f32; n]);
+        for y in a[1]..b[1] {
+            for z in a[2]..b[2] {
+                let i = (y * self.size[2] + z) * nx + a[0];
+                let first = (a[0] + y + z + round) & 1;
+                {
+                    let [ox, oy, oz] = &self.open;
+                    let [fx, fy, fz] = &self.flow;
+                    let (o0, o1, o2, o4, o5) = (&ox[i..i + n], &ox[i - 1..i - 1 + n], &oy[i..i + n], &oz[i..i + n], &oz[i - nx..i - nx + n]);
+                    let (f0, f1, f2, f4, f5) = (&fx[i..i + n], &fx[i - 1..i - 1 + n], &fy[i..i + n], &fz[i..i + n], &fz[i - nx..i - nx + n]);
+                    let (o3, f3) = if y > 0 { (&oy[i - s[1]..i - s[1] + n], &fy[i - s[1]..i - s[1] + n]) } else { (&none[..], &none[..]) };
+                    let push = &mut push[..n];
+                    for k in 0..n {
+                        let all = o0[k] + o1[k] + o2[k] + o3[k] + o4[k] + o5[k];
+                        let too_much = o0[k] * f0[k] - o1[k] * f1[k] + o2[k] * f2[k] - o3[k] * f3[k] + o4[k] * f4[k] - o5[k] * f5[k];
+                        push[k] = if all < 0.02 { 0.0 } else { -too_much / all * eager };
                     }
                 }
+                for p in push[1 - first..].iter_mut().step_by(2) {
+                    *p = 0.0;
+                }
+                let [fx, fy, fz] = &mut self.flow;
+                let add = |to: &mut [f32]| to.iter_mut().zip(&push).for_each(|(f, p)| *f += p);
+                let take = |to: &mut [f32]| to.iter_mut().zip(&push).for_each(|(f, p)| *f -= p);
+                add(&mut fx[i..i + n]);
+                take(&mut fx[i - 1..i - 1 + n]);
+                add(&mut fy[i..i + n]);
+                if y > 0 {
+                    take(&mut fy[i - s[1]..i - s[1] + n]);
+                }
+                add(&mut fz[i..i + n]);
+                take(&mut fz[i - nx..i - nx + n]);
             }
         }
     }
@@ -254,6 +275,41 @@ impl Haze {
     pub fn step(&mut self, dt: f64) {
         self.begin(dt);
         while self.slice() {}
+    }
+
+    fn note(&mut self, c: Change) {
+        if let Some(log) = &mut self.log {
+            log.push(c);
+        }
+    }
+
+    /// Makes `copy` the same as this one, so that a step can be done with the copy
+    /// next to everything else. Give it back with `take_back`. Whatever happens
+    /// to this one until then counts right away, and is done again with the result.
+    pub fn lend(&mut self, copy: &mut Haze) {
+        for (to, from) in copy.open.iter_mut().zip(&self.open).chain(copy.flow.iter_mut().zip(&self.flow)).chain(copy.carried.iter_mut().zip(&self.carried)) {
+            to.copy_from_slice(from);
+        }
+        (copy.busy, copy.any, copy.without, copy.under_way) = (self.busy, self.any, self.without, None);
+        copy.gusts.clone_from(&self.gusts);
+        copy.log = None;
+        self.log = Some(vec![]);
+    }
+
+    /// Takes over what became of the copy. `done` holds the old state afterwards.
+    pub fn take_back(&mut self, done: &mut Haze) {
+        let log = self.log.take().unwrap_or_default();
+        std::mem::swap(self, done);
+        self.without = done.without;
+        for c in log {
+            match c {
+                Change::Open(c, axis, share) => self.set_open(c, axis, share),
+                Change::Add(at, kind, amount) => self.add(at, kind, amount),
+                Change::Burst(at, speed, reach) => self.burst(at, speed, reach),
+                Change::Blast(at, reach) => self.blast(at, reach),
+                Change::Clear(kind) => self.clear(kind),
+            }
+        }
     }
 
     /// Starts a step that is then done in slices, so that no moment has to do
@@ -380,23 +436,32 @@ impl Haze {
         let old = &self.carried[kind];
         new.clear();
         new.extend_from_slice(old);
+        let mut goes = vec![0.0f32; nx];
         for axis in 0..3 {
             let sinks = if axis == 1 { SINKS[kind] } else { 0.0 };
             let begin: [usize; 3] = std::array::from_fn(|k| if k == axis && a[k] > 0 { a[k] - 1 } else { a[k] });
             for y in begin[1]..b[1] {
                 for z in begin[2]..b[2] {
-                    let row = (y * self.size[2] + z) * nx;
-                    for i in row + begin[0]..row + b[0] {
-                        let (here, there) = (old[i], old[i + s[axis]]);
-                        let open = self.open[axis][i];
-                        if open <= 0.0 || here + there <= 0.0 {
-                            continue;
-                        }
-                        let c = ((self.flow[axis][i] - sinks) * dt / h).clamp(-0.3, 0.3);
-                        let goes = open * (if c > 0.0 { c * here } else { c * there } + mix * (here - there));
-                        new[i] -= goes;
-                        new[i + s[axis]] += goes;
+                    // A whole row at once. Where nothing is, or no opening, nothing goes.
+                    let i = (y * self.size[2] + z) * nx + begin[0];
+                    let n = b[0] - begin[0];
+                    let (here, there) = (&old[i..i + n], &old[i + s[axis]..i + s[axis] + n]);
+                    let (open, flow) = (&self.open[axis][i..i + n], &self.flow[axis][i..i + n]);
+                    let goes = &mut goes[..n];
+                    let mut some = 0.0f32;
+                    for k in 0..n {
+                        some += here[k] + there[k];
                     }
+                    if some <= 0.0 {
+                        continue;
+                    }
+                    for k in 0..n {
+                        let c = ((flow[k] - sinks) * dt / h).clamp(-0.3, 0.3);
+                        let from = if c > 0.0 { here[k] } else { there[k] };
+                        goes[k] = open[k] * (c * from + mix * (here[k] - there[k]));
+                    }
+                    new[i..i + n].iter_mut().zip(goes.iter()).for_each(|(v, g)| *v -= g);
+                    new[i + s[axis]..i + s[axis] + n].iter_mut().zip(goes.iter()).for_each(|(v, g)| *v += g);
                 }
             }
         }
@@ -414,6 +479,7 @@ impl Haze {
     /// A blast pushes the air itself out, and all that hangs in it. This goes on
     /// for a few steps: `reach` metres far, quickest close by.
     pub fn blast(&mut self, at: [f64; 3], reach: f64) {
+        self.note(Change::Blast(at, reach));
         self.gusts.push(Gust { at, reach, left: GUST_STEPS });
         let r = (reach / self.cell) as usize + 1;
         if let Some(c) = self.place(at) {
@@ -528,6 +594,7 @@ impl Haze {
 
     /// Takes everything of one kind out of the air.
     pub fn clear(&mut self, kind: usize) {
+        self.note(Change::Clear(kind));
         self.carried[kind].fill(0.0);
         self.any[kind] = false;
     }
@@ -589,6 +656,28 @@ mod tests {
 
     /// Smoke in a closed room stays there: after two minutes it has spread through
     /// the whole room, none has gone through a wall, and most still hangs.
+    /// Air that flows next to everything else ends up the same as air that waits
+    /// for it, and what is added meanwhile is not forgotten.
+    #[test]
+    fn a_lent_step_gives_the_same_air() {
+        let (mut a, mut b, mut copy) = (room(true), room(true), room(true));
+        for n in 0..40 {
+            for h in [&mut a, &mut b] {
+                h.add([2.5, 0.5, 2.5], HEAT, 5e3);
+            }
+            b.lend(&mut copy);
+            copy.step(0.05);
+            b.add([2.0, 0.2, 2.0], SOOT, 1e-4);
+            b.set_open([9, 1, 6], 0, (n % 3) as f64 * 0.5);
+            b.take_back(&mut copy);
+            a.step(0.05);
+            a.add([2.0, 0.2, 2.0], SOOT, 1e-4);
+            a.set_open([9, 1, 6], 0, (n % 3) as f64 * 0.5);
+        }
+        assert_eq!(a.carried, b.carried);
+        assert!(a.total(SOOT) > 0.0035);
+    }
+
     #[test]
     fn smoke_fills_a_closed_room_and_stays() {
         let mut h = room(false);

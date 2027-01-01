@@ -78,6 +78,10 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Splinters and grenade fragments are ordinary bullets. Weak ones (under 14 joules) stop at the first solid, to save work.
 - When too much breaks in one picture (over 70% of its time), game time runs slower for a moment. Steps never get bigger.
 - No single moment may take long: air is worked out in slices, a blast reaches a few things per millisecond, and slow jobs never share a millisecond.
+- A hit costs about the same however many holes there are: only the pieces near it are looked at, and a solid has a limited number of pieces. Above that the smallest bits crumble away. Big things are built from panels or bags, so a hole changes only one of them.
+- Smoke and air are worked out on another processor core while everything else goes on. The result is always picked up at the same moment of the scene, so it is the same on every PC.
+- The speed check plays a whole battle of 75 seconds, because damage piles up. At most 1 picture in 200 may be late.
+- The game writes `speed.txt` next to itself: how smoothly it ran and why pictures came late.
 - The screen asks for one fresh state per picture. When the screen falls behind, it asks later, so the scene slows down instead of the picture.
 - Everything that can be drawn is drawn once behind a "Getting ready" cover, so nothing has to be prepared during play. The first picture level is measured there too.
 - Air is worked out in boxes of 35 cm, 20 times per second, only where there is something in it. Which sides are open comes from the real solids, so a new hole lets smoke through. Liquid on the ground is worked out in squares of 7 cm, only while it moves.

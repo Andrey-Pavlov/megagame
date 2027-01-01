@@ -56,6 +56,9 @@ const SPRING_BACK: f64 = 0.35;
 const SHEET: f64 = 0.0032;
 /// A solid with more pieces than this only gets plain holes.
 const MANY_PIECES: usize = 420;
+/// How many pieces a solid may have: to begin with, more per square metre of its
+/// box, and never more than the last one. So a hit costs about as much everywhere.
+const MOST_PIECES: (f64, f64, f64) = (260.0, 60.0, 900.0);
 /// Tissue, for a bullet that comes back.
 const FLESH: (f64, f64) = (1040.0, 400e3);
 /// Bits of brick smaller than this fall to dust (a cube of 2 mm).
@@ -224,6 +227,8 @@ struct Contact {
     /// Speed straight at the surface when it arrived, and depth of material there.
     closing: f64,
     thick: f64,
+    /// The box in which it has lost material so far, where it was built.
+    lost: (V3, V3),
 }
 
 pub struct Bullet {
@@ -370,6 +375,8 @@ pub struct World {
     pub folk: crate::folk::Folk,
     pub dangers: Vec<crate::sense::Danger>,
     pub senseless: bool,
+    /// How far away the thing is that the player aims at, seen a moment ago.
+    far_ahead: Option<f64>,
     pub drapes: Vec<crate::drapes::Drape>,
     pub(crate) resting: Vec<crate::rest::Resting>,
     /// Spent bullets that moved since the last look.
@@ -574,7 +581,7 @@ impl World {
             fire,
             folk: Default::default(),
             dangers: vec![],
-            senseless: false,
+            senseless: false, far_ahead: None,
             drapes,
             resting: vec![],
             shifted: vec![],
@@ -591,6 +598,7 @@ impl World {
     }
 
     pub fn command(&mut self, c: Command) {
+        self.far_ahead = None;
         let p = &mut self.player;
         let ok = |v: f64| if v.is_finite() { v } else { 0.0 };
         match c {
@@ -743,8 +751,7 @@ impl World {
                 self.spent[4] += begun.elapsed().as_secs_f64();
             }
             let begun = Instant::now();
-            let left = (crate::air::AIR_TICK - self.time % crate::air::AIR_TICK) / TICK;
-            self.air.slice(&self.scene, left as usize);
+            self.air.slice(&self.scene);
             self.spent[4] += begun.elapsed().as_secs_f64();
             self.spent[3] += (walked - settled).as_secs_f64();
             // Never all in the same millisecond.
@@ -800,7 +807,8 @@ impl World {
         let far = match &self.beam {
             // A beam opens what it looks at, so it keeps the distance it began with.
             Some(b) => b.far,
-            None => self.look_past(camera + steady * skip, steady, 400.0, 1).map_or(400.0, |l| l.0),
+            // A long look through the whole street: a few times per picture is enough.
+            None => self.far_ahead.unwrap_or_else(|| self.look_past(camera + steady * skip, steady, 400.0, 1).map_or(400.0, |l| l.0)),
         };
         let ground = if steady.y < -1e-4 { (camera.y / -steady.y - skip).max(0.0) } else { 400.0 };
         let target = camera + steady * (skip + far.min(ground));
@@ -814,6 +822,19 @@ impl World {
         let barrel = (line + above * (self.round().map_or(0.0, |r| r.rise) + up + sway_up) + level * (side + sway_side)).unit();
         let muzzle = shoulder + barrel * (self.rifle().reach - back);
         View { camera, look, shoulder, muzzle, barrel, reach: (target - muzzle).length(), far }
+    }
+
+    /// Looks again how far away the thing is that the player aims at.
+    pub(crate) fn look_ahead(&mut self) {
+        self.far_ahead = None;
+        self.far_ahead = Some(self.view().far);
+    }
+
+    /// The same, if something happened since the last look.
+    pub(crate) fn look_ahead_again(&mut self) {
+        if self.far_ahead.is_none() {
+            self.look_ahead();
+        }
     }
 
     /// Nobody holds a rifle perfectly still: breathing and small tremors.
@@ -905,6 +926,9 @@ impl World {
         (self.player.body, self.player.going) = (body, g);
         if self.time % crate::eye::EYE_TICK == 0 {
             self.move_eye(crate::eye::EYE_TICK as f64 * 1e-6);
+            if !self.folk.all.is_empty() && self.time % (2 * crate::eye::EYE_TICK) == 0 {
+                self.look_ahead();
+            }
         }
         let able = self.player_able();
         let p = &mut self.player;
@@ -937,6 +961,7 @@ impl World {
     }
 
     fn fire(&mut self) {
+        self.look_ahead();
         let v = self.view();
         let (gun, load) = (self.gun, self.rifle().loaded);
         if !self.folk.all.is_empty() && !self.use_round(0) {
@@ -1080,9 +1105,11 @@ impl World {
             let (low, high) = (b.t.at.min(b.t.at + ahead) - e, b.t.at.max(b.t.at + ahead) + e);
             b.around = self.loose.near(low, high);
         }
+        let wide = v3(0.03, 0.03, 0.03);
         for &n in &b.around {
             let body = &self.loose.bodies[n];
-            if !body.alive {
+            let (l, h) = (from.min(to) - wide, from.max(to) + wide);
+            if !body.alive || l.x > body.high.x || l.y > body.high.y || l.z > body.high.z || h.x < body.low.x || h.y < body.low.y || h.z < body.low.z {
                 continue;
             }
             let (from, to) = (body.to_built(from), body.to_built(to));
@@ -1110,11 +1137,22 @@ impl World {
         if light && b.free > way.length() * leap(TICK / FLY) as f64 + 0.01 {
             many = leap(TICK / FLY);
         }
+        // Loose things in the way of those steps?
+        let blocked = |many: u64| {
+            let end = b.t.at + way * (many as f64 + 1.0);
+            let (l, h) = (from.min(end) - wide, from.max(end) + wide);
+            b.around.iter().map(|&n| &self.loose.bodies[n]).any(|o| {
+                o.alive && !(l.x > o.high.x || l.y > o.high.y || l.z > o.high.z || h.x < o.low.x || h.y < o.low.y || h.z < o.low.z)
+            })
+        };
+        if many > LEAP && blocked(many) {
+            many = leap(LEAP);
+        }
         let reach = way * many as f64;
         let shooter = b.t.at - self.player.body.feet;
         let far_off = shooter.dot(shooter) > (reach.length() + 2.0).powi(2);
         let mut dt = dt;
-        if many > 1 && near.is_empty() && b.contacts.is_empty() && !ground && b.around.is_empty()
+        if many > 1 && near.is_empty() && b.contacts.is_empty() && !ground && (b.around.is_empty() || !blocked(many))
             && b.free > reach.length() + 0.01 && b.t.at.y + reach.y > 0.02 && (far_off || !b.upset)
         {
             b.free -= reach.length() - way.length();
@@ -1196,7 +1234,8 @@ impl World {
             let loose = s.body.map(|n| &self.loose.bodies[n]);
             let built = |p: V3| loose.map_or(p, |l| l.to_built(p)) - s.at;
             let pieces = self.scene.pieces(solid);
-            let share = pierce::share(pieces, built(lead), built(next));
+            let rows = self.scene.rows(solid);
+            let share = rows.share(pieces, built(lead), built(next));
             if share <= 0.0 {
                 continue;
             }
@@ -1220,13 +1259,14 @@ impl World {
                 let energy = b.t.energy(body);
                 b.trail.push((lead, b.t.speed.length()));
                 let inward = loose.map_or(way, |l| l.way_to_built(way));
-                let flat = pierce::facing(pieces, built(lead), inward);
-                let deep = 0.03 * pierce::share(pieces, built(lead) + flat * 1e-4, built(lead) - flat * 0.03);
+                let e = v3(0.003, 0.003, 0.003);
+                let flat = pierce::facing(rows.near(pieces, built(lead) - e, built(lead) + e), built(lead), inward);
+                let deep = 0.03 * rows.share(pieces, built(lead) + flat * 1e-4, built(lead) - flat * 0.03);
                 let facing = loose.map_or(flat, |l| l.table.of(flat));
                 known = Some(b.contacts.len());
                 b.contacts.push(Contact {
                     solid, facing, entry: lead, last: next, cut_to: lead, energy, front_done: false, seen: true, away: 0.0,
-                    push: ZERO, closing: -b.t.speed.dot(facing), thick: deep,
+                    push: ZERO, closing: -b.t.speed.dot(facing), thick: deep, lost: (v3(1e9, 1e9, 1e9), v3(-1e9, -1e9, -1e9)),
                 });
             }
             touched = true;
@@ -1327,7 +1367,9 @@ impl World {
             k.away = if seen { 0.0 } else { k.away + b.t.speed.length() * fine };
             let left = k.away > LEFT_BEHIND || (stuck && !seen);
             let done = left || stuck;
-            if done || (k.last - k.cut_to).length() > CUT_EVERY {
+            // In something that is full of holes already, longer straight ones will do.
+            let every = if self.scene.pieces(k.solid).len() > FULL { CUT_EVERY * 5.0 } else { CUT_EVERY };
+            if done || (k.last - k.cut_to).length() > every {
                 self.bore(id, i, done, left);
             }
             if done {
@@ -1378,7 +1420,7 @@ impl World {
         let start = a - way * if first { 0.012 } else { 0.0005 };
         // But not into more of the same solid behind a crack.
         let push = turned(push);
-        let clear = left && pierce::share(self.scene.pieces(solid), z + way * 0.001, z + way * 0.012) == 0.0;
+        let clear = left && self.scene.rows(solid).share(self.scene.pieces(solid), z + way * 0.001, z + way * 0.012) == 0.0;
         let end = if clear { z + way * 0.012 } else { z };
 
         let mut pieces = self.scene.pieces(solid).to_vec();
@@ -1386,11 +1428,14 @@ impl World {
         let bit = self.is_splinter(id);
         let full = pieces.len() > FULL;
         let sides = match (bit, full) { (false, false) => 8, (false, true) | (true, false) => 6, (true, true) => 4 };
-        let old: f64 = pieces.iter().map(|p| p.shape.volume()).sum();
+        let old: f64 = pieces.iter().map(|p| p.volume).sum();
         // Brittle materials crumble at the edges, metal does not.
         let brittle = m.tension > 0.0;
         let dust = if brittle { CRUMBS } else { pierce::DUST };
         let mut chips: Vec<(Vec<pierce::Piece>, V3)> = vec![];
+        // What the cuts take out, to know where it lost something.
+        let mut cores: Vec<pierce::Piece> = vec![];
+        let mut all_over = brittle;
         let ductile = !brittle && m.toughness > 1e9;
         // Thin metal dents, and tears open into petals where something came out.
         let mut shaped = false;
@@ -1401,9 +1446,10 @@ impl World {
                 dent: 0.007 + 0.022 * slow * slow, deep: if left { 0.4 } else { 0.62 }, open: left, bare: true,
             };
             shaped = pierce::punch(&mut pieces, &shape);
+            all_over |= shaped;
         }
         if !shaped {
-            pierce::cut(&mut pieces, &pierce::tunnel(start, end, wide * m.closes, narrow * m.closes, along, sides), dust);
+            pierce::cut_out(&mut pieces, &pierce::tunnel(start, end, wide * m.closes, narrow * m.closes, along, sides), dust, &mut cores);
         }
         if brittle {
             let depth = |share: f64| pierce::breakout_depth(force * share, m.tension).min(deep * 0.8);
@@ -1436,7 +1482,7 @@ impl World {
                 }
             }
         }
-        let gone = (old - pieces.iter().map(|p| p.shape.volume()).sum::<f64>()).max(0.0);
+        let gone = (old - pieces.iter().map(|p| p.volume).sum::<f64>()).max(0.0);
         let mut puff = None;
         let mut say = |what, at, way, size| {
             self.events.push(Event { what, at, way, size, stuff, solid: Some(solid) });
@@ -1479,7 +1525,7 @@ impl World {
                 let d = (0.009 * hard * k).min(size.x.min(size.y).min(size.z) * 0.45);
                 if d > 0.0008 && pieces.len() < 160 {
                     for tool in pierce::slivers(at, out, grain, d, d * 16.0, 2, &mut luck) {
-                        pierce::cut(&mut pieces, &tool, dust);
+                        pierce::cut_out(&mut pieces, &tool, dust, &mut cores);
                     }
                 }
             }
@@ -1494,13 +1540,30 @@ impl World {
                     s.cracked += 1;
                     let lean = v3(luck.next() - 0.5, luck.next() - 0.5, luck.next() - 0.5) * 0.12;
                     pierce::crack_through(&mut pieces, (c + z) * 0.5, (way.cross(grain) + lean).unit());
+                    all_over = true;
                 }
             }
+        }
+        let mut torn = self.bullets[id.0].contacts[n].lost;
+        for p in cores.iter().chain(chips.iter().flat_map(|c| &c.0)) {
+            torn = (torn.0.min(p.low), torn.1.max(p.high));
         }
         if full {
             let r = v3(1.0, 1.0, 1.0) * (wide * 2.0);
             pierce::fuse(&mut pieces, c.min(z) - r, c.max(z) + r, 3e-4);
+            // Shot to shreds: the smallest bits between the holes crumble away.
+            let size = self.scene.solids[solid.0].high - self.scene.solids[solid.0].low;
+            let skin = 2.0 * (size.x * size.y + size.y * size.z + size.z * size.x);
+            let most = (MOST_PIECES.0 + skin * MOST_PIECES.1).min(MOST_PIECES.2) as usize;
+            if pieces.len() > most {
+                pierce::crumble(&mut pieces, most * 4 / 5);
+                all_over = true;
+            }
         }
+        if all_over {
+            torn = (v3(-1e9, -1e9, -1e9), v3(1e9, 1e9, 1e9));
+        }
+        self.bullets[id.0].contacts[n].lost = torn;
         self.scene.reshape(solid, pieces);
         self.touch_up(solid);
         if let Some(gone) = puff {
@@ -1529,7 +1592,7 @@ impl World {
         if ductile {
             self.spark(entry, before - after, &mut luck);
         }
-        self.blows.push(Blow { solid, at: (c + z) * 0.5, push, shatter });
+        self.blows.push(Blow { solid, at: (c + z) * 0.5, push, shatter, lost: (torn.1.x < 1e8).then_some(torn) });
         self.hits.push(Hit { bullet: id, solid, entry, exit: to, facing, before, after, stuck: !left });
         if left {
             let b = &mut self.bullets[id.0];

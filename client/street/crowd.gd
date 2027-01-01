@@ -46,6 +46,7 @@ var _next_spray := 0
 var _flashes: Array[MeshInstance3D] = []
 var _flash_left := PackedFloat32Array()
 var _next_flash := 0
+var _turn := 0
 var _shader := preload("res://street/person.gdshader")
 var _luck := RandomNumberGenerator.new()
 
@@ -304,6 +305,7 @@ func on_body(who: int, part: int, built: Vector3) -> Vector3:
 ## near: how far on the way from the last state to the newest one.
 func draw(near: float, delta: float) -> void:
 	var rebuilt := 0
+	_turn += 1
 	var time := delta / maxf(slower, 1.0)
 	for i in all.size():
 		var f: Dictionary = all[i]
@@ -320,7 +322,11 @@ func draw(near: float, delta: float) -> void:
 			var way: Vector3 = f.barrel.lerp(f.to_barrel, near).normalized()
 			var right := way.cross(Vector3.UP).normalized()
 			f.gun_node.transform = Transform3D(Basis(way, right.cross(way), right), f.muzzle.lerp(f.to_muzzle, near))
-		_bleed(f, time)
+		# Stains grow slowly: a few people per picture is enough.
+		f.time = f.get("time", 0.0) + time
+		if (i + _turn) % 6 == 0:
+			_bleed(f, f.time)
+			f.time = 0.0
 		_mark(f, i, delta)
 
 

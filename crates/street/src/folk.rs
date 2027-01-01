@@ -206,7 +206,7 @@ fn blocks(e: &Entry, key: &str) -> Result<Vec<Shape>, String> {
 }
 
 fn smooth(mut pieces: Vec<Piece>) -> Vec<Piece> {
-    for f in pieces.iter_mut().flat_map(|p| &mut p.shape.faces) {
+    for f in pieces.iter_mut().flat_map(|p| &mut p.change().faces) {
         f.raw = false;
     }
     pieces
@@ -444,6 +444,7 @@ impl World {
 
     /// The first person does what the player does.
     fn follow_player(&mut self) {
+        self.look_ahead_again();
         let v = self.view();
         // First aid: for the wounded comrade at one's feet, or else for oneself.
         if self.player.aiding && self.folk.all[0].aids.is_none() && self.folk.all[0].vitals.awake {

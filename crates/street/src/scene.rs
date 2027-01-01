@@ -1,7 +1,7 @@
 //! Everything solid in the street, in lists, and a grid to find it quickly.
 
 use std::{collections::HashMap, sync::Mutex};
-use mechanics::{datafile::read, flame::Fuel, leak::Tank, loose::{Place, Weight}, pierce::Piece, space::{v3, V3, ZERO}};
+use mechanics::{datafile::read, flame::Fuel, leak::Tank, loose::{Place, Weight}, pierce::{Piece, Rows}, space::{v3, V3, ZERO}};
 
 macro_rules! ids {
     ($($n:ident)*) => {$(
@@ -95,6 +95,7 @@ pub fn read_stuff(text: &str) -> Result<Vec<Stuff>, String> {
 pub struct Form {
     pub stuff: StuffId,
     pub pieces: Vec<Piece>,
+    pub rows: Rows,
     pub volume: f64,
     pub low: V3,
     pub high: V3,
@@ -106,6 +107,8 @@ pub struct Solid {
     pub at: V3,
     /// Its own pieces once it is damaged.
     pub own: Option<Vec<Piece>>,
+    /// To find those near a place.
+    pub rows: Rows,
     pub gone: bool,
     /// The tank whose wall this is.
     pub wall_of: Option<TankId>,
@@ -202,15 +205,15 @@ impl Scene {
     pub fn add_form(&mut self, stuff: StuffId, pieces: Vec<Piece>) -> FormId {
         let far = v3(1e9, 1e9, 1e9);
         let (low, high) = pieces.iter().fold((far, -far), |(l, h), p| (l.min(p.low), h.max(p.high)));
-        let volume = pieces.iter().map(|p| p.shape.volume()).sum();
-        self.forms.push(Form { stuff, pieces, volume, low, high });
+        let volume = pieces.iter().map(|p| p.volume).sum();
+        self.forms.push(Form { stuff, rows: Rows::of(&pieces), pieces, volume, low, high });
         FormId(self.forms.len() - 1)
     }
 
     pub fn add(&mut self, name: &str, form: FormId, at: V3) -> SolidId {
         let (low, high) = (self.forms[form.0].low + at, self.forms[form.0].high + at);
         self.solids.push(Solid {
-            name: name.to_string(), form, at, own: None, gone: false, wall_of: None, liquid_of: None, inside: None,
+            name: name.to_string(), form, at, own: None, rows: Rows::default(), gone: false, wall_of: None, liquid_of: None, inside: None,
             body: None, low, high, weight: None, links: vec![], grounded: low.y < 0.008, worn: 0.0, cracked: 0, item: 0, owner: None,
         });
         SolidId(self.solids.len() - 1)
@@ -222,6 +225,22 @@ impl Scene {
             return &[];
         }
         s.own.as_deref().unwrap_or(&self.forms[s.form.0].pieces)
+    }
+
+    /// To find the pieces of a solid that are near a place.
+    pub fn rows(&self, id: SolidId) -> &Rows {
+        let s = &self.solids[id.0];
+        if s.gone || s.own.is_some() { &s.rows } else { &self.forms[s.form.0].rows }
+    }
+
+    /// Kilograms, with what is in it.
+    pub fn mass(&self, id: SolidId) -> f64 {
+        let s = &self.solids[id.0];
+        let mass = self.pieces(id).iter().map(|p| p.volume).sum::<f64>() * self.stuff_of(id).density;
+        match s.wall_of {
+            Some(t) => mass * (1.0 + self.vessels[t.0].tank.volume() * self.vessels[t.0].tank.density / mass.max(0.1)),
+            None => mass,
+        }
     }
 
     pub fn stuff_of(&self, id: SolidId) -> &Stuff {
@@ -239,6 +258,7 @@ impl Scene {
         let s = &mut self.solids[id.0];
         (s.low, s.high, s.weight) = (low + s.at, high + s.at, None);
         s.grounded = s.low.y < 0.008;
+        s.rows = Rows::of(&pieces);
         s.own = Some(pieces);
     }
 
@@ -425,8 +445,9 @@ impl Scene {
                     continue;
                 }
                 let o = self.solids[id.0].at;
-                for p in self.pieces(id) {
-                    if let Some((f, _)) = p.within(a - o, b - o) {
+                let (a, b) = (a - o, b - o);
+                for p in self.rows(id).near(self.pieces(id), a.min(b), a.max(b)) {
+                    if let Some((f, _)) = p.within(a, b) {
                         let d = t + f * step;
                         if best.map_or(true, |b| d < b.0) {
                             best = Some((d, id));
@@ -443,7 +464,7 @@ impl Scene {
     }
 
     pub fn left(&self, id: SolidId) -> f64 {
-        self.pieces(id).iter().map(|p| p.shape.volume()).sum::<f64>()
+        self.pieces(id).iter().map(|p| p.volume).sum::<f64>()
             / self.forms[self.solids[id.0].form.0].volume
     }
 }

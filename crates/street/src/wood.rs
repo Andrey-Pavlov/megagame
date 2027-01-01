@@ -50,7 +50,7 @@ impl World {
         let (density, stiff, tears, o) = (m.density, m.stiff, m.tears, self.scene.solids[b.solid.0].at);
         if let Some(s) = self.strained.iter_mut().find(|s| s.solid == b.solid) {
             // It is bending already: this comes on top.
-            let mass = s.base.iter().map(|p| p.shape.volume()).sum::<f64>() * density * 0.45;
+            let mass = s.base.iter().map(|p| p.volume).sum::<f64>() * density * 0.45;
             s.quick += b.push.dot(s.way) / mass;
             return true;
         }
@@ -144,7 +144,7 @@ impl World {
                 self.touch_up(s.solid);
             }
             if calm && s.stays != 0.0 {
-                self.blows.push(Blow { solid: s.solid, at: ZERO, push: ZERO, shatter: false });
+                self.blows.push(Blow { solid: s.solid, at: ZERO, push: ZERO, shatter: false, lost: None });
             }
             !calm
         });
@@ -182,7 +182,7 @@ impl World {
         }
         let mut parts = timber::snap(pieces, grain, at, &mut luck);
         parts.retain(|p| !p.is_empty());
-        let mass = |p: &[Piece]| p.iter().map(|p| p.shape.volume()).sum::<f64>() * density;
+        let mass = |p: &[Piece]| p.iter().map(|p| p.volume).sum::<f64>() * density;
         let Some(first) = (0..parts.len()).max_by(|&a, &b| mass(&parts[a]).total_cmp(&mass(&parts[b]))) else { return };
         parts.swap(0, first);
         let mut now = vec![solid];
@@ -210,7 +210,7 @@ impl World {
         }
         let middle = at + o;
         let pushes = now.iter().map(|&n| {
-            let m = self.scene.weigh(n).mass;
+            let m = self.scene.mass(n);
             let share = if free.contains(&n) { 0.6 + 0.8 * luck.next() } else { 0.25 };
             let aside = (grain.along * (luck.next() - 0.5) + grain.flat * (luck.next() - 0.5)) * 0.5 * speed.length();
             let s = &self.scene.solids[n.0];

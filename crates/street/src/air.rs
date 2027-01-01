@@ -2,7 +2,7 @@
 //! gets into it when things are hit, burn or blow up.
 
 use crate::{scene::{Scene, SolidId}, world::World};
-use mechanics::{haze::{Haze, DUST, HEAT, SOOT, STEAM}, space::{v3, V3}};
+use mechanics::{gang::Beside, haze::{Haze, DUST, HEAT, SOOT, STEAM}, space::{v3, V3}};
 use std::collections::VecDeque;
 
 pub const AIR_TICK: u64 = 50_000;
@@ -21,13 +21,16 @@ const BLAST_HEAT: f64 = 1200.0;
 
 pub struct Air {
     pub haze: Haze,
+    /// The air flows next to everything else, on another core of the processor.
+    flows: Beside<Haze>,
+    spare: Option<Haze>,
     stale: VecDeque<u32>,
     waits: Vec<bool>,
 }
 
 impl Air {
     pub fn new(scene: &Scene) -> Air {
-        let mut air = Air { haze: Haze::new(LOW, CELL, SIZE, WIND), stale: VecDeque::new(), waits: vec![false; SIZE[0] * SIZE[1] * SIZE[2]] };
+        let mut air = Air { haze: Haze::new(LOW, CELL, SIZE, WIND), flows: Beside::new(), spare: None, stale: VecDeque::new(), waits: vec![false; SIZE[0] * SIZE[1] * SIZE[2]] };
         let mut near = vec![];
         for y in 0..SIZE[1] - 1 {
             for z in 0..SIZE[2] - 1 {
@@ -88,7 +91,7 @@ impl Air {
     }
 
     /// A little of the work, every millisecond, so that no moment has to do it all.
-    pub fn slice(&mut self, scene: &Scene, ticks_left: usize) {
+    pub fn slice(&mut self, scene: &Scene) {
         let mut near = vec![];
         for _ in 0..LOOKS {
             let Some(i) = self.stale.pop_front() else { break };
@@ -97,8 +100,21 @@ impl Air {
             let c = [i % SIZE[0], i / (SIZE[0] * SIZE[2]), i / SIZE[0] % SIZE[2]];
             self.look(scene, c, &mut near);
         }
-        for _ in 0..self.haze.slices().div_ceil(ticks_left.max(1)) {
-            self.haze.slice();
+    }
+
+    /// Picks up the step that was started last time, and starts the next one.
+    fn flow_on(&mut self, dt: f64) {
+        if let Some(mut done) = self.flows.take() {
+            self.haze.take_back(&mut done);
+            self.spare = Some(done);
+        }
+        if self.haze.busy.is_some() {
+            let mut copy = self.spare.take().unwrap_or_else(|| Haze::new(LOW, CELL, SIZE, WIND));
+            self.haze.lend(&mut copy);
+            self.flows.start(move || {
+                copy.step(dt);
+                copy
+            });
         }
     }
 }
@@ -160,6 +176,6 @@ impl World {
             self.air.haze.add(hot, SOOT, self.engine.smoke * dt * 0.3);
             self.air.haze.add(hot, HEAT, self.engine.smoke * dt * 3e5);
         }
-        self.air.haze.begin(dt);
+        self.air.flow_on(dt);
     }
 }

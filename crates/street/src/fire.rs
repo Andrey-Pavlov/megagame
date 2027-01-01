@@ -421,7 +421,7 @@ impl World {
             }
             let at = (s.low + s.high) * 0.5;
             if self.fire.flames.arrives(&self.air.haze, at.array()) > 9e3 {
-                self.blows.push(crate::fall::Blow { solid: SolidId(i), at: at - s.at, push: ZERO, shatter: true });
+                self.blows.push(crate::fall::Blow { solid: SolidId(i), at: at - s.at, push: ZERO, shatter: true, lost: None });
             }
         }
     }

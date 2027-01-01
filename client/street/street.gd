@@ -14,6 +14,7 @@ const Sounds := preload("res://street/sounds.gd")
 const Crowd := preload("res://street/crowd.gd")
 const Senses := preload("res://street/senses.gd")
 const Ground := preload("res://street/ground.gd")
+const Diary := preload("res://street/diary.gd")
 
 const PLACES := [12, 100, 200]
 const SLOWNESS := [5, 20, 100, 500, 2000]
@@ -38,6 +39,7 @@ var crowd: Node3D
 var senses: Control
 var ground: Node3D
 var _prone := false
+var diary: Node
 var _senses_on := true
 var _over := ""
 
@@ -132,6 +134,10 @@ func _ready() -> void:
 	link.failed.connect(func(why: String): hud.problem = why)
 	if DisplayServer.get_name() != "headless" and not _automated():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if not _automated() or "--diary" in OS.get_cmdline_user_args():
+		diary = Diary.new()
+		diary.s = self
+		add_child(diary)
 	if _automated():
 		add_child(preload("res://street/autoplay.gd").new())
 
@@ -307,6 +313,9 @@ func _on_line(w: PackedStringArray) -> void:
 				crowd.slower = _now.slower
 			smoke.slower = _now.slower
 			effects.engine(_now.steam, _now.smoke)
+		"work":
+			if diary:
+				diary.work = float(w[1])
 		"shape": _shapes[w[1] + w[2]] = Models.lathe(w.slice(3))
 		"fires":
 			fire.burn(w)
@@ -363,6 +372,8 @@ func _on_round(w: PackedStringArray, at: Vector3, axis: Vector3) -> void:
 			_bullets[id - 200].node.queue_free()
 			_bullets.erase(id - 200)
 	var b: Dictionary = _bullets[id]
+	if at != b.get("at"):
+		b.lies = false
 	b.at = at
 	b.speed = float(w[8])
 	b.fate = w[10]
@@ -664,8 +675,11 @@ func _process(delta: float) -> void:
 	effects.beam(_holds.beam, _shown.muzzle, _shown.barrel.normalized())
 	for id in _bullets:
 		var b: Dictionary = _bullets[id]
-		if b.fate != "gone":
+		if b.fate != "gone" and not b.get("lies"):
 			b.node.position = b.node.position.lerp(b.at, near)
+			# What lies still needs no more work.
+			if b.fate == "stuck" and b.node.position.distance_squared_to(b.at) < 1e-8:
+				b.lies = true
 	if not _script.has("eye"):
 		_place_camera(delta)
 	else:
