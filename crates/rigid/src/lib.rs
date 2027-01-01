@@ -14,7 +14,7 @@ use mechanics::{
     space::{v3, Turn, V3, ZERO},
 };
 use rapier3d_f64::{parry::utils::Array2, prelude::*};
-use std::{collections::{BTreeMap, HashMap}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::{Arc, Mutex}};
 
 const GRIP: f64 = 0.55;
 /// Broken walls by the tonne slide on crumbs and edges that give way.
@@ -49,6 +49,12 @@ const DEEPEST: usize = 4;
 
 /// What moves further than this (metres) in one step is followed all the way.
 const QUICK: f64 = 0.03;
+
+/// What appears this deep (metres) inside somebody, such as a weapon that falls
+/// out of a hand, is not pressed out of them. The two pass through each other until
+/// they are no deeper in each other than the second number.
+const BORN_INSIDE: f64 = 0.01;
+const OUT_AGAIN: f64 = 0.002;
 
 const SMALL: Group = Group::GROUP_1;
 const LARGE: Group = Group::GROUP_2;
@@ -87,6 +93,10 @@ struct Twin {
     seen: bool,
     /// Half of its thinnest side: what moves further than this in a step needs care.
     thin: f64,
+    /// New, or let go a moment ago: in the next step it may turn out to be inside something.
+    fresh: bool,
+    /// Its contacts are looked at before they count.
+    checked: bool,
 }
 
 struct Hooks {
@@ -95,6 +105,10 @@ struct Hooks {
     /// Neighbours on a joint, in order.
     kin: Vec<(u32, u32)>,
     selves: bool,
+    fresh: Vec<bool>,
+    inside: BTreeSet<(u32, u32)>,
+    /// Pairs looked at in this step, and those that are too deep in each other.
+    looked: Mutex<(BTreeSet<(u32, u32)>, BTreeSet<(u32, u32)>)>,
 }
 
 impl PhysicsHooks for Hooks {
@@ -112,6 +126,29 @@ impl PhysicsHooks for Hooks {
         let pair = (i.min(j) as u32 - 1, i.max(j) as u32 - 1);
         (self.selves && !a.1 && !b.1 && self.kin.binary_search(&pair).is_err()).then_some(SolverFlags::COMPUTE_RIGID_IMPULSES)
     }
+
+    fn modify_solver_contacts(&self, c: &mut ContactModificationContext) {
+        let number = |h: ColliderHandle| (c.colliders[h].user_data as u32).checked_sub(1);
+        let (Some(i), Some(j)) = (number(c.collider1), number(c.collider2)) else { return };
+        let ModifiableContacts::Rigid(m) = &mut c.contacts else { return };
+        let pair = (i.min(j), i.max(j));
+        let (inside, fresh) = (self.inside.contains(&pair), self.fresh[i as usize] || self.fresh[j as usize]);
+        // Only around what is led or has limbs. Broken walls start out in contact, and have
+        // to go on carrying each other.
+        let someone = |i: u32| self.who[i as usize] != (0, false);
+        if !inside && !(fresh && (someone(i) || someone(j))) {
+            return;
+        }
+        let deep = -m.solver_contacts.iter().map(|c| c.dist).fold(0.0, f64::min);
+        let mut looked = self.looked.lock().unwrap();
+        looked.0.insert(pair);
+        if deep > if inside { OUT_AGAIN } else { BORN_INSIDE } {
+            looked.1.insert(pair);
+        }
+        if inside || deep > OUT_AGAIN {
+            m.solver_contacts.clear();
+        }
+    }
 }
 
 pub struct Rigid {
@@ -123,6 +160,8 @@ pub struct Rigid {
     joints: BTreeMap<(usize, usize), ImpulseJointHandle>,
     /// Shapes worked out before. Holding on to them keeps their address theirs.
     hulls: HashMap<usize, (Arc<Shape>, Option<(Pose, SharedShape)>)>,
+    /// Pairs of bodies that pass through each other until they are apart.
+    inside: BTreeSet<(u32, u32)>,
     steps: usize,
     /// Is anything moving so quickly that its whole way has to be followed?
     quick: bool,
@@ -135,7 +174,7 @@ impl Default for Rigid {
         p.length_unit = 0.1;
         p.contact_softness.natural_frequency = STIFF;
         p.static_contact_softness.natural_frequency = STIFF;
-        Rigid { world, twins: vec![], still: BTreeMap::new(), ground: BTreeMap::new(), joints: BTreeMap::new(), hulls: HashMap::new(), steps: 0, quick: false }
+        Rigid { world, twins: vec![], still: BTreeMap::new(), ground: BTreeMap::new(), joints: BTreeMap::new(), hulls: HashMap::new(), inside: BTreeSet::new(), steps: 0, quick: false }
     }
 }
 
@@ -334,7 +373,7 @@ impl Rigid {
             a.time_until_sleep = REST;
             self.twins[i] = Some(Twin {
                 handle: self.world.insert_body(r), parts: vec![], mass: 0.0, small, one: false, group: b.group, led: b.led, asleep: false, at: b.at, turn: b.turn,
-                speed: b.speed, spin: b.spin, before: (b.at, b.speed, b.spin), around: (ZERO, ZERO), near: vec![], seen: false, thin: 1.0,
+                speed: b.speed, spin: b.spin, before: (b.at, b.speed, b.spin), around: (ZERO, ZERO), near: vec![], seen: false, thin: 1.0, fresh: true, checked: false,
             });
         }
         let mut t = self.twins[i].take().unwrap();
@@ -366,7 +405,7 @@ impl Rigid {
                         c.map(|c| {
                             let c = if b.parts.len() > MANY { c.friction(GRIP_BIG).friction_combine_rule(CoefficientCombineRule::Min) } else { c };
                             let c = c.collision_groups(groups(small)).user_data(i as u128 + 1)
-                                .active_hooks(hooks_of(b));
+                                .active_hooks(hooks_of(b, t.checked));
                             self.world.insert_collider(c, Some(t.handle))
                         })
                     }
@@ -381,9 +420,12 @@ impl Rigid {
             t.thin = 0.5 * s.x.min(s.y).min(s.z);
             t.small = small;
         }
-        if t.group != b.group {
+        t.fresh |= t.led && !b.led;
+        let checked = t.fresh || self.inside.iter().any(|p| p.0 == i as u32 || p.1 == i as u32);
+        if t.group != b.group || t.checked != checked {
+            t.checked = checked;
             for c in t.parts.iter().filter_map(|p| p.2) {
-                self.world.colliders[c].set_active_hooks(hooks_of(b));
+                self.world.colliders[c].set_active_hooks(hooks_of(b, checked));
             }
             t.group = b.group;
         }
@@ -551,8 +593,22 @@ impl Rigid {
             kin.sort_unstable();
         }
         self.world.integration_parameters.max_ccd_substeps = usize::from(self.quick);
-        let hooks = Hooks { who: l.bodies.iter().map(|b| (b.group, b.led)).collect(), kin, selves: l.selves };
+        let hooks = Hooks { who: l.bodies.iter().map(|b| (b.group, b.led)).collect(), kin, selves: l.selves,
+            fresh: self.twins.iter().map(|t| t.as_ref().is_some_and(|t| t.fresh)).collect(),
+            inside: std::mem::take(&mut self.inside), looked: Mutex::default(),
+        };
         self.world.step_with_events(&hooks, &());
+        let (seen, deep) = hooks.looked.into_inner().unwrap();
+        self.inside = hooks.inside.into_iter().filter(|p| !seen.contains(p)).filter(|&(i, j)| {
+            let (a, b) = (&l.bodies[i as usize], &l.bodies[j as usize]);
+            a.alive && b.alive && !apart(a.low, a.high, b.low, b.high)
+        }).collect();
+        self.inside.extend(deep);
+        for &i in &all {
+            if let Some(t) = &mut self.twins[i] {
+                t.fresh = false;
+            }
+        }
         self.report(l, place);
         // Shapes nobody uses any more.
         if self.steps % 500 == 0 {
@@ -630,8 +686,9 @@ impl Rigid {
 }
 
 /// Only people have parts that pass through each other.
-fn hooks_of(b: &Body) -> ActiveHooks {
-    if b.group != 0 { ActiveHooks::FILTER_CONTACT_PAIRS } else { ActiveHooks::empty() }
+fn hooks_of(b: &Body, checked: bool) -> ActiveHooks {
+    let all = if b.group != 0 { ActiveHooks::FILTER_CONTACT_PAIRS } else { ActiveHooks::empty() };
+    if checked { all | ActiveHooks::MODIFY_SOLVER_CONTACTS } else { all }
 }
 
 fn groups(small: bool) -> InteractionGroups {
@@ -826,5 +883,27 @@ mod tests {
         };
         let (held, fell) = (end(150.0), end(0.0));
         assert!(held.0 > 1.1 && fell.0 < 0.8 && held.1.max(fell.1) < 0.02, "{held:?} {fell:?}");
+    }
+
+    /// Something that appears inside somebody, like a weapon let go in a tight arm, drops
+    /// out without a blow; the next thing that lands on them is felt again.
+    #[test]
+    fn what_appears_inside_something_slips_out() {
+        let y = yard(vec![block(v3(-0.2, 0.3, -0.2), v3(0.2, 0.8, 0.2)), block(v3(0.14, 0.4, -0.1), v3(0.4, 0.5, 0.1)), block(v3(-0.1, 1.6, -0.1), v3(0.1, 1.8, 0.1))], 0);
+        let (mut r, mut l) = (Rigid::default(), all(&y));
+        (l.bodies[0].led, l.bodies[0].asleep) = (true, true);
+        let (mut early, mut late, mut quick) = (0.0f64, 0.0f64, 0.0f64);
+        for n in 0..100 {
+            r.step(&mut l, &y, 9.81, STEP);
+            let felt = l.bodies[0].knock.length();
+            l.bodies[0].knock = ZERO;
+            if n < 30 {
+                early = early.max(felt);
+                quick = quick.max(v3(l.bodies[1].speed.x, 0.0, l.bodies[1].speed.z).length());
+            } else {
+                late = late.max(felt);
+            }
+        }
+        assert!(early == 0.0 && quick < 0.5 && l.bodies[1].at.y < 0.2 && late > 20.0, "{early} {quick} {late} {:?}", l.bodies[1].at);
     }
 }
