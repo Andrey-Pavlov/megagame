@@ -892,7 +892,11 @@ impl World {
             let top = 1.75 - 0.5 * p.low;
             self.keep_feet(&mut body, top, &g);
             for f in self.folk.all.iter_mut().skip(1).filter(|f| !f.limp) {
-                if body.bump(g.mass, &mut f.body, f.going.mass, 0.36) > 0.5 {
+                let hit = body.bump(g.mass, &mut f.body, f.going.mass, 0.36);
+                if f.side == 1 {
+                    crate::feet::shoulder(&body, hit, &mut f.body, f.going.mass);
+                }
+                if hit > 0.5 {
                     // Who runs into somebody is ready for it.
                     body.shoved = body.shoved * 0.6;
                 }

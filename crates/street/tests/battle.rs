@@ -294,8 +294,8 @@ fn tired_or_hurt_people_do_not_get_over() {
 /// Sprinting into an enemy knocks them down; walking into them does not.
 #[test]
 fn running_into_somebody_knocks_them_down() {
-    let down = |sprint: bool| {
-        let mut w = city("player -5 9 -90", "soldier 0 9 90");
+    let down = |sprint: bool, far: f64| {
+        let mut w = city(&format!("player {} 9 -90", -far), "soldier 0 9 90");
         w.command(Command::Look { yaw: -90f64.to_radians(), pitch: 0.0 });
         w.command(Command::Stance { sprint, crouch: false, aim: false });
         w.command(Command::Move { ahead: if sprint { 1.0 } else { 0.5 }, side: 0.0 });
@@ -306,7 +306,7 @@ fn running_into_somebody_knocks_them_down() {
         }
         fell
     };
-    assert!(down(true) && !down(false));
+    assert!(down(true, 5.0) && down(true, 3.0) && !down(false, 5.0));
 }
 
 /// An enemy climbs through a window when the path leads there, and plate armour

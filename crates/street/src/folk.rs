@@ -494,7 +494,13 @@ impl World {
         self.tire(Some(who), &body, &mut g, low, dt);
         self.keep_feet(&mut body, 1.75 - 0.5 * low, &g);
         for (i, o) in self.folk.all.iter_mut().enumerate() {
-            if i != who && !o.limp && body.bump(g.mass, &mut o.body, o.going.mass, 0.36) > 0.5 && o.side == side {
+            if i == who || o.limp {
+                continue;
+            }
+            let hit = body.bump(g.mass, &mut o.body, o.going.mass, 0.36);
+            if o.side != side {
+                crate::feet::shoulder(&body, hit, &mut o.body, o.going.mass);
+            } else if hit > 0.5 {
                 // Comrades see each other coming.
                 (body.shoved, o.body.shoved) = (body.shoved * 0.4, o.body.shoved * 0.4);
             }
