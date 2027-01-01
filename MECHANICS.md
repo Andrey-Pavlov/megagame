@@ -39,7 +39,9 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `roads` | Finds the way for people around walls, and prefers ways where nobody can see them | crews, crowds, animals, robots | yes |
 | `tactics` | Makes a plan from actions with needs and results (the idea behind F.E.A.R.), and works out how to throw something so that it lands on a spot | enemies, crews, helpers | yes |
 | `vitals` | A body with organs, bones, nerves and blood: bleeding, pain, shock, breath, fainting, first aid, blast injury, hearing, sight and voice. The body itself is a text file | crews, soldiers, animals, accidents | yes |
-| `walker` | A person on foot who cannot walk through things | every game with people | yes |
+| `climb` | Getting over something by force: a jump, arms that pull, a foot on the edge. It fails when the forces do not lift the weight | every game with people | yes |
+| `effort` | Getting tired: muscles keep up some power for ever, the rest comes out of a store that empties in a minute and fills with rest and breath | crews, sports, animals, batteries | yes |
+| `walker` | A person on foot, moved by forces: grip, weight, slopes, steps, pushes from others, and losing balance | every game with people | yes |
 | `chance` | Chance that repeats: same seed, same numbers | everything | yes |
 | `shell` | Thin plates that bend, stay bent, crumple and split along seams, thousands at once. Each material has its own stiffness; brittle ones shatter into splinters | ship hulls, containers, cans, aircraft, car bodies | yes |
 | `control` | Computers with racks and a battery, orders that wait their turn, doors and valves that need time and power to move | ship computers, bases, factories, smart houses | yes |
@@ -98,6 +100,8 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `hold.rs` | What holds what: mortar, glue and bolts, the way down to the ground, and balance | yes |
 | `fall.rs` | After a hit: solids split, joints give way, and what is not held falls | yes |
 | `folk.rs` | People made of real solids: they walk, aim, crouch and lie, get wounds from what really goes through them, lose limbs, fall over and pile up | yes |
+| `eye.rs` | The camera behind somebody: closer under a roof, over the other shoulder when there is no room, never in or behind a wall | yes |
+| `feet.rs` | Forces on people on foot: weight of gear, slippery ground, pushing chairs and boxes aside, running somebody over, finding an edge to climb | yes |
 | `brain.rs` | What people see, remember and decide: cover, flanking, moving up while others shoot, grenades, first aid, calls. Training is set in `content/folk.txt` | yes |
 | `kit.rs` | Magazines, hot barrels, jams, broken weapons, sidearms, weapons on the ground | yes |
 | `sense.rs` | Danger just ahead, the slow time it asks for, dodging, and cover that one slides into | yes |

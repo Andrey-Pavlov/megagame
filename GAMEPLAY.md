@@ -57,6 +57,9 @@ Works in the city battle, 10 against 10. Everything here also happens to the oth
 |---|---|---|---|---|
 | Danger sense | Time slows before a bullet or fragment arrives, and marks show where it comes from. Only for some seconds in a row | A chance to dodge, and still not always | battle | `sense` |
 | Dodge | Jumps aside | Quick reactions count | battle | `dodge` |
+| Climb | Jumps at a window, barrier or wall and pulls up. Arms, legs, weight of gear and tiredness decide whether it works, and that shows only when you try | New ways in and out, and a bad surprise when wounded | AK, battle | `jump` |
+| Get tired | Running and climbing with heavy gear costs strength; rest brings it back, slower after losing blood | Choosing when to run | AK, battle | |
+| Run into people and things | Knocks somebody down at a sprint, pushes chairs and boxes aside | Speed is a weapon | AK, battle | |
 | Slide into cover | One key goes to the nearest cover; aiming leans out, letting go pulls back | Feels safe and dangerous at once | battle | `cover` |
 | Lie down | Crouching and lying take real time | Choosing the moment | battle | `prone` |
 | Magazines, heat and jams | Reloads, clears a jam, lets the barrel cool | Counting rounds, tension | battle | `reload` |

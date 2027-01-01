@@ -116,10 +116,10 @@ impl World {
         let (sy, cy) = sin_cos(p.yaw);
         let way = v3(-sy, 0.0, -cy) * p.ahead + v3(cy, 0.0, -sy) * p.side;
         let way = if way.length() > 0.1 { way.unit() } else { v3(cy, 0.0, -sy) };
-        p.body.speed += way * (5.2 * able);
+        p.going.leap = (way, self.time + 190 * TICK);
         p.low_rate += 5.0;
         p.dodge_at = self.time + 900 * TICK;
-        p.dodging = self.time + 260 * TICK;
+        p.dodging = self.time + 300 * TICK;
         p.cover = None;
     }
 

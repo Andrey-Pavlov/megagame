@@ -4,6 +4,7 @@ use crate::{crowd::Crowd, Scene};
 use crate::pack::triangles;
 use mechanics::{skin::skin, space::{V3, ZERO}};
 use std::fmt::Write;
+use street::feet::Fail;
 use street::{world::{Fate, Happening}, Command, World};
 
 pub const FILES: [&str; 6] = ["materials", "ammo", "weapons", "holds", "street_car", "street_house"];
@@ -53,6 +54,9 @@ pub struct StreetSession {
     tanks: Vec<String>,
     reported: u64,
     me: String,
+    muscles: String,
+    /// Climbs that failed, and whether the last one is counted.
+    failures: (usize, bool),
     holds: String,
     /// Which moment of the air the screen has, and whether it held anything.
     hazed: u64,
@@ -108,7 +112,7 @@ impl StreetSession {
         let crowd = Crowd::new(&world);
         Ok(StreetSession {
             texts, world, slower: 1.0, owed: 0.0, started: false, film: false, film_time: 0.0, hits: 0, events: 0, trails: vec![], ended: vec![],
-            first: 0, solids: 0, bodies: vec![], leaks: vec![], tanks: vec![], reported: 0, me: String::new(), holds: String::new(), hazed: 0, hazy: false, holes: vec![], draped: 0, lit: (0, false), crowd, craters: 0, alarm: 1.0, focus: FOCUS,
+            first: 0, solids: 0, bodies: vec![], leaks: vec![], tanks: vec![], reported: 0, me: String::new(), muscles: String::new(), failures: (0, false), holds: String::new(), hazed: 0, hazy: false, holes: vec![], draped: 0, lit: (0, false), crowd, craters: 0, alarm: 1.0, focus: FOCUS,
         })
     }
 
@@ -359,6 +363,17 @@ impl StreetSession {
         let (v, r) = (w.view(), w.player.recoil.body());
         let me = format!("me {} {:.3} {:.3} {} {} {} {} {:.3} {:.5} {:.5}\n", P(w.player.body.feet), w.player.low,
             w.player.body.speed.length(), P(v.camera), P(v.shoulder), P(v.barrel), P(v.muzzle), v.reach, r.0 * 0.5, r.1 * 0.5);
+        let g = &w.player.going;
+        if g.failed.is_some() && !self.failures.1 {
+            self.failures.0 += 1;
+        }
+        self.failures.1 = g.failed.is_some();
+        let why = match g.failed { None => "none", Some(Fail::Tired) => "tired", Some(Fail::Hurt) => "hurt", Some(Fail::Heavy) => "heavy", Some(Fail::High) => "high" };
+        let muscles = format!("muscles {:.2} {:.0} {} {} {why}\n", g.effort.fresh(), g.mass, g.climb.is_some() as u8, self.failures.0);
+        if muscles != self.muscles {
+            *out += &muscles;
+            self.muscles = muscles;
+        }
         let holds = format!("holds {} {} {} {}\n", w.gun, w.rifle().name.replace(' ', "_"),
             w.round().map_or("beam".into(), |r| r.name.replace(' ', "_")), w.beam.is_some() as u8);
         if holds != self.holds {

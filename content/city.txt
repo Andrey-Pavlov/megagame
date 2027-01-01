@@ -91,6 +91,13 @@ box = -7.4,0,-3.6 -6.4,1.2,-2.8
 [block d]
 material = concrete
 box = 6.4,0,-3.4 7.4,1.2,-2.6
+# Too high to jump: it takes arms and some strength to get over.
+[yard wall west]
+material = concrete
+box = -9.9,0,-9.1 -4.4,1.9,-8.9
+[yard wall east]
+material = concrete
+box = 4.4,0,-9.1 9.4,1.9,-8.9
 [container one]
 material = red steel
 box = -31.5,0,-6.0 -29.1,2.5,0.0

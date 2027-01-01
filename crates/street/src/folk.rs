@@ -113,6 +113,9 @@ pub struct Fighter {
     pub voice: Voice,
     /// Busy with first aid: on whom, and seconds left.
     pub aids: Option<(usize, f64)>,
+    pub going: crate::feet::Going,
+    /// When the body went down.
+    fell_at: u64,
 }
 
 #[derive(Default)]
@@ -336,10 +339,10 @@ impl World {
         self.folk.known.iter_mut().for_each(|k| k.push(Known::default()));
         let mind = Mind::new(who, self.folk.kinds[kind].grenades);
         self.folk.all.push(Fighter {
-            side: team, kind, body: Walker { feet, speed: ZERO, grounded: true, floor: 0.0 }, yaw, pitch: 0.0, low: 0.0, down: 0.0, low_wish: 0.0, low_rate: 0.0, prone: false, down_rate: 0.0, lean: 0.0, gun, load: 0,
+            side: team, kind, body: Walker { feet, speed: ZERO, grounded: true, ..Default::default() }, yaw, pitch: 0.0, low: 0.0, down: 0.0, low_wish: 0.0, low_rate: 0.0, prone: false, down_rate: 0.0, lean: 0.0, gun, load: 0,
             armed: true, arms, held: 0, busy: None, mind, barrel: v3(0.0, 0.0, -1.0), shoulder: feet + UP * 1.4, vitals, mains, solids,
             joined: vec![true; count], limp: false, rising: None, stride: who as f64, recoil: Recoil::default(), kicks: vec![], flinch: ZERO,
-            pending: vec![], voice: Voice::Calm, aids: None,
+            pending: vec![], voice: Voice::Calm, aids: None, going: Default::default(), fell_at: 0,
         });
         self.pose_person(who, 0.004);
         who
@@ -385,7 +388,12 @@ impl World {
             let f = &mut self.folk.all[who];
             let falls = !f.vitals.can_stand();
             if who > 0 {
+                f.low_rate += std::mem::take(&mut f.body.landed) * 1.3;
+                let before = f.low;
                 ease(&mut f.low, &mut f.low_rate, f.low_wish, 8.0, dt);
+                if !f.body.grounded {
+                    f.body.feet.y += (f.low - before) * 0.42;
+                }
                 // Going down is quicker than getting up, and falling is quickest.
                 let to = f64::from(f.prone || falls);
                 ease(&mut f.down, &mut f.down_rate, to, if falls { 7.0 } else if to > 0.5 { 3.8 } else { 3.0 }, dt);
@@ -399,9 +407,12 @@ impl World {
                 }
             }
             self.pose_person(who, dt);
+            if self.topples(who) {
+                self.collapse(who);
+            }
         }
         if let Some(f) = self.folk.all.first() {
-            self.player.body.speed = f.body.speed;
+            (self.player.body.speed, self.player.body.shoved) = (f.body.speed, f.body.shoved);
         }
         if self.time % LIVE_TICK == 0 {
             for who in 0..count {
@@ -450,8 +461,9 @@ impl World {
         let (p, f) = (&mut self.player, &mut self.folk.all[0]);
         if f.limp {
             p.body.feet = f.body.feet;
-            p.body.speed = ZERO;
+            (p.body.speed, p.body.shoved, p.going.climb) = (ZERO, ZERO, None);
         }
+        f.going = p.going;
         (f.body, f.yaw, f.pitch, f.low, f.down) = (p.body, p.yaw, p.pitch, p.low, p.down);
         f.recoil = p.recoil;
         (f.barrel, f.shoulder) = (v.barrel, v.shoulder);
@@ -465,17 +477,34 @@ impl World {
     /// Everything on foot, a step on: walls and other people are in the way.
     pub(crate) fn walk(&mut self, who: usize, wish: V3, dt: f64) {
         let f = &self.folk.all[who];
-        let (mut body, low) = (f.body, f.low.max(f.down));
-        body.floor = self.scene.craters.floor(body.feet.x, body.feet.z);
-        body.step(&crate::world::LEGS, wish, false, dt);
-        self.keep_feet(&mut body, 1.75 - 0.5 * low);
-        for (i, o) in self.folk.all.iter().enumerate() {
-            if i != who && !o.limp {
-                let e = v3(0.16, 0.0, 0.16);
-                body.keep_out(o.body.feet - e, o.body.feet + e, 0.2);
+        let (mut body, low, side) = (f.body, f.low.max(f.down), f.side);
+        let (mut g, able) = (f.going, f.vitals.pace());
+        body.floor = self.support(body.feet, &mut vec![]);
+        (g.legs, body.tilt) = self.legs(&g, body.feet, able);
+        let mut jump = false;
+        let mut wish = wish * g.quick();
+        if let Some((w, l, j)) = self.climb_on(Some(who), &mut body, &mut g, low, dt) {
+            (wish, jump) = (w, j);
+            self.folk.all[who].low_wish = l;
+        }
+        if jump {
+            g.effort.spend(g.mass * g.legs.jump * g.legs.jump);
+        }
+        body.step(&g.legs, wish, jump, dt);
+        self.tire(Some(who), &body, &mut g, low, dt);
+        self.keep_feet(&mut body, 1.75 - 0.5 * low, &g);
+        for (i, o) in self.folk.all.iter_mut().enumerate() {
+            if i != who && !o.limp && body.bump(g.mass, &mut o.body, o.going.mass, 0.36) > 0.5 && o.side == side {
+                // Comrades see each other coming.
+                (body.shoved, o.body.shoved) = (body.shoved * 0.4, o.body.shoved * 0.4);
             }
         }
-        self.folk.all[who].body = body;
+        if let Some(f) = self.folk.all.first().filter(|_| who > 0) {
+            // The player's own numbers are kept elsewhere.
+            (self.player.body.speed, self.player.body.shoved) = (f.body.speed, f.body.shoved);
+        }
+        let f = &mut self.folk.all[who];
+        (f.body, f.going) = (body, g);
     }
 
     /// Joints for somebody who does not hold them any more, and for lost limbs.
@@ -505,7 +534,7 @@ impl World {
         if f.flinch.length() > 0.5 {
             f.flinch = f.flinch.unit() * 0.5;
         }
-        f.body.speed += push * (1.0 / 80.0);
+        f.body.shove(push, f.going.mass);
         let (sy, cy) = sin_cos(f.yaw);
         let (ahead, right) = (v3(-sy, 0.0, -cy), v3(cy, 0.0, -sy));
         let (feet, low, down) = (f.body.feet, f.low, f.down);
@@ -541,7 +570,11 @@ impl World {
             let top = waist + ribs.table().of(v3(s * 0.205, 1.41 - 1.17, 0.0));
             let spot = if k == 1 || f.vitals.arms[1] < 0.3 { grip } else { front };
             let works = f.vitals.arms[k] > 0.3 && f.armed && f.aids.is_none();
-            let hand = if works {
+            let edge = f.going.climb.as_ref().filter(|c| c.past(&f.body) < 0.3).map(|c| c.edge + right * (s * 0.2));
+            let leans = k == 0 || f.vitals.arms[0] < 0.3;
+            let hand = if let (Some(e), true) = (edge, leans && f.vitals.arms[k] > 0.1) {
+                e
+            } else if works {
                 muzzle + f.barrel * spot.0 + up * spot.1
             } else if f.aids.is_some() && f.vitals.arms[k] > 0.3 {
                 feet + ahead * 0.45 + UP * 0.35 + right * (s * 0.08)
@@ -722,11 +755,15 @@ impl World {
             let v = &mut self.folk.all[who].vitals;
             v.smeared = (v.smeared + (thick * 0.25).min(1.2) * dt).min(0.9);
         }
+        let mass = self.weigh_gear(who);
+        if who == 0 {
+            self.player.going.mass = mass;
+        }
         let f = &mut self.folk.all[who];
+        f.going.mass = mass;
         f.voice = f.vitals.voice(&self.folk.plan);
         // Too hard a push, or fainting: down.
-        let thrown = f.body.speed.length() > 5.5 && f.vitals.stunned > 0.8;
-        if !f.limp && (!f.vitals.awake || thrown) {
+        if !f.limp && !f.vitals.awake {
             let (side, at, gone) = (f.side, f.body.feet, !f.vitals.awake);
             self.collapse(who);
             let mate = (1..self.folk.all.len()).filter(|&i| i != who && self.folk.all[i].side == side && self.folk.all[i].vitals.awake)
@@ -745,8 +782,11 @@ impl World {
 
     /// Nothing holds this body up any more.
     pub(crate) fn collapse(&mut self, who: usize) {
+        let now = self.time;
         let f = &mut self.folk.all[who];
         f.limp = true;
+        f.fell_at = now;
+        (f.going.climb, f.body.shoved) = (None, ZERO);
         f.rising = None;
         f.aids = None;
         let speed = f.body.speed;
@@ -770,7 +810,11 @@ impl World {
     /// Awake again: back on the feet, or on the belly when the legs do not work.
     fn get_up(&mut self, who: usize) {
         let f = &self.folk.all[who];
-        if !f.vitals.awake || f.vitals.stunned > 0.1 || f.vitals.oxygen < 0.55 {
+        if !f.vitals.awake || f.vitals.stunned > 0.1 || f.vitals.oxygen < 0.55 || self.time < f.fell_at + 700_000 {
+            return;
+        }
+        // Not before the body lies still.
+        if self.scene.solids[f.mains[0].0].body.is_some_and(|b| self.loose.bodies[b].speed.length() > 0.7) {
             return;
         }
         let mut old = vec![];
@@ -779,10 +823,13 @@ impl World {
             old.push(b.map_or((ZERO, Turn::NONE), |b| (b.at, b.turn)));
         }
         let f = &mut self.folk.all[who];
-        f.body.feet = v3(old[0].0.x, 0.0, old[0].0.z);
+        f.body.feet = v3(old[0].0.x, (old[0].0.y - 0.3).max(0.0), old[0].0.z);
         f.body.speed = ZERO;
         f.rising = Some((old, 0.0));
         f.limp = false;
+        if who == 0 {
+            self.player.body = f.body;
+        }
         for (i, id) in f.mains.iter().enumerate() {
             if let (true, Some(b)) = (f.vitals.there[i], self.scene.solids[id.0].body) {
                 let b = &mut self.loose.bodies[b];

@@ -274,7 +274,7 @@ impl World {
         // It shoves the thrower as well.
         let from = self.player.body.feet + v3(0.0, 1.0, 0.0) - at;
         let push = blast::shove(charge, from.length()) * 0.6 / 85.0;
-        self.player.body.speed += v3(from.x, 0.0, from.z).unit() * push.min(4.0);
+        self.player.body.shove(v3(from.x, 0.0, from.z).unit() * (push.min(4.0) * 85.0), self.player.going.mass);
         // The shell flies apart in all directions.
         let quick = blast::fragment_speed(charge, shell, self.grenade.filling);
         let mut luck = Chance::new(self.time ^ 0x5eed);

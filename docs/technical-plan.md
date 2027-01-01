@@ -122,6 +122,8 @@ Clients slide objects between the last two known positions, so movement looks sm
 
 - A person is eleven loose bodies made of the same solids as everything else: flesh, bone and armour. A bullet cuts them the way it cuts a wall. What the hole went through decides which organs, nerves, bones and vessels are hurt.
 - People walk and aim by rules; as soon as they faint or are thrown over, the same bodies fall by physics.
+- Feet, arms and blows are forces on a body with the real weight of its gear. Walking, climbing and being knocked over follow from those forces. How legs step and arms aim stays a rule, because balancing on simulated muscles costs too much and would make the controls vague.
+- Nobody is told in advance that a climb will fail. The enemies also learn it by trying, and then look for another way.
 - Enemies think one at a time, every fifth of a second, with a plan of actions. They only know what somebody on their side saw or heard.
 - Danger slows time on the screen only. The simulation keeps its steps, so the same battle always ends the same way.
 - The screen gets one packed line per picture for all people, and the graphics card puts the parts in place.

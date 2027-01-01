@@ -17,6 +17,8 @@ fn main() {
     let mut acts: BTreeMap<String, usize> = BTreeMap::new();
     let mut slow: BTreeMap<u64, f64> = BTreeMap::new();
     let mut next = 0;
+    let (mut climbs, mut fails, mut falls) = (0, 0, 0);
+    let mut was: Vec<(bool, bool)> = vec![(false, false); w.folk.all.len()];
     while (w.time as f64) < seconds * 1e6 {
         let end = w.time + 16_000;
         let f = Instant::now();
@@ -31,6 +33,13 @@ fn main() {
             if ms > 4.0 {
                 slow.insert(w.time / 1000, ms);
             }
+        }
+        for (f, old) in w.folk.all.iter().zip(&mut was) {
+            let now = (f.going.climb.is_some(), f.limp);
+            climbs += usize::from(now.0 && !old.0);
+            falls += usize::from(now.1 && !old.1 && f.vitals.awake);
+            fails += usize::from(f.going.failed.is_some());
+            *old = now;
         }
         frame.push(f.elapsed().as_secs_f64() * 1e3);
         for f in w.folk.all.iter().skip(1).filter(|f| !f.limp) {
@@ -57,6 +66,7 @@ fn main() {
     let shots = w.bullets.iter().filter(|b| b.by.is_some()).count();
     let said = w.folk.shouts.len();
     println!("shots {shots}, grenades {}, hits on people {}, shouts {said}, bullets {}", w.scene.craters.all.len(), w.hits.iter().filter(|h| w.scene.solids[h.solid.0].owner.is_some_and(|o| o.flesh)).count(), w.bullets.len());
+    println!("climbs {climbs}, failed {fails}, knocked over {falls}, tired {:?}", w.folk.all.iter().map(|f| (f.going.effort.fresh() * 100.0) as i32).collect::<Vec<_>>());
     println!("ms per 16 ms of the world: middle {:.2}, 1 in 20 {:.2}, worst {:.2}; longest step {:.2}; in all {:.1} s", frame[frame.len() / 2], frame[frame.len() * 19 / 20], frame[frame.len() - 1], steps[steps.len() - 1], begun.elapsed().as_secs_f64());
     println!("spent: bullets {:.1} damage {:.1} falling {:.1} people {:.1} air {:.1}", w.spent[0], w.spent[1], w.spent[2], w.spent[3], w.spent[4]);
     println!("{acts:?}\nslow steps: {:?}", slow.iter().take(12).collect::<Vec<_>>());

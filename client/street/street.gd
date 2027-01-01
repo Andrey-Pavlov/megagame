@@ -50,6 +50,10 @@ var _walk_sent := ""
 var _stance_sent := ""
 var _me := {}
 var _shown := {}
+var _muscles := {fresh = 1.0, mass = 92.0, climbs = false, failures = 0}
+var _failed := ""
+var _failed_for := 0.0
+var _breath_at := 0.0
 var _now := {time = 0.0, slower = 1.0, flying = false, running = true, heat = 90.0, steam = 0.0, smoke = 0.0}
 var _tanks := {}
 var _bullets := {}
@@ -284,6 +288,15 @@ func _on_line(w: PackedStringArray) -> void:
 			_me = {feet = at.call(1), low = float(w[4]), speed = float(w[5]), camera = at.call(6),
 				shoulder = at.call(9), barrel = at.call(12), muzzle = at.call(15), reach = float(w[18]),
 				kick = Vector2(float(w[19]), float(w[20]))}
+		"muscles":
+			if int(w[4]) > _muscles.failures and w[5] != "none":
+				_failed = {tired = "Too tired to pull yourself up", hurt = "It hurts too much: your limbs give way", heavy = "Too much weight on you to get up there", high = "Out of reach"}[w[5]]
+				_failed_for = 3.0
+				if w[5] != "high":
+					sounds.voice("grunt", _me.feet + Vector3.UP * 1.5, 1.0, 1.0, 1.0)
+			if w[3] == "1" and not _muscles.climbs and battle:
+				sounds.voice("grunt", _me.feet + Vector3.UP * 1.5, 1.0, 1.1, _now.slower)
+			_muscles = {fresh = float(w[1]), mass = float(w[2]), climbs = w[3] == "1", failures = int(w[4])}
 		"now":
 			_now = {time = float(w[1]), slower = float(w[2]), flying = w[3] == "1", running = w[4] == "1",
 				heat = float(w[5]), steam = float(w[6]), smoke = float(w[7])}
@@ -645,6 +658,7 @@ func _process(delta: float) -> void:
 		_people(delta)
 	else:
 		person.pose(_shown.feet, _me.low, _me.speed, _shown.shoulder, _shown.barrel.normalized(), _shown.muzzle, delta / _now.slower)
+	_breathe(delta)
 	spent.person = (Time.get_ticks_usec() - begun) / 1000.0
 	begun = Time.get_ticks_usec()
 	effects.beam(_holds.beam, _shown.muzzle, _shown.barrel.normalized())
@@ -698,6 +712,13 @@ func _new_state() -> void:
 func _place_camera(delta: float) -> void:
 	var b: Dictionary = _bullets.get(_latest, {})
 	var riding: bool = _ride and _slow and not b.is_empty() and (b.fate == "flying" or _ride_hold > 0.0)
+	# With the camera right behind the head there would be nothing to see but hair.
+	var head: Vector3 = _shown.feet + Vector3.UP * lerpf(1.62, 1.1, minf(_me.low, 1.0))
+	var close: bool = not riding and not _prone and _shown.camera.distance_to(head) < 0.62 and not (battle and senses.health.state)
+	if battle and not crowd.all.is_empty():
+		crowd.all[0].node.visible = not close
+	elif person:
+		person.see_through(close)
 	if riding:
 		_ride_hold = 1.2 if b.fate == "flying" else _ride_hold - delta
 		var way: Vector3 = b.get("way", _me.barrel)
@@ -725,9 +746,29 @@ func _place_camera(delta: float) -> void:
 	hud.aim = Vector2.ZERO if riding or _camera.is_position_behind(point) else _camera.unproject_position(point)
 
 
+## Who ran hard is heard: in and out, quicker and louder the less is left.
+func _breathe(delta: float) -> void:
+	_failed_for -= delta
+	var tired: float = 1.0 - _muscles.fresh
+	_breath_at -= delta / _now.slower
+	if tired > 0.25 and _breath_at <= 0.0 and senses_awake():
+		_breath_at = lerpf(1.3, 0.55, tired)
+		sounds.breath(tired, _now.slower)
+
+
+func senses_awake() -> bool:
+	return not battle or senses.health.state == 0
+
+
+## What the muscles say: nothing as long as they are fresh.
+func _muscle_text() -> String:
+	var f: float = _muscles.fresh
+	return "" if f > 0.7 else ("\nOut of breath" if f > 0.35 else ("\nTired" if f > 0.12 else "\nExhausted"))
+
+
 func _write_battle() -> void:
 	hud.aim = Vector2.ZERO if senses.health.state or crowd.all.is_empty() or crowd.all[0].gun < 0 else hud.aim
-	hud.info = "Your side %d      Enemies %d%s" % [senses.sides.west, senses.sides.east, senses.body_text()]
+	hud.info = "Your side %d      Enemies %d%s" % [senses.sides.west, senses.sides.east, senses.body_text() + _muscle_text()]
 	if not _film:
 		hud.info += "\n\n%d fps, picture %s" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality]]
 	hud.shot = senses.gear_text() + ("\nIn cover" if senses.sides.cover else "") + ("\nLying down" if _prone else "") + ("" if _senses_on else "\nDanger sense OFF")
@@ -736,6 +777,9 @@ func _write_battle() -> void:
 	elif senses.health.state == 2:
 		_over = "You are dead. War is hell.  N  fight again"
 	hud.banner = _over
+	if _over == "" and _failed_for > 0.0:
+		hud.banner = _failed
+		return
 	if _over == "" and _now.slower > 1.5:
 		hud.banner = "Slow motion %d×" % roundi(_now.slower)
 
@@ -750,7 +794,8 @@ func _write() -> void:
 		hud.info += "\n%s %d%%" % [{"fuel": "Petrol", "cooling": "Coolant", "oil": "Oil"}.get(t, t), roundi(_tanks[t] * 100)]
 	if not _film:
 		hud.info += "\n%d fps, picture %s%s\nFire %s, smoke and dust %s" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], " (chosen by itself)" if _by_itself else "", "on" if burns else "OFF", "on" if foggy else "OFF"]
-	hud.banner = ""
+	hud.info += _muscle_text()
+	hud.banner = _failed if _failed_for > 0.0 else ""
 	if _slow:
 		hud.banner = "Slow motion %d×" % SLOWNESS[_pace]
 		if _now.flying and _now.slower < SLOWNESS[_pace]:

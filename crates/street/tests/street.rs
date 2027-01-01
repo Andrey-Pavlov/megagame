@@ -33,7 +33,8 @@ fn settle(w: &mut World) {
 }
 
 fn shoot(w: &mut World, target: V3) -> Vec<Hit> {
-    // Let the last kick die down first.
+    // Let the last kick die down first, and the camera come to the sights.
+    w.command(Command::Stance { sprint: false, crouch: false, aim: true });
     for _ in 0..3000 {
         w.step();
     }
@@ -790,4 +791,52 @@ fn every_hit_changes_the_bullet() {
         assert!(all.iter().all(|a| a.1.0 > 0.5), "gun {gun} load {load}: {all:?}");
         assert!(all[3].1.0 > all[2].1.0 && all[2].1.1.contains("wood") && all[3].1.1.contains("brick"), "gun {gun} load {load}: {all:?}");
     }
+}
+
+/// A chair that somebody walks into slides away or falls over.
+#[test]
+fn chairs_are_pushed_aside() {
+    let mut w = world();
+    let id = solid(&w, "chair 1 seat");
+    let (l, h) = w.scene.bounds(id);
+    let c = (l + h) * 0.5;
+    w.player.body.feet = v3(c.x, 0.1, c.z + 0.9);
+    w.command(Command::Look { yaw: 0.0, pitch: 0.0 });
+    w.command(Command::Move { ahead: 1.0, side: 0.0 });
+    wait(&mut w, 1.0);
+    let b = w.scene.solids[id.0].body.expect("still scenery");
+    assert!((w.loose.bodies[b].at - c).length() > 0.25, "{:?} {c:?} {:?}", w.loose.bodies[b].at, w.player.body.feet);
+}
+
+/// Inside a house the camera never touches a wall, a ceiling or furniture and never
+/// looks through one, and it is far enough back to see oneself from most places.
+#[test]
+fn the_camera_works_inside_a_house() {
+    let mut w = world();
+    let mut seen = 0;
+    let mut all = 0;
+    for (x, z) in [(2.9, -4.4), (0.0, -6.5), (-3.3, -8.4), (3.4, -8.6), (-1.0, -4.3)] {
+        for k in 0..12 {
+            w.player.body.feet = v3(x, 0.0, z);
+            w.command(Command::Look { yaw: k as f64 * 0.524, pitch: -0.1 });
+            let end = w.time + 700_000;
+            while w.time < end {
+                w.step();
+            }
+            let feet = w.player.body.feet;
+            let c = w.view().camera;
+            // Nothing right beside it, and nothing between it and the head. It may
+            // look in through the open door.
+            for way in [v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, -1.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0)] {
+                assert!(w.scene.look(c, way, 0.09).is_none(), "camera at {c:?} touches something, somebody is at {feet:?}");
+            }
+            let head = feet + v3(0.0, 1.62, 0.0);
+            let far = (c - head).length();
+            assert!(far < 0.05 || w.scene.look(head, (c - head).unit(), far).is_none(), "camera at {c:?} behind a wall from {feet:?}");
+            all += 1;
+            seen += usize::from((c - feet - v3(0.0, 1.62, 0.0)).length() > 0.7);
+        }
+    }
+    println!("{seen} of {all} views far enough back");
+    assert!(seen * 10 > all * 6, "only {seen} of {all} views show the person");
 }
