@@ -38,7 +38,7 @@ var _old := {}
 var _shown := {}
 ## Per person: room, place in the room, how far the picture still is from there, has air.
 var _people := []
-var _last_count := 0
+var _seen := false
 
 
 func setup(from: Node3D) -> void:
@@ -247,6 +247,11 @@ func draw_at(slide: float, eye: Vector3, clock: float, stretch: float) -> void:
 	_draw_people(stretch)
 
 
+func hide_all() -> void:
+	visible = false
+	_seen = false
+
+
 ## Share along, up and across a room (0 to 1) to a place in the world.
 func place(r: int, at: Vector3) -> Vector3:
 	var t: Transform3D = _shown.get(r, _now.get(r, Transform3D.IDENTITY))
@@ -310,10 +315,12 @@ func _draw_people(stretch: float) -> void:
 	var upright := Basis(Quaternion(Vector3.UP, up)) * Basis.from_scale(Vector3(1.0, 1.0 / stretch, 1.0))
 	for i in count:
 		var p: Dictionary = _people[i]
-		p.off *= 0.93
+		# After a while unseen everybody simply stands in place.
+		p.off = p.off * 0.93 if _seen else Vector3.ZERO
 		p.at = place(p.room, p.spot) + p.off
 		many.set_instance_transform(i, Transform3D(upright, p.at + up * 1.4 / stretch))
 		many.set_instance_color(i, WELL if p.well else NO_AIR)
+	_seen = true
 
 
 ## The first room a line of sight meets, or -1.

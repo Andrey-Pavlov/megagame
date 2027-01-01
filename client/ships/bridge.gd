@@ -39,6 +39,12 @@ const HITS := [
 	["Explosive shells", ["3", "8", "20"]],
 	["Cannon shells", ["25", "70", "160"]],
 ]
+const LEGEND := [
+	[["room", "3f9ccc", "air"], ["room", "c2455a", "air leaving"], ["room", "2a1218", "no air"], ["room", "ff7a1a", "fire"],
+		["stripes", "", "does not obey"], ["person", "fff3c4", "person"], ["person", "ff3b3b", "suffocating"]],
+	[["!", "ffd21f", "calls you"], ["?", "7d8894", "no signal"], ["P", "ff9a50", "escape pods"], ["S", "dfe8ee", "spacesuits"],
+		["C", "4dffb0", "you live here"], ["wall", "", "shuts a bulkhead"]],
+]
 const HARD := ["Light", "Medium", "Heavy"]
 
 var marks: Control
@@ -65,10 +71,14 @@ var _bar := Control.new()
 var _shares := [1.0, 0.0, 0.0, 0.0]
 var _left := Label.new()
 var _computer := Label.new()
+## The one thing to do next.
+var _now := Label.new()
+var _legend := Control.new()
 var _game := Control.new()
 var _alerts := VBoxContainer.new()
 var _alert_rows: Array[Button] = []
 var _alert_rooms := []
+var _problem_rooms := []
 var _alert_wait := 0.0
 var _quiet := Label.new()
 var _more := Label.new()
@@ -262,6 +272,7 @@ func _build_top() -> void:
 	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bar.draw.connect(_draw_bar)
 	rows.add_child(_bar)
+	_dress(_now, rows, "", 16, GOOD)
 	_dress(_computer, rows, "", 13, SOFT)
 	_pin(panel, Control.PRESET_CENTER_TOP, Vector2(0, 10))
 	_dress(_toast, _game, "", 16, WARN)
@@ -269,7 +280,7 @@ func _build_top() -> void:
 	_toast.add_theme_constant_override("outline_size", 6)
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_toast.offset_top = 106
+	_toast.offset_top = 134
 	var corner := HBoxContainer.new()
 	corner.add_theme_constant_override("separation", 6)
 	_game.add_child(corner)
@@ -343,6 +354,7 @@ func _find_problems() -> void:
 		elif s[0] < 0.75:
 			list.append([40, r, "EMPTY OF AIR" if s[0] < 0.1 else "AIR LEAVING", "nobody inside. Keep its doors shut", BLUE])
 	list.sort_custom(func(a, b): return a[0] > b[0])
+	_problem_rooms = list.map(func(p): return p[1])
 	_alert_rooms = list.slice(0, 3).map(func(p): return p[1])
 	for n in _alert_rows.size():
 		var b := _alert_rows[n]
@@ -514,6 +526,11 @@ func _build_bottom() -> void:
 	_advice.add_child(row)
 	_dress(_advice_text, row, "", 15)
 	_plain(row, "Do it  (Enter)", 110, take_advice)
+	_legend.custom_minimum_size = Vector2(640, 42)
+	_legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_legend.draw.connect(_draw_legend)
+	_legend.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	middle.add_child(_legend)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", box(BACK, LINE, 8))
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -564,6 +581,37 @@ func _build_bottom() -> void:
 		b.add_theme_font_size_override("font_size", 14)
 		_net_buttons[what] = b
 	_pin(corner, Control.PRESET_BOTTOM_LEFT, Vector2(12, -12))
+
+
+## What every colour and sign in the ship means, drawn just as it looks there.
+func _draw_legend() -> void:
+	var font := get_theme_default_font()
+	_legend.draw_style_box(box(Color(BACK, 0.75), LINE, 0), Rect2(Vector2.ZERO, _legend.size))
+	for line in 2:
+		var x := 10.0
+		var y := 12.0 + 19.0 * line
+		for item in LEGEND[line]:
+			var at := Vector2(x + 6, y)
+			match item[0]:
+				"room":
+					_legend.draw_rect(Rect2(at - Vector2(6, 5), Vector2(12, 10)), Color(item[1]))
+					_legend.draw_rect(Rect2(at - Vector2(6, 5), Vector2(12, 10)), Color(1, 1, 1, 0.5), false, 1.0)
+				"person":
+					_legend.draw_line(at - Vector2(0, 3), at + Vector2(0, 3), Color(item[1]), 5.0)
+				"stripes":
+					_legend.draw_rect(Rect2(at - Vector2(6, 5), Vector2(12, 10)), Color("23566e"))
+					for n in 3:
+						_legend.draw_line(at + Vector2(-5 + n * 4, 5), at + Vector2(-2 + n * 4, -5), Color(0, 0, 0, 0.8), 2.0)
+				"wall":
+					_legend.draw_rect(Rect2(at - Vector2(6, 6), Vector2(12, 12)), Color("7fb6d6"), false, 1.5)
+					_legend.draw_rect(Rect2(at + Vector2(-4, -3), Vector2(2, 7)), Color.WHITE)
+					_legend.draw_rect(Rect2(at + Vector2(2, -3), Vector2(2, 7)), Color.WHITE)
+				_:
+					_legend.draw_circle(at, 7.0, Color(item[1]))
+					var wide := font.get_string_size(item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+					_legend.draw_string(font, at + Vector2(-wide * 0.5, 4), item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.BLACK)
+			_legend.draw_string(font, Vector2(x + 17, y + 5), item[2], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TEXT)
+			x += 17 + font.get_string_size(item[2], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 13
 
 
 func show_net(what: String) -> void:
@@ -877,7 +925,7 @@ func reading() -> bool:
 # --- the guide: one thing at a time, and time stands still meanwhile ---
 
 const GUIDE := [
-	{title = "You have been hit", text = "This is your ship, seen through its walls. Every glass box is a room, every light dot a person. Blue rooms have good air.", wait = "next"},
+	{title = "You have been hit", text = "This is your ship, seen through its walls. Every glass box is a room, every light figure a person. This legend says what the colours and signs mean. Point at anything to read more.", wait = "next", at = "legend"},
 	{title = "Look around", text = "Hold the left mouse button and drag to turn the ship. The wheel brings you closer.", wait = "turn"},
 	{title = "Find the worst problem", text = "Everything that goes wrong is listed here, the worst on top. Click the first one.", wait = "pick", at = "alerts"},
 	{title = "Give an order", text = "This card shows the room and what you can do there. Each button says what it does. Choose one. Green means: the computer suggests it.", wait = "order", at = "card"},
@@ -914,6 +962,7 @@ func _spot(at: String) -> Rect2:
 	match at:
 		"alerts": return _alert_rows[0].get_global_rect() if _alert_rows[0].visible else _quiet.get_global_rect()
 		"card": return _card.get_global_rect()
+		"legend": return _legend.get_global_rect()
 		"time": return _pause.get_global_rect()
 		"calls": return calls.get_global_rect()
 		"advice": return _advice.get_global_rect()
@@ -995,7 +1044,7 @@ func next() -> void:
 
 ## No panel lies over this place of the screen.
 func free_at(at: Vector2) -> bool:
-	return at.x > SIDE + 20 and at.x < size.x - SIDE - 20 and at.y > 110 and at.y < size.y - 120 and not (_guide.visible and _guide.get_global_rect().has_point(at))
+	return at.x > SIDE + 20 and at.x < size.x - SIDE - 20 and at.y > 130 and at.y < size.y - 160 and not (_guide.visible and _guide.get_global_rect().has_point(at))
 
 
 func _place_guide() -> void:
@@ -1004,11 +1053,11 @@ func _place_guide() -> void:
 	var at: String = _guide.get_meta("at")
 	var target := _spot(at)
 	var mine := _guide.size
-	var to := Vector2((size.x - mine.x) * 0.5, size.y - mine.y - 78)
+	var to := Vector2((size.x - mine.x) * 0.5, size.y - mine.y - 128)
 	match at:
 		"alerts", "calls": to = Vector2(target.end.x + 70, target.position.y)
 		"card", "ship": to = Vector2(target.position.x - mine.x - 70, target.position.y + 20)
-		"time", "advice": to = Vector2((size.x - mine.x) * 0.5, target.position.y - mine.y - 70)
+		"time", "advice", "legend": to = Vector2((size.x - mine.x) * 0.5, target.position.y - mine.y - 34)
 	_guide.position = to.clamp(Vector2(8, 8), size - mine - Vector2(8, 8))
 	_arrow.queue_redraw()
 
@@ -1024,7 +1073,7 @@ func _draw_arrow() -> void:
 	var from := mine.get_center().clamp(mine.position, mine.end)
 	var a := Vector2(mine.position.x if target.end.x < mine.position.x else mine.end.x, mine.position.y + 30)
 	var b := Vector2(target.end.x if target.end.x < mine.position.x else target.position.x, clampf(a.y, target.position.y + 8, target.end.y - 8))
-	if at in ["time", "advice"]:
+	if at in ["time", "advice", "legend"]:
 		a = Vector2(from.x, mine.end.y)
 		b = Vector2(clampf(from.x, target.position.x, target.end.x), target.position.y)
 	var way := (b - a).normalized()
@@ -1074,7 +1123,19 @@ func state(c: Dictionary, since_hit: float) -> void:
 			parts.append(name_of + " GONE")
 		elif left < 19.9:
 			parts.append("%s: battery %d s" % [name_of, ceili(left)])
-	_computer.text = "     ".join(parts) if not parts.is_empty() else "Keep people in rooms with air"
+	_computer.text = "     ".join(parts) if not parts.is_empty() else "Everybody is well"
+	if since_hit < 0.0:
+		_now.text = "Get ready: the hit comes in a moment"
+	elif adviser:
+		_now.text = "The computer plays. Watch what it does"
+	elif _alert_rooms.is_empty():
+		_now.text = "All quiet. Watch the list of problems on the left"
+	elif _shares[0] + _shares[1] < 0.5 and not c.alarm:
+		_now.text = "Many have no air. Maybe it is time to abandon ship"
+	elif chosen in _problem_rooms and not inside.dark(chosen):
+		_now.text = "Now: give this room an order, on the right"
+	else:
+		_now.text = "Now: click the worst problem, top left"
 	_say(_ship_acts.fans, "Start the ventilation" if c.fans else "Stop the ventilation", "Air moves between the rooms again" if c.fans else "So one hole does not empty every room", true, c.fans, TEXT, advice[0] == 9 and _advice_on)
 	_say(_ship_acts.valve, "Open the fuel valve" if c.valve else "Shut the fuel valve", "The engine can run again" if c.valve else "Less to burn, but the engine stops", true, c.valve, TEXT, advice[0] == 3 and _advice_on)
 	_say(_ship_acts.abandon, "Everybody goes to the pods" if c.alarm else "Abandon ship", "This cannot be undone" if c.alarm else "All walk to the pods, 20 to 60 seconds", not c.alarm, c.alarm, PODS, advice[0] == 4 and _advice_on)

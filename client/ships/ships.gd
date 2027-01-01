@@ -572,7 +572,10 @@ func _open_up(delta: float) -> void:
 		_ships[i].see_through(glass)
 		_ships[i].things.look("least", 1.3 if glass else 0.0)
 		_ships[i].things.look("calm", 0.5 if glass else 1.0)
-		_inside[i].visible = glass
+		if glass:
+			_inside[i].visible = true
+		else:
+			_inside[i].hide_all()
 	_marks.visible = _open > 0.9 and not _bridge.starting()
 	var stretch: float = 1.0 + _bridge.pulled * far
 	var up: Vector3 = _inside[-1].up
