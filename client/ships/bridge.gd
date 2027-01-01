@@ -45,7 +45,7 @@ const LEGEND := [
 	[["room", "3f9ccc", "air"], ["room", "c2455a", "air leaving"], ["room", "2a1218", "no air"], ["room", "ff7a1a", "fire"],
 		["stripes", "", "does not obey"], ["person", "fff3c4", "person"], ["person", "ff3b3b", "suffocating"]],
 	[["!", "ffd21f", "calls you"], ["?", "7d8894", "no signal"], ["P", "ff9a50", "escape pods"], ["S", "dfe8ee", "spacesuits"],
-		["C", "4dffb0", "you live here"], ["wall", "", "shuts a bulkhead"]],
+		["C", "4dffb0", "you live here"], ["camera", "", "camera"], ["wall", "", "bulkhead"]],
 ]
 const HARD := ["Light", "Medium", "Heavy"]
 
@@ -82,8 +82,12 @@ var _legend := Control.new()
 var _game := Control.new()
 var _alerts := VBoxContainer.new()
 var _alert_rows: Array[Button] = []
-var _alert_rooms := []
-var _problem_rooms := []
+var _alert_tips := []
+var _tips := []
+## The one on the card, whether the player chose it, and how long it has been there.
+var _tip_now := {}
+var _pinned := false
+var _tip_age := 0.0
 var _alert_wait := 0.0
 var _quiet := Label.new()
 var _more := Label.new()
@@ -93,11 +97,17 @@ var _call_title: Label
 var _card := PanelContainer.new()
 var _card_name := Label.new()
 var _card_state := RichTextLabel.new()
+var _orders_title: Label
 var _card_acts := {}
 var _ship_acts := {}
 var _advice := PanelContainer.new()
+var _advice_title := Label.new()
 var _advice_text := Label.new()
-var _advice_seen := 0.0
+var _advice_price := Label.new()
+var _advice_do: Button
+var _advice_hint: Button
+var _hinted := false
+var _advice_next: Button
 var _advice_on := true
 var _pause: Button
 var _slow: Button
@@ -225,8 +235,10 @@ func _act(into: Control, key: String, act: Callable) -> Dictionary:
 func _say(a: Dictionary, title: String, about: String, can: bool, on := false, paint := TEXT, hint := false) -> void:
 	var b: Button = a.button
 	b.disabled = not can
-	a.title.text = title + ("   suggested" if hint and can else "")
+	a.title.text = title + ("   suggested" if hint and can and a.about.visible else "")
 	a.about.text = about
+	if not a.about.visible:
+		b.tooltip_text = about
 	a.title.add_theme_color_override("font_color", (GOOD if hint else paint) if can else Color("6d7c86"))
 	a.about.add_theme_color_override("font_color", SOFT if can else Color("586670"))
 	var look_now := "%s%s" % [on, hint and can]
@@ -316,7 +328,7 @@ func _build_left() -> void:
 	rows.position = Vector2(12, 12)
 	rows.add_child(helm)
 	helm.forget()
-	_label(rows, "PROBLEMS, worst first", 13, SOFT)
+	_label(rows, "TO DO, most urgent first", 13, SOFT)
 	_alerts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_alerts.add_theme_constant_override("separation", 4)
 	rows.add_child(_alerts)
@@ -326,8 +338,9 @@ func _build_left() -> void:
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.custom_minimum_size = Vector2(SIDE, 46)
 		b.add_theme_font_size_override("font_size", 14)
-		b.pressed.connect(func(): if n < _alert_rooms.size(): picked.emit(_alert_rooms[n]))
-		b.mouse_entered.connect(func(): pointed = _alert_rooms[n] if n < _alert_rooms.size() else -1)
+		b.clip_text = true
+		b.pressed.connect(func(): _pick_problem(n))
+		b.mouse_entered.connect(func(): pointed = _alert_tips[n].room if n < _alert_tips.size() else -1)
 		b.mouse_exited.connect(func(): pointed = -1)
 		_alerts.add_child(b)
 		_alert_rows.append(b)
@@ -340,47 +353,156 @@ func _build_left() -> void:
 		_did("answer"))
 
 
-## Fills the list of problems from what the sensors say.
+## What the simulation suggests, the most urgent first. Per tip: order, which, on, reason, room, people it helps, people who stay behind.
+func set_tips(list: PackedFloat32Array, names: PackedStringArray) -> void:
+	_tips = []
+	for i in range(0, list.size(), 7):
+		_tips.append({what = int(list[i]), which = int(list[i + 1]), on = list[i + 2], why = names[int(list[i + 3])], room = int(list[i + 4]), helps = int(list[i + 5]), risks = int(list[i + 6])})
+	_choose_tip()
+
+
+func _same(a: Dictionary, b: Dictionary) -> bool:
+	return a.what == b.what and a.which == b.which and a.why == b.why and a.room == b.room
+
+
+## The tip on the card stays there while it is still true, so that nobody clicks on something else by accident.
+func _choose_tip() -> void:
+	var found := {}
+	if not _tip_now.is_empty():
+		for t in _tips:
+			if _same(t, _tip_now):
+				found = t
+				break
+		# Another order for the same room comes next.
+		if found.is_empty() and _pinned and _tip_now.room >= 0:
+			for t in _tips:
+				if t.room == _tip_now.room:
+					found = t
+					break
+	if found.is_empty():
+		_pinned = false
+	if not _tips.is_empty() and (found.is_empty() or (not _pinned and _tip_age > 1.5)):
+		found = _tips[0]
+	if found.is_empty() != _tip_now.is_empty() or (not found.is_empty() and not _same(found, _tip_now)):
+		_tip_age = 0.0
+	if _tip_age == 0.0:
+		_hinted = false
+	_tip_now = found
+	_show_tip()
+
+
+func _pin_tip(t: Dictionary) -> void:
+	_tip_now = t
+	_tip_age = 0.0
+	_hinted = false
+	_pinned = true
+	_show_tip()
+
+
+func _fill(kind: String, t: Dictionary) -> String:
+	var text: String = marks.about(kind, t.why)
+	if t.risks == 0 and text.begins_with("{risks}"):
+		return "Nobody is there." if kind == "price" else ""
+	var place: String = ship.place_name(t.room) if t.room >= 0 and ship.boxes.has(t.room) else "ship"
+	text = text.replace("{room}", place).replace(", with {helps} people.", "." if t.helps == 0 else ", with {helps} people.").replace("{helps}", str(t.helps)).replace("{risks}", str(t.risks))
+	for swap in [["1 people are", "1 person is"], ["1 people still have", "1 person still has"], ["1 people", "1 person"], ["1 others", "1 other"]]:
+		text = RegEx.create_from_string("\\b" + swap[0]).sub(text, swap[1])
+	return text
+
+
+func _order_words(t: Dictionary) -> String:
+	if t.what < 0:
+		return "nothing more to order"
+	return Calls.words(PackedFloat32Array([t.what, t.which, t.on]), ship.names)
+
+
+func _show_tip() -> void:
+	var t := _tip_now
+	var on: bool = not t.is_empty() and not adviser and (_waiting_for == "" or _guide.get_meta("at", "") in ["advice", "alerts"])
+	var tells := tells_all() or _hinted
+	advice = [t.what, t.which] if on and tells else [-1, 0]
+	_advice.visible = on
+	if not on:
+		return
+	_advice_title.text = _fill("title", t)
+	_advice_hint.visible = not tells
+	_advice_text.visible = tells
+	_advice_price.visible = tells
+	_advice_text.text = _fill("tip", t)
+	var price := _fill("price", t)
+	_advice_price.text = "But: " + price.left(1).to_lower() + price.substr(1) if price != "" else ""
+	_advice_do.visible = t.what >= 0 and tells
+	var say := _order_words(t)
+	_advice_do.text = say.left(1).to_upper() + say.substr(1) + "  (Enter)"
+	_advice_next.visible = _tips.size() > 1
+
+
+## Whether the card also says which order helps. In the guided game it always does.
+func tells_all() -> bool:
+	return guided or _advice_on
+
+
+func advise(on: bool) -> void:
+	_advice_on = on
+
+
+## Shows the answer to the problem on the card.
+func hint() -> void:
+	_hinted = true
+	_show_tip()
+
+
+func next_tip() -> void:
+	for i in _tips.size():
+		if _same(_tips[i], _tip_now):
+			_pin_tip(_tips[(i + 1) % _tips.size()])
+			if _tip_now.room >= 0:
+				picked.emit(_tip_now.room)
+			return
+	if not _tips.is_empty():
+		_pin_tip(_tips[0])
+
+
+const PAINTS := {"fuel_leak": Marks.FIRE, "burns": Marks.FIRE, "vent": Marks.FIRE, "sprinkle": Marks.FIRE, "lost": BAD, "leaks": BAD, "suffocate": BAD, "ducts": BAD,
+	"spreads": WARN, "engine": WARN, "brace": WARN, "no_line": SOFT, "done": SOFT, "silent": SOFT}
+
+
+## The same list on the left: what is wrong, and what to do about it. One line per room.
 func _find_problems() -> void:
 	var list := []
-	for r in ship.boxes:
-		if ship.tanks[r] or not inside.has(r):
-			continue
-		var s: Array = inside.state(r)
-		if s[3]:
-			list.append([20, r, "NO SIGNAL", "its sensors are broken", SOFT])
-			continue
-		var people: int = inside.people(r)
-		var without := int(rooms[r * 3 + 1]) if rooms.size() > r * 3 + 1 else 0
-		var who := "nobody inside" if people == 0 else Calls.people(people) + " inside"
-		if s[2] > 0.5:
-			list.append([100 + people * 6 + minf(s[2], 40.0), r, "FIRE", who, Marks.FIRE])
-		elif without > 0:
-			list.append([130 + without * 8, r, "NO AIR", "%s suffocating" % Calls.people(without), BAD])
-		elif s[0] < 0.75 and people > 0:
-			list.append([90 + people * 6, r, "AIR LEAVING", "%d%% left, %s" % [roundi(s[0] * 100), who], BAD])
-		elif s[0] < 0.75:
-			list.append([40, r, "EMPTY OF AIR" if s[0] < 0.1 else "AIR LEAVING", "nobody inside. Keep its doors shut", BLUE])
-	list.sort_custom(func(a, b): return a[0] > b[0])
-	_problem_rooms = list.map(func(p): return p[1])
-	_alert_rooms = list.slice(0, 3).map(func(p): return p[1])
+	var seen := {}
+	for t in _tips:
+		if t.room < 0 or not seen.has(t.room):
+			seen[t.room] = true
+			list.append(t)
+	_alert_tips = list
 	var shown := 2 if helm.visible else 3
 	for n in _alert_rows.size():
 		var b := _alert_rows[n]
 		b.visible = n < mini(list.size(), shown)
 		if b.visible:
-			var p: Array = list[n]
-			b.text = "%s: %s\n%s" % [p[2], ship.place_name(p[1]), p[3]]
-			if b.get_meta("paint", Color.BLACK) != p[4] or b.get_meta("on", false) != (p[1] == chosen):
-				b.set_meta("paint", p[4])
-				b.set_meta("on", p[1] == chosen)
-				var style := box(Color("2a3f4c") if p[1] == chosen else BACK, Color.TRANSPARENT, 7)
-				style.border_color = p[4]
+			var t: Dictionary = list[n]
+			b.text = "%s\n%s" % [_fill("title", t), "> " + _order_words(t) if tells_all() and t.what >= 0 else (Calls.people(inside.people(t.room)) + " there" if t.room >= 0 else "")]
+			b.tooltip_text = b.text
+			var on: bool = not _tip_now.is_empty() and t.room == _tip_now.room
+			var paint: Color = PAINTS.get(t.why, SOFT)
+			if b.get_meta("paint", Color.BLACK) != paint or b.get_meta("on", false) != on:
+				b.set_meta("paint", paint)
+				b.set_meta("on", on)
+				var style := box(Color("2a3f4c") if on else BACK, Color.TRANSPARENT, 7)
+				style.border_color = paint
 				style.border_width_left = 5
 				b.add_theme_stylebox_override("normal", style)
 	_quiet.visible = list.is_empty()
 	_more.visible = list.size() > shown
 	_more.text = "and %d more" % (list.size() - shown)
+
+
+func _pick_problem(n: int) -> void:
+	if n < _alert_tips.size():
+		_pin_tip(_alert_tips[n])
+		picked.emit(_tip_now.room)
+		_did("pick")
 
 
 # --- right: the chosen room, and orders for the whole ship ---
@@ -408,9 +530,19 @@ func _build_right() -> void:
 	_card_state.custom_minimum_size.x = SIDE - 24
 	_card_state.add_theme_font_size_override("normal_font_size", 14)
 	inner.add_child(_card_state)
+	_orders_title = _label(inner, "ORDERS FOR THIS ROOM", 13, SOFT)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 5)
+	grid.add_theme_constant_override("v_separation", 5)
+	inner.add_child(grid)
 	var keys := 1
 	for what in ["doors", "section", "water", "air", "hatch"]:
-		_card_acts[what] = _act(inner, str(keys), func(): do(what))
+		var a := _act(grid, str(keys), func(): do(what))
+		a.button.custom_minimum_size.y = 34
+		a.about.visible = false
+		a.title.add_theme_font_size_override("font_size", 14)
+		_card_acts[what] = a
 		keys += 1
 	var whole := PanelContainer.new()
 	rows.add_child(whole)
@@ -476,6 +608,7 @@ func write_card() -> void:
 	var some: bool = chosen >= 0 and ship != null and ship.names.has(chosen)
 	for a in _card_acts.values():
 		a.button.visible = some and not ship.tanks[chosen]
+	_orders_title.visible = some and not ship.tanks[chosen]
 	if not some:
 		_card_name.text = "No room chosen"
 		_card_state.text = "[color=#9fb3bf]Click a room in the ship, or a problem on the left.[/color]"
@@ -488,35 +621,79 @@ func write_card() -> void:
 			"fuel": "If it leaks it burns. Shut the fuel valve below to stop the flow; the engine stops too.",
 			"water": "Feeds the sprinklers and cools the reactor.", "oxygen": "Air for the rooms you send oxygen to."}.get(ship.kinds[r], "")
 		return
-	var s: Array = inside.state(r)
 	var f: int = inside.flags(r)
 	var people: int = inside.people(r)
 	var dark: bool = inside.dark(r)
-	var text := ""
-	if s[3]:
-		text = "[color=#ffb347]Its sensors are silent. Nobody knows what goes on here.[/color]"
-	else:
-		text = "Air [color=%s]%d%%[/color]     %d °C     %s" % ["#73ff99" if s[0] > 0.75 else "#ff5d6c", roundi(s[0] * 100), roundi(s[1] - 273), Calls.people(people)]
-		if s[2] > 0.5:
-			text += "\n[color=#ff7a1a]On fire[/color]"
-	if dark:
-		text += "\n[color=#ffb347]No cable or no power: it does not obey.[/color]"
-	_card_state.text = text
+	_card_state.text = _what_we_know(r, dark)
 	var hints := {1: "doors", 2: "hatch", 7: "air", 8: "water"}
 	var hint: String = hints.get(advice[0], "") if advice[1] == r and _advice_on else ""
 	var shut := f & 1 != 0
-	_say(_card_acts.doors, "Open the doors" if shut else "Shut the doors", "Lets people through again" if shut else "Keeps the air in, and the people too", f & 5 != 0 and not dark, shut, TEXT, hint == "doors")
+	_say(_card_acts.doors, "Open doors" if shut else "Shut doors", "Lets people through again" if shut else "Keeps the air in, and the people too", f & 5 != 0 and not dark, shut, TEXT, hint == "doors")
 	var walls := _walls_of(r)
 	var all := not walls.is_empty() and _all_shut(walls)
 	var can := walls.any(func(n): return bulkheads[n * 3 + 2] > 0.5)
 	var wall_hint: bool = advice[0] == 0 and advice[1] in walls and not all and _advice_on
-	_say(_card_acts.section, "Open this section" if all else "Seal this section", "Through the bulkheads on both sides", can, all, TEXT, wall_hint)
-	_say(_card_acts.water, "Stop the sprinklers" if f & 128 else "Sprinklers", "Put out fire. Water carries current", not dark, f & 128 != 0, TEXT, hint == "water")
-	_say(_card_acts.air, "Stop the oxygen" if f & 64 else "Send oxygen", "Air for people, but it feeds a fire", not dark, f & 64 != 0, TEXT, hint == "air")
-	_say(_card_acts.hatch, "Shut the hatch" if f & 2 else "Open hatch to space", ("Kills fire. Kills the %d inside too!" % people if people > 0 else "No air, no fire. Nobody is inside") if f & 2 == 0 else "Air can come back",
+	_say(_card_acts.section, "Open section" if all else "Seal section", "Through the bulkheads on both sides", can, all, TEXT, wall_hint)
+	_say(_card_acts.water, "Stop water" if f & 128 else "Sprinklers", "Put out fire. Water carries current", not dark, f & 128 != 0, TEXT, hint == "water")
+	_say(_card_acts.air, "Stop oxygen" if f & 64 else "Send oxygen", "Air for people, but it feeds a fire", not dark, f & 64 != 0, TEXT, hint == "air")
+	_say(_card_acts.hatch, "Shut hatch" if f & 2 else "Open hatch", ("Kills fire. Kills the %d inside too!" % people if people > 0 else "No air, no fire. Nobody is inside") if f & 2 == 0 else "Air can come back",
 		f & 10 != 0 and not dark, f & 2 != 0, BAD if people > 0 and f & 2 == 0 else TEXT, hint == "hatch")
 	if f & 10 == 0 and not dark:
-		_card_acts.hatch.about.text = "This room has no hatch that works"
+		_card_acts.hatch.button.tooltip_text = "This room has no hatch that works"
+
+
+## Every source apart, because they can contradict each other.
+func _what_we_know(r: int, dark: bool) -> String:
+	var out := PackedStringArray()
+	var what: String = marks.about("room", ship.kinds[r])
+	if what != "":
+		out.append("[color=#9fb3bf]%s[/color]" % what)
+	var head := "[color=#58b7e8]%s[/color]  "
+	if sensed.size() >= r * 6 + 6:
+		var i := r * 6
+		if sensed[i + 5] > 0.5:
+			out.append(head % "Sensors" + "[color=#ffb347]silent, broken[/color]")
+		else:
+			out.append(head % "Sensors" + "air [color=%s]%d%%[/color], %d °C, %s%s" % ["#73ff99" if sensed[i] > 0.75 else "#ff5d6c", roundi(sensed[i] * 100), roundi(sensed[i + 1] - 273),
+				Calls.people(roundi(sensed[i + 3] + sensed[i + 4])), ", [color=#ff7a1a]fire[/color]" if sensed[i + 2] > 0.5 else ""] + (" [color=#9fb3bf](last known)[/color]" if dark else ""))
+	out.append(head % "Camera" + seen_by_camera(r))
+	var said := calls.said(r)
+	if said != "":
+		out.append(head % "Radio" + said)
+	var doubt: int = inside.doubt(r)
+	for d in [[1, "Sensors and camera disagree about a fire."], [2, "Sensors and camera count different numbers of people."],
+			[4, "The caller names another number. Frightened people exaggerate."], [8, "The caller says there is no air, the sensors say there is."]]:
+		if doubt & d[0]:
+			out.append("[color=#ffd21f]Contradiction: %s[/color]" % d[1])
+	if dark:
+		out.append("[color=#ffb347]No cable or no power: it does not obey.[/color]")
+	return "\n".join(out)
+
+
+func seen_by_camera(r: int) -> String:
+	var c: PackedFloat32Array = inside.camera(r)
+	if c.is_empty() or c[0] < 0.5:
+		return "[color=#9fb3bf]none here%s[/color]" % (", people live here" if ship.kinds[r] == "living" else "")
+	if c[0] > 1.5:
+		return ["[color=#ffb347]only smoke%s[/color]" % (", and the glow of a fire" if c[8] > 0.5 else ""), "[color=#ffb347]broken[/color]", "[color=#ffb347]no picture, no cable or power[/color]"][int(c[0]) - 2]
+	var doing := PackedStringArray()
+	for d in [[5, "closing a hole"], [6, "fighting the fire"], [4, "in panic"]]:
+		if c[d[0]] > 0.5:
+			doing.append("%d %s" % [int(c[d[0]]), d[1]])
+	var parts := PackedStringArray()
+	if c[1] > 0.5:
+		parts.append("%d on their feet" % int(c[1]) + (" (%s)" % ", ".join(doing) if not doing.is_empty() else ""))
+	if c[2] > 0.5:
+		parts.append("[color=#ff5d6c]%d fainted[/color]" % int(c[2]))
+	if c[3] > 0.5:
+		parts.append("%d dead" % int(c[3]))
+	if parts.is_empty():
+		parts.append("nobody")
+	if c[8] > 0.5:
+		parts.append("[color=#ff7a1a]fire[/color]")
+	if c[7] > 0.02:
+		parts.append("holes, together %.1f m wide%s" % [maxf(c[7], 0.1), ": the crew can close that" if c[7] < 0.9 else ", too big for the crew"])
+	return ", ".join(parts)
 
 
 # --- bottom: time, advice, pipes ---
@@ -530,12 +707,29 @@ func _build_bottom() -> void:
 	_advice.add_theme_stylebox_override("panel", box(Color(0.04, 0.13, 0.09, 0.94), GOOD, 8))
 	_advice.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	middle.add_child(_advice)
+	var lines := VBoxContainer.new()
+	lines.add_theme_constant_override("separation", 3)
+	_advice.add_child(lines)
 	var row := HBoxContainer.new()
+	lines.add_child(row)
+	_dress(_advice_title, row, "", 17, WARN)
+	_advice_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_advice_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_advice_title.custom_minimum_size.x = 490
+	_advice_next = _plain(row, "Next problem  (N)", 130, next_tip)
+	_advice_next.custom_minimum_size.y = 28
+	_dress(_advice_text, lines, "", 14, TEXT, 630)
+	row = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
-	_advice.add_child(row)
-	_dress(_advice_text, row, "", 15)
-	_plain(row, "Do it  (Enter)", 110, take_advice)
-	_legend.custom_minimum_size = Vector2(640, 42)
+	lines.add_child(row)
+	_advice_hint = _plain(row, "What can I do?  (H)", 180, hint)
+	_advice_do = _plain(row, "", 150, take_advice)
+	_advice_do.add_theme_stylebox_override("normal", box(Color("1f7a45"), GOOD, 8))
+	_advice_do.add_theme_stylebox_override("hover", box(Color("28a05a"), GOOD, 8))
+	_dress(_advice_price, row, "", 13, SOFT, 200)
+	_advice_price.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_advice_price.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_legend.custom_minimum_size = Vector2(664, 42)
 	_legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_legend.draw.connect(_draw_legend)
 	_legend.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -611,6 +805,8 @@ func _draw_legend() -> void:
 					_legend.draw_rect(Rect2(at - Vector2(6, 5), Vector2(12, 10)), Color("23566e"))
 					for n in 3:
 						_legend.draw_line(at + Vector2(-5 + n * 4, 5), at + Vector2(-2 + n * 4, -5), Color(0, 0, 0, 0.8), 2.0)
+				"camera":
+					Marks.camera_sign(_legend, at, Marks.SEES)
 				"wall":
 					_legend.draw_rect(Rect2(at - Vector2(6, 6), Vector2(12, 12)), Color("7fb6d6"), false, 1.5)
 					_legend.draw_rect(Rect2(at + Vector2(-4, -3), Vector2(2, 7)), Color.WHITE)
@@ -657,22 +853,12 @@ func _send_hold() -> void:
 
 
 func take_advice() -> void:
-	if advice[0] >= 0 and _advice.visible:
-		order.emit(advice[0], advice[1])
-		advice = [-1, 0]
-		_advice.visible = false
-		_did("order")
-
-
-func advised(what: int, which: int) -> void:
-	if what >= 0:
-		_advice_seen = 0.35
-		advice = [what, which]
-		var text := Calls.words(PackedFloat32Array([what, which, 1]), ship.names)
-		_advice_text.text = "The computer suggests: " + text
-	elif _advice_seen <= 0.0:
-		advice = [-1, 0]
-	_advice.visible = _advice_on and advice[0] >= 0 and not adviser and (_waiting_for == "" or _guide.get_meta("at", "") == "advice")
+	# Just changed: whoever clicks now meant the one before.
+	if not _advice_do.is_visible_in_tree() or _tip_now.what < 0 or (_tip_age < 0.25 and not _pinned):
+		return
+	order.emit(_tip_now.what, _tip_now.which)
+	_tip_age = 9.0
+	_did("order")
 
 
 func toast(text: String) -> void:
@@ -751,6 +937,17 @@ func _build_start() -> void:
 	_guide_button.focus_mode = Control.FOCUS_NONE
 	_guide_button.add_theme_font_size_override("font_size", 16)
 	rows.add_child(_guide_button)
+	_label(rows, "How much help", 15, BLUE)
+	row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	rows.add_child(row)
+	var three := ButtonGroup.new()
+	for i in 2:
+		var b := _plain(row, ["Tell me what to do", "Only tell me what is wrong"][i], 367, func(): advise(i == 0))
+		b.toggle_mode = true
+		b.button_group = three
+		b.set_pressed_no_signal(i == 0)
+		b.tooltip_text = ["Every problem comes with the order that helps, why, and what it costs", "You choose the order yourself. Press H for a hint"][i]
 	row = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	rows.add_child(row)
@@ -884,9 +1081,16 @@ func ended(who: int, people: int, air: int, lost: int, score: int, pods: int) ->
 
 const PAGE := """[b]Goal[/b]   Keep people in rooms with air until the time at the top is over, or get them into escape pods.
 
-[b]1[/b]  Look at the list on the left: the worst problem is on top. Click it.
-[b]2[/b]  The card on the right shows that room and every order you can give it. Click one.
-[b]3[/b]  Square handles above the ship shut a whole bulkhead: nothing passes it any more.
+[b]How[/b]   Left: what goes wrong, the most urgent on top. Green card: what to do, why, and what it costs. Right: what is known about the room you clicked.
+
+[b]What to do when[/b]
+[color=#ff7a1a]Fire[/color]: sprinklers, and shut its doors. Nobody inside: open its hatch to space.
+[color=#ff5d6c]Air is leaving[/color]: stop the ventilation, shut the doors of that room, or the bulkheads around it.
+[color=#ff5d6c]No air, but no hole[/color]: send oxygen, or open a door to a room with air.
+[color=#ffb347]Something is coming[/color]: keep the fuel valve open, shut the bulkheads near the place where it will hit.
+[color=#ffb347]Fuel sprays[/color]: shut the fuel valve, unless the captain has to dodge.
+[color=#9fb3bf]A room does not obey[/color]: shut the bulkheads around it.
+[color=#ff9a50]Less than 60% of the air left[/color]: abandon ship.
 
 [b]Colours[/b]   [color=#3f9ccc]Blue[/color]: good air.   [color=#c2455a]Red[/color]: air is leaving.   Black: no air.   [color=#ff7a1a]Flames[/color]: fire.   Grey with ?: no signal.
 [b]People[/b]   [color=#fff3c4]Light[/color]: they have air.   [color=#ff5d6c]Red[/color]: they do not.
@@ -896,10 +1100,10 @@ const PAGE := """[b]Goal[/b]   Keep people in rooms with air until the time at t
 Doors need 0.8 seconds. Striped floors have no cable or power and do not obey.
 The captain steers and can be wrong. Dodging needs the engine, so think before you shut the fuel valve. If the captain dies, the next officer takes over.
 Ventilation links all rooms: with one hole, stop it. People walk 20 to 60 seconds to the pods.
-The crew also acts by itself, sometimes badly. Callers and sensors can be wrong.
+The crew also acts by itself, sometimes badly. Callers and sensors can be wrong. A camera that sees well is right, but smoke blinds it.
 
 [b]Mouse[/b]   Drag: turn.   Wheel: closer.   Right button: move.
-[b]Keys[/b]   Space: pause.   1 to 5: orders for the room.   Enter: do what the computer suggests.   Tab: outside view.   F: fast."""
+[b]Keys[/b]   Space: pause.   1 to 5: orders for the room.   Enter: do what the green card says.   N: next problem.   H: hint.   Tab: outside view.   F: fast."""
 
 
 func _build_pages() -> void:
@@ -920,12 +1124,6 @@ func _build_pages() -> void:
 	row.add_theme_constant_override("separation", 12)
 	rows.add_child(row)
 	_plain(row, "Back to the game", 200, func(): show_pages(false))
-	var box_of := CheckBox.new()
-	box_of.text = "Show what the computer suggests"
-	box_of.button_pressed = true
-	box_of.focus_mode = Control.FOCUS_NONE
-	box_of.toggled.connect(func(on: bool): _advice_on = on)
-	row.add_child(box_of)
 	_pages.visible = false
 	_pin(_pages, Control.PRESET_CENTER, Vector2.ZERO)
 
@@ -944,14 +1142,14 @@ func reading() -> bool:
 const GUIDE := [
 	{title = "You have been hit", text = "This is your ship, seen through its walls. Every glass box is a room, every light figure a person. This legend says what the colours and signs mean. Point at anything to read more.", wait = "next", at = "legend"},
 	{title = "Look around", text = "Hold the left mouse button and drag to turn the ship. The wheel brings you closer.", wait = "turn"},
-	{title = "Find the worst problem", text = "Everything that goes wrong is listed here, the worst on top. Click the first one.", wait = "pick", at = "alerts"},
-	{title = "Give an order", text = "This card shows the room and what you can do there. Each button says what it does. Choose one. Green means: the computer suggests it.", wait = "order", at = "card"},
+	{title = "What goes wrong", text = "Everything that goes wrong is listed here, the most urgent on top, with what to do about it. Click the first one.", wait = "pick", at = "alerts"},
+	{title = "What to do, and why", text = "This card always shows one problem: what is going on, which order helps, why, and what it costs. Press the green button to give the order.", wait = "order", at = "advice"},
+	{title = "Who says what", text = "Click any room and this card shows what is known about it. Clicking a room does nothing else. Sensors, camera and radio are listed apart, because they can contradict each other.", wait = "next", at = "card"},
 	{title = "Time runs again", text = "Time is slowed down so that you can keep up. Press Space whenever you want to stop and think. Go through the problems one by one.", wait = "next", at = "time"},
 ]
 const LATER := {
 	"captain": {title = "This is your captain", text = "The captain steers, not you. Captains notice things late, misjudge, or lose their nerve. The small radar shows what comes: red will hit, green goes past. You decide whether the engine has fuel, the bridge has air and cables, and which bulkheads are shut when it hits.", wait = "next", at = "helm"},
 	"call": {title = "Somebody calls you", text = "People ask for help by radio. They only know their own room, and what they ask may put others in danger. Answer, or leave it.", wait = "next", at = "calls"},
-	"advice": {title = "Not sure what to do?", text = "The computer suggests an order here. Press Enter to do it. You may well know better.", wait = "next", at = "advice"},
 	"abandon": {title = "Is the ship still worth saving?", text = "Many people are without air. \"Abandon ship\" sends everybody to the escape pods, but the walk takes 20 to 60 seconds and leads through open doors.", wait = "next", at = "ship"},
 }
 
@@ -1052,6 +1250,28 @@ func first_problem() -> Control:
 	return _alert_rows[0]
 
 
+## With less help the card keeps the answer to itself until one asks. Empty when that works.
+func check_hints() -> String:
+	if _tip_now.is_empty():
+		return ""
+	var before := [guided, _advice_on, _hinted]
+	guided = false
+	_hinted = false
+	advise(false)
+	_show_tip()
+	var hidden: bool = not _advice_do.visible and not _advice_text.visible and advice[0] == -1
+	hint()
+	var told: bool = _advice_text.visible and _advice_do.visible == (_tip_now.what >= 0)
+	guided = before[0]
+	advise(before[1])
+	_hinted = before[2]
+	return "" if hidden and told else "the card gives the answer away, or gives no hint"
+
+
+func do_button() -> Control:
+	return _advice_do
+
+
 func room_button(what: String) -> Control:
 	return _card_acts[what].button
 
@@ -1109,6 +1329,10 @@ func forget() -> void:
 	sensed = PackedFloat32Array()
 	bulkheads = PackedFloat32Array()
 	advice = [-1, 0]
+	_tips = []
+	_alert_tips = []
+	_tip_now = {}
+	_pinned = false
 	_told.clear()
 	_step = -1
 	_waiting_for = ""
@@ -1153,14 +1377,14 @@ func state(c: Dictionary, since_hit: float) -> void:
 		_now.text = "Get ready: the hit comes in a moment"
 	elif adviser:
 		_now.text = "The computer plays. Watch what it does"
-	elif _alert_rooms.is_empty():
-		_now.text = "All quiet. Watch the list of problems on the left"
-	elif _shares[0] + _shares[1] < 0.5 and not c.alarm:
-		_now.text = "Many have no air. Maybe it is time to abandon ship"
-	elif chosen in _problem_rooms and not inside.dark(chosen):
-		_now.text = "Now: give this room an order, on the right"
+	elif _tip_now.is_empty():
+		_now.text = "All quiet. New problems appear on the left"
+	elif _tip_now.what < 0:
+		_now.text = "Nothing to order right now. The crew does the rest"
+	elif not tells_all():
+		_now.text = _fill("title", _tip_now)
 	else:
-		_now.text = "Now: click the worst problem, top left"
+		_now.text = "Now: " + _order_words(_tip_now)
 	_say(_ship_acts.fans, "Start the ventilation" if c.fans else "Stop the ventilation", "Air moves between the rooms again" if c.fans else "So one hole does not empty every room", true, c.fans, TEXT, advice[0] == 9 and _advice_on)
 	_say(_ship_acts.valve, "Open the fuel valve" if c.valve else "Shut the fuel valve", ("The captain needs the engine!" if helm.visible and helm.soonest >= 0.0 else "The engine can run again") if c.valve else ("Then the captain cannot dodge" if helm.visible and helm.soonest >= 0.0 else "Less to burn, but the engine stops"), true, c.valve, TEXT, advice[0] == 3 and _advice_on)
 	_say(_ship_acts.abandon, "Everybody goes to the pods" if c.alarm else "Abandon ship", "This cannot be undone" if c.alarm else "All walk to the pods, 20 to 60 seconds", not c.alarm, c.alarm, PODS, advice[0] == 4 and _advice_on)
@@ -1180,7 +1404,7 @@ func run(delta: float, since_hit: float, safe: float) -> void:
 		if not _alerts.get_global_rect().has_point(get_global_mouse_position()) or _waiting_for == "pick":
 			_find_problems()
 		write_card()
-	_advice_seen -= delta
+	_tip_age += delta
 	_toast_left -= delta
 	_toast.modulate.a = clampf(_toast_left, 0.0, 1.0)
 	_call_title.visible = calls.get_child_count() > 0
@@ -1198,14 +1422,12 @@ func _guide_on(since_hit: float, safe: float) -> void:
 	if _waiting_for != "":
 		return
 	if _step < 0:
-		if since_hit > 0.35 and not _alert_rooms.is_empty():
+		if since_hit > 0.35 and not _alert_tips.is_empty():
 			_next_step()
 	elif _step >= GUIDE.size():
 		var now := ""
 		if calls.get_child_count() > 0:
 			now = "call"
-		elif _advice.visible and since_hit > 0.6:
-			now = "advice"
 		elif safe < 0.6:
 			now = "abandon"
 		if now != "" and not _told.has(now):

@@ -95,13 +95,16 @@ necks = 0
 # crew      people in every room of this kind at the start
 # flags     tall: no floors inside. closed: a tank without doors.
 #           windows: outer walls are glass. hall: has doors to everything.
+#           camera: watched. Ships do this where everybody works or walks, and not
+#           where people sleep or are ill (46 U.S.C. 3507: common areas with no
+#           expectation of privacy). Which rooms have one here is a choice.
 
 [room E]
 name = engine room
 crew = 6
 kind = engine
 load = 350
-flags = tall
+flags = camera tall
 
 [room R]
 name = reactor
@@ -109,6 +112,7 @@ crew = 3
 kind = reactor
 wall = armour 0.03
 load = 500
+flags = camera
 
 [room F]
 name = fuel tank
@@ -142,12 +146,14 @@ name = cargo hold
 crew = 2
 kind = cargo
 load = 200
+flags = camera
 
 [room G]
 name = gun deck
 crew = 3
 kind = guns
 load = 220
+flags = camera
 
 [room N]
 name = bow
@@ -159,6 +165,7 @@ name = machine room
 crew = 3
 kind = plain
 load = 150
+flags = camera
 
 [room Q]
 name = quarters
@@ -193,7 +200,7 @@ name = bridge
 crew = 6
 kind = bridge
 load = 50
-flags = windows
+flags = camera windows
 
 # The ship's computers stand here, each with its own battery. The first is the
 # main one, the other the backup, at the other end and on the other side.
@@ -203,17 +210,19 @@ crew = 2
 kind = computer
 wall = armour 0.01
 load = 60
+flags = camera
 
 [room L]
 name = pod bay
 kind = pods
 load = 20
+flags = camera
 
 [room h]
 name = corridor
 kind = hall
 load = 15
-flags = hall
+flags = camera hall
 
 # Solid objects. They never bend.
 # holds   how hard a blow its fastening takes, in times its own weight on Earth

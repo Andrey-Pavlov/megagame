@@ -1,7 +1,7 @@
 //! One vessel: its metal, its rooms and what runs through them.
 
 pub mod bridge;
-mod people;
+pub mod people;
 
 use mechanics::compartments::{Room, Rooms, FUEL_DENSITY, NORMAL, OUTSIDE, WATER_DENSITY};
 use mechanics::crew::{Body, Cause, State};
@@ -18,6 +18,7 @@ use mechanics::plug::Plug;
 use mechanics::trained::{Job, Trained};
 use mechanics::steady::{brakes, spin, twist};
 use mechanics::evacuate::{ways_out, Berth, Passage, Pod, BOARDING};
+use mechanics::camera::Camera;
 use mechanics::sensors::Sensor;
 use mechanics::strike::{Rock, Shot, Strike};
 use mechanics::stowed::{faces, Draught, Face, Thing};
@@ -163,6 +164,10 @@ pub struct Attack {
 }
 
 impl RoomType {
+    pub fn has_camera(&self) -> bool {
+        self.flags.contains("camera")
+    }
+
     pub fn is_tank(&self) -> bool {
         self.flags.contains("closed")
     }
@@ -391,6 +396,8 @@ pub struct Vessel {
     /// One per room: pressure (1 is normal), kelvin, fire in megawatt, people with
     /// air and people without. This is all that the computer knows of a room.
     pub sensors: Vec<Sensor<5>>,
+    /// Cameras, in the rooms that everybody uses.
+    pub cameras: Vec<Option<Camera>>,
     /// Ends of cut cables: the corner, the room, and seconds that it stays live.
     live: Vec<(u32, u32, f64)>,
     pub airing: Vec<bool>,
@@ -617,6 +624,7 @@ impl Vessel {
 
     fn with(mut built: Built, kinds: Vec<RoomType>) -> Vessel {
         let mut rooms = Rooms::default();
+        let cameras = kinds.iter().enumerate().map(|(r, k)| k.has_camera().then(|| Camera::new(r as u64))).collect();
         for (s, t) in built.spaces.iter().zip(&kinds) {
             let wet = t.fuel + t.water;
             let mut r = Room::with_gas(s.volume * (1.0 - wet), t.air * NORMAL, t.oxygen);
@@ -637,7 +645,7 @@ impl Vessel {
             mass: built.shell.joints.iter().map(|j| j.mass).sum(),
             homes: built.shell.joints.iter().map(|j| j.at).collect(),
             built, kinds, rooms, carries, ways: BTreeMap::new(), gaps: vec![], loads: vec![], kicks: vec![], holds: vec![], jets: vec![],
-            low: ZERO, things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], minds: vec![], helping: vec![], followed: vec![None; n], was_like: vec![(1.0, 0); n], patched: BTreeMap::new(), skills: vec![], futile: BTreeSet::new(), kits: vec![[2, 1]; n], agent: vec![EMPTIES; n], deeds: Deeds::default(), sensors: (0..n as u64).map(Sensor::new).collect(), live: vec![], airing: vec![false; n], holding: vec![false; n], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, ducts: None, main: None, fans: true, sprinklers: vec![false; n], radiators: vec![], cooled: true, steering: vec![], spin: ZERO, powered: vec![true; n],
+            low: ZERO, things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], minds: vec![], helping: vec![], followed: vec![None; n], was_like: vec![(1.0, 0); n], patched: BTreeMap::new(), skills: vec![], futile: BTreeSet::new(), kits: vec![[2, 1]; n], agent: vec![EMPTIES; n], deeds: Deeds::default(), sensors: (0..n as u64).map(Sensor::new).collect(), cameras, live: vec![], airing: vec![false; n], holding: vec![false; n], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, ducts: None, main: None, fans: true, sprinklers: vec![false; n], radiators: vec![], cooled: true, steering: vec![], spin: ZERO, powered: vec![true; n],
             obeys: vec![true; n], computers: vec![], data: None, battery_power: vec![true; n], batteries: usize::MAX, ajar: vec![], hatch_ajar: vec![0.0; n], valve_open: 1.0,
             timing: Timing::default(), alarm: false, pods: vec![], lockers: vec![], suit_kind: 0, flown: 0, recoils: vec![], passages: vec![], doors_shut: false, valves_shut: false,
             engines: true, engine_runs: true, reactor_heat: 600.0, reactor_on: true, engine_push: 0.0, throttle: 1.0, bridge: None,
@@ -1241,6 +1249,9 @@ impl Vessel {
             let harm = if pressure > self.kinds[r].air + 1.5 { 1.5 } else if room.heat > 700.0 { 0.6 } else if room.volume < 0.6 * room.built { 0.5 } else { 0.0 };
             if harm > 0.0 {
                 s.harm(harm * seconds);
+                if let Some(c) = &mut self.cameras[r] {
+                    c.harm(harm * seconds);
+                }
             }
             s.measure([pressure, room.heat, room.fire / 1e6, people[r][0], people[r][1]], self.obeys[r], seconds);
         }
@@ -1749,6 +1760,9 @@ impl Vessel {
             for r in sides {
                 if let Some(s) = self.sensors.get_mut(r as usize) {
                     s.harm(SPLINTERED);
+                }
+                if let Some(Some(c)) = self.cameras.get_mut(r as usize) {
+                    c.harm(SPLINTERED);
                 }
                 self.rooms.spark(r);
             }
