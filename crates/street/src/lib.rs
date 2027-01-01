@@ -4,6 +4,7 @@ pub mod air;
 pub mod arms;
 pub mod brain;
 pub mod build;
+mod crumbs;
 pub mod drapes;
 pub mod eye;
 pub mod feet;

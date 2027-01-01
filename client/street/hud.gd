@@ -9,7 +9,7 @@ Q  slow motion on / off      Mouse wheel  how slow
 F  debug lines      V  bullet camera
 1  nearby (12 m)      2  100 m      3  200 m
 T  fire on / off      Y  smoke and dust on / off
-R  repair everything      L  picture quality      H  hide this help      Esc  free the mouse"""
+R  repair everything      L  picture quality      H  hide this help      Esc  free the mouse, again: menu"""
 
 const BATTLE_HELP := """W A S D  walk      Shift  run      C  crouch      Ctrl  lie down
 Left mouse  fire      Right mouse  aim      X  automatic / single shots
@@ -18,7 +18,7 @@ Cover works by itself near walls: aim to lean out.      E  run to the best cover
 Space  jump, climb over what is ahead, or with A, S or D: dodge
 Z  hold: stop bleeding, yours or a friend's at your feet
 Q  slow motion      Mouse wheel  how slow      M  danger sense on / off
-N  new battle      L  picture quality      T  fire      Y  smoke      H  hide this      Esc  free the mouse"""
+N  new battle      L  picture quality      T  fire      Y  smoke      H  hide this      Esc  free the mouse, again: menu"""
 
 var help := HELP
 var aim := Vector2.ZERO

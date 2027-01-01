@@ -250,6 +250,8 @@ pub struct Bullet {
     pub dent: Dent,
     /// Loose bodies it could meet soon.
     around: Vec<usize>,
+    /// Until when that list is good.
+    sure: u64,
     /// Where it went into the ground.
     under: Option<V3>,
     struck: bool,
@@ -401,6 +403,10 @@ pub struct World {
     /// Microseconds.
     pub time: u64,
     air_density: f64,
+    /// Light bits that broke off.
+    pub flakes: mechanics::flakes::Flakes,
+    /// Solids that just became flakes, with the numbers of those.
+    pub(crate) flaked: Vec<(SolidId, usize)>,
     pub soil: StuffId,
     /// Seconds of work: bullets, damage, falling, rest, air. Only for looking.
     pub spent: [f64; 5],
@@ -555,6 +561,8 @@ impl World {
         let fire = crate::fire::Fire::new(haste);
         let mut w = World {
             air_density: air,
+            flakes: Default::default(),
+            flaked: vec![],
             soil: scene.stuff_id("soil")?,
             guns,
             gun: 0,
@@ -669,6 +677,20 @@ impl World {
         !self.live.is_empty()
     }
 
+    /// The player waits for the gun: they clicked again, or hold the trigger with no
+    /// shot in the air to look at.
+    pub fn waits_to_fire(&self) -> bool {
+        let p = &self.player;
+        let watching = || self.live.iter().any(|&i| !self.is_splinter(BulletId(i)));
+        !self.guns[self.gun].beam && self.time < p.ready_at && (p.fresh || p.trigger && p.automatic && !watching())
+    }
+
+    /// Where a bullet is now. Its own place can be a moment ahead of the clock.
+    pub fn place_now(&self, id: BulletId) -> V3 {
+        let b = &self.bullets[id.0];
+        b.t.at - b.t.speed * ((b.rest * FLY) as f64 * 1e-6)
+    }
+
     /// A bullet is close to the shooter or to something it can hit.
     pub fn close(&self) -> bool {
         self.live.iter().any(|&i| {
@@ -694,7 +716,13 @@ impl World {
     }
 
     pub fn step(&mut self) {
-        let step = self.next_step();
+        self.step_within(u64::MAX);
+    }
+
+    /// The same, but never more than `most` microseconds: so time can pass smoothly
+    /// in strong slow motion. The result is the same, however it is divided.
+    pub fn step_within(&mut self, most: u64) {
+        let step = self.next_step().min((most / FLY * FLY).max(FLY));
         self.time += step;
         for n in 0..self.live.len() {
             let b = &mut self.bullets[self.live[n]];
@@ -731,6 +759,7 @@ impl World {
             self.hit_weapons();
             self.treat_hits();
             self.settle_damage();
+            self.fly_flakes();
             self.mend_folk();
             if self.time % crate::wood::BEND_TICK == 0 {
                 self.bend_wood();
@@ -1024,7 +1053,7 @@ impl World {
             round,
             stage: 0,
             dent: Dent::default(),
-            around: vec![],
+            around: vec![], sure: 0,
             under: None,
             struck: false,
             dug: 0.0,
@@ -1111,8 +1140,9 @@ impl World {
         }
         // Splinters and fragments are many: in free air they take longer steps.
         let light = round.muzzle_speed <= 0.0 && b.contacts.is_empty();
-        let look = if light && b.around.is_empty() { TICK } else { LOOK_AROUND };
-        if self.time % look <= FLY || b.trail.len() < 2 {
+        let look = if (light || !b.upset) && b.contacts.is_empty() && b.around.is_empty() { TICK } else { LOOK_AROUND };
+        if self.time % look <= FLY || b.trail.len() < 2 || look == TICK && self.time + LEAP * FLY > b.sure {
+            b.sure = self.time + look * 3 / 2;
             let ahead = b.t.speed * (look as f64 * 2e-6);
             let e = v3(0.04, 0.04, 0.04);
             let (low, high) = (b.t.at.min(b.t.at + ahead) - e, b.t.at.max(b.t.at + ahead) + e);
@@ -1147,7 +1177,7 @@ impl World {
         // Nothing near: take ten steps in one go.
         let leap = |l: u64| l - (self.time / FLY - 1) % l;
         let mut many = leap(LEAP);
-        if light && b.free > way.length() * leap(TICK / FLY) as f64 + 0.01 {
+        if (light || !b.upset) && b.free > way.length() * leap(TICK / FLY) as f64 + 0.01 {
             many = leap(TICK / FLY);
         }
         // Loose things in the way of those steps?
@@ -1158,7 +1188,7 @@ impl World {
                 o.alive && !(l.x > o.high.x || l.y > o.high.y || l.z > o.high.z || h.x < o.low.x || h.y < o.low.y || h.z < o.low.z)
             })
         };
-        if many > LEAP && blocked(many) {
+        if many > LEAP && !(self.time + many * FLY <= b.sure && !blocked(many)) {
             many = leap(LEAP);
         }
         let reach = way * many as f64;
@@ -1202,6 +1232,36 @@ impl World {
             b.trail.push((b.t.at, b.t.speed.length()));
         }
         let far = b.t.at.x.abs().max(b.t.at.z.abs()).max(b.t.at.y);
+        // What flies out of the city never comes back. In a battle it only matters
+        // when somebody stands out there in its way.
+        if b.fate == Fate::Flying && self.time % TICK == 0 && !self.folk.all.is_empty() && !self.scene.covers(b.t.at)
+            && self.scene.within_reach(b.t.at, v3(b.t.speed.x, 0.0, b.t.speed.z).unit(), 1e3).is_none_or(|r| r.0 > 30.0)
+            && !self.folk.all.iter().any(|f| {
+                let (to, way) = (f.body.feet + v3(0.0, 1.0, 0.0) - b.t.at, b.t.speed.unit());
+                let ahead = to.dot(way);
+                ahead > -3.0 && (to - way * ahead).length() < 3.0
+            })
+        {
+            b.fate = Fate::Gone;
+            b.trail.push((b.t.at, b.t.speed.length()));
+        }
+        // A splinter that got too weak to hurt is done with. Some go on as flakes,
+        // which only have to be worked out once.
+        if b.fate == Fate::Flying && b.contacts.is_empty() && self.rounds[b.round.0].muzzle_speed <= 0.0 && self.time % TICK == 0
+            && b.t.energy(&self.rounds[b.round.0].bodies[b.stage]) < SPENT
+        {
+            b.fate = Fate::Gone;
+            b.trail.push((b.t.at, b.t.speed.length()));
+            if id.0 % 5 == 0 && self.time > b.born + 2 * TICK {
+                let (t, shape) = (b.t, &self.rounds[b.round.0].bodies[b.stage]);
+                let stuff = self.splinters.iter().position(|r| *r == Some(b.round)).unwrap_or(self.scene.forms[self.grenade_form.0].stuff.0);
+                let (long, wide) = (shape.length, 2.0 * shape.radius);
+                self.flakes.add(mechanics::flakes::Chunk {
+                    at: t.at, size: v3(long, wide * 0.6, wide), turn: mechanics::space::Turn::about(v3(0.0, 1.0, 0.0), id.0 as f64),
+                    speed: t.speed * (12.0 / t.speed.length().max(12.0)), stuff: stuff as u32,
+                });
+            }
+        }
         if b.fate == Fate::Flying && (far > TOO_FAR || b.t.at.y < -3.0 || self.time - b.born > LONGEST_FLIGHT) {
             b.trail.push((b.t.at, b.t.speed.length()));
             b.fate = Fate::Gone;

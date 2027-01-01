@@ -173,7 +173,8 @@ fn a_rifle_bullet_bursts_a_skull() {
     let mut w = world("soldier 0 30 0, soldier 6 30 0");
     let whole = |w: &World| w.scene.pieces(w.folk.all[1].mains[2]).iter().map(|p| p.volume).sum::<f64>();
     let before = whole(&w);
-    shoot(&mut w, 1, "head", v3(0.0, 1.69, 0.0), "7.62x39 hollow point");
+    // In the middle of the head, off the bone of the nose.
+    shoot(&mut w, 1, "head", v3(0.03, 1.70, 0.0), "7.62x39 hollow point");
     wait(&mut w, 0.3);
-    assert!(!w.folk.all[1].vitals.alive && whole(&w) < before * 0.97, "{} of {before}", whole(&w));
+    assert!(!w.folk.all[1].vitals.alive && whole(&w) < before * 0.97, "{} of {before}, {:?}", whole(&w), w.hits.iter().map(|h| (w.scene.solids[h.solid.0].name.clone(), h.before, h.after, h.entry, h.exit)).collect::<Vec<_>>());
 }

@@ -3,7 +3,7 @@
 //! stands in balance, becomes a loose body with its own weight.
 
 use crate::scene::{Link, Scene, SolidId};
-use mechanics::{loose::Weight, pierce::{contact, Piece}, space::{v3, V3, ZERO}};
+use mechanics::{pierce::{contact, Piece}, space::{v3, V3, ZERO}};
 use std::collections::BinaryHeap;
 
 /// Mortar and glue bridge a gap of this size; bolts and brackets this much.
@@ -331,11 +331,9 @@ impl Scene {
             let o = self.solids[id.0].at;
             feet.extend(self.pieces(*id).iter().flat_map(|p| p.shape.points()).map(|p| p + o).filter(|p| p.y < 0.012));
         }
-        let weights: Vec<Weight> = all.iter().map(|&id| {
-            let s = &self.solids[id.0];
-            s.weight.unwrap_or_else(|| Weight::of(self.pieces(id), s.at, self.stuff_of(id).density))
-        }).collect();
-        let m = Weight::sum(weights.iter()).middle;
+        let (mass, sum) = all.iter().map(|&id| self.solids[id.0].weight.unwrap_or_else(|| self.dry_weight(id)))
+            .fold((0.0, ZERO), |(m, s), w| (m + w.mass, s + w.middle * w.mass));
+        let m = sum * (1.0 / mass.max(1e-9));
         // Balanced unless all feet lie to one side of it.
         let mut around: Vec<(f64, f64)> = feet.iter().map(|p| (p.x - m.x, p.z - m.z)).collect();
         if around.iter().any(|p| p.0.abs() < 1e-3 && p.1.abs() < 1e-3) {

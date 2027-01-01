@@ -14,6 +14,7 @@ const Sounds := preload("res://street/sounds.gd")
 const Crowd := preload("res://street/crowd.gd")
 const Senses := preload("res://street/senses.gd")
 const Ground := preload("res://street/ground.gd")
+const Flakes := preload("res://street/flakes.gd")
 const Diary := preload("res://street/diary.gd")
 
 const PLACES := [12, 100, 200]
@@ -38,6 +39,7 @@ var battle := false
 var crowd: Node3D
 var senses: Control
 var ground: Node3D
+var flakes: Node3D
 var _prone := false
 var diary: Node
 var _senses_on := true
@@ -56,6 +58,7 @@ var _muscles := {fresh = 1.0, mass = 92.0, climbs = false, failures = 0}
 var _failed := ""
 var _failed_for := 0.0
 var _breath_at := 0.0
+var _clock := 0.0
 var _now := {time = 0.0, slower = 1.0, flying = false, running = true, heat = 90.0, steam = 0.0, smoke = 0.0}
 var _tanks := {}
 var _bullets := {}
@@ -96,10 +99,14 @@ func _ready() -> void:
 	_film = "--film" in OS.get_cmdline_user_args()
 	battle = link.scene == "battle"
 	if battle:
+		# Everything here slows down, the player too, so start gently.
+		_pace = 0
 		# The others come from there.
 		_yaw = -PI / 2.0
 	ground = Ground.new()
 	add_child(ground)
+	flakes = Flakes.new()
+	add_child(flakes)
 	_world()
 	person = Person.new()
 	effects = Effects.new()
@@ -251,6 +258,7 @@ func _on_line(w: PackedStringArray) -> void:
 		"clear":
 			solids.clear()
 			ground.clear()
+			flakes.clear()
 			if battle:
 				crowd.clear()
 				_prone = false
@@ -330,6 +338,7 @@ func _on_line(w: PackedStringArray) -> void:
 			effects.stream(int(w[1]), solids.stuffs[int(w[2])].colour, at.call(3), at.call(6), float(w[9]), float(w[10]), float(w[11]))
 		"tank": _tanks[w[2]] = float(w[3])
 		"crater": ground.crater(float(w[1]), float(w[2]), float(w[3]), float(w[4]), float(w[5]), solids.stuffs[int(w[6])].colour)
+		"flakes": flakes.receive(Marshalls.base64_to_raw(w[1]).to_float32_array(), solids.stuffs)
 		"land": ground.piece(float(w[1]), float(w[2]), float(w[3]), float(w[4]), Color(float(w[5]), float(w[6]), float(w[7])), float(w[8]))
 		"problem": hud.problem = " ".join(w.slice(1)).replace("_", " ")
 
@@ -461,6 +470,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_ESCAPE:
+				if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not _automated():
+					get_tree().change_scene_to_file("res://menu.tscn")
+					return
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 				trigger(false)
 			KEY_Q: set_slow(not _slow, _pace)
@@ -653,6 +665,9 @@ func _process(delta: float) -> void:
 	else:
 		person.pose(_shown.feet, _me.low, _me.speed, _shown.shoulder, _shown.barrel.normalized(), _shown.muzzle, delta / _now.slower)
 	_breathe(delta)
+	# The world's time, without the small jumps between two messages.
+	_clock = lerpf(_clock + delta / _now.slower, _now.time, 0.2) if absf(_clock - _now.time) < 0.2 else _now.time
+	flakes.follow(_clock)
 	spent.person = (Time.get_ticks_usec() - begun) / 1000.0
 	begun = Time.get_ticks_usec()
 	effects.beam(_holds.beam, _shown.muzzle, _shown.barrel.normalized())

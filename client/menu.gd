@@ -27,14 +27,14 @@ func _ready() -> void:
 	if "--slice" in options:
 		_open.call_deferred(SCENES["Sword slices a car"])
 		return
-	if not options.is_empty():
-		_open.call_deferred(SCENES["Gel test"])
+	if not options.is_empty() and "--menu" not in options:
+		_open.call_deferred(SCENES["AK shooting demo" if OS.has_feature("ak_demo") else "Gel test"])
 		return
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 14)
 	add_child(box)
 	var title := Label.new()
-	title.text = "Engine tests"
+	title.text = "Choose a demo"
 	title.add_theme_font_size_override("font_size", 34)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
@@ -45,6 +45,8 @@ func _ready() -> void:
 		b.add_theme_font_size_override("font_size", 22)
 		b.pressed.connect(_open.bind(SCENES[scene]))
 		box.add_child(b)
+		if "--menu" in options and scene.begins_with("City"):
+			b.pressed.emit.call_deferred()
 	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 
 

@@ -27,6 +27,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `blast` | Pressure wave, dents in thin metal and fragment speed of an explosion, from the weight of explosive and shell | mines, engines that blow up, meteorites | yes |
 | `flame` | Fire that spreads by heat only, climbs, burns things away, feeds `haze` with smoke and is blown out by quick air | ships, forests, engines, furnaces | yes |
 | `craters` | Holes that explosions dig in the ground, sized by the charge and its height, with a raised rim; later ones dig deeper. Each kind of ground has its own numbers, and hard layers only chip until a charge breaks through them | artillery, mines, meteor hits | yes |
+| `flakes` | Small bits that break off as flat flakes: one lump splits into many without gaining or losing weight, and each flake's whole flight, with bounces and spin, is worked out once. After that it costs nothing until something moves it | wrecked ships, walls, ice, bark, coins | yes |
 | `haze` | Smoke, dust, steam and heat that hang in the air, rise, drift with the wind, pass through real openings and are pushed away by blasts. Each kind can be switched off. Works in small slices, or as a copy next to everything else | fires, engine rooms, sand storms, gas | yes |
 | `cloth` | Cloth that hangs, swings, is pulled by moving air, gets holes, tears and burns; rests when nothing happens | curtains, clothes, flags, sails, truck covers | yes |
 | `flood` | Thin liquid that runs downhill, fills hollows, joins and leaves a film | rain, leaking trucks, flooded decks, lava | yes |
@@ -103,6 +104,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `solids.gd` | Draws any world of solids quickly, and swaps in damaged shapes | yes |
 | `hold.rs` | What holds what: mortar, glue and bolts, the way down to the ground, and balance | yes |
 | `fall.rs` | After a hit: solids split, joints give way, and what is not held falls | yes |
+| `crumbs.rs` | Turns light broken bits into flakes, and takes real corners off heavy brittle things that land hard | yes |
 | `folk.rs` | People made of real solids: they walk, aim, crouch and lie, get wounds from what really goes through them, lose limbs, fall over and pile up | yes |
 | `eye.rs` | The camera behind somebody: closer under a roof, over the other shoulder when there is no room, never in or behind a wall | yes |
 | `feet.rs` | Forces on people on foot: weight of gear, slippery ground, pushing chairs and boxes aside, running somebody over, finding an edge to climb | yes |
@@ -112,6 +114,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `crowd.gd`, `person.gdshader`, `splat.gdshader` | Draws twenty wounded people cheaply: one drawing per person, placed by the graphics card. Blood on clothes, stains, sprays, calls | yes |
 | `senses.gd`, `overlay.gdshader`, `blur.gdshader` | Marks danger; blood in the eyes, a lost eye, fainting, seeing double | yes |
 | `ground.gd`, `ground.gdshader`, `scar.gdshader`, `pit.gdshader` | Ground with real holes where craters are, chipped scars in concrete, and pits where bullets and fragments hit | yes |
+| `flakes.gd` | Draws hundreds of flakes in a few drawings and follows their flights by the clock, also in slow motion | yes |
 | `person.gd` | Low-poly person with moving arms and legs | yes |
 | `effects.gd` | Dust, splinters, steam, smoke, streams, puddles | yes |
 | `lines.gd` | Debug lines of bullet paths | yes |

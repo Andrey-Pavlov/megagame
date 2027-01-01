@@ -1,6 +1,6 @@
 //! Everything solid in the street, in lists, and a grid to find it quickly.
 
-use std::{collections::HashMap, sync::Mutex};
+use std::{collections::HashMap, sync::{Mutex, OnceLock}};
 use mechanics::{craters::Soil, datafile::read, flame::Fuel, leak::Tank, loose::{Place, Weight}, pierce::{Piece, Rows}, space::{v3, V3, ZERO}};
 
 macro_rules! ids {
@@ -108,6 +108,8 @@ pub struct Form {
     pub volume: f64,
     pub low: V3,
     pub high: V3,
+    /// Worked out when somebody asks.
+    weight: OnceLock<Weight>,
 }
 
 pub struct Solid {
@@ -131,6 +133,8 @@ pub struct Solid {
     pub low: V3,
     pub high: V3,
     pub weight: Option<Weight>,
+    /// The same without what is in a tank, worked out when somebody asks.
+    dry: OnceLock<Weight>,
     pub links: Vec<Link>,
     /// Stands on the ground.
     pub grounded: bool,
@@ -233,7 +237,7 @@ impl Scene {
         let far = v3(1e9, 1e9, 1e9);
         let (low, high) = pieces.iter().fold((far, -far), |(l, h), p| (l.min(p.low), h.max(p.high)));
         let volume = pieces.iter().map(|p| p.volume).sum();
-        self.forms.push(Form { stuff, rows: Rows::of(&pieces), pieces, volume, low, high });
+        self.forms.push(Form { stuff, rows: Rows::of(&pieces), pieces, volume, low, high, weight: OnceLock::new() });
         FormId(self.forms.len() - 1)
     }
 
@@ -241,7 +245,7 @@ impl Scene {
         let (low, high) = (self.forms[form.0].low + at, self.forms[form.0].high + at);
         self.solids.push(Solid {
             name: name.to_string(), form, at, own: None, rows: Rows::default(), gone: false, wall_of: None, liquid_of: None, inside: None,
-            body: None, low, high, weight: None, links: vec![], grounded: low.y < 0.008, worn: 0.0, cracked: 0, item: 0, owner: None,
+            body: None, low, high, weight: None, dry: OnceLock::new(), links: vec![], grounded: low.y < 0.008, worn: 0.0, cracked: 0, item: 0, owner: None,
         });
         SolidId(self.solids.len() - 1)
     }
@@ -284,17 +288,32 @@ impl Scene {
         let (low, high) = pieces.iter().fold((far, -far), |(l, h), p| (l.min(p.low), h.max(p.high)));
         let s = &mut self.solids[id.0];
         (s.low, s.high, s.weight) = (low + s.at, high + s.at, None);
+        s.dry = OnceLock::new();
         s.grounded = s.low.y < 0.008;
         s.rows = Rows::of(&pieces);
         s.own = Some(pieces);
+    }
+
+    /// Without what is in a tank.
+    pub fn dry_weight(&self, id: SolidId) -> Weight {
+        let s = &self.solids[id.0];
+        *s.dry.get_or_init(|| match &s.own {
+            Some(p) => Weight::of(p, s.at, self.stuff_of(id).density),
+            None => {
+                let f = &self.forms[s.form.0];
+                let mut w = *f.weight.get_or_init(|| Weight::of(&f.pieces, ZERO, self.stuff_of(id).density));
+                w.middle += s.at;
+                w
+            }
+        })
     }
 
     pub fn weigh(&mut self, id: SolidId) -> Weight {
         if let Some(w) = self.solids[id.0].weight {
             return w;
         }
+        let mut w = self.dry_weight(id);
         let s = &self.solids[id.0];
-        let mut w = Weight::of(self.pieces(id), s.at, self.stuff_of(id).density);
         // What is in a tank weighs along with it.
         if let Some(t) = s.wall_of {
             let v = &self.vessels[t.0];
