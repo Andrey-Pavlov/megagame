@@ -8,6 +8,7 @@ const COLOURS := [Color(1.0, 0.86, 0.55), Color(1.0, 0.45, 0.2), Color(1.0, 0.7,
 
 var _rocks := MultiMeshInstance3D.new()
 var _shots := MultiMeshInstance3D.new()
+var _stone := StandardMaterial3D.new()
 var _rock_list := PackedFloat32Array()
 var _shot_list := PackedFloat32Array()
 
@@ -54,10 +55,9 @@ func _lump() -> Mesh:
 		var p := points[i]
 		tool.add_vertex(p * (1.0 + 0.45 * noise.get_noise_3dv(p)))
 	tool.generate_normals()
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color("6e625a")
-	paint.roughness = 1.0
-	tool.set_material(paint)
+	_stone.albedo_color = Color("6e625a")
+	_stone.roughness = 1.0
+	tool.set_material(_stone)
 	return tool.commit()
 
 
@@ -90,6 +90,14 @@ func _streak() -> Mesh:
 	glow.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	box.material = glow
 	return box
+
+
+## Rocks turn to glass too, or a big one would hide the ship.
+func see_through(on: bool) -> void:
+	var mode := BaseMaterial3D.TRANSPARENCY_ALPHA if on else BaseMaterial3D.TRANSPARENCY_DISABLED
+	if _stone.transparency != mode:
+		_stone.transparency = mode
+		_stone.albedo_color.a = 0.38 if on else 1.0
 
 
 func clear() -> void:

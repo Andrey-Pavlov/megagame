@@ -49,6 +49,8 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `evacuate` | The quickest way out of every room round fire and vacuum, and pods that leave when full or in danger | escape pods, lifeboats, burning buildings, mines | yes |
 | `minds` | Character, nerves and fright of people in danger: they think, freeze, follow others or run anywhere | crews, passengers, crowds, city people | yes |
 | `hindsight` | Keeps a copy of a game at every decision and plays it again with other choices, to show what would really have happened | reports after a mission, training, hints, computer players | yes |
+| `helm` | Looks ahead: where something heavy and slow ends up with an order to engine and rudder, and whether it then misses what is coming | ships in space and at sea, submarines, lorries, warnings for drivers | yes |
+| `captain` | Somebody in command who notices late, misjudges, has few ideas when afraid and sticks to a choice; so mistakes come by themselves | captains, drivers, pilots, commanders, computer players that are not perfect | yes |
 | `sensors` | Sensors that break by heat, blasts and holes: they go silent, stick at an old value or drift off | instruments of ships, cars, power stations, alarms | yes |
 | `ducts` | Ventilation that joins many rooms: air, smoke and heat go through it, and one hole can empty them all | ships, mines, tower blocks, submarines | yes |
 | `plug` | Plates, hardening foam and balloons in a hole; size, pressure, heat and care decide whether they hold | ships, submarines, pipes, dykes, tyres | yes |

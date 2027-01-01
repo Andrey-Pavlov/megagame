@@ -1,5 +1,6 @@
 //! One vessel: its metal, its rooms and what runs through them.
 
+pub mod bridge;
 mod people;
 
 use mechanics::compartments::{Room, Rooms, FUEL_DENSITY, NORMAL, OUTSIDE, WATER_DENSITY};
@@ -10,7 +11,7 @@ use mechanics::math::{sin_cos, PI};
 use mechanics::network::Network;
 use mechanics::shell::{Metal, Shell};
 use mechanics::chance::Chance;
-use mechanics::minds::Mind;
+use mechanics::minds::{Mind, Urge};
 use mechanics::control::{turn, Computer};
 use mechanics::ducts::share;
 use mechanics::plug::Plug;
@@ -68,6 +69,18 @@ pub enum Kind {
     /// Somebody in panic: 1 opens a hatch, 2 leaves in a pod alone, 3 slams a door.
     Panic,
     Shock,
+    /// The bridge: seconds until it is here; an order to the helm (see `bridge::code`).
+    Spotted,
+    Helm,
+    NoAnswer,
+    /// No cable goes from the bridge to the engine room any more.
+    HelmCut,
+    CaptainFreezes,
+    CaptainGone,
+    TakesOver,
+    /// The next attack is on its way; the last of it went past, at so many metres.
+    MoreComes,
+    Missed,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -139,6 +152,14 @@ pub struct Attack {
     /// Seconds between the first and the last, and metres to each side of the aim.
     over: f64,
     spread: f64,
+    /// Lies in the way of the ship, seen so many seconds before, at this speed of the ship.
+    pub ahead: Option<(f64, f64)>,
+    /// How many times it comes, seconds between them, and seconds that it is under way.
+    salvos: usize,
+    every: f64,
+    flight: f64,
+    /// Every time at the same place.
+    same: bool,
 }
 
 impl RoomType {
@@ -148,6 +169,16 @@ impl RoomType {
 }
 
 impl Content {
+    /// What a captain wants to keep safe.
+    /// Names of captains.
+    pub fn captains(&self) -> Vec<String> {
+        self.ship.text("captains").unwrap_or("").split_whitespace().map(str::to_string).collect()
+    }
+
+    pub fn worth(&self) -> &str {
+        self.ship.text("worth").unwrap_or("")
+    }
+
     pub fn read(entries: Vec<Entry>) -> Result<Content, String> {
         let (mut metals, mut types, mut items, mut attacks, mut jobs, mut ship, mut can) = (vec![], vec![], vec![], vec![], vec![], None, None);
         for e in entries {
@@ -204,6 +235,11 @@ impl Content {
                     strength: or("strength", 1e6)?,
                     over: or("over", 0.0)?,
                     spread: or("spread", 0.0)?,
+                    ahead: if e.text("ahead").is_ok() { Some((e.above_zero("ahead")?, e.above_zero("ship_speed")?)) } else { None },
+                    salvos: or("salvos", 1.0)? as usize,
+                    every: or("every", 0.0)?,
+                    flight: or("flight", 1.0)?,
+                    same: e.text("same").is_ok(),
                 }),
                 Some(("job", name)) => jobs.push(Job {
                     name: name.into(),
@@ -280,6 +316,10 @@ pub struct Timing {
     sprinkler: f64,
     radiators: f64,
     jet_push: f64,
+    astern: f64,
+    answers: f64,
+    most_turn: f64,
+    slips: f64,
 }
 
 /// A steering jet with its own tank.
@@ -399,6 +439,10 @@ pub struct Vessel {
     pub reactor_heat: f64,
     pub reactor_on: bool,
     pub engine_push: f64,
+    /// Where the lever of the engine is, from -1 to 1.
+    pub throttle: f64,
+    /// Somebody commands the ship. Without a bridge it pushes on, as fast as it can.
+    pub bridge: Option<bridge::Bridge>,
     breached: Vec<bool>,
     airless: Vec<bool>,
     was_burning: Vec<f64>,
@@ -476,6 +520,7 @@ impl Vessel {
             thinks: e.above_zero("thinks")?, backup_thinks: e.above_zero("backup_thinks")?, doors: e.above_zero("door_moves")?,
             valve: e.above_zero("valve_moves")?, pod_speed: e.above_zero("pod_speed")?, suit_on: e.above_zero("suit_on")?, patch: e.above_zero("patch")?, duct: e.above_zero("duct")?, sprinkler: e.above_zero("sprinkler")?,
             radiators: e.above_zero("radiators_needed")?, jet_push: e.above_zero("jet_push")?,
+            astern: e.above_zero("astern")?, answers: e.above_zero("engine_answers")?, most_turn: e.above_zero("most_turn")?, slips: if e.text("slips").is_ok() { 1.0 } else { 0.0 },
         };
         let walls: Vec<usize> = content.ship.text("bulkheads").unwrap_or("").split_whitespace().filter_map(|w| w.parse().ok()).collect();
         v.walls = walls.clone();
@@ -595,7 +640,7 @@ impl Vessel {
             low: ZERO, things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], minds: vec![], helping: vec![], followed: vec![None; n], was_like: vec![(1.0, 0); n], patched: BTreeMap::new(), skills: vec![], futile: BTreeSet::new(), kits: vec![[2, 1]; n], agent: vec![EMPTIES; n], deeds: Deeds::default(), sensors: (0..n as u64).map(Sensor::new).collect(), live: vec![], airing: vec![false; n], holding: vec![false; n], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, ducts: None, main: None, fans: true, sprinklers: vec![false; n], radiators: vec![], cooled: true, steering: vec![], spin: ZERO, powered: vec![true; n],
             obeys: vec![true; n], computers: vec![], data: None, battery_power: vec![true; n], batteries: usize::MAX, ajar: vec![], hatch_ajar: vec![0.0; n], valve_open: 1.0,
             timing: Timing::default(), alarm: false, pods: vec![], lockers: vec![], suit_kind: 0, flown: 0, recoils: vec![], passages: vec![], doors_shut: false, valves_shut: false,
-            engines: true, engine_runs: true, reactor_heat: 600.0, reactor_on: true, engine_push: 0.0,
+            engines: true, engine_runs: true, reactor_heat: 600.0, reactor_on: true, engine_push: 0.0, throttle: 1.0, bridge: None,
             breached: vec![false; n], airless: vec![false; n], was_burning: vec![0.0; n], crushed: vec![false; n],
             pieces: vec![1.0], seen_torn: 0, torn_from: BTreeMap::new(), events: vec![], worst_pressure: 1.0, given: ZERO,
         }
@@ -805,11 +850,14 @@ impl Vessel {
         }
     }
 
-    /// Steering jets brake the spin of the ship as long as the computer reaches them.
+    /// Steering jets brake the spin of the ship as long as the computer reaches them,
+    /// or turn and push it the way the captain wants.
     fn steer(&mut self, look: bool) {
         if self.steering.is_empty() {
             return;
         }
+        let craft = if self.bridge.is_some() && look { Some(self.craft()) } else { None };
+        let (turn, slip) = craft.map_or((ZERO, ZERO), |c| self.wanted(c.up, c.starboard()));
         let shell = &self.built.shell;
         let along = |r: usize| self.built.spaces[r].boxes.first().map(|b| (shell.joints[b[1] as usize].at - shell.joints[b[0] as usize].at).unit());
         let points: Vec<(V3, V3, f64)> = if look { shell.joints.iter().filter(|j| j.plates > 0).map(|j| (j.at, j.speed, j.mass)).collect() } else { vec![] };
@@ -830,7 +878,9 @@ impl Vessel {
                 let out = shell.normal(&plate).unit() * if self.built.sides[j.plate as usize][0] == OUTSIDE { 1.0 } else { -1.0 };
                 if self.obeys[j.room as usize] {
                     if look {
-                        j.on = self.pieces.iter().filter(|p| **p > 0.08).count() < 2 && brakes(self.spin, shell.middle(&plate) - middle, -out);
+                        let (arm, more) = (shell.middle(&plate) - middle, self.spin - turn);
+                        j.on = self.pieces.iter().filter(|p| **p > 0.08).count() < 2
+                            && (brakes(more, arm, -out) || -out.dot(slip) > 0.7 && !brakes(-more, arm, -out));
                     }
                     j.stuck = false;
                 } else if j.on && !j.stuck {
@@ -1154,6 +1204,7 @@ impl Vessel {
             self.built.shell.tidy();
         }
         self.controls(ROOM_STEP);
+        self.watch(ROOM_STEP);
         self.move_things(ROOM_STEP);
         self.move_pods(ROOM_STEP);
         self.leaking_pipes(ROOM_STEP);
@@ -1554,7 +1605,8 @@ impl Vessel {
             *left -= ROOM_STEP;
         }
         self.recoils.retain(|r| r.2 > 0.0);
-        if !self.engine_runs {
+        let force = self.engine_force();
+        if force == 0.0 {
             return;
         }
         let Some(engine) = self.rooms_of("engine").next() else { return };
@@ -1562,7 +1614,7 @@ impl Vessel {
         let at = |j: u32| self.built.shell.joints[j as usize];
         // Box corners 0 and 1 differ only in the length direction.
         let way = boxes.iter().fold(ZERO, |s, b| s + at(b[1]).at - at(b[0]).at).unit();
-        let each = way * (self.engine_push * self.mass / (8 * boxes.len()) as f64);
+        let each = way * (force * self.mass / (8 * boxes.len()) as f64);
         for c in boxes.iter().flatten() {
             if at(*c).plates > 0 {
                 self.kicks.push((*c, each));
@@ -1621,6 +1673,14 @@ impl Vessel {
         let goal = |lengthwise: f64, up: f64, after: f64| middle + along * (lengthwise * 0.5 * self.built.length) + v3(0.0, up, 0.0) + own * after - way * half;
         if a.rock {
             let r = size / 2.0;
+            if a.ahead.is_some() {
+                // It lies there, and the ship comes. Nobody steers exactly at the middle of it.
+                let side = along.cross(V3::axis(1));
+                let at = middle + own * lead + along * (0.5 * self.built.length + r) + side * (aim * 0.5 * self.built.width) + v3(0.0, height, 0.0);
+                let mass = a.mass * 4.0 / 3.0 * PI * r * r * r;
+                self.strike.rocks.push(Rock { at, speed: way * (0.02 * a.speed), turn: v3(0.01, 0.03, 0.02), radius: r, mass, strength: a.strength });
+                return;
+            }
             let speed = way * a.speed;
             let volume = 4.0 / 3.0 * PI * r * r * r;
             self.strike.rocks.push(Rock {
@@ -1645,6 +1705,7 @@ impl Vessel {
     /// Everything that flies through the ship during one step.
     pub fn struck(&mut self, dt: f64) {
         if self.strike.done() {
+            self.strike.wait(dt);
             return;
         }
         self.strike.step(&mut self.built.shell, &self.built.sides, dt);

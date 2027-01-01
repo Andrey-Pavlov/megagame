@@ -33,6 +33,8 @@ var lockers := PackedFloat32Array()
 var bulkheads := PackedFloat32Array()
 var over_wall := -1
 var advised_wall := -1
+## Number of the object that is the captain, or -1.
+var captain := -1
 ## Per net: [place, place, state] for every stretch.
 var _nets := {}
 ## Per bulkhead the room and the place in it that carry its handle.
@@ -51,6 +53,7 @@ func about(what: String, name_of: String) -> String:
 func forget() -> void:
 	_nets.clear()
 	_roofs.clear()
+	captain = -1
 	calls = PackedInt32Array()
 	bulkheads = PackedFloat32Array()
 	computers = PackedFloat32Array()
@@ -66,6 +69,14 @@ func net(n: int, list: PackedFloat32Array) -> void:
 
 func screen(at: Vector3) -> Vector2:
 	return camera.unproject_position(world.transform * at)
+
+
+## Where the captain stands.
+func _helm() -> Vector2:
+	var raw: PackedByteArray = inside.ship.things.raw
+	if captain < 0 or captain * 32 + 12 > raw.size():
+		return Vector2(-100, -100)
+	return screen(Vector3(raw.decode_float(captain * 32), raw.decode_float(captain * 32 + 4), raw.decode_float(captain * 32 + 8)))
 
 
 ## The handle above the ship that shuts a bulkhead.
@@ -129,6 +140,8 @@ func find(at: Vector2, room: int) -> Dictionary:
 				return {title = place + ": no air", room = r, text = "People here have seconds. Open a door to a room with air, or send oxygen."}
 		if ship.kinds[r] == "pods" and _on_sign(r, at):
 			return {title = "Escape pods", room = r, text = about("room", "pods")}
+	if _helm().distance_to(at) < 11.0:
+		return {title = "The captain", room = room, text = about("bridge", "captain"), ring = 9.0, place = world.transform.affine_inverse() * camera.project_position(at, 50.0)}
 	var who: Array = inside.person_at(screen, at)
 	if not who.is_empty():
 		return {title = "Crew member" + ("" if who[2] else ", no air"), room = who[0], place = who[1], ring = 9.0,
@@ -238,6 +251,10 @@ func _draw() -> void:
 	for n in computers.size() / 3:
 		_small(int(computers[n * 3]), "C", Color("4dffb0") if computers[n * 3 + 1] > 0.5 else Color("ff3030"))
 	_draw_walls()
+	if captain >= 0:
+		var at := _helm()
+		draw_arc(at, 8.0, 0, TAU, 24, Color("ffd76a"), 2.0, true)
+		_write(at - Vector2(38, 0), "Captain", 13, Color("ffd76a"))
 	if found.has("ring"):
 		draw_arc(screen(found.place), found.ring, 0, TAU, 32, Color.WHITE, 2.0, true)
 	elif found.has("line"):

@@ -15,8 +15,9 @@ const AIMS := {"Fuel": -0.45, "Reactor": -0.2, "Middle": 0.1, "Bow": 0.6}
 const PACES := [1, 3, 10]
 ## What can hit the ship, and three sizes of each. After the ship they stand in
 ## the order of the list of attacks in content/ships.txt.
-const HITS := ["Another ship", "Meteor", "Barrage of shells", "Rail shots", "Explosive shells", "Cannon shells"]
-const LEVELS := [["30 m/s", "45 m/s", "80 m/s"], ["4 m", "9 m", "20 m"], ["4x", "12x", "30x"], ["3x", "8x", "20x"], ["3x", "8x", "20x"], ["25x", "70x", "160x"]]
+const HITS := ["Another ship", "Meteor", "Barrage of shells", "Rail shots", "Explosive shells", "Cannon shells", "Giant rock ahead"]
+const LEVELS := [["30 m/s", "45 m/s", "80 m/s"], ["4 m", "9 m", "20 m"], ["4x", "12x", "30x"], ["3x", "8x", "20x"], ["3x", "8x", "20x"], ["25x", "70x", "160x"], ["30 m", "50 m", "80 m"]]
+const GIANT := 6
 const RAMS := [30, 45, 80]
 const VIEWS := {
 	"Game": {turn = 66.0, tilt = 33.0, away = 140.0},
@@ -30,9 +31,11 @@ const NEWS := {"hit": "Collision at %d m/s", "no_air_left": "no air left", "fire
 	"reactor_loses_cooling": "reactor loses its cooling water", "reactor_shuts_down": "reactor shuts down, no power",
 	"tank_torn_open": "torn open", "machine_breaks_loose": "%d kg machine breaks loose", "drum_bursts": "drum bursts, no air around it", "pierced": "shot through, %.1f m hole", "shell_explodes": "SHELL EXPLODES, %d kg", "computer_stops": "A COMPUTER STOPS", "no_computer": "NO COMPUTER LEFT, nothing obeys",
 	"alarm": "alarm: everybody to the pods", "pod_leaves": "pod leaves with %d people", "pod_lost": "escape pod destroyed, %d inside", "person_lost": "PERSON LOST", "doors_closed": "doors closed", "doors_opened": "doors open", "hole_covered": "somebody covers a hole", "oxygen_store_empty": "oxygen store is empty", "electric_shock": "electric shock",
-	"duct_cut": "air duct cut", "water_main_cut": "water main cut", "radiators_gone": "radiators torn off, the reactor cannot cool", "fire_put_out": "crew puts out the fire", "door_stuck": "somebody pulls at a door, the air holds it shut", "jet_stuck": "STEERING JET STUCK, it fires until its tank is empty"}
+	"duct_cut": "air duct cut", "water_main_cut": "water main cut", "radiators_gone": "radiators torn off, the reactor cannot cool", "fire_put_out": "crew puts out the fire", "door_stuck": "somebody pulls at a door, the air holds it shut", "jet_stuck": "STEERING JET STUCK, it fires until its tank is empty",
+	"engine_does_not_answer": "\"The engine does not answer!\"", "helm_cut_off": "the bridge is cut off from the engine", "captain_freezes": "the captain stands frozen",
+	"captain_gone": "THE CAPTAIN IS GONE", "takes_over": "the next officer takes over", "more_comes": "MORE IS ON ITS WAY: %d", "missed": "the rest went past, %d m away"}
 ## News that is shown large for a moment.
-const LOUD := ["hit", "breaks_apart", "fuel_pipe_cut", "reactor_shuts_down", "computer_stops", "no_computer", "pod_leaves", "pod_lost", "fire_put_out", "jet_stuck", "tank_torn_open", "oxygen_store_empty"]
+const LOUD := ["hit", "breaks_apart", "fuel_pipe_cut", "reactor_shuts_down", "computer_stops", "no_computer", "pod_leaves", "pod_lost", "fire_put_out", "jet_stuck", "tank_torn_open", "oxygen_store_empty", "engine_does_not_answer", "helm_cut_off", "captain_freezes", "captain_gone", "takes_over", "more_comes", "missed"]
 const PLUGS := ["", "metal plate", "foam", "balloon"]
 const PANIC := ["", "somebody in panic opens the hatch", "somebody in panic leaves alone in a pod", "somebody in panic slams a door"]
 ## The can is drawn a thousand times larger than it is.
@@ -66,6 +69,10 @@ var _over := Vector2(-1, -1)
 var _dragged := 0.0
 var _looked_at := Vector2.ZERO
 var _first_hit := -1.0
+## Games start with the ship along z.
+var _first_yaw := PI * 0.5
+## Who commands: the same number is the same person.
+var _captain := 0
 var _shown_once := false
 var _frames := 0
 var _work := 0.0
@@ -134,6 +141,10 @@ func _ready() -> void:
 			_hit = int(option.trim_prefix("--hit="))
 		if option.begins_with("--level="):
 			_level = int(option.trim_prefix("--level="))
+		if option == "--met":
+			_bridge._met = true
+		if option.begins_with("--captain="):
+			_captain = int(option.trim_prefix("--captain="))
 		if option == "--fine":
 			_fine = 2
 	_build_space()
@@ -180,12 +191,17 @@ func _start(can: bool) -> void:
 
 
 ## Starts the game. A new crash hits another place; trying again hits the same.
-func _save_ship(again := false) -> void:
+func _save_ship(again := false, other_captain := false) -> void:
 	_menu_up = false
+	if (not again or other_captain) and not (_step or _test):
+		_captain = randi_range(0, 999)
 	if not again:
 		_hit_at = AIMS[_aim] if _step or _test or _bridge.guided else snappedf(randf_range(-0.6, 0.7), 0.01)
 	link.send("pace 1")
 	if _hit > 0:
+		# The very first game has enough to explain without a captain.
+		var steered: bool = not _bridge.guided or _hit == GIANT
+		link.send("captain %d" % (_captain if steered else -1))
 		link.send("attack %d %d %d %.4f %.3f %.1f 1 1" % [_hit - 1, _level, 15, PI * 0.5, _hit_at, 0.0])
 		return
 	link.send("save_ship %d %d %.4f %.3f %.1f %d" % [RAMS[_level], 15, PI * 0.5, _hit_at, 1.5, 1])
@@ -291,7 +307,7 @@ func _on_line(w: PackedStringArray) -> void:
 			_ships[int(w[1])].state = {air = float(w[2]), fuel = float(w[3]), water = float(w[4]), reactor = float(w[5]),
 				reactor_on = w[6] == "1", engine_on = w[7] == "1", pieces = int(w[8]), speed = float(w[9]), out = int(w[10])}
 		"controls":
-			if _first_hit < 0.0 and float(w[3]) < _control.left and _control.left > 0.0 and _ready_to_draw:
+			if _first_hit < 0.0 and float(w[3]) > 0.0 and float(w[3]) < _control.left and _control.left > 0.0 and _ready_to_draw:
 				_first_hit = _shown_time
 			_control = {waiting = int(w[2]), left = float(w[3]), with_air = int(w[4]), lost = int(w[5]), people = int(w[6]), valve = w[7] == "1", fans = w[16] == "1",
 				escaped = int(w[8]), aboard = int(w[9]), alarm = w[10] == "1", outside = int(w[11]), computers = _floats(w[13])}
@@ -314,6 +330,13 @@ func _on_line(w: PackedStringArray) -> void:
 		"call":
 			_bridge.calls.heard(w, _ships[-1].names, _shown_time)
 			_marks.calls = _bridge.calls.places()
+		"helm":
+			_bridge.helm.steers(w)
+			_marks.captain = int(w[1])
+		"danger":
+			_bridge.helm.coming(_floats(w[1]))
+		"helm_choice":
+			_bridge.report.captain(w)
 		"crew_story":
 			_bridge.report.crew(w)
 		"moment":
@@ -392,7 +415,7 @@ func _begin(can: bool, count: int, game := false) -> void:
 		_buttons[name_of].set_pressed_no_signal(false)
 	_choose_view("Game" if game else _view)
 	# The simulation's own slow motion starts at the hit; until then one looks from outside.
-	_look_in((_menu_up or "--inside" in _options) if game else _buttons.inside.button_pressed)
+	_look_in((_menu_up or "--inside" in _options or _hit == GIANT) if game else _buttons.inside.button_pressed)
 	_open = 1.0 if _see_in else 0.0
 	_cut()
 	for option in _options:
@@ -406,6 +429,7 @@ func _show_menu() -> void:
 	_menu_up = true
 	_hit = _bridge.hit
 	link.send("adviser 0")
+	link.send("captain -1")
 	link.send("attack 1 0 15 %.4f 0 0 1 1" % (PI * 0.5))
 
 
@@ -416,6 +440,7 @@ func _look_in(on: bool) -> void:
 
 func _show_ending(w: PackedStringArray) -> void:
 	if w[1] == "0":
+		_bridge.missed = _first_hit < 0.0
 		_bridge.report.real(int(w[3]) + int(w[8]))
 	_bridge.ended(int(w[1]), int(w[2]), int(w[3]), int(w[4]), int(w[7]), int(w[8]))
 	if w[1] == "2":
@@ -441,6 +466,10 @@ func _middle() -> Vector3:
 func _tell(ship: int, what: String, room: int, time: float, value: float) -> void:
 	if what == "panic" and not _can:
 		_news.append("%.2f s  %s: %s" % [time, _ships[ship].names.get(room, "ship"), PANIC[clampi(int(value), 0, 3)]])
+		return
+	if what in ["spotted", "helm_order"] and _game:
+		var says: String = "%d seconds and it is here!" % roundi(value) if what == "spotted" else _bridge.helm.shout(int(value))
+		_bridge.toast("Captain %s: \"%s\"" % [_bridge.helm.name_of, says])
 		return
 	if what in ["hole_covered", "plug_gone", "door_by_hand"] and (not _game or ship == _ships.size() - 1):
 		var stuff: String = PLUGS[clampi(int(value), 0, 3)]
@@ -568,6 +597,7 @@ func _open_up(delta: float) -> void:
 	_open = move_toward(_open, 1.0 if _see_in else 0.0, (0.0333 if _step else delta) * 1.6)
 	var far := smoothstep(0.0, 1.0, _open)
 	var glass := _open > 0.02
+	_flying.see_through(glass)
 	for i in _ships.size():
 		_ships[i].see_through(glass)
 		_ships[i].things.look("least", 1.3 if glass else 0.0)
@@ -721,7 +751,13 @@ func _choose_view(view: String) -> void:
 
 
 func _place_camera() -> void:
-	var back := Vector3(0, 0, _away).rotated(Vector3.RIGHT, -deg_to_rad(_tilt)).rotated(Vector3.UP, deg_to_rad(_turn))
+	# In the game the camera turns along with the ship, so that it always lies the same way.
+	var yaw := 0.0
+	if _game and _bridge.helm.visible:
+		var ahead: Vector3 = _inside[-1].ahead
+		if ahead.length() > 0.5:
+			yaw = -atan2(ahead.z, ahead.x) + _first_yaw
+	var back := Vector3(0, 0, _away).rotated(Vector3.RIGHT, -deg_to_rad(_tilt)).rotated(Vector3.UP, deg_to_rad(_turn) + yaw)
 	var look := _look + _shift
 	_camera.look_at_from_position(look + back, look)
 
@@ -919,7 +955,7 @@ func _build_game(layer: CanvasLayer) -> void:
 	_bridge.hold.connect(func(on: bool): if not _step: link.send("pause %d" % int(on)))
 	_bridge.hurry.connect(func(on: bool): link.send("hurry %d" % int(on)))
 	_bridge.outside.connect(func(on: bool): _look_in(not on))
-	_bridge.again.connect(func(): _save_ship(true))
+	_bridge.again.connect(func(other: bool): _save_ship(true, other))
 	_bridge.menu.connect(_show_menu)
 	_bridge.play.connect(func(hit: int, level: int, watch: bool):
 		_hit = hit

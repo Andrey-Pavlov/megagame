@@ -1,7 +1,7 @@
 # What the things on a ship are for, in words for the player. Whatever draws the
 # game gets these from the simulation program, so they are written only here.
 #   what name = text
-# what: room (by kind), item, system, attack (the order of the attacks; 0 is another ship).
+# what: room (by kind), item, system, attack (the order of the attacks; 0 is another ship), bridge.
 
 room engine = Drives the ship. Keep it in one piece and fed with fuel.
 room reactor = Makes the electricity for everything. Armoured.
@@ -39,3 +39,8 @@ attack 2 = Solid shots, straight through
 attack 3 = Tiny, extremely fast
 attack 4 = Burst inside: fire and blast
 attack 5 = A rain of small ones
+attack 6 = Dead ahead, as on the Titanic
+
+bridge captain = Steers the ship, not you. Sees and knows less than you do, and gets frightened. Can be wrong.
+bridge radar = Seen from above, with the bow to the right. Red will hit if nothing changes, green goes past.
+bridge engine = Orders only count while the engine has fuel and power, and a cable from the bridge reaches it.

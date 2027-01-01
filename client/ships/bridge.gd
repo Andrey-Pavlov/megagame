@@ -10,7 +10,7 @@ signal picked(room: int)
 signal hold(on: bool)
 signal hurry(on: bool)
 signal play(hit: int, level: int, watch: bool)
-signal again
+signal again(other_captain: bool)
 signal menu
 signal free_play
 signal outside(on: bool)
@@ -19,6 +19,7 @@ signal leave
 const Calls := preload("res://ships/calls.gd")
 const Report := preload("res://ships/report.gd")
 const Marks := preload("res://ships/marks.gd")
+const Helm := preload("res://ships/helm.gd")
 
 const BACK := Color(0.035, 0.06, 0.085, 0.9)
 const LINE := Color("2c4657")
@@ -38,6 +39,7 @@ const HITS := [
 	["Rail shots", ["3", "8", "20"]],
 	["Explosive shells", ["3", "8", "20"]],
 	["Cannon shells", ["25", "70", "160"]],
+	["Giant rock ahead", ["30 m", "50 m", "80 m"]],
 ]
 const LEGEND := [
 	[["room", "3f9ccc", "air"], ["room", "c2455a", "air leaving"], ["room", "2a1218", "no air"], ["room", "ff7a1a", "fire"],
@@ -65,6 +67,9 @@ var level := 0
 var calls := Calls.new()
 var report := Report.new()
 var adviser := false
+var helm := Helm.new()
+## The player has read who steers.
+var _met := false
 
 var _score := Label.new()
 var _bar := Control.new()
@@ -116,6 +121,7 @@ var _end_title := Label.new()
 var _end_lines := VBoxContainer.new()
 var _end_hint := Label.new()
 var _end_more: Button
+var _end_captain: Button
 var _pages := PanelContainer.new()
 
 var _guide := PanelContainer.new()
@@ -308,6 +314,8 @@ func _build_left() -> void:
 	rows.custom_minimum_size.x = SIDE
 	_game.add_child(rows)
 	rows.position = Vector2(12, 12)
+	rows.add_child(helm)
+	helm.forget()
 	_label(rows, "PROBLEMS, worst first", 13, SOFT)
 	_alerts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_alerts.add_theme_constant_override("separation", 4)
@@ -356,9 +364,10 @@ func _find_problems() -> void:
 	list.sort_custom(func(a, b): return a[0] > b[0])
 	_problem_rooms = list.map(func(p): return p[1])
 	_alert_rooms = list.slice(0, 3).map(func(p): return p[1])
+	var shown := 2 if helm.visible else 3
 	for n in _alert_rows.size():
 		var b := _alert_rows[n]
-		b.visible = n < list.size()
+		b.visible = n < mini(list.size(), shown)
 		if b.visible:
 			var p: Array = list[n]
 			b.text = "%s: %s\n%s" % [p[2], ship.place_name(p[1]), p[3]]
@@ -370,8 +379,8 @@ func _find_problems() -> void:
 				style.border_width_left = 5
 				b.add_theme_stylebox_override("normal", style)
 	_quiet.visible = list.is_empty()
-	_more.visible = list.size() > 3
-	_more.text = "and %d more" % (list.size() - 3)
+	_more.visible = list.size() > shown
+	_more.text = "and %d more" % (list.size() - shown)
 
 
 # --- right: the chosen room, and orders for the whole ship ---
@@ -762,6 +771,7 @@ func explain() -> void:
 		_net_buttons[n].tooltip_text = marks.about("system", n)
 	for i in _hit_abouts.size():
 		_hit_abouts[i].text = marks.about("attack", str(i))
+	helm.tooltip_text = marks.about("bridge", "captain") + "\n" + marks.about("bridge", "radar") + "\n" + marks.about("bridge", "engine")
 
 
 func _set_hit(which: int, hard: int) -> void:
@@ -818,8 +828,9 @@ func _build_end() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	rows.add_child(row)
-	_plain(row, "Try again", 200, func(): again.emit()).add_theme_stylebox_override("normal", box(Color("1f7a45"), GOOD, 8))
-	_plain(row, "Another attack", 200, func(): menu.emit())
+	_plain(row, "Try again", 200, func(): again.emit(false)).add_theme_stylebox_override("normal", box(Color("1f7a45"), GOOD, 8))
+	_end_captain = _plain(row, "Another captain", 170, func(): again.emit(true))
+	_plain(row, "Another attack", 170, func(): menu.emit())
 	_end_more = _plain(row, "What could I have done better?", 260, func(on: bool): report.visible = on; _place_end.call_deferred(), true)
 	_plain(row, "Look at the wreck", 200, func(): _end.visible = false)
 	_pin(_end, Control.PRESET_CENTER, Vector2.ZERO)
@@ -835,13 +846,18 @@ func ending() -> bool:
 
 
 ## who: 0 the player, 1 nobody, 2 the built-in computer.
+## The ship got away without a scratch.
+var missed := false
+
+
 func ended(who: int, people: int, air: int, lost: int, score: int, pods: int) -> void:
 	if who == 0:
 		_stop_guide()
 		for c in _end_lines.get_children():
 			_end_lines.remove_child(c)
 			c.queue_free()
-		_end_title.text = "%d of %d people saved" % [air + pods, people]
+		_end_title.text = ("It went past! " if missed else "") + "%d of %d people saved" % [air + pods, people]
+		_end_captain.visible = helm.visible
 		_end_hint.text = "Working out how it would have gone without you, and with the built-in computer..."
 		_end_more.set_pressed_no_signal(false)
 		report.visible = false
@@ -878,6 +894,7 @@ const PAGE := """[b]Goal[/b]   Keep people in rooms with air until the time at t
 
 [b]Good to know[/b]
 Doors need 0.8 seconds. Striped floors have no cable or power and do not obey.
+The captain steers and can be wrong. Dodging needs the engine, so think before you shut the fuel valve. If the captain dies, the next officer takes over.
 Ventilation links all rooms: with one hole, stop it. People walk 20 to 60 seconds to the pods.
 The crew also acts by itself, sometimes badly. Callers and sensors can be wrong.
 
@@ -932,6 +949,7 @@ const GUIDE := [
 	{title = "Time runs again", text = "Time is slowed down so that you can keep up. Press Space whenever you want to stop and think. Go through the problems one by one.", wait = "next", at = "time"},
 ]
 const LATER := {
+	"captain": {title = "This is your captain", text = "The captain steers, not you. Captains notice things late, misjudge, or lose their nerve. The small radar shows what comes: red will hit, green goes past. You decide whether the engine has fuel, the bridge has air and cables, and which bulkheads are shut when it hits.", wait = "next", at = "helm"},
 	"call": {title = "Somebody calls you", text = "People ask for help by radio. They only know their own room, and what they ask may put others in danger. Answer, or leave it.", wait = "next", at = "calls"},
 	"advice": {title = "Not sure what to do?", text = "The computer suggests an order here. Press Enter to do it. You may well know better.", wait = "next", at = "advice"},
 	"abandon": {title = "Is the ship still worth saving?", text = "Many people are without air. \"Abandon ship\" sends everybody to the escape pods, but the walk takes 20 to 60 seconds and leads through open doors.", wait = "next", at = "ship"},
@@ -966,6 +984,7 @@ func _spot(at: String) -> Rect2:
 		"time": return _pause.get_global_rect()
 		"calls": return calls.get_global_rect()
 		"advice": return _advice.get_global_rect()
+		"helm": return helm.get_global_rect()
 		"ship": return _ship_acts.abandon.button.get_global_rect()
 	return Rect2()
 
@@ -1055,7 +1074,7 @@ func _place_guide() -> void:
 	var mine := _guide.size
 	var to := Vector2((size.x - mine.x) * 0.5, size.y - mine.y - 128)
 	match at:
-		"alerts", "calls": to = Vector2(target.end.x + 70, target.position.y)
+		"alerts", "calls", "helm": to = Vector2(target.end.x + 70, target.position.y)
 		"card", "ship": to = Vector2(target.position.x - mine.x - 70, target.position.y + 20)
 		"time", "advice", "legend": to = Vector2((size.x - mine.x) * 0.5, target.position.y - mine.y - 34)
 	_guide.position = to.clamp(Vector2(8, 8), size - mine - Vector2(8, 8))
@@ -1096,6 +1115,7 @@ func forget() -> void:
 	_toast.text = ""
 	_advice.visible = false
 	calls.forget()
+	helm.forget()
 	report.forget()
 	paused = false
 	_pause.set_pressed_no_signal(false)
@@ -1108,7 +1128,8 @@ func state(c: Dictionary, since_hit: float) -> void:
 	_shares[2] = clampf(1.0 - _shares[0] - _shares[1] - _shares[3], 0.0, 1.0)
 	_bar.queue_redraw()
 	_score.text = "%d of %d safe" % [c.with_air + c.escaped, c.people]
-	_left.text = "Hit in a moment" if since_hit < 0.0 else "Hold out %d s" % ceili(c.left)
+	var far := helm.visible and since_hit < 0.0
+	_left.text = ("%d s" % ceili(helm.soonest) if helm.soonest >= 0.0 else "Going past") if far else "Hit in a moment" if since_hit < 0.0 else "Hold out %d s" % ceili(c.left)
 	var parts := PackedStringArray()
 	if c.lost > 0:
 		parts.append("%d lost" % c.lost)
@@ -1124,7 +1145,11 @@ func state(c: Dictionary, since_hit: float) -> void:
 		elif left < 19.9:
 			parts.append("%s: battery %d s" % [name_of, ceili(left)])
 	_computer.text = "     ".join(parts) if not parts.is_empty() else "Everybody is well"
-	if since_hit < 0.0:
+	if helm.visible and since_hit < 0.0 and helm.soonest > 3.0:
+		_now.text = "The captain tries to dodge. Shut bulkheads where it may hit"
+	elif helm.visible and since_hit > 3.0 and helm.soonest > 3.0 and c.valve:
+		_now.text = "More is coming in %d s. Without fuel the captain cannot dodge it" % ceili(helm.soonest)
+	elif since_hit < 0.0:
 		_now.text = "Get ready: the hit comes in a moment"
 	elif adviser:
 		_now.text = "The computer plays. Watch what it does"
@@ -1137,7 +1162,7 @@ func state(c: Dictionary, since_hit: float) -> void:
 	else:
 		_now.text = "Now: click the worst problem, top left"
 	_say(_ship_acts.fans, "Start the ventilation" if c.fans else "Stop the ventilation", "Air moves between the rooms again" if c.fans else "So one hole does not empty every room", true, c.fans, TEXT, advice[0] == 9 and _advice_on)
-	_say(_ship_acts.valve, "Open the fuel valve" if c.valve else "Shut the fuel valve", "The engine can run again" if c.valve else "Less to burn, but the engine stops", true, c.valve, TEXT, advice[0] == 3 and _advice_on)
+	_say(_ship_acts.valve, "Open the fuel valve" if c.valve else "Shut the fuel valve", ("The captain needs the engine!" if helm.visible and helm.soonest >= 0.0 else "The engine can run again") if c.valve else ("Then the captain cannot dodge" if helm.visible and helm.soonest >= 0.0 else "Less to burn, but the engine stops"), true, c.valve, TEXT, advice[0] == 3 and _advice_on)
 	_say(_ship_acts.abandon, "Everybody goes to the pods" if c.alarm else "Abandon ship", "This cannot be undone" if c.alarm else "All walk to the pods, 20 to 60 seconds", not c.alarm, c.alarm, PODS, advice[0] == 4 and _advice_on)
 
 
@@ -1159,6 +1184,10 @@ func run(delta: float, since_hit: float, safe: float) -> void:
 	_toast_left -= delta
 	_toast.modulate.a = clampf(_toast_left, 0.0, 1.0)
 	_call_title.visible = calls.get_child_count() > 0
+	if helm.visible and not _met and _waiting_for == "" and not adviser and not _end.visible and since_hit < 0.0:
+		_met = true
+		_step = GUIDE.size()
+		_tell(LATER["captain"])
 	if guided and not adviser and not _end.visible:
 		_guide_on(since_hit, safe)
 	_place_guide()

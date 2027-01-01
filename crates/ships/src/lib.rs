@@ -13,6 +13,7 @@ use mechanics::fingerprint::Fingerprint;
 use mechanics::math::{sin_cos, PI};
 use mechanics::space::{v3, V3};
 use mechanics::touch::Touch;
+pub use vessel::bridge;
 pub use vessel::{Attack, Content, Event, ItemType, Jet, Kind, Vessel};
 
 /// How a run starts. Angles in radians, speeds in m/s.
@@ -30,9 +31,11 @@ pub struct Start {
     pub fine: usize,
     /// Instead of a ship, something from the list of attacks: which one, and which level.
     pub attack: Option<(usize, usize)>,
+    /// Somebody commands the ship, and then the attack may go on. The same number is the same person.
+    pub captain: Option<u64>,
 }
 
-pub const START: Start = Start { speed: 80.0, other_speed: 15.0, angle: PI / 2.0, aim: 0.1, height: 1.5, fine: 1, attack: None };
+pub const START: Start = Start { speed: 80.0, other_speed: 15.0, angle: PI / 2.0, aim: 0.1, height: 1.5, fine: 1, attack: None, captain: None };
 
 /// Metres around a heavy machine that are searched, so that one search serves a while.
 const SPARE: f64 = 3.0;
@@ -49,6 +52,8 @@ pub struct World {
     /// Nothing has touched yet: everything flies straight.
     pub cruising: bool,
     pub first_hit: f64,
+    /// Everything went past without touching: nothing more happens.
+    pub missed: bool,
     /// Which corners of which ship are near the heavy machines: owner, machine, ship.
     close: Vec<(usize, usize, usize, Vec<u32>)>,
 }
@@ -60,10 +65,18 @@ impl World {
         if let Some((which, level)) = start.attack {
             let attack = content.attacks.get(which).ok_or("no such attack")?;
             let mut ship = Vessel::ship(content, fine, dt)?;
-            let speed = v3(sin_cos(start.angle).1, 0.0, sin_cos(start.angle).0) * start.other_speed.clamp(0.0, 300.0);
-            ship.place(start.angle, -speed * LEAD, speed);
-            ship.attack(attack, level, start.aim.clamp(-0.85, 0.75), start.height, LEAD);
-            return Ok(World { ships: vec![ship], touch: Touch::default(), dt, steps: 0, events: vec![], cruising: true, first_hit: 0.0, close: vec![] });
+            let ahead = v3(sin_cos(start.angle).1, 0.0, sin_cos(start.angle).0);
+            let lead = attack.ahead.map_or(LEAD, |a| a.0);
+            let speed = ahead * attack.ahead.map_or(start.other_speed.clamp(0.0, 300.0), |a| a.1);
+            ship.place(start.angle, -speed * lead, speed);
+            let (aim, height) = (start.aim.clamp(-0.85, 0.75), start.height);
+            if let Some(seed) = start.captain {
+                ship.command(seed, content.worth());
+                ship.expect(attack, level, aim, height, lead);
+            } else {
+                ship.attack(attack, level, aim, height, lead);
+            }
+            return Ok(World { ships: vec![ship], touch: Touch::default(), dt, steps: 0, events: vec![], cruising: true, first_hit: 0.0, missed: false, close: vec![] });
         }
         let mut ships = vec![Vessel::ship(content, fine, dt)?, Vessel::ship(content, fine, dt)?];
         let (s, c) = sin_cos(start.angle);
@@ -76,14 +89,14 @@ impl World {
         let aim = ahead * (start.aim.clamp(-1.0, 1.0) * long / 2.0 * s.abs());
         ships[0].place(0.0, v3(-long / 2.0 - reach, start.height.clamp(-15.0, 15.0), 0.0) - velocity * LEAD, velocity);
         ships[1].place(start.angle, -aim - other_velocity * LEAD, other_velocity);
-        Ok(World { ships, touch: Touch::default(), dt, steps: 0, events: vec![], cruising: true, first_hit: 0.0, close: vec![] })
+        Ok(World { ships, touch: Touch::default(), dt, steps: 0, events: vec![], cruising: true, first_hit: 0.0, missed: false, close: vec![] })
     }
 
     /// A can with a firecracker in it. The same rules, a thousand times smaller.
     pub fn can(content: &Content, powder: f64) -> Result<World, String> {
         let dt = 1e-6;
         let can = Vessel::can(content, dt, powder)?;
-        Ok(World { ships: vec![can], touch: Touch::default(), dt, steps: 0, events: vec![], cruising: false, first_hit: 0.0, close: vec![] })
+        Ok(World { ships: vec![can], touch: Touch::default(), dt, steps: 0, events: vec![], cruising: false, first_hit: 0.0, missed: false, close: vec![] })
     }
 
     /// The ship that gets hit: the last one.
@@ -128,6 +141,7 @@ impl World {
             }
             ship.built.shell.go(dt);
             if cruising && steps % each == 0 {
+                ship.sail(vessel::ROOM_STEP);
                 ship.ride();
                 ship.controls(vessel::ROOM_STEP);
             }
@@ -141,6 +155,7 @@ impl World {
             }),
             all => all.iter_mut().for_each(work),
         }
+        self.missed |= self.cruising && steps % each == 0 && self.ships.iter().any(|s| s.bridge.as_ref().is_some_and(|b| b.safe()));
         for (i, ship) in self.ships.iter_mut().enumerate() {
             for mut e in ship.events.drain(..) {
                 (e.ship, e.time) = (i, time);

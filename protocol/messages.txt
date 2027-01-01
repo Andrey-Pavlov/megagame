@@ -215,6 +215,10 @@ up save_ship speed other_speed angle aim height fine
 # Something else than a ship hits. which: 0 meteor, 1 shells, 2 rail shots, 3 explosive shells
 # 4 cannon shells (content/ships.txt). level: 0 to 2. game 1: the player is the computer of the ship, number 0.
 up attack which level other_speed angle aim height fine game
+# 5 a giant rock in the way of the ship, which then has its own speed.
+# Who commands the ship in the next attacks with game 1: the same number is the same person, -1 is nobody. With a captain
+# the ship can dodge, and the attack goes on after the first hit.
+up captain number
 # what: 0 bulkhead, 1 doors of a room, 2 hatch to space of a room, 3 fuel valve. The same order again undoes it.
 # 4 sounds the alarm: everybody to the escape pods. 5 one door, 6 the pods of this bay wait until they
 # are full, 7 gas from the oxygen store into this room, 8 sprinklers in a room, 9 stops the ventilation.
@@ -271,6 +275,16 @@ down pods values
 down bursts values
 down tell ship what room time value
 down ship ship air fuel water reactor_kelvin reactor_on engine_on pieces speed overboard
+# The bridge. person: the object that is the captain, -1 nobody. state: 0 nobody, 1 steers, 2 stands frozen or panics, 3 cannot breathe.
+# years: 0 first command, 1 has seen it all. nature: 0 calm, 1 helps others, 2 follows others, 3 nervous. order: throttle + 3 turn + 9 up
+# + 27 sideways, each 0 to 2, where 1 is nothing (throttle 2 ahead, turn 2 and sideways 2 to starboard). throttle: where it is, -1 to 1.
+# cable: 1 when orders from the bridge reach the engine room. lasts: seconds that the game lasts after the hit.
+down helm person name state years nature stress order throttle engine cable lasts
+# What comes, seen from the ship (ahead, up, starboard, in metres), and where it ends if nothing changes. Per thing: place, speed,
+# radius, seconds until it is here, metres between (less than 0: hit), where along the ship (-1 stern, 1 bow), 1 if it hits.
+down danger values
+# After the game: an order of a captain, seconds since the start, and the best order by the computer's estimate. harm: 0 a wide miss, 1 and more a hit.
+down helm_choice time given harm best best_harm
 # The game. rooms: per room people with air, people without (as the sensors say), and 1 sealed + 2 hatch open + 4 doors obey + 8 hatch obeys
 # + 16 a computer reaches it + 32 its doors are moving + 64 oxygen flows in + 128 sprinklers run. waiting: orders the computer is still working on.
 # outside: people in spacesuits outside. lockers: per suit locker its room and the suits left.

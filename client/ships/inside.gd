@@ -25,6 +25,8 @@ var over := -1
 var advised := PackedInt32Array()
 ## Which way is up for this ship.
 var up := Vector3.UP
+## Which way the bow points.
+var ahead := Vector3.ZERO
 
 var _boxes := MultiMeshInstance3D.new()
 var _crowd := MultiMeshInstance3D.new()
@@ -155,14 +157,18 @@ func move(raw: PackedByteArray) -> void:
 	_old = _now
 	_now = {}
 	var high := Vector3.ZERO
+	var long := Vector3.ZERO
 	for r in _corners:
 		var c := []
 		for j in _corners[r]:
 			c.append(Vector3(raw.decode_float(j * 12), raw.decode_float(j * 12 + 4), raw.decode_float(j * 12 + 8)))
 		_now[r] = _fit(c, _sides[r], _old[r])
 		high += _now[r].basis.y.normalized()
+		long += _now[r].basis.x
 	if high.length() > 0.1:
 		up = high.normalized()
+	if long.length() > 0.1:
+		ahead = long.normalized()
 
 
 func flags(r: int) -> int:

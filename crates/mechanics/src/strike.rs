@@ -183,6 +183,11 @@ impl Strike {
         }
     }
 
+    /// Nothing flies here, but time goes on.
+    pub fn wait(&mut self, dt: f64) {
+        self.time += dt;
+    }
+
     /// Moves everything on. `sides` are the rooms in front of and behind each plate.
     pub fn step(&mut self, shell: &mut Shell, sides: &[[u32; 2]], dt: f64) {
         self.paths.clear();

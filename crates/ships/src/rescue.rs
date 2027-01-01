@@ -11,8 +11,13 @@ use crate::calls::LOOKS;
 
 /// Seconds after the first touch that the game lasts.
 pub const LASTS: f64 = 20.0;
+/// When the attack goes on and a captain tries to dodge it.
+pub const UNDER_FIRE: f64 = 28.0;
 /// And when the alarm is on, because people need time to walk.
 pub const EVACUATION: f64 = 45.0;
+
+/// The computer shuts bulkheads this many seconds before something big hits.
+const BRACES: f64 = 6.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Order {
@@ -84,11 +89,15 @@ impl Rescue {
 
     /// Seconds after the hit at which the game ends.
     pub fn length(&self, world: &World) -> f64 {
-        if world.ships[self.ship].alarm { EVACUATION } else { LASTS }
+        let s = &world.ships[self.ship];
+        if s.alarm { EVACUATION } else if s.bridge.as_ref().is_some_and(|b| b.more) { UNDER_FIRE } else { LASTS }
     }
 
     pub fn left(&self, world: &World) -> f64 {
         let lasts = self.length(world);
+        if world.missed {
+            return 0.0;
+        }
         if world.cruising { lasts } else { (lasts - (world.time() - world.first_hit)).max(0.0) }
     }
 
@@ -168,11 +177,35 @@ impl Rescue {
 
     /// The built-in computer looks ten times per second and gives one order.
     pub fn advise(&mut self, world: &mut World) {
-        if !world.cruising && world.steps % 100 == 0 {
+        if self.looks(world) {
             if let Some(order) = self.advice(world) {
                 self.order(world, order);
             }
         }
+    }
+
+    /// Whether the built-in computer looks at this step. Before the hit there is
+    /// only something to do when somebody at the helm sees it coming.
+    pub fn looks(&self, world: &World) -> bool {
+        world.steps % 100 == 0 && (!world.cruising || world.ships[self.ship].bridge.is_some())
+    }
+
+    /// A bulkhead next to the place where something big is going to hit soon.
+    fn braces(&self, world: &World) -> Option<u32> {
+        let s = &world.ships[self.ship];
+        for (_, danger, pass) in s.outlook() {
+            if pass.parts == 0 || pass.when > BRACES || danger.radius < 2.0 {
+                continue;
+            }
+            let square = (pass.along * 0.5 + 0.5) * s.built.length / 2.0;
+            let after = s.walls.iter().position(|w| *w as f64 > square).unwrap_or(s.walls.len());
+            for n in [after.checked_sub(1), Some(after)].into_iter().flatten().filter(|n| *n < s.walls.len()) {
+                if !s.parted(n) && self.can(world, Order::Bulkhead(n as u32)) {
+                    return Some(n as u32);
+                }
+            }
+        }
+        None
     }
 
     pub fn outcome(&self, world: &World) -> Outcome {
@@ -190,8 +223,16 @@ impl Rescue {
         if since > 1.0 && s.outcome().air < 0.6 && self.can(world, Order::Abandon) {
             return Some(Order::Abandon);
         }
-        if s.fuel_leaks() && !s.valves_shut && self.can(world, Order::FuelValve) {
+        // The captain needs the engine as long as something comes.
+        let needs = s.needs_engine();
+        if s.valves_shut == needs && (needs || s.fuel_leaks()) && self.can(world, Order::FuelValve) {
             return Some(Order::FuelValve);
+        }
+        if let Some(n) = self.braces(world) {
+            return Some(Order::Bulkhead(n));
+        }
+        if world.cruising {
+            return None;
         }
         // Through the ducts one hole empties every room.
         if s.fans && self.can(world, Order::Fans) && (0..s.kinds.len()).any(|r| !s.kinds[r].is_tank() && s.rooms.openings.iter().any(|o| o.b == OUTSIDE && o.a as usize == r && o.area > 0.05)) {
@@ -266,7 +307,7 @@ pub fn with_computer(mut world: World, ship: usize) -> Outcome {
 
 /// How the same crash ends after some seconds when nobody does anything.
 pub fn without_help(mut world: World, ship: usize, seconds: f64) -> Outcome {
-    while world.cruising || world.time() < world.first_hit + seconds {
+    while !world.missed && (world.cruising || world.time() < world.first_hit + seconds) {
         world.step();
     }
     world.ships[ship].outcome()

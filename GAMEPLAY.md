@@ -87,6 +87,9 @@ The player is the computer that runs a damaged ship.
 | Sprinklers | Puts out a fire with water, which then carries current from cut cables | Hard choices; fire fighting in any building | ships | `order` |
 | Ventilation | Stops the fans, so that one hole does not empty every room and smoke stays where it is | A system that helps until the ship is damaged | ships | `order` |
 | Losing control | Rooms stop obeying when their cable or power is gone | Damage changes what you can do | ships | |
+| A captain who can be wrong | Watches the captain steer. Captains differ in experience and nerves, see danger late and misjudge it; the next officer takes over when one dies | Trust, doubt, blame; every captain plays differently | ships | `captain` |
+| Keep the engine for the dodge | Weighs fire against a captain who cannot steer away from the next hit without fuel, power and cables | Hard choices | ships | `order` |
+| Brace for the hit | Sees on a small radar where it will hit, and shuts bulkheads there in time | Tension before the blow; sea ships, submarines | ships | `order` |
 | Radio calls | Answers people who ask for something that puts others at risk | A real dilemma, not a written story: people on both sides | ships | `answer` |
 | Instruments that lie | Decides on readings that may be missing, old or wrong | Doubt; comparing one room with the next | ships | |
 | A crew that acts by itself | Reckons with people who fill holes with foam, balloons or plates, fight fires and turn doors by hand, each with their own training, experience and courage; it can also make things worse | Rescue games, sieges, colony games | ships | |
