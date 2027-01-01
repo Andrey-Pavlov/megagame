@@ -1,7 +1,7 @@
 extends RefCounted
 ## What every healer class can do. A class extends this and has to offer:
 ## NAME, ABOUT, TIPS (per fight), HINTS (after a death), ANSWER (to big hits), WHY (the coach) and SPELLS.
-## SPELLS hold what makes sense for the class, no more. Q always removes magic.
+## SPELLS hold what makes sense for the class, no more. Q always removes magic, and is known from the first fight.
 ## STRENGTH scales all healing; numbers in {braces} in texts are scaled along.
 ## A spell's `on` is friend, foe, self or both (friend when you point at one, otherwise foe).
 ## `sim.own` holds whatever a class has to remember during one fight.

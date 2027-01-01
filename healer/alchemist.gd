@@ -13,7 +13,7 @@ const RECIPES := {
 const TITLES := {draught = "Red Draught", glass = "Glass Skin", sap = "Slow Sap", steam = "Steam", haze = "Green Haze", powder = "Blast Powder"}
 const TIPS := [
 	["1.  Press two ingredients: Ember (1), Dew (2), Moss (3). The bottle goes to your belt, left of the spells.", "2.  Throw (4) the first bottle at a friend.   1+1 big heal    2+2 absorbs    3+3 heals over time", "For everyone:   1+2 heals the party    2+3 heals the party over time.   And 1+3 explodes at the enemy."],
-	["New: Antidote (Q) removes the purple effect. Next Bottle (E) turns the belt.", "Throw a Glass Skin (2+2) at the tank when a Smash is coming."],
+	["Cleanse: Antidote (Q) removes the purple effect. Next Bottle (E) turns the belt.", "Throw a Glass Skin (2+2) at the tank when a Smash is coming."],
 	["New: Uncork All (5) uses the whole belt at once. Fill it with Steam (1+2) before Toll.", "New: Philosopher's Stone (F): for 10 s, bottles for one friend also reach everyone else."],
 ]
 const HINTS := {
@@ -45,7 +45,7 @@ const SPELLS := [
 		text = "Uses the first bottle on your belt. Costs nothing, and works while you walk."},
 	{id = "uncork", name = "Uncork All", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, cd = 20.0,
 		text = "Uses every bottle on your belt at once, 30% stronger. Each goes to whoever is lowest."},
-	{id = "antidote", name = "Antidote", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
+	{id = "antidote", name = "Antidote", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
 	{id = "turn", name = "Next Bottle", key = KEY_E, since = 1, on = "self", cast = 0.0, mana = 0, cd = 0.0, off_gcd = true,
 		text = "Moves the first bottle on your belt to the end."},

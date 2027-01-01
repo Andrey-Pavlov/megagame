@@ -6,7 +6,7 @@ const ABOUT := "Your animals grow strong while they stay with a friend. Move one
 const STRENGTH := 0.8  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const TIPS := [
 	["1.  Hare (1) heals its friend, Tortoise (2) takes part of their damage, Owl (3) saves them below half health.", "2.  They grow for 16 s while they stay, up to four times as strong. Sending one away makes it small again.", "3.  So move them rarely. Stroke (4) heals, and feeds the animals with that friend: they grow 4 s."],
-	["New: Lick Clean (Q) removes the purple effect. The Fox (E) bites the enemy and brings back mana.", "New: Into the Shell (R) halves damage. The Tortoise runs there and stays as big as it is."],
+	["Cleanse: Lick Clean (Q) removes the purple effect. The Fox (E) bites the enemy and brings back mana.", "New: Into the Shell (R) halves damage. The Tortoise runs there and stays as big as it is."],
 	["New: Herd Call (5): every animal heals the whole party, big ones far more. Use it right after Toll.", "New: The Great Bear (F) heals part of every hit for 10 s. Call it just before Toll."],
 ]
 const HINTS := {
@@ -40,7 +40,7 @@ const SPELLS := [
 		text = "Heals {300}. Every animal with that friend grows as if 4 s had passed."},
 	{id = "herd", name = "Herd Call", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 45, cd = 14.0,
 		text = "Heals the whole party for {100}, and up to {190} more when all three animals are fully grown."},
-	{id = "lick", name = "Lick Clean", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
+	{id = "lick", name = "Lick Clean", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
 	{id = "fox", name = "Fox", key = KEY_E, since = 1, on = "foe", cast = 0.0, mana = 0, cd = 16.0,
 		text = "The Fox bites the enemy for 12 s, 45 damage a second. Every bite brings back 4 mana."},

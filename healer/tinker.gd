@@ -6,7 +6,7 @@ const ABOUT := "No mana, but heat. The hotter your tools, the stronger you heal.
 const STRENGTH := 1.14  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const TIPS := [
 	["1.  Weld (1) and Big Patch (2) heal and make your tools hotter. Hot tools heal up to 60% more.", "2.  Vent (3) lets all heat out as healing for the whole party. The hotter, the more.", "3.  Never reach 100: everyone is hurt and you can't act for 3 s. Rivet Gun (E) cools you down."],
-	["New: Flush (Q) removes the purple effect. Coolant (4) takes away 45 heat at once.", "New: Plating (R) protects the tank, better with hot tools. Use it when a Smash is coming."],
+	["Cleanse: Flush (Q) removes the purple effect. Coolant (4) takes away 45 heat at once.", "New: Plating (R) protects the tank, better with hot tools. Use it when a Smash is coming."],
 	["New: Repair Drone (T) heals by itself. Shield Generator (5) protects everyone before Toll.", "New: Overdrive (F): for 8 s your tools are as hot as can be and can't blow up.", "Arrive at Toll hot, then Vent."],
 ]
 const HINTS := {
@@ -40,7 +40,7 @@ const SPELLS := [
 		text = "45 less heat, at once."},
 	{id = "generator", name = "Shield Generator", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, cd = 30.0,
 		text = "Absorbs {170} on everyone for 10 s. 20 more heat."},
-	{id = "flush", name = "Flush", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 7.0, cleans = true,
+	{id = "flush", name = "Flush", key = KEY_Q, on = "friend", cast = 0.0, mana = 0, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
 	{id = "rivet", name = "Rivet Gun", key = KEY_E, on = "foe", cast = 0.0, mana = 0, cd = 0.0,
 		text = "80 damage. 9 less heat."},

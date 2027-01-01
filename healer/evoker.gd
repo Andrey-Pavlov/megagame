@@ -7,7 +7,7 @@ const STRENGTH := 1.08  ## All healing and absorbing, set by balance.gd. {Number
 const ECHO := 0.7
 const TIPS := [
 	["1.  Echo (4) on a friend or two. Your next Living Flame (2) or Reversion (1) on someone else also heals them.", "2.  Dream Breath (3): press once to breathe in, press again to let go. Three stages, the longer the stronger.", "Living Flame (2) hurts an enemy when you don't point at a friend."],
-	["New: Naturalize (Q) removes the purple effect.", "New: Time Dilation (R) spreads the damage of a heavy hit over 10 s. Use it when a Smash is coming.", "New: Verdant Embrace (E): fly to a friend and heal them."],
+	["Cleanse: Naturalize (Q) removes the purple effect.", "New: Time Dilation (R) spreads the damage of a heavy hit over 10 s. Use it when a Smash is coming.", "New: Verdant Embrace (E): fly to a friend and heal them."],
 	["New: Emerald Blossom (5) opens after 2 s and heals everyone. Plant it while Toll is coming.", "New: Dream Flight (F) heals everyone and puts an Echo on all. Follow it with Living Flame (2)."],
 ]
 const HINTS := {
@@ -40,7 +40,7 @@ const SPELLS := [
 		text = "Your next Living Flame or Reversion on someone else also works here, at 70%."},
 	{id = "blossom", name = "Emerald Blossom", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 28, cd = 11.0,
 		text = "A flower that opens after 2 s and heals the whole party for {230}."},
-	{id = "natural", name = "Naturalize", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
+	{id = "natural", name = "Naturalize", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
 	{id = "embrace", name = "Verdant Embrace", key = KEY_E, since = 1, on = "friend", cast = 0.0, mana = 20, cd = 14.0,
 		text = "You fly to the friend and heal them for {420}. Also gets you out of a red circle."},

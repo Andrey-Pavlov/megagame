@@ -6,7 +6,7 @@ const ABOUT := "Two huge Holy Words with long waits. Every normal heal you cast 
 const STRENGTH := 0.94  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const TIPS := [
 	["1.  Prayer of Mending (3) waits on a friend, heals when they are hit, and jumps on. Keep it going.", "2.  Serenity (1) is your huge heal. Every Flash Heal (2) brings it back 5 s sooner.", "Prayer of Healing (4) heals everyone a little."],
-	["New: Purify (Q) removes the purple effect.", "New: Guardian Spirit (R) halves damage, and saves a friend who would die.", "New: Lightwell (E). Put it down early, friends use it by themselves."],
+	["Cleanse: Purify (Q) removes the purple effect.", "New: Guardian Spirit (R) halves damage, and saves a friend who would die.", "New: Lightwell (E). Put it down early, friends use it by themselves."],
 	["New: Sanctify (5) is the huge heal for everyone. Prayer of Healing (4) brings it back sooner.", "New: Divine Hymn (F) heals everyone for 4 s. Stand still for it.", "New: Apotheosis (T) brings your Holy Words back again and again for 10 s."],
 ]
 const HINTS := {
@@ -40,7 +40,7 @@ const SPELLS := [
 		text = "Heals the whole party for {150}. Sanctify is back 6 s sooner."},
 	{id = "sanctify", name = "Holy Word: Sanctify", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 30, cd = 30.0,
 		text = "Heals the whole party for {300} at once. Every Prayer of Healing brings it back 6 s sooner."},
-	{id = "hpurify", name = "Purify", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
+	{id = "hpurify", name = "Purify", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
 	{id = "well", name = "Lightwell", key = KEY_E, since = 1, on = "self", cast = 0.0, mana = 34, cd = 30.0,
 		text = "A well with 8 portions. Friends below 75% health drink from it by themselves, one each second, and get {130}."},

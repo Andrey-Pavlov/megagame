@@ -6,7 +6,7 @@ const ABOUT := "No mana. You pay for heals with your own health, and drain it ba
 const STRENGTH := 1.16  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const TIPS := [
 	["1.  Transfuse (1) gives a friend a big heal and costs you health. Your own health is your mana.", "2.  Drain (E) hurts the enemy and fills you up again.", "3.  Blood Brother (3) takes half a friend's damage onto you. Even Out (4) shares everyone's health equally."],
-	["New: Draw Out (Q) removes the purple effect, and you drink it: it heals you.", "New: Scab (R) absorbs a heavy hit, for 150 of your health. Use it when a Smash is coming.", "New: Sacrifice (2) gives nearly all your health to a friend, doubled. Drain (E) right after it."],
+	["Cleanse: Draw Out (Q) removes the purple effect, and you drink it: it heals you.", "New: Scab (R) absorbs a heavy hit, for 150 of your health. Use it when a Smash is coming.", "New: Sacrifice (2) gives nearly all your health to a friend, doubled. Drain (E) right after it."],
 	["New: Blood Rain (5) heals everyone else, for a lot of your health.", "New: Last Drop (F): for 8 s everything is free and you can't die. Use it when it gets bad."],
 ]
 const HINTS := {
@@ -39,7 +39,7 @@ const SPELLS := [
 		text = "Heals everyone for {100}, then shares health so that everyone has the same part of it."},
 	{id = "brain", name = "Blood Rain", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, blood = 185, cd = 7.0,
 		text = "Heals everyone but you for {260}."},
-	{id = "draw", name = "Draw Out", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 7.0, cleans = true,
+	{id = "draw", name = "Draw Out", key = KEY_Q, on = "friend", cast = 0.0, mana = 0, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame, and heals you for {150}."},
 	{id = "drain", name = "Drain", key = KEY_E, on = "foe", cast = 1.2, mana = 0, cd = 0.0,
 		text = "110 damage, and heals you for {235}."},

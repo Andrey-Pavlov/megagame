@@ -405,6 +405,12 @@ func _keys() -> void:
 	for id in Sim.HEALERS:
 		var h: GDScript = Sim.HEALERS[id]
 		_ok("%s: Q cleans, and every key has a slot" % id, h.SPELLS.all(func(s): return K.SLOTS.has(s.key) and s.has("cleans") == (s.key == KEY_Q)))
+		var first = Sim.new(1, "Relaxed", id, 0)
+		first.start()
+		first.party[3].magic = {name = "Rot", left = 9.0, tick = 1.0, damage = 1.0, grow = 0.0}
+		first.press(h.SPELLS.filter(func(s): return s.key == KEY_Q)[0].id, first.party[3])
+		_ok("%s: can cleanse in the very first fight" % id, first.party[3].magic.is_empty())
+		_ok("%s: has all spells at once after a whole dungeon" % id, Sim.new(1, "Relaxed", id, 0, {all = true}).learned == 2)
 		# Every key named in a text belongs to the spell before it.
 		var all: Array = h.SPELLS.map(func(s): return OS.get_keycode_string(s.key))
 		var re := RegEx.create_from_string("\\(([1-5QERFT])\\)")

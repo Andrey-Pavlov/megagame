@@ -7,7 +7,7 @@ const STRENGTH := 0.89  ## All healing and absorbing, set by balance.gd. {Number
 const MASTERY := 0.12  ## Extra healing for every heal over time on the friend.
 const TIPS := [
 	["1.  Plant: Lifebloom (4) on the tank, Rejuvenation (1) on whoever gets hurt. They heal by themselves.", "2.  Each running heal makes all your healing on that friend 12% stronger.", "3.  In trouble: Swiftmend (3), which needs a running heal. Then Regrowth (2)."],
-	["New: Nature's Cure (Q) removes the purple effect.", "New: Ironbark (R) protects the tank, more for every running heal. Use it when a Smash is coming.", "New: Wrath (E) in quiet moments. It hurts the enemy and your running heals last longer."],
+	["Cleanse: Nature's Cure (Q) removes the purple effect.", "New: Ironbark (R) protects the tank, more for every running heal. Use it when a Smash is coming.", "New: Wrath (E) in quiet moments. It hurts the enemy and your running heals last longer."],
 	["New: Wild Growth (5) heals everyone. Cast it right after Toll.", "New: Tranquility (F) is your rescue when everyone is low. Stand still for it.", "New: Flourish (T) makes all running heals twice as fast. Plant many first."],
 ]
 const HINTS := {
@@ -42,7 +42,7 @@ const SPELLS := [
 		text = "Heals {540} over 12 s, for one friend at a time. Blooms for {260} when it ends, or when you renew it in the last 4 s."},
 	{id = "growth", since = 2, name = "Wild Growth", key = KEY_5, on = "self", cast = 1.3, mana = 55, cd = 11.0,
 		text = "Heals the whole party for {210} each over 7 s, most of it at the start."},
-	{id = "cure", since = 1, name = "Nature's Cure", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
+	{id = "cure", name = "Nature's Cure", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
 	{id = "dwrath", name = "Wrath", key = KEY_E, since = 1, on = "foe", cast = 1.2, mana = 4, cd = 0.0,
 		text = "90 damage, and all your running heals last 1 s longer."},

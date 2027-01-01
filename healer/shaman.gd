@@ -7,7 +7,7 @@ const STRENGTH := 0.91  ## All healing and absorbing, set by balance.gd. {Number
 const REACH := 240.0
 const TIPS := [
 	["1.  Put down a Healing Stream Totem (3) whenever it is ready.", "2.  Riptide (1) on someone hurt, then Chain Heal (4) on the same friend: it is stronger there.", "Chain Heal jumps to the nearest friends, so start with one who stands close to others."],
-	["New: Purify Spirit (Q) removes the purple effect.", "New: Stone Totem (R) takes half of every hit. Put it down when a Smash is coming.", "New: Lightning Bolt (E) in quiet moments brings back mana."],
+	["Cleanse: Purify Spirit (Q) removes the purple effect.", "New: Stone Totem (R) takes half of every hit. Put it down when a Smash is coming.", "New: Lightning Bolt (E) in quiet moments brings back mana."],
 	["New: Healing Rain (5) heals everyone who stands in it. Good on the tank and Sable.", "New: Healing Tide (F) is a totem that heals everyone. Put it down right after Toll.", "New: Ancestral Winds (T), then Chain Heal (4): instant, and for everyone."],
 ]
 const HINTS := {
@@ -41,7 +41,7 @@ const SPELLS := [
 		text = "Heals {250} and jumps to the three nearest friends, 15% weaker each time."},
 	{id = "rain", name = "Healing Rain", key = KEY_5, since = 2, on = "friend", cast = 1.3, mana = 40, cd = 12.0,
 		text = "Rain for 10 s where the friend stands now. Heals everyone inside for {42} a second."},
-	{id = "spirit", name = "Purify Spirit", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
+	{id = "spirit", name = "Purify Spirit", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
 	{id = "bolt", name = "Lightning Bolt", key = KEY_E, since = 1, on = "foe", cast = 1.2, mana = 0, cd = 0.0,
 		text = "100 damage, and brings back 12 mana."},

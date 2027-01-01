@@ -10,7 +10,7 @@ const LATE := 0.14     ## This far from the beat still counts as on it.
 const COLORS := {warm = Color("8ff08a"), ward = Color("fff0b0"), sharp = Color("ff9d6a")}
 const TIPS := [
 	["1.  Notes: Warm (1) heals, Ward (2) protects, Sharp (E) hurts the enemy and gives back mana.", "2.  After three notes, the Chorus (3) plays all three for the whole party. You choose the mix.", "3.  The lines above the party meet on every beat. A note pressed right then is 40% stronger."],
-	["New: Clear Tone (Q) removes the purple effect.", "New: Dissonance (R) breaks an enemy spell: a Smash, a Rot or a Shadow Bolt.", "New: Fermata (4): the next Chorus is played twice."],
+	["Cleanse: Clear Tone (Q) removes the purple effect.", "New: Dissonance (R) breaks an enemy spell: a Smash, a Rot or a Shadow Bolt.", "New: Fermata (4): the next Chorus is played twice."],
 	["New: Lullaby (5): enemies hit 35% softer for 6 s. Sing it while Toll is coming.", "New: Encore (F): for 10 s every note is also heard by the whole party.", "Before Toll play three Ward notes and the Chorus, after it three Warm notes."],
 ]
 const HINTS := {
@@ -43,7 +43,7 @@ const SPELLS := [
 		text = "Your next Chorus is played twice."},
 	{id = "lullaby", name = "Lullaby", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 30, cd = 20.0,
 		text = "All enemies hit 35% softer for 6 s."},
-	{id = "tone", name = "Clear Tone", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
+	{id = "tone", name = "Clear Tone", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
 		text = "Removes a magic effect, shown in purple on the party frame."},
 	{id = "sharp", name = "Sharp Note", key = KEY_E, on = "foe", cast = 0.0, mana = 0, cd = 0.0,
 		text = "60 damage and gives back 11 mana. In the Chorus: 65 damage, and a little healing for everyone."},

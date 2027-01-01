@@ -74,7 +74,7 @@ var rng := RandomNumberGenerator.new()
 var level := 1.0
 var rung := 1             ## Step on the ladder of difficulties, see loot.gd.
 var twists := []          ## What makes this depth different.
-var kit := {heal = 0.0, hp = 0.0, crit = 0.0, fx = [], relic = ""}   ## Your gear.
+var kit := {heal = 0.0, hp = 0.0, crit = 0.0, fx = [], relic = "", all = false}   ## Your gear.
 var relic := ""
 var phoenix := false      ## The feather was used in this fight.
 var warded := []          ## Friends whose first heavy hit was halved.
@@ -216,7 +216,7 @@ func fight() -> Dictionary:
 ## Everyone back on their feet, next group of enemies waiting.
 func _prepare() -> void:
 	phase = "ready"
-	learned = pull if dungeon == 0 else 2
+	learned = pull if dungeon == 0 and not kit.all else 2
 	storm = {}
 	echo = {}
 	restless = 9.0

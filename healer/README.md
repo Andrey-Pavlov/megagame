@@ -7,7 +7,7 @@ It is a Godot project of its own and does not need the Rust simulation. Open thi
 |---|---|
 | K | Shows all keys, and lets you change them (also to mouse buttons, or with Shift or Ctrl) |
 | Mouse over a friend + key | Cast on that friend; without pointing, on the friend you clicked (or F1 to F5) |
-| 1 2 3 4 5, Q E R F T | Spells. The same kind is on the same key in every class: 1 and 2 heal, 5 is for the whole party, Q removes magic, E attacks, R protects, F is the big rescue. Alt casts on yourself. Hover over one to read what it does. You start with four and learn the rest in fights 2 and 3 |
+| 1 2 3 4 5, Q E R F T | Spells. The same kind is on the same key in every class: 1 and 2 heal, 5 is for the whole party, Q removes magic, E attacks, R protects, F is the big rescue. Alt casts on yourself. Hover over one to read what it does. You start with five and learn the rest in fights 2 and 3; once you finished a dungeon with a class, it has all of them |
 | H | Coach on or off: it shows what to press now, and why |
 | Tab, or click an enemy | Change the enemy you attack |
 | W A S D | Walk, out of red circles |

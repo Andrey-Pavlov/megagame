@@ -1201,8 +1201,10 @@ func _spell_bar() -> void:
 			if r.has_point(mouse):
 				tip = s
 			continue
-		if sim.dungeon == 0 and since == sim.pull and since > 0 and sim.phase == "ready":
+		if sim.dungeon == 0 and not sim.kit.all and since == sim.pull and since > 0 and sim.phase == "ready":
 			_middle(r.position.y - 4, "New", 14, COACH, r.position.x, BUTTON)
+		if s.has("cleans"):
+			_middle(r.end.y + 15, "Cleanse", 12, MAGIC.lightened(0.35), r.position.x - 6, BUTTON + 12)
 		if s.has("cleans") and sim.phase == "fight" and sim.charges[s.id] > 0 and sim.party.any(func(p): return p.alive and p.magic and sim.clear(p)):
 			draw_rect(r.grow(5 + 2 * sin(clock * 10)), MAGIC, false, 5)
 		if advice.get("id", "") == s.id:

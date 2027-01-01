@@ -7,6 +7,7 @@ const RARITY := ["Common", "Rare", "Epic"]
 const RARITY_COLORS := [Color("b8bcc8"), Color("4f9dff"), Color("c06cff")]
 const RELIC_COLOR := Color("ff9a2e")
 const RARITY_POWER := [1.0, 1.2, 1.4]
+const KNOWS := 54        ## Experience after one whole dungeon. From then on a class has all its spells in every fight.
 const BAG := 18
 const NAMES := {
 	staff = ["Crook", "Scepter", "Staff", "Wand"], robe = ["Robe", "Mantle", "Vestment", "Cloak"], ring = ["Ring", "Band", "Signet", "Loop"],
@@ -172,7 +173,7 @@ static func xp_at(n: int) -> int:
 
 ## What sim.gd needs to know.
 func kit(who: String) -> Dictionary:
-	var k := {heal = 0.005 * (level_of(who) - 1), hp = 0.0, crit = 0.0, fx = [], relic = relic_of(who)}
+	var k := {heal = 0.005 * (level_of(who) - 1), hp = 0.0, crit = 0.0, fx = [], relic = relic_of(who), all = xp.get(who, 0) >= KNOWS}
 	for s in worn:
 		var i: Dictionary = worn[s]
 		k[{staff = "heal", robe = "hp", ring = "crit"}[s]] += part(i)
