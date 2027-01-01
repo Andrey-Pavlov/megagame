@@ -1,4 +1,4 @@
-extends RefCounted
+extends "res://healer.gd"
 ## The Holy Paladin: stands at the front, earns Holy Power and spends it on big heals.
 
 const NAME := "Holy Paladin"
@@ -48,20 +48,19 @@ const SPELLS := [
 ]
 
 
+static func front() -> bool:
+	return true
+
+
+static func pips(sim) -> Dictionary:
+	var colors := []
+	colors.resize(sim.holy)
+	colors.fill(Color("f0c35a"))
+	return {name = "Holy Power", colors = colors, most = MAX_POWER}
+
+
 static func start(sim) -> void:
 	sim.beacon = sim.party[0]
-
-
-static func blocked(_sim, _id: String, _u) -> String:
-	return ""
-
-
-static func power(_sim, _u, _from: String) -> float:
-	return 1.0
-
-
-static func damaged(_sim, _amount: float) -> void:
-	pass
 
 
 static func healed(sim, u, amount: float, from: String) -> void:
@@ -99,3 +98,30 @@ static func effect(sim, id: String, u) -> void:
 
 static func _earn(sim) -> void:
 	sim.holy = mini(MAX_POWER, sim.holy + 1)
+
+
+static func plan(sim, bot, low, tank) -> void:
+	var good: bool = bot.style == "good"
+	var health: float = low.hp / low.max_hp
+	var coming: Array = bot.coming(sim)
+	if good and coming[0] and tank.alive and bot.ok(sim, "blessing", sim.me):
+		bot.do(sim, "blessing", tank)
+	if health < 0.25 and bot.ok(sim, "hands", sim.me):
+		bot.do(sim, "hands", low)
+	if sim.holy >= 3:
+		if bot.hurt(sim, 0.82 if good else 0.65) >= 3 and bot.ok(sim, "dawn", sim.me):
+			bot.do(sim, "dawn")
+			return
+		if health < (0.65 if good else 0.5) or sim.holy == 5 and coming[1] > 5:
+			bot.do(sim, "glory", low)
+			return
+	if health < 0.85 and bot.ok(sim, "shock", low):
+		bot.do(sim, "shock", low)
+	elif health < 0.5 and sim.walk == Vector2.ZERO:
+		bot.do(sim, "fol", low)
+	elif bot.ok(sim, "hammer", sim.foe):
+		bot.do(sim, "hammer")
+	elif bot.ok(sim, "shock", sim.foe):
+		bot.do(sim, "shock")
+	elif health < (0.75 if good else 0.6) and sim.walk == Vector2.ZERO:
+		bot.do(sim, "fol", low)

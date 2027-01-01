@@ -8,12 +8,17 @@ const Bot := preload("res://bot.gd")
 
 func _init() -> void:
 	var rounds := 30
+	# "quick" plays less, and only with healers who use all spells.
 	var levels := OS.get_cmdline_user_args()
+	var quick := levels.has("quick")
+	if quick:
+		levels.remove_at(levels.find("quick"))
+		rounds = 14
 	# A level and a healer class, for example: Normal druid
 	var level := levels[0] if levels.size() > 0 else "Normal"
 	for id in levels.slice(1) if levels.size() > 1 else PackedStringArray(Sim.HEALERS.keys()):
-		for style in ["none", "flash", "new", "good"]:
-			var line := "%-8s %-8s %-6s" % [level, id, style]
+		for style in ["new", "good"] if quick else ["none", "flash", "new", "good"]:
+			var line := "%-8s %-11s %-6s" % [level, id, style]
 			for pull in Sim.PULLS.size():
 				var won := 0
 				var time := 0.0

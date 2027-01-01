@@ -2,16 +2,19 @@ extends RefCounted
 ## The fight, without any graphics. main.gd draws it, bot.gd can play it.
 ## Same seed and same commands give the same result.
 
-## A healer class is a script with NAME, ABOUT, TIPS, HINTS and SPELLS, and these functions:
-## start, blocked (why a spell can't be cast), effect (what a spell does), power (healing
-## multiplier), healed and damaged (what else happens when you heal or deal damage).
-## Spells: `on` is friend, foe, self or both (friend when you point at one, otherwise foe).
+## What a healer class has to offer is in healer.gd.
 const HEALERS := {
 	disc = preload("res://disc_priest.gd"),
+	holy = preload("res://holy_priest.gd"),
 	druid = preload("res://druid.gd"),
 	paladin = preload("res://paladin.gd"),
+	shaman = preload("res://shaman.gd"),
+	monk = preload("res://monk.gd"),
+	evoker = preload("res://evoker.gd"),
+	hourkeeper = preload("res://hourkeeper.gd"),
+	bloodbinder = preload("res://bloodbinder.gd"),
+	bard = preload("res://bard.gd"),
 }
-const GCD := 1.2
 const QUEUE := 0.35  ## A key pressed this long before you are free still counts.
 const ARENA := Rect2(70, 90, 1140, 350)
 const MANA := 1000.0
@@ -53,6 +56,8 @@ class Unit:
 	var moves := []       ## Abilities of an enemy: {name, next, every, cast, damage, kind}
 	var dodge_at := -1.0
 	var dodge_to := Vector2.ZERO
+	var took := []        ## Damage of the last seconds: [time, amount]
+	var past := []        ## Health every half second, for 5 s, oldest first.
 	var hits := []        ## The latest hits, for the death report.
 
 var rng := RandomNumberGenerator.new()
@@ -77,6 +82,10 @@ var healer: GDScript
 var evangelism := 0.0     ## Priest.
 var holy := 0             ## Paladin: Holy Power.
 var beacon: Unit
+var own := {}             ## Whatever the healer class remembers.
+var slowed := 0.0         ## Enemies act at half speed.
+var free_blood := false
+var snapshot := 0.0
 var zones := []           ## Circles on the ground: {pos, r, warn, left, tick}
 var summoned := false
 var bell := 0.0
@@ -95,7 +104,7 @@ func _init(seed_number: int, difficulty := "Normal", class_id := "disc") -> void
 	stats = {healing = 0.0, over = 0.0, absorbed = 0.0, by = {}, damage = 0.0, deaths = 0, purified = 0, wipes = 0, time = 0.0}
 	party = [
 		_friend("Bram", "tank", 2100, Vector2(590, 260), 1.5, 40),
-		_friend("You", "healer", 1000, Vector2(330, 285), 0, 0),
+		_friend("You", "healer", healer.my_health(), Vector2(330, 285), 0, 0),
 		_friend("Sable", "melee", 1150, Vector2(640, 345), 1.2, 74),
 		_friend("Wren", "ranged", 950, Vector2(400, 180), 1.8, 96),
 		_friend("Odo", "ranged", 950, Vector2(420, 380), 2.0, 104),
@@ -181,6 +190,9 @@ func _prepare() -> void:
 	evangelism = 0.0
 	holy = 0
 	beacon = null
+	own = {}
+	slowed = 0.0
+	free_blood = false
 	zones = []
 	summoned = false
 	bell = 0.0
@@ -197,6 +209,8 @@ func _prepare() -> void:
 		u.hots = {}
 		u.cast = {}
 		u.hits = []
+		u.took = []
+		u.past = []
 		u.dodge_at = -1.0
 		u.swing = rng.randf_range(0.3, 1.3)
 	foes = []
@@ -237,6 +251,10 @@ func press(id: String, point: Unit = null) -> void:
 	if phase != "fight" or not me.alive:
 		return
 	var s := spell(id)
+	if casting and casting.spell.id == id and s.has("hold"):
+		_let_go()
+		return
+	healer.pressed(self, id)
 	var target: Unit = null
 	match s.on:
 		"friend":
@@ -267,6 +285,8 @@ func can_cast(s: Dictionary, target: Unit) -> String:
 		return "Not ready"
 	if mana < s.mana:
 		return "Not enough mana"
+	if not free_blood and me.hp <= s.get("blood", 0) + 1:
+		return "Not enough health"
 	if holy < s.get("power", 0):
 		return "Needs %d Holy Power" % s.power
 	if s.has("reach") and me.pos.distance_to(target.pos) > s.reach + target.radius:
@@ -287,7 +307,7 @@ func _begin(s: Dictionary, target: Unit) -> void:
 		events.append({t = "no", text = no})
 		return
 	if not s.get("off_gcd", false):
-		gcd = GCD
+		gcd = healer.pause()
 	if s.cast > 0:
 		casting = {spell = s, left = s.cast, total = s.cast, target = target, bolts = 0}
 		if s.has("channel"):
@@ -301,6 +321,8 @@ func _begin(s: Dictionary, target: Unit) -> void:
 func _pay(s: Dictionary) -> void:
 	mana -= s.mana
 	holy -= s.get("power", 0)
+	if s.has("blood") and not free_blood:
+		me.hp -= s.blood
 	if s.cd > 0:
 		charges[s.id] -= 1
 		if cds[s.id] <= 0:
@@ -312,9 +334,74 @@ func stop_cast() -> void:
 	queued = {}
 
 
+## Ends a held spell. The longer it was held, the higher the stage.
+func _let_go() -> void:
+	var s: Dictionary = casting.spell
+	own.stage = clampi(1 + int((casting.total - casting.left) / casting.total * 3 + 0.15), 1, 3)
+	var target: Unit = casting.target
+	casting = {}
+	if mana >= s.mana:
+		_pay(s)
+		_effect(s, target)
+
+
 func _effect(s: Dictionary, u: Unit) -> void:
 	events.append({t = "spell", id = s.id, unit = u})
 	healer.effect(self, s.id, u)
+
+
+func lowest(but: Unit = null) -> Unit:
+	var low: Unit = null
+	for p in party:
+		if p.alive and p != but and (low == null or p.hp / p.max_hp < low.hp / low.max_hp):
+			low = p
+	return low
+
+
+func heal_all(amount: float, from: String) -> void:
+	for p in party:
+		heal(p, amount, from)
+
+
+## Gives back exactly this much, without luck.
+func heal_exact(u: Unit, amount: float, from: String) -> void:
+	amount = clampf(amount, 0, u.max_hp - u.hp)
+	if u.alive and amount >= 1:
+		u.hp += amount
+		stats.healing += amount
+		stats.by[from] = stats.by.get(from, 0.0) + amount
+		events.append({t = "heal", unit = u, amount = amount, big = amount > 300, from = from})
+
+
+func absorb(u: Unit, amount: float, seconds: float) -> void:
+	u.shield = maxf(u.shield, amount)
+	u.shield_t = seconds
+
+
+## Brings a spell back earlier.
+func sooner(id: String, seconds: float) -> void:
+	if cds[id] > 0:
+		cds[id] = maxf(0.01, cds[id] - seconds)
+
+
+## Damage that reached this friend in the last seconds.
+func recent(u: Unit, seconds: float) -> float:
+	var sum := 0.0
+	for t in u.took:
+		if t[0] > fight_time - seconds:
+			sum += t[1]
+	return sum
+
+
+## Health lost without a hit, such as a share of someone else's wound.
+func lose(u: Unit, amount: float, from: String) -> void:
+	u.hp -= amount
+	u.hits.append({time = fight_time, from = from, amount = amount, soaked = 0.0, left = maxf(0, u.hp)})
+	if u.hits.size() > 5:
+		u.hits.pop_front()
+	if u.hp <= 0 and not healer.saves(self, u):
+		_die(u, from)
+
 
 func heal(u: Unit, amount: float, from: String, boosted := true) -> void:
 	if not u.alive:
@@ -362,11 +449,15 @@ func _hurt(u: Unit, amount: float, from: String) -> void:
 		amount *= level * rng.randf_range(0.94, 1.06)
 		if u.guard > 0:
 			amount *= 0.5
+		amount = healer.incoming(self, u, amount)
+		if not u.alive:
+			return
 		var soaked := minf(u.shield, amount)
 		u.shield -= soaked
 		amount -= soaked
 		stats.absorbed += soaked
 		u.hits.append({time = fight_time, from = from, amount = amount, soaked = soaked, left = maxf(0, u.hp - amount)})
+		u.took.append([fight_time, minf(amount, u.hp)])
 		if u.hits.size() > 5:
 			u.hits.pop_front()
 		if soaked > 0:
@@ -374,8 +465,10 @@ func _hurt(u: Unit, amount: float, from: String) -> void:
 	u.hp -= amount
 	if amount >= 1:
 		events.append({t = "hurt", unit = u, amount = amount, from = from})
-	if u.hp <= 0:
+	if u.hp <= 0 and not (u.friend and healer.saves(self, u)):
 		_die(u, from)
+	elif u.friend:
+		healer.was_hurt(self, u)
 
 
 func _die(u: Unit, from: String) -> void:
@@ -420,11 +513,22 @@ func step(dt: float) -> void:
 		return
 	fight_time += dt
 	stats.time += dt
+	snapshot -= dt
+	if snapshot <= 0:
+		snapshot = 0.5
+		for u in party:
+			u.past.append(u.hp)
+			if u.past.size() > 10:
+				u.past.pop_front()
+			while u.took and u.took[0][0] < fight_time - 6:
+				u.took.pop_front()
+	slowed = maxf(0, slowed - dt)
+	healer.tick(self, dt)
 	_my_turn(dt)
 	for u in party:
 		_friend_turn(u, dt)
 	for u in foes.duplicate():
-		_foe_turn(u, dt)
+		_foe_turn(u, dt * (0.5 if slowed > 0 else 1.0))
 	_zones(dt)
 	_check_end()
 
@@ -462,7 +566,9 @@ func _my_turn(dt: float) -> void:
 			while casting.bolts < mini(due, s.channel):
 				casting.bolts += 1
 				_effect(s, casting.target)
-		if casting.left <= 0:
+		if casting.left <= 0 and s.has("hold"):
+			_let_go()
+		elif casting.left <= 0:
 			var target: Unit = casting.target
 			casting = {}
 			if not s.has("channel"):

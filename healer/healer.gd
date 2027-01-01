@@ -1,0 +1,77 @@
+extends RefCounted
+## What every healer class can do. A class extends this and has to offer:
+## NAME, ABOUT, TIPS (per fight), HINTS (after a death), WHY (the coach) and SPELLS.
+## Order of SPELLS: keys 1 to 5, then Q removes magic, R protects, F is the big one.
+## A spell's `on` is friend, foe, self or both (friend when you point at one, otherwise foe).
+## `sim.own` holds whatever a class has to remember during one fight.
+
+static func start(_sim) -> void:
+	pass
+
+## Does what a spell does, or one part of it when it is channelled.
+static func effect(_sim, _id: String, _u) -> void:
+	pass
+
+## Why a spell can't be cast now, or nothing.
+static func blocked(_sim, _id: String, _u) -> String:
+	return ""
+
+static func tick(_sim, _dt: float) -> void:
+	pass
+
+## Called at every key press, before the spell waits for its turn.
+static func pressed(_sim, _id: String) -> void:
+	pass
+
+## Multiplies healing.
+static func power(_sim, _u, _from: String) -> float:
+	return 1.0
+
+static func healed(_sim, _u, _amount: float, _from: String) -> void:
+	pass
+
+static func damaged(_sim, _amount: float) -> void:
+	pass
+
+## Changes a hit on a friend before shields.
+static func incoming(_sim, _u, amount: float) -> float:
+	return amount
+
+static func was_hurt(_sim, _u) -> void:
+	pass
+
+## A friend is about to die. True when the class prevents it.
+static func saves(_sim, _u) -> bool:
+	return false
+
+## Small pictures on a party frame: [{id, part}], part is the time left from 1 to 0.
+static func marks(_sim, _u) -> Array:
+	return []
+
+## A counter next to the spells: {name, colors, most}
+static func pips(_sim) -> Dictionary:
+	return {}
+
+static func pause() -> float:
+	return 1.2
+
+static func my_health() -> float:
+	return 1000.0
+
+## Seconds between two beats, for a class that plays to a rhythm.
+static func beat() -> float:
+	return 0.0
+
+## Wants to stand next to the enemy.
+static func front() -> bool:
+	return false
+
+## What an automatic healer and the coach do: call bot.do once.
+static func plan(_sim, _bot, _low, _tank) -> void:
+	pass
+
+
+## The part that most classes share: protect the tank from a heavy hit.
+static func guard_tank(sim, bot, tank, id: String) -> void:
+	if bot.style == "good" and bot.coming(sim)[0] and tank.alive and bot.ok(sim, id, tank):
+		bot.do(sim, id, tank)

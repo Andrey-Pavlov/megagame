@@ -14,10 +14,10 @@ It is a Godot project of its own and does not need the Rust simulation. Open thi
 | Esc | Pause |
 
 - `sim.gd` the fight and its numbers, without graphics
-- `disc_priest.gd`, `druid.gd`, `paladin.gd` the healer classes; what a class needs is listed in `sim.gd`
+- `healer.gd` what a healer class can do, and one file per class: seven known from WoW, and the Hourkeeper, the Bloodbinder and the Bard
 - `main.gd`, `icons.gd`, `sounds.gd` screen, pictures and sound, all made in code
-- `bot.gd` automatic healers, also used by the coach; `./tune.sh`, or `./tune.sh druid` for one class, lets them play every fight on every level to check the difficulty
+- `bot.gd` automatic healers, also used by the coach; `./tune.sh`, or `./tune.sh Normal quick druid` for one class, lets them play every fight on every level to check the difficulty
 - `check.gd` plays with real keys and clicks: `godot --headless --path healer -s res://check.gd`
 - `./package.sh` builds the Windows zip
 
-Aim for the boss: on Normal a healer with a plan nearly always wins and one who only reacts mostly loses; on Relaxed the one who only reacts nearly always wins.
+Aim for the boss: on Normal a healer with a plan wins at least three times out of four and one who only reacts mostly loses (the Bard is easier); on Relaxed the one who only reacts nearly always wins.

@@ -1,0 +1,134 @@
+extends "res://healer.gd"
+## The Restoration Shaman: heals that jump between friends, and totems that work alone.
+
+const NAME := "Restoration Shaman"
+const ABOUT := "Chain Heal jumps from friend to friend. Totems heal by themselves while you do the rest."
+const REACH := 240.0
+const TIPS := [
+	["1.  Put down a Healing Stream Totem (3) whenever it is ready.", "2.  Riptide (1) on someone hurt, then Chain Heal (4) on the same friend: it is stronger there.", "Chain Heal jumps to the nearest friends, so start with one who stands close to others."],
+	["New: Purify Spirit (Q) removes the purple effect.", "New: Stone Skin (R) halves damage on the tank. Use it when a Smash is coming."],
+	["New: Healing Rain (5) heals everyone who stands in it. Good on the tank and Sable.", "New: Healing Tide (F) is a totem that heals everyone. Put it down right after Toll."],
+]
+const HINTS := {
+	heavy = "It shows on the party frame before it lands. Stone Skin (R) halves it.",
+	all = "Watch the list on the right. Cast Chain Heal (4) right after it, or Healing Tide (F).",
+	last = "It gets worse every ring. Save Healing Tide (F) and mana for the last 30%.",
+	bolt = "Riptide (1) is instant and makes up for it.",
+	other = "Keep a totem (3) down and Riptide (1) on the tank, and use Healing Surge (2) in an emergency.",
+}
+const WHY := {
+	riptide = "Riptide on %s: heals, and makes the next Chain Heal there stronger",
+	surge = "Healing Surge on %s: low health, heal now",
+	stream = "Healing Stream Totem: heals by itself",
+	chain = "Chain Heal on %s: several friends are hurt",
+	rain = "Healing Rain under %s: heals everyone who stands in it",
+	spirit = "Purify Spirit on %s: removes the purple effect",
+	stone = "Stone Skin on %s: a heavy hit is coming",
+	tide = "Healing Tide: everyone is hurt",
+}
+const SPELLS := [
+	{id = "riptide", name = "Riptide", key = KEY_1, on = "friend", cast = 0.0, mana = 20, cd = 5.0,
+		text = "Heals 170, and 264 more over 12 s. Chain Heal on this friend is 30% stronger."},
+	{id = "surge", name = "Healing Surge", key = KEY_2, on = "friend", cast = 1.3, mana = 38, cd = 0.0,
+		text = "Heals 340. Quick but expensive."},
+	{id = "stream", name = "Healing Stream Totem", key = KEY_3, on = "self", cast = 0.0, mana = 18, cd = 16.0,
+		text = "A totem for 12 s. Every 1.5 s it heals the friend with the lowest health for 80."},
+	{id = "chain", name = "Chain Heal", key = KEY_4, on = "friend", cast = 1.6, mana = 42, cd = 0.0,
+		text = "Heals 250 and jumps to the three nearest friends, 15% weaker each time."},
+	{id = "rain", name = "Healing Rain", key = KEY_5, since = 2, on = "friend", cast = 1.3, mana = 40, cd = 12.0,
+		text = "Rain for 10 s where the friend stands now. Heals everyone inside for 42 a second."},
+	{id = "spirit", name = "Purify Spirit", key = KEY_Q, since = 1, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
+		text = "Removes a magic effect, shown in purple on the party frame."},
+	{id = "stone", name = "Stone Skin", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true,
+		text = "The friend takes half damage for 8 s. Save it for a heavy hit."},
+	{id = "tide", name = "Healing Tide Totem", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 20, cd = 70.0,
+		text = "A totem for 10 s. Every 2 s it heals the whole party for 120."},
+]
+
+
+static func start(sim) -> void:
+	sim.own = {totems = []}
+
+
+## Totems and rain. main.gd draws them.
+static func tick(sim, dt: float) -> void:
+	for t in sim.own.totems:
+		t.left -= dt
+		t.tick -= dt
+		if t.tick > 0:
+			continue
+		t.tick += t.every
+		match t.id:
+			"stream":
+				sim.heal(sim.lowest(), 80.0, "Healing Stream")
+			"tide":
+				sim.heal_all(120.0, "Healing Tide")
+			"rain":
+				for p in sim.party:
+					if p.pos.distance_to(t.pos) < t.r:
+						sim.heal(p, 42.0, "Healing Rain")
+	sim.own.totems = sim.own.totems.filter(func(t): return t.left > 0)
+
+
+static func effect(sim, id: String, u) -> void:
+	match id:
+		"riptide":
+			sim.heal(u, 170.0, "Riptide")
+			sim.hot(u, id, "Riptide", 12.0, 22.0)
+		"surge":
+			sim.heal(u, 340.0, "Healing Surge")
+		"stream":
+			_put(sim, id, sim.me.pos + Vector2(-34, 20), 12.0, 1.5)
+		"tide":
+			_put(sim, id, sim.me.pos + Vector2(34, 20), 10.0, 2.0)
+		"rain":
+			_put(sim, id, u.pos, 10.0, 1.0, 125.0)
+		"chain":
+			var amount := 250.0 * (1.3 if u.hots.has("riptide") else 1.0)
+			var done := []
+			var at = u
+			while at and done.size() < 4:
+				sim.heal(at, amount, "Chain Heal")
+				done.append(at)
+				amount *= 0.85
+				var next = null
+				for p in sim.party:
+					if p.alive and p not in done and p.pos.distance_to(at.pos) < REACH:
+						if next == null or p.pos.distance_to(at.pos) < next.pos.distance_to(at.pos):
+							next = p
+				if next:
+					sim.events.append({t = "jump", from = at, unit = next, id = id})
+				at = next
+		"spirit":
+			sim.clean(u)
+		"stone":
+			u.guard = 8.0
+
+
+static func _put(sim, id: String, at: Vector2, seconds: float, every: float, r := 0.0) -> void:
+	sim.own.totems = sim.own.totems.filter(func(t): return t.id != id)
+	sim.own.totems.append({id = id, pos = at, left = seconds, total = seconds, tick = every, every = every, r = r})
+
+
+static func plan(sim, bot, low, tank) -> void:
+	var good: bool = bot.style == "good"
+	var health: float = low.hp / low.max_hp
+	guard_tank(sim, bot, tank, "stone")
+	if bot.hurt(sim, 0.6 if good else 0.45) >= 3 and bot.ok(sim, "tide", sim.me):
+		bot.do(sim, "tide")
+	elif health < 0.55 and bot.ok(sim, "riptide", low):
+		bot.do(sim, "riptide", low)
+	elif health < 0.4 and bot.still(sim):
+		bot.do(sim, "surge", low)
+	elif health < 0.95 and bot.ok(sim, "stream", sim.me):
+		bot.do(sim, "stream")
+	elif bot.hurt(sim, 0.8 if good else 0.65) >= 3 and bot.still(sim):
+		bot.do(sim, "chain", low)
+	elif good and bot.hurt(sim, 0.9) >= 2 and tank.alive and bot.ok(sim, "rain", tank):
+		bot.do(sim, "rain", tank)
+	elif tank.alive and not tank.hots.has("riptide") and tank.hp < tank.max_hp * 0.95 and bot.ok(sim, "riptide", tank):
+		bot.do(sim, "riptide", tank)
+	elif health < (0.7 if good else 0.6) and bot.still(sim):
+		bot.do(sim, "surge", low)
+	elif health < 0.8 and bot.ok(sim, "riptide", low):
+		bot.do(sim, "riptide", low)

@@ -1,4 +1,4 @@
-extends RefCounted
+extends "res://healer.gd"
 ## The Restoration Druid: heals that work over time, planted before the damage comes.
 
 const NAME := "Restoration Druid"
@@ -47,10 +47,6 @@ const SPELLS := [
 ]
 
 
-static func start(_sim) -> void:
-	pass
-
-
 static func blocked(sim, id: String, u) -> String:
 	if id == "swiftmend" and u.hots.is_empty():
 		return "Needs a heal over time first"
@@ -59,14 +55,6 @@ static func blocked(sim, id: String, u) -> String:
 
 static func power(_sim, u, _from: String) -> float:
 	return 1.0 + MASTERY * u.hots.size()
-
-
-static func damaged(_sim, _amount: float) -> void:
-	pass
-
-
-static func healed(_sim, _u, _amount: float, _from: String) -> void:
-	pass
 
 
 static func effect(sim, id: String, u) -> void:
@@ -96,3 +84,35 @@ static func effect(sim, id: String, u) -> void:
 		"tranquility":
 			for p in sim.party:
 				sim.heal(p, 150.0, "Tranquility")
+
+
+static func plan(sim, bot, low, tank) -> void:
+	var good: bool = bot.style == "good"
+	var health: float = low.hp / low.max_hp
+	var coming: Array = bot.coming(sim)
+	var still: bool = sim.walk == Vector2.ZERO
+	if good and coming[0] and tank.alive and bot.ok(sim, "ironbark", sim.me):
+		bot.do(sim, "ironbark", tank)
+	if health < 0.5:
+		if bot.ok(sim, "swiftmend", low):
+			bot.do(sim, "swiftmend", low)
+			return
+	if still and bot.hurt(sim, 0.55 if good else 0.4) >= 3 and bot.ok(sim, "tranquility", sim.me):
+		bot.do(sim, "tranquility")
+		return
+	if still and bot.hurt(sim, 0.8 if good else 0.65) >= 3 and bot.ok(sim, "growth", sim.me):
+		bot.do(sim, "growth")
+		return
+	if health < 0.45 and still:
+		bot.do(sim, "regrowth", low)
+		return
+	if tank.alive and (not tank.hots.has("lifebloom") or good and tank.hots.lifebloom.left < 2.5):
+		bot.do(sim, "lifebloom", tank)
+		return
+	for p in sim.party:
+		var wanted: bool = p.hp < p.max_hp * (0.88 if good else 0.7) or good and (coming[1] < 3 or p.magic)
+		if p.alive and wanted and not p.hots.has("rejuv"):
+			bot.do(sim, "rejuv", p)
+			return
+	if health < 0.7 and still:
+		bot.do(sim, "regrowth", low)

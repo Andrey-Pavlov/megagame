@@ -239,7 +239,8 @@ func _read_events() -> void:
 				sounds.play("no")
 			"heal":
 				# Healing that comes by itself is quiet, the rest is not.
-				var atone: bool = e.from in ["Atonement", "Beacon", "Rejuvenation", "Lifebloom", "Wild Growth"]
+				var atone: bool = e.from in ["Atonement", "Beacon", "Rejuvenation", "Lifebloom", "Wild Growth",
+					"Riptide", "Healing Stream", "Healing Rain", "Renewing Mist", "Reversion", "Chorus", "Warm Note", "Encore"]
 				if atone:
 					rings.append({pos = e.unit.pos, r = 22.0, color = GOLD, age = 0.1})
 					sounds.play("atone", randf_range(0.95, 1.1))
@@ -261,6 +262,15 @@ func _read_events() -> void:
 						sounds.play("hit", randf_range(0.9, 1.2))
 				elif e.from == "You":
 					_float(e.unit.pos + Vector2(0, -e.unit.radius - 24), "%d" % e.amount, Color("ffd9a0"), 17)
+			"jump":
+				_beam(e.from.pos, e.unit.pos, Icons.COLORS[e.id], 4.0)
+			"beat":
+				sounds.play("tick", 1.5 if e.strong else 1.0)
+			"note":
+				sounds.play(e.id, 1.0 if e.good else 0.94)
+				if e.good:
+					_burst(sim.me.pos, Icons.COLORS[e.id], 8)
+					_float(sim.me.pos - Vector2(0, 30), "on beat", COACH, 13)
 			"soak":
 				rings.append({pos = e.unit.pos, r = 24.0, color = Color("fff0b0"), age = 0.0})
 			"attack":
@@ -317,26 +327,31 @@ func _spell_look(e: Dictionary) -> void:
 		"shield":
 			rings.append({pos = at, r = 30.0, color = c, age = 0.0})
 			sounds.play("shield")
-		"radiance", "growth", "tranquility", "dawn":
+		"radiance", "growth", "tranquility", "dawn", "tide", "prayer", "sanctify", "hymn", "wave", "revival", "breath", "blossom", "repeat", "even", "brain", "chorus", "encore":
 			for p in sim.party:
 				if p.alive:
 					_beam(sim.me.pos, p.pos, c, 2.0)
 					_burst(p.pos, c, 5)
-			sounds.play("power", 1.3)
-		"suppress", "ironbark", "blessing", "evangelism", "hands":
+			if e.id != "chorus":
+				sounds.play("power", 1.3)
+		"suppress", "ironbark", "blessing", "evangelism", "hands", "stone", "guardian", "cocoon", "dilation", "scab", "steady", "drop", "lullaby", "slow", "back", "rewind", "stasis":
 			rings.append({pos = at, r = 54.0, color = c, age = 0.0})
 			_burst(at, c, 20)
-			sounds.play("power")
-		"purify", "cure", "cleanse":
+			sounds.play("clock" if e.id in ["slow", "back", "rewind", "stasis"] else "power")
+		"purify", "cure", "cleanse", "spirit", "hpurify", "detox", "natural", "undo", "draw", "tone":
 			_beam(sim.me.pos, at, c, 3.0)
 			_burst(at, c, 12)
 			sounds.play("purify")
 		_:
 			_beam(sim.me.pos, at, c, 3.0 if e.unit.friend else 5.0)
 			_burst(at, c, 10)
-			if not e.unit.friend:
+			if e.id in ["warm", "ward", "sharp"]:
+				pass
+			elif e.id in ["hrewind", "anchor"]:
+				sounds.play("clock", 1.2)
+			elif not e.unit.friend:
 				sounds.play("holy", 1.25 if e.id == "penance" else 1.0)
-			elif e.id in ["rejuv", "lifebloom"]:
+			elif e.id in ["rejuv", "lifebloom", "mist", "reversion", "echo", "mending", "stream", "brother"]:
 				sounds.play("shield", 1.3)
 
 
@@ -385,6 +400,7 @@ func _draw() -> void:
 	draw_rect(Rect2(0, 500, 1280, 220), Color("0d0e12"))
 	_boss_bar()
 	_timeline()
+	_beat_bar()
 	_cast_bar()
 	_coach()
 	for i in 5:
@@ -421,6 +437,21 @@ func _ground() -> void:
 			draw_circle(p, (165 - i * 26) * f, Color(1.0, 0.55, 0.2, 0.025))
 		draw_circle(p, 11, Color("3b2c22"))
 		draw_circle(p, 7 * f, Color("ffb050"))
+	for t in sim.own.get("totems", []):
+		var c: Color = Icons.COLORS[t.id]
+		if t.id == "rain":
+			draw_circle(t.pos, t.r, Color(c, 0.14))
+			draw_arc(t.pos, t.r, 0, TAU, 48, Color(c, 0.6), 2, true)
+			for i in 14:
+				var h := fposmod(i * 0.37 + clock * 1.6, 1.0)
+				var q: Vector2 = t.pos + Vector2.from_angle(i * 2.4) * t.r * sqrt(fposmod(i * 0.618, 1.0)) * 0.9
+				draw_line(q - Vector2(0, 26 * (1 - h)), q - Vector2(0, 26 * (1 - h) - 8), Color(c, 0.7), 2)
+		else:
+			draw_arc(t.pos, 30 + 8 * (1 - t.tick / t.every), 0, TAU, 32, Color(c, 0.5 * t.tick / t.every), 2, true)
+			Icons.draw(self, t.id, Rect2(t.pos - Vector2(13, 13), Vector2(26, 26)))
+			_bar(Rect2(t.pos + Vector2(-13, 16), Vector2(26, 3)), t.left / t.total, c)
+	if sim.slowed > 0 or sim.own.get("soft", 0.0) > 0:
+		draw_rect(Rect2(-20, -20, 1320, 520), Color(0.35, 0.45, 0.9, 0.1))
 	for z in sim.zones:
 		if z.warn > 0:
 			draw_circle(z.pos, z.r, Color(1, 0.25, 0.15, 0.16))
@@ -570,26 +601,55 @@ func _timeline() -> void:
 		y += 26
 
 
+## Two lines that meet on every beat.
+func _beat_bar() -> void:
+	if sim.healer.beat() <= 0 or sim.phase != "fight":
+		return
+	var each: float = sim.healer.beat()
+	var part: float = fmod(sim.fight_time, each) / each
+	var near: bool = sim.healer.off(sim) <= sim.healer.LATE
+	draw_rect(Rect2(480, 458, 320, 20), Color(0, 0, 0, 0.7))
+	draw_rect(Rect2(640 - 56, 458, 112, 20), Color(COACH, 0.45 if near else 0.15))
+	for side in [-1, 1]:
+		for k in 2:
+			var x: float = 640 + side * (1 - part + k) * 160 * 0.5 * 2
+			if absf(x - 640) <= 160:
+				draw_line(Vector2(x, 460), Vector2(x, 476), INK, 3)
+	draw_line(Vector2(640, 456), Vector2(640, 480), COACH, 3)
+
+
 func _cast_bar() -> void:
 	var r := Rect2(480, 458, 320, 20)
 	if sim.casting:
 		var s: Dictionary = sim.casting.spell
 		var part: float = sim.casting.left / sim.casting.total
 		_bar(r, part if s.has("channel") else 1 - part, Icons.COLORS[s.id].darkened(0.3))
+		if s.has("hold"):
+			for k in [0.285, 0.617]:
+				draw_line(r.position + Vector2(r.size.x * k, 0), r.position + Vector2(r.size.x * k, 20), INK, 2)
 		_middle(473, s.name + ("" if sim.casting.target == null else "  >  " + sim.casting.target.name), 14)
 	elif notice_t > 0:
-		_middle(473, notice, 16, Color(1, 0.55, 0.45, minf(1, notice_t * 3)))
+		_middle(473 if sim.healer.beat() <= 0 else 412, notice, 16, Color(1, 0.55, 0.45, minf(1, notice_t * 3)))
 
 
 func _coach() -> void:
-	if advice.is_empty() or sim.phase != "fight":
+	if sim.phase != "fight":
+		return
+	if coach and sim.casting and sim.casting.spell.has("hold"):
+		var ripe: bool = sim.casting.left < 0.65
+		_middle(440, "Now! Press it again" if ripe else "Hold your breath...", 17, GOLD if ripe else COACH)
+		return
+	if advice.is_empty():
 		return
 	var text: String = advice.get("text", "")
 	if text == "":
 		text = sim.healer.WHY[advice.id]
 		if "%s" in text:
 			text = text % ("yourself" if advice.target == sim.me else advice.target.name)
-		var k: int = sim.spell(advice.id).key
+		var spell := sim.spell(advice.id)
+		if spell.on == "both" and not advice.target.friend and "%s" in sim.healer.WHY[advice.id]:
+			text = "%s on the enemy: nobody needs you right now" % spell.name
+		var k: int = spell.key
 		text = "%s   %s" % [OS.get_keycode_string(k), text]
 	_middle(440, text, 17, COACH)
 
@@ -648,6 +708,16 @@ func _party_frame(i: int) -> void:
 		var gone: float = 1 - u.hots[id].left / u.hots[id].total
 		draw_rect(Rect2(q.position, Vector2(19, 19 * gone)), Color(0, 0, 0, 0.65))
 		x -= 22
+	for k in sim.healer.marks(sim, u):
+		var q := Rect2(x, h.position.y + 3, 19, 19)
+		Icons.draw(self, k.id, q)
+		draw_rect(Rect2(q.position, Vector2(19, 19 * (1 - clampf(k.part, 0, 1)))), Color(0, 0, 0, 0.65))
+		x -= 22
+	if sim.healer.NAME == "Hourkeeper":
+		# The sand: what Rewind would give back now.
+		var sand: float = clampf(sim.recent(u, sim.healer.WINDOW) * 0.85 / u.max_hp, 0, 1 - u.hp / u.max_hp)
+		draw_rect(Rect2(r.position + Vector2(4, 65), Vector2(r.size.x - 8, 8)), Color("24262d"))
+		draw_rect(Rect2(r.position + Vector2(4, 65), Vector2((r.size.x - 8) * sand, 8)), Icons.COLORS.hrewind)
 	if u == sim.beacon:
 		_text(Vector2(h.position.x, h.position.y + 18), "Beacon", 13, GOLD, h.size.x - 6, HORIZONTAL_ALIGNMENT_RIGHT)
 	if sim.healer.NAME != "Discipline Priest":
@@ -666,15 +736,19 @@ func _spell_bar() -> void:
 	var n: int = sim.healer.SPELLS.size()
 	var left: float = (1280 - n * (BUTTON + 8) + 8) / 2
 	var mana := Rect2(left, 606, n * (BUTTON + 8) - 8, 16)
-	_bar(mana, sim.mana / Sim.MANA, Color("3f74d6"))
-	_middle(619, "%d mana" % sim.mana, 13)
+	if sim.healer.NAME == "Bloodbinder":
+		_bar(mana, sim.me.hp / sim.me.max_hp, Color("b8283a"))
+		_middle(619, "%d of your own health" % sim.me.hp, 13)
+	else:
+		_bar(mana, sim.mana / Sim.MANA, Color("3f74d6"))
+		_middle(619, "%d mana" % sim.mana, 13)
 	var tip := {}
-	if sim.healer.NAME == "Holy Paladin":
-		for i in 5:
+	var pips: Dictionary = sim.healer.pips(sim)
+	if pips:
+		for i in pips.most:
 			var d := Vector2(left - 128 + i * 25, 664)
-			var pts := Icons._at(d, 0.62, [0, -17, 14, 0, 0, 17, -14, 0])
-			draw_colored_polygon(pts, GOLD if i < sim.holy else Color("2b2618"))
-		_text(Vector2(left - 142, 696), "Holy Power", 13, DIM)
+			draw_colored_polygon(Icons._at(d, 0.62, [0, -17, 14, 0, 0, 17, -14, 0]), pips.colors[i] if i < pips.colors.size() else Color("2b2618"))
+		_text(Vector2(left - 142, 696), pips.name, 13, DIM)
 	for i in n:
 		var s: Dictionary = sim.healer.SPELLS[i]
 		var r := Rect2(left + i * (BUTTON + 8), BAR_Y, BUTTON, BUTTON)
@@ -694,13 +768,13 @@ func _spell_bar() -> void:
 		if advice.get("id", "") == s.id:
 			draw_rect(r.grow(4 + sin(clock * 8)), COACH, false, 3)
 		var wait: float = sim.cds[s.id] if sim.charges[s.id] < 1 else 0.0
-		if sim.mana < s.mana:
+		if sim.mana < s.mana or s.has("blood") and not sim.free_blood and sim.me.hp <= s.blood:
 			draw_rect(r, Color(0.1, 0.15, 0.5, 0.6))
 		if wait > 0:
 			draw_rect(r, Color(0, 0, 0, 0.68))
 			_middle(r.position.y + 35, str(ceili(wait)), 22, INK, r.position.x, BUTTON)
 		elif sim.gcd > 0 and not s.get("off_gcd", false):
-			draw_rect(Rect2(r.position, Vector2(BUTTON, BUTTON * sim.gcd / Sim.GCD)), Color(0, 0, 0, 0.5))
+			draw_rect(Rect2(r.position, Vector2(BUTTON, BUTTON * sim.gcd / sim.healer.pause())), Color(0, 0, 0, 0.5))
 		if s.has("charges"):
 			_text(r.position + Vector2(4, 50), str(sim.charges[s.id]), 15)
 		_text(r.position + Vector2(0, 15), OS.get_keycode_string(DisplayServer.keyboard_get_keycode_from_physical(s.key)) if DisplayServer.get_name() != "headless" else OS.get_keycode_string(s.key), 14, INK, BUTTON - 4, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -712,7 +786,7 @@ func _spell_bar() -> void:
 		var b := Rect2(390, 508, 500, 92)
 		draw_rect(b.grow(2), GOLD)
 		draw_rect(b, PANEL)
-		_text(b.position + Vector2(14, 25), "%s   %s%s" % [tip.name, "%d Holy Power" % tip.power if tip.has("power") else "%d mana" % tip.mana, "   every %d s" % tip.cd if tip.cd else ""], 17, GOLD)
+		_text(b.position + Vector2(14, 25), "%s   %s%s" % [tip.name, "%d Holy Power" % tip.power if tip.has("power") else "%d of your health" % tip.blood if tip.has("blood") else "free" if tip.mana == 0 else "%d mana" % tip.mana, "   every %d s" % tip.cd if tip.cd else ""], 17, GOLD)
 		draw_multiline_string(font, b.position + Vector2(14, 48), tip.text, HORIZONTAL_ALIGNMENT_LEFT, 472, 15, -1, INK)
 
 
@@ -766,7 +840,7 @@ func _summary() -> void:
 	var rank := "Flawless: nobody died" if s.deaths == 0 else ("Solid: deaths along the way: %d" % s.deaths if s.wipes == 0 else "Persistent: it took %d tries" % (s.wipes + 1))
 	_middle(138, rank, 20)
 	var rows := [
-		["Healing done", "%d" % s.healing], ["Damage absorbed by Shield", "%d" % s.absorbed],
+		["Healing done", "%d" % s.healing], ["Damage absorbed", "%d" % s.absorbed],
 		["Healing wasted on full health", "%d%%" % (100 * s.over / maxf(1, s.healing + s.over))],
 		["Healing and absorbs per second", "%d" % (made / maxf(1, s.time))],
 		["Damage you dealt", "%d" % s.damage], ["Magic effects purified", "%d" % s.purified],
@@ -788,21 +862,27 @@ func _menu() -> void:
 		draw_circle(Vector2(980, 160), 420 - i * 10, Color(1, 0.72, 0.3, 0.005))
 	_text(Vector2(90, 108), "Keep them alive", 52)
 	_text(Vector2(92, 144), "A dungeon for one healer and four friends who stand in the wrong place.", 18, DIM)
-	var x := 92.0
+	var n := 0
+	var about := class_id
 	for id in Sim.HEALERS:
 		var h: GDScript = Sim.HEALERS[id]
-		var r := Rect2(x, 190, 350, 250)
+		var r := Rect2(92 + (n % 5) * 221, 176 + (n / 5) * 122, 210, 108)
 		var on: bool = id == class_id
+		var own: bool = id in ["hourkeeper", "bloodbinder", "bard"]
+		if r.has_point(mouse):
+			about = id
 		draw_rect(r.grow(3), GOLD if on else Color("2b2e38"))
 		draw_rect(r, PANEL.lightened(0.05 if on or r.has_point(mouse) else 0.0))
-		_text(r.position + Vector2(18, 34), h.NAME, 22, GOLD if on else INK)
-		draw_multiline_string(font, r.position + Vector2(18, 64), h.ABOUT, HORIZONTAL_ALIGNMENT_LEFT, 314, 16, -1, INK)
+		_text(r.position + Vector2(12, 26), h.NAME, 17, GOLD if on else INK)
 		for i in h.SPELLS.size():
-			Icons.draw(self, h.SPELLS[i].id, Rect2(r.position + Vector2(18 + (i % 4) * 52, 136 + (i / 4) * 52), Vector2(44, 44)))
+			Icons.draw(self, h.SPELLS[i].id, Rect2(r.position + Vector2(12 + (i % 4) * 34, 37 + (i / 4) * 34), Vector2(30, 30)))
+		if own:
+			_text(r.position + Vector2(150, 92), "Original", 13, COACH)
 		clicks.append([r, func(): class_id = id])
-		x += 373
+		n += 1
+	_text(Vector2(92, 446), Sim.HEALERS[about].ABOUT, 18, Color("ffdca0"))
+	var x := 92.0
 	var texts := {"Relaxed": "Half the damage. Start here", "Normal": "The boss asks for a plan", "Brutal": "For people who miss raiding"}
-	x = 92
 	for l in texts:
 		_button(Rect2(x, 490, 350, 54), l, _play.bind(l), l == level)
 		_middle(572, texts[l], 16, DIM, x, 350)
@@ -823,8 +903,7 @@ func _film() -> void:
 		sim.pull = 2
 		sim._prepare()
 		sim.start()
-		await _shot(id + "_toll", 14.6)
-		await _shot(id + "_after", 2.5)
+		await _shot(id + "_boss", 17.4)
 	bot.style = "none"
 	RenderingServer.render_loop_enabled = false
 	while sim.phase == "fight":

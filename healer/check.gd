@@ -126,10 +126,37 @@ func _run() -> void:
 			main.sim.stop_cast()
 			main.sim.me.magic = {name = "Rot", left = 9.0, tick = 1.0, damage = 1.0, grow = 0.0}
 			main.sim.foe.pos = main.sim.me.pos + Vector2(60, 0)
-			var target = main.sim.foe if sp.on == "foe" else main.sim.me
+			for p in main.sim.party:
+				p.hp = p.max_hp * 0.5
+				p.took = [[main.sim.fight_time, 200.0]]
+			main.sim.mana = 1000.0
+			main.sim.me.weak = 0.0
+			if id == "evoker":
+				main.sim.own.echo = []
+			if id == "bard":
+				main.sim.own.notes = ["warm", "ward", "sharp"]
+			var friend = main.sim.party[2]
+			friend.magic = main.sim.me.magic.duplicate()
+			if sp.id == "swiftmend":
+				main.sim.hot(friend, "rejuv", "Rejuvenation", 9.0, 1.0)
+			var target = main.sim.foe if sp.on == "foe" else friend if sp.on != "self" else main.sim.me
 			_ok("%s: %s can be cast" % [id, sp.name], main.sim.can_cast(sp, target) == "")
-			main.sim.press(sp.id, main.sim.me)
+			main.sim.press(sp.id, friend)
 			_ok("%s has an explanation" % sp.name, main.sim.healer.WHY.has(sp.id) and main.Icons.COLORS.has(sp.id))
 			await _wait(1)
+	main.class_id = "evoker"
+	main._play("Relaxed")
+	s = main.sim
+	s.start()
+	await _key(KEY_3)
+	await _wait(125)
+	await _key(KEY_3)
+	_ok("A held breath is let go in the third stage", s.casting.is_empty() and s.own.stage == 3)
+	main.class_id = "bloodbinder"
+	main._play("Relaxed")
+	s = main.sim
+	s.start()
+	s.press("transfuse", s.party[0])
+	_ok("The Bloodbinder pays with health", s.me.hp < s.me.max_hp - 80 and s.mana == 1000)
 	print("All fine" if bad == 0 else "%d wrong" % bad)
 	quit(bad)

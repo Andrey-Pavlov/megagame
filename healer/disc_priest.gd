@@ -1,4 +1,4 @@
-extends RefCounted
+extends "res://healer.gd"
 ## The Discipline Priest: numbers and texts. What a healer class must offer is listed in sim.gd.
 ## `on`: friend, foe, both (friend when you point at one, otherwise foe) or self.
 
@@ -48,22 +48,10 @@ const SPELLS := [
 ]
 
 
-static func start(_sim) -> void:
-	pass
-
-
 static func blocked(_sim, id: String, u) -> String:
 	if id == "shield" and u.weak > 0:
 		return "Shielded too recently"
 	return ""
-
-
-static func power(_sim, _u, _from: String) -> float:
-	return 1.0
-
-
-static func healed(_sim, _u, _amount: float, _from: String) -> void:
-	pass
 
 
 static func damaged(sim, amount: float) -> void:
@@ -111,3 +99,54 @@ static func effect(sim, id: String, u) -> void:
 					p.atonement += 7.0
 					p.atonement_max = maxf(p.atonement_max, p.atonement)
 
+
+static func plan(sim, bot, low, tank) -> void:
+	var health: float = low.hp / low.max_hp
+	if health < (0.35 if bot.style == "good" else 0.6) and sim.walk == Vector2.ZERO:
+		if low.weak <= 0 and bot.ok(sim, "shield", low):
+			bot.do(sim, "shield", low)
+		elif bot.style == "good" and bot.ok(sim, "penance", low):
+			bot.do(sim, "penance", low)
+		else:
+			bot.do(sim, "flash", low)
+		return
+	if bot.style == "new":
+		if tank.alive and bot.ok(sim, "shield", tank):
+			bot.do(sim, "shield", tank)
+		elif health < 0.75 and bot.ok(sim, "radiance", low) and sim.party.filter(func(p): return p.alive and p.hp < p.max_hp * 0.75).size() > 2:
+			bot.do(sim, "radiance", low)
+		elif bot.ok(sim, "penance", sim.foe):
+			bot.do(sim, "penance")
+		else:
+			bot.do(sim, "smite")
+		return
+	var toll := 99.0
+	var heavy := false
+	for f in sim.foes:
+		if f.alive and f.cast and f.cast.kind == "tank":
+			heavy = true
+		if f.alive and f.cast and f.cast.kind == "all":
+			toll = f.cast.left
+	if heavy and tank.alive:
+		if tank.weak <= 0 and bot.ok(sim, "shield", tank):
+			bot.do(sim, "shield", tank)
+			return
+		if bot.ok(sim, "suppress", sim.me) and tank.guard <= 0:
+			bot.do(sim, "suppress", tank)
+	var covered: int = sim.party.filter(func(p): return p.atonement > 2).size()
+	var hurt: int = sim.party.filter(func(p): return p.alive and p.hp < p.max_hp * 0.7).size()
+	if covered >= 4 and hurt >= 3 and bot.ok(sim, "evangelism", sim.me):
+		bot.do(sim, "evangelism")
+		return
+	if (toll < 2.2 or hurt >= 3) and covered < 4 and bot.ok(sim, "radiance", tank):
+		bot.do(sim, "radiance", tank)
+		return
+	if tank.alive and tank.atonement < 1 and bot.ok(sim, "shield", tank):
+		bot.do(sim, "shield", tank)
+		return
+	if health < 0.75 and low.atonement <= 0 and bot.ok(sim, "shield", low):
+		bot.do(sim, "shield", low)
+	elif bot.ok(sim, "penance", sim.foe):
+		bot.do(sim, "penance")
+	else:
+		bot.do(sim, "smite")
