@@ -181,4 +181,16 @@ void fragment() {
 	}
 	ALBEDO *= 1.0 - 0.75 * scorch;
 	EMISSION = EMISSION * (1.0 - 0.6 * scorch) + vec3(1.0, 0.42, 0.1) * rim * 2.5;
+#ifdef GLASS
+	// Only what matters stays: the outline, bent metal and the rims of holes.
+	if (kind.z > 0.5 && kind.w < 0.05) {
+		discard;
+	}
+	float slant = 1.0 - abs(dot(NORMAL, VIEW));
+	vec3 tint = kind.y > 2.5 ? vec3(0.16, 0.3, 0.42) * 0.35 : vec3(0.16, 0.36, 0.5) * (0.06 + 0.45 * slant * slant * slant);
+	tint += vec3(0.9, 0.35, 0.12) * bare * (kind.z < 0.5 ? 0.35 : 0.12);
+	ALBEDO = tint + vec3(1.0, 0.45, 0.1) * rim;
+	EMISSION = vec3(0.0);
+	ALPHA = 1.0;
+#endif
 }

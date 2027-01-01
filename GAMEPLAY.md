@@ -76,7 +76,12 @@ The player is the computer that runs a damaged ship.
 
 | Mechanic | What the player does | Why it is fun, where else it fits | Works in | Command |
 |---|---|---|---|---|
-| Orders on a simple 3D ship | Turns a model of blocks, picks a system (doors, hatches, air, water, power, fuel, cooling) to see its pipes, and clicks rooms and bulkheads; doors need time to move | Command games, stations, submarines | ships | `save_ship`, `order` |
+| See through the ship | Looks at the real ship as glass, pulls its decks apart with a slider, and picks a system (computers, power, air, water, fuel, cooling) to see its pipes, red where cut | Command games, stations, submarines | ships | `save_ship`, `attack` |
+| Choose a room, then an order | Clicks a room or a problem; a card shows its state and every order, with what it does. Handles above the ship shut whole bulkheads | Any game with many rooms or machines | ships | `order` |
+| Worst problems first | A list of fires, rooms without air and silent sensors; a click jumps there | Anything with too much going on at once | ships | |
+| Everything explains itself | Points at rooms, machines, people, signs and pipes to read what they are; the words are content, not code | Every game | ships | |
+| Suggested order | The built-in computer says what it would do now; one key does it | Learning, easy levels | ships | `order` |
+| Guided first game | Time stands still while one thing at a time is explained and tried | Every game | ships | `pause` |
 | Seal or let out the air | Shuts doors to keep air in, or opens a hatch so that a fire dies, with everyone in that room | Hard choices | ships | `order` |
 | Cut off the fuel | Shuts the valve: less fire, but no engine | Hard choices | ships | `order`, `orders` |
 | Sprinklers | Puts out a fire with water, which then carries current from cut cables | Hard choices; fire fighting in any building | ships | `order` |

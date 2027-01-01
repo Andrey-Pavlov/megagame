@@ -1,0 +1,374 @@
+extends Node3D
+## The rooms and people of one ship, seen through its walls. Every room is a
+## glass box that follows the corners of the real room, so it bends, tilts and
+## flies off with the metal around it. The simulation decides; this only draws.
+
+const CHOSEN := 1
+const OVER := 2
+const SHUT := 4
+const DARK := 8
+const HATCH := 16
+const MOVING := 32
+const ADVISED := 64
+const SILENT := 128
+const MOST_PEOPLE := 400
+const WELL := Color("fff3c4")
+const NO_AIR := Color("ff3b3b")
+const TANKS := {"fuel": Color("d8902a"), "water": Color("2f7fe0"), "oxygen": Color("7fe0c8")}
+
+var ship: Node3D
+## As the sensors say; empty outside the game, then the picture shows what is true.
+var sensed := PackedFloat32Array()
+var rooms := PackedFloat32Array()
+var chosen := -1
+var over := -1
+var advised := PackedInt32Array()
+## Which way is up for this ship.
+var up := Vector3.UP
+
+var _boxes := MultiMeshInstance3D.new()
+var _crowd := MultiMeshInstance3D.new()
+var _material := ShaderMaterial.new()
+var _list := []
+## Per room eight corner numbers, and how long its sides were when built.
+var _corners := {}
+var _sides := {}
+var _now := {}
+var _old := {}
+var _shown := {}
+## Per person: room, place in the room, how far the picture still is from there, has air.
+var _people := []
+var _last_count := 0
+
+
+func setup(from: Node3D) -> void:
+	ship = from
+	_list = ship.boxes.keys()
+	_material.shader = preload("res://ships/inside.gdshader")
+	var cube := BoxMesh.new()
+	cube.material = _material
+	_boxes.multimesh = _many(cube, _list.size(), true)
+	var body := CapsuleMesh.new()
+	body.radius = 0.55
+	body.height = 2.6
+	body.radial_segments = 8
+	body.rings = 2
+	var paint := StandardMaterial3D.new()
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.vertex_color_use_as_albedo = true
+	body.material = paint
+	_crowd.multimesh = _many(body, MOST_PEOPLE, false)
+	_crowd.multimesh.visible_instance_count = 0
+	for m in [_boxes, _crowd]:
+		m.custom_aabb = AABB(Vector3.ONE * -2000, Vector3.ONE * 4000)
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(m)
+	_find_corners()
+
+
+func _many(mesh: Mesh, count: int, custom: bool) -> MultiMesh:
+	var m := MultiMesh.new()
+	m.transform_format = MultiMesh.TRANSFORM_3D
+	m.use_colors = true
+	m.use_custom_data = custom
+	m.mesh = mesh
+	m.instance_count = count
+	return m
+
+
+## The eight outermost corners of the metal around every room.
+func _find_corners() -> void:
+	var mine := {}
+	for r in _list:
+		mine[r] = {}
+	var homes: PackedVector3Array = ship.homes()
+	var looks: PackedInt32Array = ship.looks()
+	var plates: PackedInt32Array = ship.plates()
+	for i in plates.size() / 4:
+		if looks[i * 4 + 1] == 3:
+			continue
+		for side in [2, 3]:
+			var r := looks[i * 4 + side]
+			if mine.has(r):
+				for k in 4:
+					mine[r][plates[i * 4 + k]] = true
+	for r in _list:
+		if mine[r].is_empty():
+			continue
+		var low := Vector3.INF
+		var high := -Vector3.INF
+		for j in mine[r]:
+			low = low.min(homes[j])
+			high = high.max(homes[j])
+		var half := (high - low).max(Vector3.ONE * 0.1) * 0.5
+		var out := PackedInt32Array()
+		for n in 8:
+			var way := Vector3(1 if n & 1 else -1, 1 if n & 2 else -1, 1 if n & 4 else -1)
+			var best := -INF
+			var which := 0
+			for j in mine[r]:
+				var d: Vector3 = (homes[j] - (low + high) * 0.5) / half
+				var far := -(d - way).length_squared()
+				if far > best:
+					best = far
+					which = j
+			out.append(which)
+		_corners[r] = out
+		var c := []
+		for n in 8:
+			c.append(homes[out[n]])
+		_now[r] = _fit(c, Vector3.ZERO, Transform3D(Basis.from_scale(high - low), (low + high) * 0.5))
+		_sides[r] = Vector3(_now[r].basis.x.length(), _now[r].basis.y.length(), _now[r].basis.z.length())
+
+
+## The box that lies best through eight corners. Sides that are torn apart do not count.
+func _fit(c: Array, sides: Vector3, last: Transform3D) -> Transform3D:
+	var axes := [last.basis.x, last.basis.y, last.basis.z]
+	var good := [0, 0, 0, 0, 0, 0, 0, 0]
+	for a in 3:
+		var bit := 1 << a
+		var sum := Vector3.ZERO
+		var n := 0
+		for k in 8:
+			if k & bit:
+				continue
+			var d: Vector3 = c[k | bit] - c[k]
+			var long := d.length()
+			if sides == Vector3.ZERO or (long > sides[a] * 0.35 and long < sides[a] * 1.5):
+				sum += d
+				n += 1
+				good[k] += 1
+				good[k | bit] += 1
+		if n > 0:
+			axes[a] = sum / n
+	var middle := Vector3.ZERO
+	var total := 0
+	for k in 8:
+		if good[k] >= 2:
+			middle += c[k] - axes[0] * (0.5 if k & 1 else -0.5) - axes[1] * (0.5 if k & 2 else -0.5) - axes[2] * (0.5 if k & 4 else -0.5)
+			total += 1
+	return Transform3D(Basis(axes[0], axes[1], axes[2]), middle / total if total > 0 else last.origin)
+
+
+## New corners have come from the simulation.
+func move(raw: PackedByteArray) -> void:
+	_old = _now
+	_now = {}
+	var high := Vector3.ZERO
+	for r in _corners:
+		var c := []
+		for j in _corners[r]:
+			c.append(Vector3(raw.decode_float(j * 12), raw.decode_float(j * 12 + 4), raw.decode_float(j * 12 + 8)))
+		_now[r] = _fit(c, _sides[r], _old[r])
+		high += _now[r].basis.y.normalized()
+	if high.length() > 0.1:
+		up = high.normalized()
+
+
+func flags(r: int) -> int:
+	return int(rooms[r * 3 + 2]) if rooms.size() > r * 3 + 2 else 0
+
+
+func dark(r: int) -> bool:
+	if ship.tanks[r]:
+		return false
+	if rooms.size() > r * 3 + 2:
+		return flags(r) & 16 == 0
+	return ship.values.size() > r * 8 + 7 and ship.values[r * 8 + 5] < 0.5
+
+
+## Pressure (1 is normal), kelvin, megawatt of fire, and whether the sensors are silent.
+func state(r: int) -> Array:
+	if sensed.size() > r * 6 + 5:
+		return [sensed[r * 6], sensed[r * 6 + 1], sensed[r * 6 + 2], sensed[r * 6 + 5] > 0.5]
+	if ship.values.size() > r * 8 + 7:
+		return [ship.values[r * 8], ship.values[r * 8 + 2], ship.values[r * 8 + 3], false]
+	return [1.0, 293.0, 0.0, false]
+
+
+func people(r: int) -> int:
+	return int(rooms[r * 3]) + int(rooms[r * 3 + 1]) if rooms.size() > r * 3 + 1 else 0
+
+
+func _colour(r: int, s: Array) -> Color:
+	if ship.tanks[r]:
+		return TANKS.get(ship.kinds[r], Color("7f8f99")).darkened(0.25)
+	if s[3]:
+		return Color("565a66")
+	var air := clampf(s[0], 0.0, 1.0)
+	if s[0] > 1.6:
+		return Color("e0b93a")
+	# Good air is blue, thin air turns red, no air is nearly black.
+	if air > 0.6:
+		return Color("c2455a").lerp(Color("3f9ccc"), (air - 0.6) / 0.4)
+	return Color("2a1218").lerp(Color("c2455a"), air / 0.6)
+
+
+## Share of the height of a room that is drawn, so that one can look between the decks.
+func height(r: int) -> float:
+	var decks: float = ship.boxes[r][1].y
+	return (decks - 1.0 + 0.5) / decks
+
+
+func draw_at(slide: float, eye: Vector3, clock: float, stretch: float) -> void:
+	_material.set_shader_parameter("clock", clock)
+	var far := []
+	for r in _corners:
+		var a: Transform3D = _old.get(r, _now[r])
+		var b: Transform3D = _now[r]
+		var t := Transform3D(Basis(a.basis.x.lerp(b.basis.x, slide), a.basis.y.lerp(b.basis.y, slide), a.basis.z.lerp(b.basis.z, slide)), a.origin.lerp(b.origin, slide))
+		_shown[r] = t
+		# Deck by deck, seen from above the lowest first; on a deck the farthest first.
+		var box: Array = ship.boxes[r]
+		var above := (eye - t.origin).dot(up) > 0.0
+		far.append([roundf(box[0].y - box[1].y * 0.5) * (1.0 if above else -1.0) * 10000.0 - eye.distance_to(t.origin), r])
+	far.sort_custom(func(a, b): return a[0] < b[0])
+	var many := _boxes.multimesh
+	many.visible_instance_count = far.size()
+	for i in far.size():
+		var r: int = far[i][1]
+		var s := state(r)
+		var f := flags(r)
+		var look := 0
+		look |= CHOSEN if r == chosen else 0
+		look |= OVER if r == over else 0
+		look |= SHUT if f & 1 else 0
+		look |= DARK if dark(r) else 0
+		look |= HATCH if f & 2 else 0
+		look |= MOVING if f & 32 else 0
+		look |= ADVISED if r in advised else 0
+		look |= SILENT if s[3] else 0
+		var full := 0.0
+		if ship.tanks[r] and ship.values.size() > r * 8 + 7:
+			full = ship.values[r * 8 + 6]
+		many.set_instance_transform(i, _shown[r])
+		many.set_instance_color(i, _colour(r, s))
+		many.set_instance_custom_data(i, Color(clampf(s[2] / 15.0, 0.25, 1.0) if s[2] > 0.5 and not s[3] else 0.0, look, height(r), full))
+	_draw_people(stretch)
+
+
+## Share along, up and across a room (0 to 1) to a place in the world.
+func place(r: int, at: Vector3) -> Vector3:
+	var t: Transform3D = _shown.get(r, _now.get(r, Transform3D.IDENTITY))
+	return t * (at - Vector3.ONE * 0.5)
+
+
+## Just above the floor in the middle of a room's ceiling line, for signs.
+func top(r: int) -> Vector3:
+	return place(r, Vector3(0.5, height(r), 0.5))
+
+
+func has(r: int) -> bool:
+	return _now.has(r)
+
+
+## Somebody who leaves a room walks to the nearest room where somebody arrives.
+func count_people() -> void:
+	var wanted := {}
+	for r in _corners:
+		if rooms.size() > r * 3 + 1 and not ship.tanks[r]:
+			wanted[r] = [int(rooms[r * 3]), int(rooms[r * 3 + 1])]
+	var spare := []
+	var inside := {}
+	for p in _people:
+		var n: int = inside.get(p.room, 0)
+		if wanted.has(p.room) and n < wanted[p.room][0] + wanted[p.room][1]:
+			inside[p.room] = n + 1
+		else:
+			spare.append(p)
+	for r in wanted:
+		for n in range(inside.get(r, 0), wanted[r][0] + wanted[r][1]):
+			var goal := place(r, Vector3(0.5, 0.0, 0.5))
+			if spare.is_empty():
+				_people.append({room = r, off = Vector3.ZERO, well = true, spot = Vector3.ZERO, at = goal, fresh = true})
+				continue
+			var best: Dictionary = spare[0]
+			for p in spare:
+				if p.at.distance_squared_to(goal) < best.at.distance_squared_to(goal):
+					best = p
+			spare.erase(best)
+			best.room = r
+	for p in spare:
+		_people.erase(p)
+	var number := {}
+	for p in _people:
+		var n: int = number.get(p.room, 0)
+		number[p.room] = n + 1
+		var all: int = wanted[p.room][0] + wanted[p.room][1]
+		var beside := maxi(1, ceili(sqrt(all * 1.6)))
+		var lines := ceili(all / float(beside))
+		p.spot = Vector3((n % beside + 0.5) / beside, 0.0, (floorf(n / float(beside)) + 0.5) / lines)
+		p.well = n < wanted[p.room][0]
+		p.off = Vector3.ZERO if p.get("fresh", false) else p.at - place(p.room, p.spot)
+		p.fresh = false
+
+
+func _draw_people(stretch: float) -> void:
+	var many := _crowd.multimesh
+	var count := mini(_people.size(), MOST_PEOPLE)
+	many.visible_instance_count = count
+	var upright := Basis(Quaternion(Vector3.UP, up)) * Basis.from_scale(Vector3(1.0, 1.0 / stretch, 1.0))
+	for i in count:
+		var p: Dictionary = _people[i]
+		p.off *= 0.93
+		p.at = place(p.room, p.spot) + p.off
+		many.set_instance_transform(i, Transform3D(upright, p.at + up * 1.4 / stretch))
+		many.set_instance_color(i, WELL if p.well else NO_AIR)
+
+
+## The first room a line of sight meets, or -1.
+func pick(from: Vector3, way: Vector3) -> int:
+	var best := INF
+	var which := -1
+	for r in _shown:
+		var back: Transform3D = _shown[r].affine_inverse()
+		var a := back * from
+		var d := back.basis * way
+		var high := height(r) - 0.5
+		var near := -INF
+		var far := INF
+		for k in 3:
+			var top_k := high if k == 1 else 0.5
+			if absf(d[k]) < 1e-9:
+				if a[k] < -0.5 or a[k] > top_k:
+					far = -INF
+				continue
+			var t1 := (-0.5 - a[k]) / d[k]
+			var t2 := (top_k - a[k]) / d[k]
+			near = maxf(near, minf(t1, t2))
+			far = minf(far, maxf(t1, t2))
+		if near <= far and far > 0.0 and near < best:
+			best = near
+			which = r
+	return which
+
+
+## Where a point of the pipes (squares from the stern, decks, squares across)
+## lies: its room, and the place in that room.
+func locate(p: Vector3) -> Array:
+	var best := INF
+	var which := -1
+	for r in _corners:
+		var b: Array = ship.boxes[r]
+		var d: float = ((p - b[0]).abs() - b[1] * 0.5).max(Vector3.ZERO).length()
+		if d < best:
+			best = d
+			which = r
+	if which < 0:
+		return [-1, Vector3.ZERO]
+	var box: Array = ship.boxes[which]
+	var at: Vector3 = (p - box[0]) / box[1] + Vector3.ONE * 0.5
+	return [which, Vector3(at.x, clampf(at.y, 0.0, 1.0) * height(which), at.z)]
+
+
+## The person whose picture is closest to a place on the screen: [room, place, has air], or nothing.
+func person_at(screen: Callable, at: Vector2) -> Array:
+	var best := 8.0
+	var found := []
+	for i in mini(_people.size(), MOST_PEOPLE):
+		var p: Dictionary = _people[i]
+		var far: float = screen.call(p.at + up * 0.4).distance_to(at)
+		if far < best:
+			best = far
+			found = [p.room, p.at + up * 0.4, p.well]
+	return found

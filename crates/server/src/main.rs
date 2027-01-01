@@ -64,7 +64,7 @@ fn load(folder: &str, scene: &str) -> Result<Box<dyn Scene>, String> {
             let texts = street_session::FILES.iter().chain(&street_session::BATTLE).map(|n| file(n)).collect::<Result<Vec<_>, _>>()?;
             Ok(Box::new(street_session::StreetSession::new(texts)?))
         }
-        "ships" => Ok(Box::new(ships_session::ShipsSession::new(ships::Content::load(&file("ships")?)?))),
+        "ships" => Ok(Box::new(ships_session::ShipsSession::new(ships::Content::load(&file("ships")?)?, &file("ships_words")?))),
         "crash" => {
             let content = crash::Content::load(&file("solids")?, &file("structures")?, &file("vehicles")?)?;
             Ok(Box::new(CrashSession::new(&content)))

@@ -23,6 +23,8 @@ const PICTURE: f64 = 0.03;
 const CAN_PACE: f64 = 1.0 / 2500.0;
 
 pub struct ShipsSession {
+    /// Explanations for the player, ready to send.
+    words: String,
     content: Content,
     pub world: Option<World>,
     governor: Governor,
@@ -161,9 +163,12 @@ fn ask(a: Ask) -> &'static str {
 }
 
 impl ShipsSession {
-    pub fn new(content: Content) -> ShipsSession {
+    /// words: one line "what name = text" for everything that needs explaining.
+    pub fn new(content: Content, words: &str) -> ShipsSession {
+        let words = words.lines().filter(|l| !l.starts_with('#'))
+            .filter_map(|l| l.split_once(" = ")).map(|(name, text)| format!("words {name} {}\n", text.trim().replace(' ', "_"))).collect();
         ShipsSession {
-            content, world: None, governor: Governor::new(0.001, SHARE), normal: 1.0, slower: 1.0, paused: false,
+            words, content, world: None, governor: Governor::new(0.001, SHARE), normal: 1.0, slower: 1.0, paused: false,
             ticks: None, since_picture: 0.0, sent_torn: vec![], sent_events: 0, sent_holes: 0, sent_bursts: 0,
             game: None, over: false, adviser: false, hurry: false, cables_seen: [usize::MAX; SYSTEMS], looked: 0, alone: None,
             review: None, tried: None, done: (0, 0), calls_sent: vec![],
@@ -187,6 +192,7 @@ impl ShipsSession {
         (self.sent_events, self.sent_holes, self.sent_bursts) = (0, 0, 0);
         self.cables_seen = [usize::MAX; SYSTEMS];
         self.sent_torn = vec![0; world.ships.len()];
+        *out += &self.words;
         let _ = writeln!(out, "begin {what} {} {}", world.ships.len(), world.dt);
         for (n, k) in self.content.items.iter().enumerate() {
             let [r, g, b] = k.colour;
@@ -352,6 +358,8 @@ impl ShipsSession {
         }));
         let _ = writeln!(out, "sensed {}", floats(s.sensors.iter().flat_map(|q| q.shown.into_iter().chain([if q.silent() { 1.0 } else { 0.0 }]))));
         let walls = floats(s.walls.iter().enumerate().flat_map(|(n, x)| [*x as f64, s.parted(n) as u8 as f64 * if s.moving(s.through(n)) { 0.5 } else { 1.0 }, game.can(world, Order::Bulkhead(n as u32)) as u8 as f64]));
+        let (what, which) = game.advice(world).map_or((-1.0, 0.0), |order| { let c = code(&(order, true)); (c[0], c[1]) });
+        let _ = writeln!(out, "advice {what} {which}");
         let o = game.outcome(world);
         let _ = writeln!(out, "controls {} {} {:.2} {} {} {} {} {} {} {} {} {} {} {rooms} {walls} {}", game.ship, game.waiting.len(), game.left(world), o.with_air, o.lost, o.people, s.valves_shut as u8,
             o.escaped, s.crew.iter().filter(|b| b.pod.is_some() && b.state == State::Well).count(), s.alarm as u8,
@@ -548,7 +556,7 @@ mod tests {
     use ships::START;
 
     fn session() -> ShipsSession {
-        ShipsSession::new(Content::load(include_str!("../../../content/ships.txt")).unwrap())
+        ShipsSession::new(Content::load(include_str!("../../../content/ships.txt")).unwrap(), include_str!("../../../content/ships_words.txt"))
     }
 
     /// Every line sent to the screen is in the message list and has the right length.
@@ -604,6 +612,46 @@ mod tests {
         for w in &sizes {
             assert!(out.lines().any(|l| l.split(' ').next() == Some(w[0])), "never sent {}", w[0]);
         }
+    }
+
+    /// Every kind of room, every large machine, every system and every attack is explained to the player.
+    #[test]
+    fn everything_is_explained() {
+        let (mut s, mut out) = (session(), String::new());
+        s.receive("attack 1 0 0 1.57 0 0 1 1", &mut out);
+        let told = |what: &str, name: &str| out.lines().any(|l| l.starts_with(&format!("words {what} {} ", name.replace(' ', "_"))));
+        for t in s.content.types.iter().filter(|t| t.kind != "plain") {
+            assert!(told("room", &t.kind), "{}", t.kind);
+        }
+        for i in s.content.items.iter().filter(|i| i.size.x * i.size.y * i.size.z > 1.3) {
+            assert!(told("item", &i.name), "{}", i.name);
+        }
+        assert_eq!(out.lines().filter(|l| l.starts_with("words system ")).count(), SYSTEMS);
+        assert!((0..=s.content.attacks.len()).all(|n| told("attack", &n.to_string())));
+    }
+
+    /// What the computer suggests is an order that can be given at that moment, and giving it is obeyed.
+    #[test]
+    fn suggestions_can_be_followed() {
+        let (mut s, mut out) = (session(), String::new());
+        s.receive("attack 1 0 0 1.57 -0.45 0 1 1", &mut out);
+        let mut followed = 0;
+        for _ in 0..4000 {
+            out.clear();
+            s.receive("tick 0.5", &mut out);
+            s.advance(0.5, &mut out);
+            let last = out.lines().rev().find_map(|l| l.strip_prefix("advice ")).map(str::to_owned);
+            if let Some(order) = last.filter(|a| !a.starts_with("-1")) {
+                out.clear();
+                s.receive(&format!("order {order}"), &mut out);
+                assert!(!s.game.as_ref().unwrap().0.waiting.is_empty(), "{order}");
+                followed += 1;
+                if followed == 3 {
+                    return;
+                }
+            }
+        }
+        panic!("only {followed} suggestions");
     }
 
     /// A fast and a slow PC, with or without slow motion, get exactly the same crash.
