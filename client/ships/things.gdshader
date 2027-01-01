@@ -11,6 +11,9 @@ uniform int home_count = 0;
 uniform float slide = 1.0;
 uniform float cut_top = 1000.0;
 uniform float cut_side = 1000.0;
+// Seen through the walls only what is large counts, in calmer colours.
+uniform float least = 0.0;
+uniform float calm = 1.0;
 varying flat vec3 paint;
 varying vec3 spot;
 
@@ -31,13 +34,16 @@ void vertex() {
 	if (fract(place.w) > 0.25) {
 		size *= vec3(0.6, 1.0, 0.15);
 	}
+	if (size.x * size.y * size.z < least) {
+		size = vec3(0.0);
+	}
 	if (INSTANCE_ID < home_count) {
 		vec3 home = texelFetch(homes, ivec2(0, INSTANCE_ID), 0).rgb;
 		if (home.y > cut_top || home.z > cut_side) {
 			size = vec3(0.0);
 		}
 	}
-	paint = texelFetch(kinds, ivec2(1, kind), 0).rgb;
+	paint = texelFetch(kinds, ivec2(1, kind), 0).rgb * calm;
 	spot = VERTEX * 2.0;
 	VERTEX = turned(turn, VERTEX * size) + place.xyz;
 	NORMAL = turned(turn, NORMAL);

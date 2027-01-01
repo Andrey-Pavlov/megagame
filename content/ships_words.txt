@@ -1,0 +1,41 @@
+# What the things on a ship are for, in words for the player. Whatever draws the
+# game gets these from the simulation program, so they are written only here.
+#   what name = text
+# what: room (by kind), item, system, attack (the order of the attacks; 0 is another ship).
+
+room engine = Drives the ship. Keep it in one piece and fed with fuel.
+room reactor = Makes the electricity for everything. Armoured.
+room fuel = Burns when it leaks and there is air.
+room water = Feeds the sprinklers and cools the reactor.
+room oxygen = The store behind "Send oxygen".
+room cargo = Large and nearly empty. Heavy containers.
+room guns = Heavy guns stand here.
+room living = People sleep and rest here.
+room bridge = Steers the ship. Glass windows, which shatter.
+room computer = You live here. The other computer room is the backup.
+room pods = Escape pods, six seats each. People must walk here.
+room hall = Links all rooms: people walk through it, and so do air, smoke and fire.
+
+item reactor_core = Makes the electricity. Stops without cooling water.
+item main_engine = Pushes the ship. Needs fuel, and is worth 20 points.
+item gun = Twelve tonnes. Deadly for people when it breaks loose.
+item container = Cargo. Slides and crushes when the ship is thrown about.
+item pump = Moves fuel and water. Heavy when it breaks loose.
+item drum = Bursts when it gets hot or has no air around it.
+item computer_rack = You live in here. All racks gone: you are gone.
+item suit_locker = Spacesuits. With one on, people can leave through a hole.
+item spacesuit = Keeps one person alive outside. Takes 8 seconds to put on.
+
+system Computers = Cables from the computers. A room without one does not obey.
+system Power = Electricity. No power: doors, hatches and sprinklers stop.
+system Air = Air ducts. One hole can empty all rooms through them.
+system Water = Water main for the sprinklers.
+system Fuel = Fuel pipe. Cut: it sprays and burns. Shut the fuel valve.
+system Cooling = Cooling water. Without it the reactor stops.
+
+attack 0 = Rams you. Crushes and tears
+attack 1 = One big blow, one big hole
+attack 2 = Solid shots, straight through
+attack 3 = Tiny, extremely fast
+attack 4 = Burst inside: fire and blast
+attack 5 = A rain of small ones

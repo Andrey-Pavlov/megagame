@@ -38,6 +38,10 @@ var things: MultiMeshInstance3D = preload("res://ships/things.gd").new()
 var _debris := MultiMeshInstance3D.new()
 var _homes := PackedVector3Array()
 var _looks := PackedInt32Array()
+var _plates := PackedInt32Array()
+var _body := MeshInstance3D.new()
+## The same metal, seen through.
+var _glass := ShaderMaterial.new()
 var _bow_joint := 0
 var _holes := PackedFloat32Array()
 var _holes_changed := false
@@ -46,9 +50,10 @@ var _holes_picture: ImageTexture
 
 func setup(paint: Color, stripe: Color, can: bool) -> void:
 	_material.shader = preload("res://ships/thin_metal.gdshader")
-	_material.set_shader_parameter("paint", paint)
-	_material.set_shader_parameter("stripe", stripe)
-	_material.set_shader_parameter("can", can)
+	_glass.shader = _glass_shader()
+	_both("paint", paint)
+	_both("stripe", stripe)
+	_both("can", can)
 	var many := MultiMesh.new()
 	many.transform_format = MultiMesh.TRANSFORM_3D
 	many.mesh = _shard()
@@ -65,6 +70,19 @@ func setup(paint: Color, stripe: Color, can: bool) -> void:
 	_torn.resize(DEBRIS * 20)
 	add_child(_debris)
 	add_child(things)
+
+
+func _both(name_of: String, value: Variant) -> void:
+	_material.set_shader_parameter(name_of, value)
+	_glass.set_shader_parameter(name_of, value)
+
+
+## The metal's own shader with another way of blending and another last step.
+func _glass_shader() -> Shader:
+	var made := Shader.new()
+	made.code = preload("res://ships/thin_metal.gdshader").code \
+		.replace("render_mode cull_disabled;", "render_mode cull_disabled, blend_add, depth_draw_never, unshaded, shadows_disabled;\n#define GLASS")
+	return made
 
 
 ## A crumpled square of one by one.
@@ -85,16 +103,44 @@ func _shard() -> ArrayMesh:
 	return tool.commit()
 
 
-func shape(plates: PackedInt32Array, looks: PackedInt32Array, homes: PackedVector3Array) -> void:
-	_homes = homes
-	_looks = looks
-	for i in homes.size():
-		if homes[i].x > homes[_bow_joint].x + 0.01:
+## Many rooms have the same name, so it also says where the room is.
+func place_name(r: int) -> String:
+	var b: Array = boxes[r]
+	var long := 1.0
+	for n in boxes:
+		long = maxf(long, boxes[n][0].x + boxes[n][1].x * 0.5)
+	return "%s, deck %d %s" % [String(names[r]).capitalize(), int(b[0].y - b[1].y * 0.5) + 1, ["stern", "middle", "bow"][clampi(int(b[0].x / long * 3.0), 0, 2)]]
+
+
+func homes() -> PackedVector3Array:
+	return _homes
+
+
+func looks() -> PackedInt32Array:
+	return _looks
+
+
+## Four corner numbers per plate, as built.
+func plates() -> PackedInt32Array:
+	return _plates
+
+
+## Draws the metal as thin glass, so that one can look inside.
+func see_through(on: bool) -> void:
+	_body.material_override = _glass if on else _material
+
+
+func shape(plate_list: PackedInt32Array, look_list: PackedInt32Array, home_list: PackedVector3Array) -> void:
+	_homes = home_list
+	_looks = look_list
+	_plates = plate_list
+	for i in home_list.size():
+		if home_list[i].x > home_list[_bow_joint].x + 0.01:
 			_bow_joint = i
-	var count := plates.size() / 4
+	var count := plate_list.size() / 4
 	for i in count:
-		if looks[i * 4] == 1 and looks[i * 4 + 1] == 0:
-			armoured[mini(looks[i * 4 + 2], looks[i * 4 + 3])] = true
+		if look_list[i * 4] == 1 and look_list[i * 4 + 1] == 0:
+			armoured[mini(look_list[i * 4 + 2], look_list[i * 4 + 3])] = true
 	var points := PackedVector3Array()
 	var ids := PackedVector2Array()
 	var patches := PackedVector2Array()
@@ -103,15 +149,15 @@ func shape(plates: PackedInt32Array, looks: PackedInt32Array, homes: PackedVecto
 	var index := PackedInt32Array()
 	var square := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
 	for i in count:
-		var c := plates.slice(i * 4, i * 4 + 4)
-		var long := homes[c[0]].distance_to(homes[c[2]])
-		var wide := homes[c[1]].distance_to(homes[c[3]])
+		var c := plate_list.slice(i * 4, i * 4 + 4)
+		var long := home_list[c[0]].distance_to(home_list[c[2]])
+		var wide := home_list[c[1]].distance_to(home_list[c[3]])
 		for k in 4:
-			points.append(homes[c[k]])
+			points.append(home_list[c[k]])
 			ids.append(Vector2(i, k))
 			patches.append(square[k])
 			for n in 4:
-				kind.append(looks[i * 4 + n])
+				kind.append(look_list[i * 4 + n])
 			lengths.append_array([long, wide])
 		for k in [0, 1, 2, 0, 2, 3]:
 			index.append(i * 4 + k)
@@ -127,13 +173,12 @@ func shape(plates: PackedInt32Array, looks: PackedInt32Array, homes: PackedVecto
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
 		Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT | Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 	mesh.custom_aabb = AABB(Vector3.ONE * -2000, Vector3.ONE * 4000)
-	var body := MeshInstance3D.new()
-	body.mesh = mesh
-	body.material_override = _material
-	add_child(body)
+	_body.mesh = mesh
+	_body.material_override = _material
+	add_child(_body)
 	_corner_list.resize(ceili(count / float(WIDTH)) * WIDTH * 4)
-	for i in plates.size():
-		_corner_list[i] = plates[i]
+	for i in plate_list.size():
+		_corner_list[i] = plate_list[i]
 	_corner_changed = true
 
 
@@ -147,9 +192,9 @@ func move(count: int, raw: PackedByteArray) -> void:
 		_now = spare
 	else:
 		_now = ImageTexture.create_from_image(image)
-	_material.set_shader_parameter("now_points", _now)
-	_material.set_shader_parameter("old_points", _old if _old != null else _now)
-	_material.set_shader_parameter("old_count", _count)
+	_both("now_points", _now)
+	_both("old_points", _old if _old != null else _now)
+	_both("old_count", _count)
 	_count = count
 	bow = Vector3(raw.decode_float(_bow_joint * 12), raw.decode_float(_bow_joint * 12 + 4), raw.decode_float(_bow_joint * 12 + 8))
 
@@ -212,13 +257,13 @@ func set_rooms(raw: PackedByteArray) -> void:
 	var image := Image.create_from_data(2, raw.size() / 32, false, Image.FORMAT_RGBAF, raw)
 	if _rooms == null:
 		_rooms = ImageTexture.create_from_image(image)
-		_material.set_shader_parameter("rooms", _rooms)
+		_both("rooms", _rooms)
 	else:
 		_rooms.update(image)
 
 
 func look(name_of: String, value: Variant) -> void:
-	_material.set_shader_parameter(name_of, value)
+	_both(name_of, value)
 	if name_of.begins_with("cut"):
 		things.look(name_of, value)
 
@@ -231,7 +276,7 @@ func draw_at(time: float, slide: float) -> void:
 		var image := Image.create_from_data(WIDTH, _corner_list.size() / (WIDTH * 4), false, Image.FORMAT_RGBAF, _corner_list.to_byte_array())
 		if _corners == null:
 			_corners = ImageTexture.create_from_image(image)
-			_material.set_shader_parameter("corners", _corners)
+			_both("corners", _corners)
 		else:
 			_corners.update(image)
 	if _holes_changed:
@@ -239,13 +284,13 @@ func draw_at(time: float, slide: float) -> void:
 		var image := Image.create_from_data(256, _holes.size() / 1024, false, Image.FORMAT_RGBAF, _holes.to_byte_array())
 		if _holes_picture == null:
 			_holes_picture = ImageTexture.create_from_image(image)
-			_material.set_shader_parameter("holes", _holes_picture)
-			_material.set_shader_parameter("pierced", true)
+			_both("holes", _holes_picture)
+			_both("pierced", true)
 		else:
 			_holes_picture.update(image)
-	_material.set_shader_parameter("at_time", time)
-	_material.set_shader_parameter("slide", slide)
-	_material.set_shader_parameter("clock", Time.get_ticks_msec() / 1000.0)
+	_both("at_time", time)
+	_both("slide", slide)
+	_both("clock", Time.get_ticks_msec() / 1000.0)
 	things.look("slide", slide)
 	_debris_material.set_shader_parameter("now", time)
 	if _torn_changed:

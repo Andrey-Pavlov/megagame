@@ -4,7 +4,7 @@ extends Control
 const SCENES := {
 	"City battle, 10 against 10": "res://street/battle.tscn",
 	"Car crash": "res://crash.tscn",
-	"Space ships collide": "res://ships/ships.tscn",
+	"Save the ship": "res://ships/ships.tscn",
 	"Sword slices a car": "res://sword/slice.tscn",
 	"AK shooting demo": "res://street/street.tscn",
 	"Gel test": "res://main.tscn",
@@ -19,7 +19,7 @@ func _ready() -> void:
 		_open.call_deferred(SCENES["Car crash"])
 		return
 	if "--ships" in options:
-		_open.call_deferred(SCENES["Space ships collide"])
+		_open.call_deferred(SCENES["Save the ship"])
 		return
 	if "--battle" in options:
 		_open.call_deferred(SCENES["City battle, 10 against 10"])
