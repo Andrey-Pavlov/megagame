@@ -4,6 +4,7 @@ extends RefCounted
 
 var style := "good"
 var wait := 0.0
+var goal := Vector2.INF   ## The safe place it is walking to.
 var coaching := false
 var advice := {}      ## The first thing it would do now: {id, target}
 
@@ -12,7 +13,15 @@ func play(s, dt: float) -> void:
 	s.walk = Vector2.ZERO
 	if style == "none" or s.phase != "fight" or not s.me.alive:
 		return
-	for z in s.zones:
+	if s.dungeon > 0 and s.in_zone(s.me.pos, 12) and s.zones.any(func(z): return z.warn < (1.5 if style == "good" else 0.9)):
+		# Sticks to one way out, instead of turning around at every new circle.
+		if goal == Vector2.INF or s.in_zone(goal, 12) or s.me.pos.distance_to(goal) < 8:
+			goal = s.safe(s.me.pos)
+		s.walk = goal - s.me.pos
+	elif s.me.magic.has("bomb") and not s.clear(s.me):
+		goal = Vector2.INF
+		s.walk = s.lonely(s.me) - s.me.pos
+	for z in s.zones if s.dungeon == 0 else []:
 		if s.me.pos.distance_to(z.pos) < z.r + 12 and (z.warn < (1.3 if style == "good" else 0.5)):
 			var away: Vector2 = s.me.pos - z.pos
 			s.walk = away if away.length() > 1 else Vector2(-1, 0.3)
@@ -48,6 +57,8 @@ func advise(s) -> Dictionary:
 	for z in s.zones:
 		if s.me.pos.distance_to(z.pos) < z.r + 8:
 			return {text = "Walk out of the red circle (W A S D)"}
+	if s.me.magic.has("bomb") and not s.clear(s.me):
+		return {text = "You carry the bomb: walk away from your friends"}
 	var place: String = s.healer.stand(s)
 	if place and s.lowest().hp > s.lowest().max_hp * 0.55:
 		return {text = place}
@@ -82,10 +93,24 @@ func _choose(s) -> void:
 		return
 	var clean: String = _cleaner(s)
 	for p in s.party:
-		if p.alive and p.magic and ok(s, clean, p):
+		if p.alive and p.magic and (s.clear(p) or style == "new") and ok(s, clean, p):
 			do(s, clean, p)
 			return
+	if style != "good":
+		s.healer.plan(s, self, low, tank)
+		return
+	# A plan only looks at health, so a wound that swallows healing counts as missing health.
+	var hidden := {}
+	for p in s.party:
+		if p.alive and p.swallow:
+			hidden[p] = minf(p.hp - 1, p.swallow.eats)
+			p.hp -= hidden[p]
+			if p.hp / p.max_hp < low.hp / low.max_hp:
+				low = p
 	s.healer.plan(s, self, low, tank)
+	for p in hidden:
+		if p.alive:
+			p.hp = minf(p.max_hp, p.hp + hidden[p])
 
 
 func _cleaner(s) -> String:

@@ -165,6 +165,45 @@ func _run() -> void:
 	s.start()
 	s.press("transfuse", s.party[0])
 	_ok("The Bloodbinder pays with health", s.me.hp < s.me.max_hp - 80 and s.mana == 1000)
+	# The later dungeons and their new kinds of trouble.
+	main.class_id = "holy"
+	for which in [1, 2]:
+		main.dungeon = which
+		main._play("Relaxed")
+		s = main.sim
+		_ok("All spells are known in dungeon %d" % (which + 1), s.can_cast(s.spell("sanctify"), s.me) == "")
+		for i in 3:
+			await _key(KEY_SPACE)
+			for k in s.foes:
+				for m in k.moves:
+					s._land(k, m.merged({target = s.party[3]}))
+			await _wait(2)
+			_ok("%s: every enemy spell works" % s.fight().name, s.phase == "fight")
+			for f in s.foes:
+				f.hp = 0
+				f.alive = false
+			s.storm = {}
+			await _wait(3)
+			_ok("%s can be won" % s.fight().name, s.phase == "won" and s.pull == i)
+			await _key(KEY_SPACE)
+	main.dungeon = 1
+	main._play("Relaxed")
+	s = main.sim
+	s.start()
+	var w = s.party[3]
+	w.hp = 400.0
+	w.swallow = {name = "Barnacles", left = 9.0, total = 9.0, eats = 300.0, most = 300.0, damage = 0}
+	s.heal_exact(w, 200.0, "test")
+	_ok("A wound swallows healing", w.hp == 400 and w.swallow.eats == 100)
+	s.heal_exact(w, 200.0, "test")
+	_ok("A closed wound lets the rest through", w.hp == 500 and w.swallow.is_empty())
+	w.magic = {name = "Living Bomb", left = 9.0, tick = 1.0, damage = 1.0, grow = 0.0, bomb = 300}
+	s.party[4].pos = w.pos + Vector2(40, 0)
+	var before: float = s.party[4].hp
+	_ok("A bomb next to friends says wait", not s.clear(w) and main.alerts().any(func(x): return x.has("wait")))
+	s.clean(w)
+	_ok("A bomb hurts who is near", s.party[4].hp < before)
+	main.dungeon = 0
 	# What the screen warns about.
 	for id in main.Sim.HEALERS:
 		main.class_id = id

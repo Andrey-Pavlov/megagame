@@ -156,7 +156,7 @@ static func effect(sim, id: String, u) -> void:
 		"dissonance":
 			var f = worst(sim)
 			sim.events.append({t = "jump", from = sim.me, unit = f, id = id})
-			if f.kind == "boss":
+			if f.boss:
 				f.cast.damage *= 0.5
 			else:
 				f.cast = {}
@@ -174,7 +174,7 @@ static func plan(sim, bot, low, tank) -> void:
 	var good: bool = bot.style == "good"
 	var health: float = low.hp / low.max_hp
 	var coming: Array = bot.coming(sim)
-	if good and bot.ok(sim, "dissonance", sim.me) and (coming[0] or coming[1] < 2 or sim.pull < 2):
+	if good and bot.ok(sim, "dissonance", sim.me) and (coming[0] or coming[1] < 2 or not sim.foes.any(func(f): return f.boss)):
 		bot.do(sim, "dissonance")
 	if bot.hurt(sim, 0.6 if good else 0.45) >= 3 and bot.ok(sim, "encore", sim.me):
 		bot.do(sim, "encore")

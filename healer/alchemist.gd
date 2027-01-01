@@ -169,7 +169,7 @@ static func plan(sim, bot, low, tank) -> void:
 	elif belt.size() == BELT and health > 0.85:
 		wish = "powder" if "powder" in belt else ""
 	if wish:
-		if belt[0] != wish and sim.pull > 0:
+		if belt[0] != wish and sim.learned > 0:
 			bot.do(sim, "turn")
 			return
 		bot.do(sim, "throw", target)
@@ -180,7 +180,7 @@ static func plan(sim, bot, low, tank) -> void:
 	var need := "powder"
 	if health < 0.5:
 		need = "draught"
-	elif belt.count("steam") < (2 if sim.pull == 2 else 0) or many >= 3:
+	elif belt.count("steam") < (2 if sim.learned == 2 else 0) or many >= 3:
 		need = "steam"
 	elif "glass" not in belt:
 		need = "glass"

@@ -25,14 +25,9 @@ const ARENA := Rect2(70, 90, 1140, 350)
 const MANA := 1000.0
 const DIFFICULTY := {"Relaxed": 0.56, "Normal": 1.0, "Brutal": 1.2}
 
-const PULLS := [
-	{name = "The crypt stairs", foes = ["skeleton", "skeleton", "skeleton", "cultist"],
-		brief = "Skeletons chew on the tank. The cultist shoots at random friends."},
-	{name = "The bone yard", foes = ["warlock", "brute", "brute", "warlock"],
-		brief = "Brutes wind up a Smash on the tank. Warlocks cast Rot, a magic effect: remove it with Q."},
-	{name = "The Bell Keeper", foes = ["boss"],
-		brief = "Toll hits everyone, Crushing Blow the tank. Grave Mark grows until you remove it (Q). Walk out of red circles. Help arrives at 60%, and below 30% the bell never stops."},
-]
+const Dungeons := preload("res://dungeons.gd")
+const DUNGEONS := Dungeons.DUNGEONS
+const BOMB := 150.0       ## How far a Living Bomb reaches.
 
 class Unit:
 	var id := 0
@@ -59,7 +54,15 @@ class Unit:
 	var every := 1.5
 	var hit := 0.0
 	var cast := {}        ## {name, left, total, target, damage, kind}
-	var moves := []       ## Abilities of an enemy: {name, next, every, cast, damage, kind}
+	var boss := false
+	var info := {}        ## Its entry in dungeons.gd.
+	var moves := []       ## Spells of an enemy, see dungeons.gd.
+	var flying := 0.0     ## Seconds it stays in the air.
+	var flights := 0
+	var swallow := {}     ## A wound that eats healing: {name, left, total, eats, most, damage}
+	var bleed := {}       ## {name, left, total, tick, damage}
+	var melt := 0.0       ## Takes this much more damage, for a while.
+	var melt_t := 0.0
 	var dodge_at := -1.0
 	var dodge_to := Vector2.ZERO
 	var took := []        ## Damage of the last seconds: [time, amount]
@@ -70,7 +73,10 @@ var rng := RandomNumberGenerator.new()
 var level := 1.0
 var time := 0.0
 var fight_time := 0.0
+var dungeon := 0
 var pull := 0
+var learned := 0          ## Spells up to this `since` are known. Later dungeons start with all.
+var storm := {}           ## Hits everyone every second: {name, left, total, tick, damage, grow}
 var phase := "ready"      ## ready, fight, won, lost
 var party: Array[Unit] = []
 var foes: Array[Unit] = []
@@ -107,7 +113,8 @@ var stats := {}
 var next_id := 0
 
 
-func _init(seed_number: int, difficulty := "Normal", class_id := "disc") -> void:
+func _init(seed_number: int, difficulty := "Normal", class_id := "disc", which := 0) -> void:
+	dungeon = which
 	healer = HEALERS[class_id]
 	strength = healer.STRENGTH
 	rng.seed = seed_number
@@ -142,52 +149,39 @@ func _friend(n: String, role: String, hp: float, home: Vector2, every: float, hi
 
 func _enemy(kind: String, pos: Vector2) -> Unit:
 	var u := Unit.new()
+	var e: Dictionary = Dungeons.ENEMIES[kind]
 	u.id = next_id
 	next_id += 1
 	u.friend = false
 	u.kind = kind
+	u.info = e
+	u.boss = e.get("boss", false)
 	u.home = pos
 	u.pos = pos
-	match kind:
-		"skeleton":
-			u.name = "Skeleton"
-			u.hp = 1500
-			u.hit = 52
-			u.every = 1.7
-		"cultist", "mourner":
-			u.name = "Cultist" if kind == "cultist" else "Mourner"
-			u.hp = 1700 if kind == "cultist" else 1500
-			u.moves = [{name = "Shadow Bolt", next = 1.5, every = 3.6, cast = 1.8, damage = 190, kind = "random"}]
-		"brute":
-			u.name = "Bone Brute"
-			u.hp = 3100
-			u.hit = 68
-			u.every = 2.0
-			u.radius = 25
-			u.moves = [{name = "Smash", next = rng.randf_range(5, 11), every = 13.0, cast = 2.6, damage = 620, kind = "tank"}]
-		"warlock":
-			u.name = "Warlock"
-			u.hp = 2100
-			u.moves = [{name = "Rot", next = rng.randf_range(2, 7), every = 10.0, cast = 1.5, damage = 38, kind = "magic"},
-				{name = "Shadow Bolt", next = 3.0, every = 4.2, cast = 1.8, damage = 170, kind = "random"}]
-		"boss":
-			u.name = "The Bell Keeper"
-			u.hp = 29000
-			u.hit = 96
-			u.every = 1.6
-			u.radius = 44
-			u.moves = [{name = "Toll", next = 13.0, every = 24.0, cast = 3.0, damage = 370, kind = "all"},
-				{name = "Crushing Blow", next = 22.0, every = 21.0, cast = 2.6, damage = 860, kind = "tank"},
-				{name = "Grave Mark", next = 7.0, every = 17.0, cast = 1.2, damage = 24, kind = "magic"},
-				{name = "Falling Stones", next = 17.0, every = 14.0, cast = 0.8, damage = 260, kind = "zone"}]
-	u.max_hp = u.hp
+	u.name = e.name
+	u.hp = e.hp
+	u.max_hp = e.hp
+	u.hit = e.get("hit", 0)
+	u.every = e.get("every", 1.5)
+	u.radius = e.get("radius", 18)
+	for m in e.get("moves", []):
+		m = m.duplicate()
+		if m.next is Array:
+			m.next = rng.randf_range(m.next[0], m.next[1])
+		u.moves.append(m)
 	u.swing = rng.randf_range(0.5, 1.5)
 	return u
+
+
+func fight() -> Dictionary:
+	return DUNGEONS[dungeon].fights[pull]
 
 
 ## Everyone back on their feet, next group of enemies waiting.
 func _prepare() -> void:
 	phase = "ready"
+	learned = pull if dungeon == 0 else 2
+	storm = {}
 	fight_time = 0.0
 	mana = MANA
 	gcd = 0.0
@@ -220,6 +214,9 @@ func _prepare() -> void:
 		u.atonement = 0.0
 		u.guard = 0.0
 		u.magic = {}
+		u.swallow = {}
+		u.bleed = {}
+		u.melt = 0.0
 		u.hots = {}
 		u.cast = {}
 		u.hits = []
@@ -228,7 +225,7 @@ func _prepare() -> void:
 		u.dodge_at = -1.0
 		u.swing = rng.randf_range(0.3, 1.3)
 	foes = []
-	var kinds: Array = PULLS[pull].foes
+	var kinds: Array = fight().foes
 	for i in kinds.size():
 		foes.append(_enemy(kinds[i], Vector2(800 + 70 * (i % 2), 265 + (i - (kinds.size() - 1) / 2.0) * 78)))
 	foe = foes[0]
@@ -242,7 +239,7 @@ func start() -> void:
 
 
 func go_on() -> void:
-	if phase == "won" and pull < PULLS.size() - 1:
+	if phase == "won" and pull < DUNGEONS[dungeon].fights.size() - 1:
 		pull += 1
 		_prepare()
 	elif phase == "lost":
@@ -250,7 +247,7 @@ func go_on() -> void:
 
 
 func finished() -> bool:
-	return phase == "won" and pull == PULLS.size() - 1
+	return phase == "won" and pull == DUNGEONS[dungeon].fights.size() - 1
 
 
 func spell(id: String) -> Dictionary:
@@ -293,7 +290,7 @@ func press(id: String, point: Unit = null) -> void:
 func can_cast(s: Dictionary, target: Unit) -> String:
 	if target == null or not target.alive:
 		return "No target"
-	if s.get("since", 0) > pull:
+	if s.get("since", 0) > learned:
 		return "You learn this in fight %d" % (s.since + 1)
 	if charges[s.id] < 1:
 		return "Not ready"
@@ -380,7 +377,7 @@ func heal_all(amount: float, from: String) -> void:
 
 ## Gives back exactly this much, without luck.
 func heal_exact(u: Unit, amount: float, from: String) -> void:
-	amount = clampf(amount, 0, u.max_hp - u.hp)
+	amount = clampf(_eat(u, amount), 0, u.max_hp - u.hp)
 	if u.alive and amount >= 1:
 		u.hp += amount
 		stats.healing += amount
@@ -450,15 +447,30 @@ func heal(u: Unit, amount: float, from: String, boosted := true) -> void:
 	var big := rng.randf() < 0.15 and from not in ["Beacon", "Threads", "Hare"]
 	if big:
 		amount *= 1.5
-	var real := minf(amount, u.max_hp - u.hp)
+	var left := _eat(u, amount)
+	var real := minf(left, u.max_hp - u.hp)
 	u.hp += real
 	stats.healing += real
-	stats.over += amount - real
+	stats.over += left - real
 	stats.by[from] = stats.by.get(from, 0.0) + real
 	if real >= 1:
 		events.append({t = "heal", unit = u, amount = real, big = big, from = from})
 	if boosted:
 		healer.healed(self, u, amount, from)
+
+
+## A wound such as Barnacles takes its part of a heal first.
+func _eat(u: Unit, amount: float) -> float:
+	if u.swallow.is_empty() or not u.alive:
+		return amount
+	var part := minf(amount, u.swallow.eats)
+	u.swallow.eats -= part
+	stats.healing += part
+	events.append({t = "eaten", unit = u, amount = part})
+	if u.swallow.eats <= 0:
+		u.swallow = {}
+		events.append({t = "closed", unit = u})
+	return amount - part
 
 
 ## A heal over time, once a second. `bloom` heals when it runs out, `less` weakens every tick.
@@ -469,7 +481,26 @@ func hot(u: Unit, id: String, title: String, seconds: float, amount: float, bloo
 
 func clean(u: Unit) -> void:
 	stats.purified += 1
+	var m := u.magic
 	u.magic = {}
+	if m.has("bomb"):
+		_explode(u, m, 1.0)
+
+
+## A bomb hurts everyone near its carrier, and the carrier a bit.
+func _explode(u: Unit, m: Dictionary, force: float) -> void:
+	events.append({t = "bomb", pos = u.pos, r = BOMB})
+	for p in party:
+		if p.alive and p != u and p.pos.distance_to(u.pos) < BOMB:
+			_hurt(p, m.bomb * force, m.name)
+	_hurt(u, m.bomb * (0.25 if force <= 1 else 1.0), m.name)
+	if u.alive and u != me:
+		u.dodge_at = -1.0
+
+
+## Whether removing this effect now hurts nobody else.
+func clear(u: Unit) -> bool:
+	return not u.magic.has("bomb") or party.all(func(p): return p == u or not p.alive or p.pos.distance_to(u.pos) > BOMB + 5)
 
 
 func my_damage(u: Unit, amount: float) -> void:
@@ -485,6 +516,7 @@ func _hurt(u: Unit, amount: float, from: String) -> void:
 		return
 	if u.friend:
 		amount *= level * rng.randf_range(0.94, 1.06)
+		amount *= 1.0 + u.melt
 		if u.guard > 0:
 			amount *= 1.0 - u.guard_part
 		if cover > 0:
@@ -502,6 +534,8 @@ func _hurt(u: Unit, amount: float, from: String) -> void:
 			u.hits.pop_front()
 		if soaked > 0:
 			events.append({t = "soak", unit = u, amount = soaked})
+	elif u.flying > 0:
+		amount *= 0.5
 	u.hp -= amount
 	if amount >= 1:
 		events.append({t = "hurt", unit = u, amount = amount, from = from})
@@ -518,12 +552,23 @@ func _die(u: Unit, from: String) -> void:
 	u.shield = 0
 	u.atonement = 0
 	u.magic = {}
+	u.swallow = {}
+	u.bleed = {}
+	u.melt = 0.0
 	u.hots = {}
 	events.append({t = "death", unit = u})
 	if u.friend:
 		stats.deaths += 1
 		deaths.append({unit = u.name, from = from, pull = pull, hits = u.hits.duplicate(), hint = _hint(from), time = fight_time})
-	elif u.kind == "boss":
+	elif u.boss and foes.any(func(f): return f.alive and f.boss):
+		# A sister is left, and she is furious.
+		for f in foes:
+			if f.alive and f.boss:
+				for m in f.moves:
+					m.every *= 0.62
+					m.next = minf(m.next, m.every)
+				events.append({t = "say", text = "%s sings alone, and much faster!" % f.name})
+	elif u.boss:
 		# Its helpers fall with it.
 		for f in foes:
 			if f.alive:
@@ -531,19 +576,14 @@ func _die(u: Unit, from: String) -> void:
 
 
 func _hint(from: String) -> String:
-	match from:
-		"Rot", "Grave Mark":
-			return "Remove it with Q. The longer you wait, the more it hurts."
-		"Falling Stones":
-			return "Walk out of the red circle with W A S D."
-		"Smash", "Crushing Blow":
-			return healer.HINTS.heavy
-		"Toll":
-			return healer.HINTS.all
-		"The last bell":
-			return healer.HINTS.last
-		"Shadow Bolt":
-			return healer.HINTS.bolt
+	if Dungeons.HINTS.has(from):
+		return Dungeons.HINTS[from]
+	if from == "The last bell":
+		return healer.HINTS.last
+	for k in Dungeons.ENEMIES.values():
+		for m in k.get("moves", []):
+			if m.name == from:
+				return healer.HINTS.heavy if m.kind == "tank" else healer.HINTS.all if m.kind == "all" else healer.HINTS.bolt
 	return healer.HINTS.other
 
 
@@ -572,6 +612,7 @@ func step(dt: float) -> void:
 		_friend_turn(u, dt)
 	for u in foes.duplicate():
 		_foe_turn(u, dt * (0.5 if slowed > 0 else 1.0))
+	_storm(dt)
 	_zones(dt)
 	_check_end()
 
@@ -639,7 +680,7 @@ func _inside(p: Vector2) -> Vector2:
 func focus() -> Unit:
 	var best: Unit = null
 	for f in foes:
-		if f.alive and (best == null or f.kind in ["cultist", "warlock", "mourner"] and best.kind not in ["cultist", "warlock", "mourner"]):
+		if f.alive and (best == null or f.info.get("first", false) and not best.info.get("first", false)):
 			best = f
 	return best
 
@@ -661,10 +702,34 @@ func _friend_turn(u: Unit, dt: float) -> void:
 			m.tick += 1.0
 			_hurt(u, m.damage, m.name)
 			m.damage += m.grow
-		if m.left <= 0:
+		if m.left <= 0 and u.magic:
 			u.magic = {}
+			if m.has("bomb"):
+				_explode(u, m, 1.7)
 		if not u.alive:
 			return
+	if u.swallow:
+		u.swallow.left -= dt
+		if u.swallow.left <= 0:
+			var w := u.swallow
+			u.swallow = {}
+			events.append({t = "burst", unit = u})
+			_hurt(u, 200.0 + w.eats / maxf(level, 0.1), w.name)
+			if not u.alive:
+				return
+	if u.bleed:
+		u.bleed.left -= dt
+		u.bleed.tick -= dt
+		if u.bleed.tick <= 0:
+			u.bleed.tick += 1.0
+			_hurt(u, u.bleed.damage, u.bleed.name)
+			if not u.alive:
+				return
+		if u.bleed.left <= 0:
+			u.bleed = {}
+	u.melt_t -= dt
+	if u.melt_t <= 0:
+		u.melt = 0.0
 	for id in u.hots.keys():
 		var h: Dictionary = u.hots[id]
 		h.left -= dt
@@ -683,11 +748,11 @@ func _friend_turn(u: Unit, dt: float) -> void:
 	var goal := u.home
 	if u.role == "melee":
 		var f := focus()
-		if f:
+		if f and f.flying <= 0:
 			goal = f.pos + Vector2(-f.radius - 30, 26)
 	if u.dodge_at >= 0:
 		goal = u.pos if fight_time < u.dodge_at else u.dodge_to
-		if zones.is_empty():
+		if zones.is_empty() and not u.magic.has("bomb"):
 			u.dodge_at = -1.0
 	u.pos = u.pos.move_toward(goal, 170 * dt)
 	u.swing -= dt * (1.6 if hurry > 0 else 1.0)
@@ -723,17 +788,21 @@ func _foe_turn(u: Unit, dt: float) -> void:
 	var victim := _victim()
 	if victim == null:
 		return
-	if u.hit > 0 and u.cast.is_empty():
+	if u.info.has("flies"):
+		_flight(u, dt)
+	if u.hit > 0 and u.cast.is_empty() and u.flying <= 0:
 		var away := u.pos - victim.pos
-		var spread := Vector2(u.radius + 34, (u.home.y - 265) * 0.55)
+		var spread := Vector2(u.radius + 34, (u.home.y - 265) * (1.3 if u.boss else 0.55))
 		u.pos = u.pos.move_toward(victim.pos + spread, 150 * dt)
 		u.swing -= dt
 		if u.swing <= 0 and away.length() < u.radius + 110:
 			u.swing = u.every
 			events.append({t = "attack", unit = u, target = victim})
 			_hurt(victim, u.hit, u.name)
-	if u.kind == "boss":
+	if u.boss:
 		_boss(u, dt)
+	if u.flying > 0:
+		return
 	for m in u.moves:
 		m.next -= dt
 	if u.cast:
@@ -762,33 +831,131 @@ func _foe_turn(u: Unit, dt: float) -> void:
 				target = clean[rng.randi() % clean.size()] if clean else null
 				if target == null:
 					return
-		u.cast = {name = ready.name, left = ready.cast, total = ready.cast, target = target, damage = ready.damage, kind = ready.kind}
-		events.append({t = "foe_cast", name = ready.name, kind = ready.kind, boss = u.kind == "boss"})
+		u.cast = ready.duplicate()
+		u.cast.merge({left = ready.cast, total = ready.cast, target = target})
+		events.append({t = "foe_cast", name = ready.name, kind = ready.kind, boss = u.boss})
 
 
 func _land(u: Unit, c: Dictionary) -> void:
 	match c.kind:
 		"all":
-			events.append({t = "toll", unit = u})
+			events.append({t = "toll", unit = u, bell = u.kind == "bell"})
+			if c.has("storm"):
+				var more: float = 1.25 if summoned else 1.0
+				storm = {name = c.name, left = float(c.storm), total = float(c.storm), tick = 0.3, damage = c.damage * more, grow = c.get("grow", 0.0) * more}
+				return
 			for p in party:
 				_hurt(p, c.damage, c.name)
 		"tank", "random":
 			if c.target:
 				events.append({t = "bolt" if c.kind == "random" else "smash", unit = u, target = c.target})
 				_hurt(c.target, c.damage, c.name)
+				if c.has("melt") and c.target.alive:
+					c.target.melt = minf(1.0, c.target.melt + c.melt)
+					c.target.melt_t = 16.0
 		"magic":
 			if c.target and c.target.alive:
-				c.target.magic = {name = c.name, left = 14.0, tick = 1.0, damage = float(c.damage), grow = 6.0 if u.kind == "boss" else 1.0}
+				c.target.magic = {name = c.name, left = 14.0, tick = 1.0, damage = float(c.damage), grow = c.grow}
+				if c.has("bomb"):
+					c.target.magic.bomb = c.bomb
+					_run_away(c.target)
 				events.append({t = "magic", unit = c.target})
+		"swallow", "bleed":
+			var list := party.filter(func(p): return p.alive and p.role != "tank" and p.swallow.is_empty() and p.bleed.is_empty())
+			for i in c.get("count", 1):
+				if list.is_empty():
+					break
+				var p: Unit = list.pop_at(rng.randi() % list.size())
+				events.append({t = "wound", unit = p, kind = c.kind})
+				if c.kind == "swallow":
+					p.swallow = {name = c.name, left = 11.0, total = 11.0, eats = c.eats * level, most = c.eats * level, damage = c.damage}
+					_hurt(p, c.damage, c.name)
+				else:
+					p.bleed = {name = c.name, left = float(c.lasts), total = float(c.lasts), tick = 1.0, damage = float(c.damage)}
 		"zone":
-			# One under you, one under someone else.
-			for p in [me, _random_friend()]:
-				if p and p.alive:
-					_zone(p.pos, 74.0, c.damage)
+			match c.get("shape", "stones"):
+				"stones":
+					# One under you, one under someone else.
+					for p in [me, _random_friend()]:
+						if p and p.alive:
+							_zone(p.pos, 74.0, c.damage, c.name)
+				"wall":
+					# A wall from top to bottom through you, with one gap that is not where you stand.
+					var gap := rng.randi() % 4
+					if absf(ARENA.position.y + 35 + gap * 93 - me.pos.y) < 50:
+						gap = (gap + 1 + rng.randi() % 2) % 4
+					for x in [me.pos.x, me.pos.x + 130]:
+						for i in 4:
+							if i != gap:
+								_zone(Vector2(x, ARENA.position.y + 35 + i * 93), 62.0, c.damage, c.name)
+					_scatter()
+				"line":
+					# From the enemy through a friend, all the way to the wall.
+					var to := _random_friend().pos
+					var step_by := (to - u.pos).normalized() * 88
+					var at := u.pos + step_by * 1.6
+					while ARENA.grow(30).has_point(at):
+						_zone(at, 54.0, c.damage, c.name)
+						at += step_by
+					_scatter()
 
 
-func _zone(at: Vector2, r: float, damage: float) -> void:
-	zones.append({pos = at, r = r, warn = 2.0, left = 4.5, tick = 0.0, damage = damage})
+## The carrier of a bomb runs to the emptiest corner.
+func _run_away(u: Unit) -> void:
+	if u == me:
+		return
+	u.dodge_at = fight_time + rng.randf_range(0.3, 0.8)
+	u.dodge_to = lonely(u)
+
+
+## The nearest good place far from everyone else.
+func lonely(u: Unit) -> Vector2:
+	var best := u.pos
+	var most := -INF
+	for p in [Vector2(120, 110), Vector2(120, 265), Vector2(120, 420), Vector2(400, 425), Vector2(620, 430), Vector2(250, 110), Vector2(250, 425)]:
+		var near := INF
+		for f in party:
+			if f != u and f.alive:
+				near = minf(near, f.pos.distance_to(p))
+		var good: float = minf(near, BOMB + 40) * 4 - p.distance_to(u.pos) - (800.0 if in_zone(p, 20) else 0.0)
+		if good > most:
+			most = good
+			best = p
+	return best
+
+
+func in_zone(p: Vector2, more := 0.0) -> bool:
+	return zones.any(func(z): return p.distance_to(z.pos) < z.r + more)
+
+
+## The nearest place outside of every circle.
+func safe(from: Vector2) -> Vector2:
+	if not in_zone(from, 12):
+		return from
+	for far in range(30, 420, 30):
+		var best := Vector2.INF
+		for i in 16:
+			var p := from + Vector2.from_angle(i * TAU / 16) * far
+			if ARENA.has_point(p) and not in_zone(p, 16):
+				if best == Vector2.INF or p.distance_to(Vector2(450, 265)) < best.distance_to(Vector2(450, 265)):
+					best = p
+		if best != Vector2.INF:
+			return best
+	return from
+
+
+## Friends look for a safe place after a moment to react.
+func _scatter() -> void:
+	for p in party:
+		if p != me and p.alive and p.role != "tank" and in_zone(p.pos, 12):
+			p.dodge_at = fight_time + rng.randf_range(0.3, 1.1)
+			p.dodge_to = safe(p.pos)
+
+
+func _zone(at: Vector2, r: float, damage: float, from: String) -> void:
+	zones.append({pos = at, r = r, warn = 2.0, left = 4.5, tick = 0.0, damage = damage, name = from})
+	if from != "Falling Stones":
+		return
 	for p in party:
 		if p != me and p.alive and p.role != "tank" and p.pos.distance_to(at) < r + 15:
 			var away := p.pos - at
@@ -796,6 +963,43 @@ func _zone(at: Vector2, r: float, damage: float) -> void:
 				away = Vector2(-1, rng.randf_range(-0.6, 0.6))
 			p.dodge_at = fight_time + rng.randf_range(0.4, 1.7)
 			p.dodge_to = _inside(at + away.normalized() * (r + 35))
+
+
+func _storm(dt: float) -> void:
+	if storm.is_empty():
+		return
+	storm.left -= dt
+	storm.tick -= dt
+	if storm.tick <= 0:
+		storm.tick += 1.0
+		events.append({t = "wave"})
+		for p in party:
+			_hurt(p, storm.damage, storm.name)
+		storm.damage += storm.grow
+	if storm.left <= 0:
+		storm = {}
+
+
+## A dragon takes off when its health is low enough, and rains fire until it lands.
+func _flight(u: Unit, dt: float) -> void:
+	if u.flying > 0:
+		u.flying -= dt
+		u.pos = u.pos.move_toward(Vector2(740, 225), 260 * dt)
+		if int((u.flying + dt) / 2.4) != int(u.flying / 2.4) and u.flying > 2:
+			for p in [me, _random_friend()]:
+				_zone(p.pos, 62.0, 230.0, "Burning rain")
+				zones[-1].left = 3.0
+			_scatter()
+		if u.flying <= 0:
+			events.append({t = "say", text = "%s lands" % u.name})
+			for m in u.moves:
+				m.next = maxf(m.next, 3.0)
+	elif u.flights < u.info.flies.size() and u.hp < u.max_hp * u.info.flies[u.flights] and u.cast.is_empty():
+		u.flights += 1
+		u.flying = 12.0
+		storm = {name = "Ashfall", left = 12.0, total = 12.0, tick = 1.5, damage = 78.0 + 10.0 * u.flights, grow = 0.0}
+		events.append({t = "say", text = "%s takes off! Use everything you have" % u.name})
+		events.append({t = "last"})
 
 
 func _zones(dt: float) -> void:
@@ -810,20 +1014,24 @@ func _zones(dt: float) -> void:
 		if z.tick <= 0:
 			for p in party:
 				if p.alive and p.role != "tank" and p.pos.distance_to(z.pos) < z.r:
-					_hurt(p, z.damage if z.tick > -0.5 and z.left > 4.3 else z.damage * 0.35, "Falling Stones")
+					_hurt(p, z.damage if z.tick > -0.5 and not z.has("hit") else z.damage * 0.35, z.name)
 			z.tick = 1.0
+			z.hit = true
 	zones = zones.filter(func(z): return z.left > 0)
 
 
 func _boss(u: Unit, dt: float) -> void:
-	if not summoned and u.hp < u.max_hp * 0.6:
+	if not summoned and u.hp < u.max_hp * u.info.get("helpers_at", 0.0):
 		summoned = true
 		for y in [150, 390]:
-			foes.append(_enemy("mourner", Vector2(1010, y)))
-		events.append({t = "help"})
+			foes.append(_enemy(u.info.helpers, Vector2(1010, y)))
+		events.append({t = "help", text = "Two %ses rise from the water" % foes[-1].name if u.info.helpers == "spawn" else "%ss join the fight" % foes[-1].name})
+	if u.kind != "bell":
+		return
 	if u.hp < u.max_hp * 0.3:
 		if bell_hits == 0 and bell == 0.0:
 			events.append({t = "last"})
+			events.append({t = "say", text = "The bell will not stop!"})
 			bell = 2.0
 		bell -= dt
 		if bell <= 0:
@@ -850,7 +1058,7 @@ func _check_end() -> void:
 func upcoming() -> Array:
 	var list := []
 	for f in foes:
-		if f.alive:
+		if f.alive and f.flying <= 0:
 			for m in f.moves:
 				if m.kind != "random" and f.cast.get("name", "") != m.name:
 					list.append({name = m.name, left = maxf(0, m.next), kind = m.kind})
