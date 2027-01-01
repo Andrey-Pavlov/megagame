@@ -110,6 +110,8 @@ pub struct Mind {
     pub think_at: u64,
     /// Leaning out now, and until when.
     pub out: bool,
+    /// Nailed down, but the weapon is held out and fires all the same.
+    pub blindly: bool,
     pub turn_at: u64,
     pub aim_at: V3,
     pub error: f64,
@@ -131,7 +133,7 @@ pub struct Mind {
 impl Mind {
     pub fn new(who: usize, grenades: u32) -> Mind {
         Mind {
-            act: Act::Wait, plan: vec![], path: vec![], spot: None, here: 0, target: None, sees: false, since: 0, think_at: (who as u64 * 37 % 200) * TICK, out: false,
+            act: Act::Wait, plan: vec![], path: vec![], spot: None, here: 0, target: None, sees: false, since: 0, think_at: (who as u64 * 37 % 200) * TICK, out: false, blindly: false,
             turn_at: 0, aim_at: ZERO, error: 0.08, burst: 0, shoot_at: 0, pinned: 0, grenades, flanks: false, stuck: 0.0, grounded: 0, seen_from: 0, said: 0, fires: false,
         }
     }
@@ -401,6 +403,9 @@ impl World {
             let mut luck = Chance::new(now.wrapping_mul(31) ^ i as u64);
             if miss < 1.5 {
                 self.folk.all[i].resolve.bear(0.02);
+                if i > 0 && luck.next() < 0.6 {
+                    self.folk.all[i].flinch(1.0 - miss / 2.5);
+                }
             }
             if miss < 9.0 && luck.next() < chance {
                 let m = &mut self.folk.all[i].mind;
@@ -546,11 +551,25 @@ impl World {
         // Wounds: bind them when nobody shoots, or at once when it runs fast.
         let (losing, _) = f.vitals.losing(&self.folk.plan);
         let hands = f.vitals.arms[0].max(f.vitals.arms[1]) > 0.3;
-        if hands && losing > 0.06 && f.vitals.worst().is_some() && (hidden || !hot || losing > 0.7) {
+        let helped = self.helped(who).is_some();
+        if helped && !hidden && f.mind.act != Act::Go {
+            // Somebody is at the wound, and this is no place for it: behind something
+            // first, slowly enough for the helper.
+            let from = threat.unwrap_or([me.x + if side == 0 { 20.0 } else { -20.0 }, me.z]);
+            if let Some(s) = self.find_cover(who, flat(me), 14.0, from, gap(from, flat(me)), false).filter(|s| gap(s.at, flat(me)) > 0.5) {
+                if self.send(who, s.at) {
+                    let m = &mut self.folk.all[who].mind;
+                    (m.spot, m.act, m.out, m.here) = (Some(s), Act::Go, false, now);
+                    return;
+                }
+            }
+        }
+        let f = &self.folk.all[who];
+        if !helped && hands && losing > 0.06 && f.vitals.worst().is_some() && (hidden || !hot || losing > 0.7) {
             self.folk.all[who].mind.act = Act::Dress;
             return;
         }
-        if hands && !f.limp && !sees && now > f.mind.pinned && luck.next() < 0.5 * skill.cunning * skill.help {
+        if !helped && hands && !f.limp && !sees && now > f.mind.pinned && luck.next() < 0.5 * skill.cunning * skill.help {
             let need = self.folk.all.iter().enumerate().filter(|(i, o)| {
                 *i != who && o.side as usize == side && o.vitals.alive && o.vitals.losing(&self.folk.plan).0 > 0.08 && o.vitals.worst().is_some()
                     && (o.body.feet - me).length() < 18.0 && !self.folk.all.iter().any(|h| h.mind.act == Act::Help(*i))
@@ -601,6 +620,12 @@ impl World {
         let bored = ((stayed - 5.0) / 7.0).clamp(0.0, 1.0) * (0.4 + skill.cunning) * skill.rush * if far > ideal { 9.0 } else { 3.0 };
         let moving = self.folk.all.iter().enumerate().filter(|(i, o)| *i != who && o.side as usize == side && !o.limp && o.mind.act == Act::Go && !o.mind.path.is_empty()).count();
         let crowded = if moving > 2 { 6.0 } else { 0.0 };
+        if helped && (hidden || threat.is_none()) {
+            // Safe enough: hold still for the one who binds the wound.
+            let m = &mut self.folk.all[who].mind;
+            (m.act, m.here) = (if sees && loaded { Act::Shoot } else { Act::Wait }, now);
+            return;
+        }
         let wounded = f.vitals.felt() + 2.0 * (1.0 - f.vitals.oxygen);
         // Training is to go on with a wound that does not stop anybody.
         let wounded = wounded * (1.4 - 0.7 * skill.training);
@@ -667,6 +692,11 @@ impl World {
         }
     }
 
+    /// Who binds the wounds of this one now.
+    pub(crate) fn helped(&self, who: usize) -> Option<usize> {
+        self.folk.all.iter().position(|f| f.aids.is_some_and(|a| a.0 == who)).filter(|&h| h != who)
+    }
+
     fn friend_near(&self, side: usize, at: Option<[f64; 2]>) -> bool {
         at.is_some_and(|t| self.folk.all.iter().any(|f| f.side as usize == side && f.vitals.alive && gap(flat(f.body.feet), t) < 8.0))
     }
@@ -691,11 +721,14 @@ impl World {
             self.reload(who);
             m.said = self.folk.all[who].mind.said;
         }
+        let helped = self.helped(who).is_some();
         let busy = self.folk.all[who].busy.is_some();
         let ready = self.ready(who);
         // Bullets close by: down, unless on the way somewhere.
         let pinned = now < m.pinned;
         let mut aids = self.folk.all[who].aids;
+        self.folk.all[who].blind.to = None;
+        m.blindly &= pinned;
         match m.act {
             Act::Go | Act::Flee | Act::Help(_) | Act::Grab(_) => {
                 match m.path.first().copied() {
@@ -709,6 +742,11 @@ impl World {
                     None => match m.act {
                         Act::Help(o) => {
                             low = 1.0;
+                            // The other one may be on the way to a safer place.
+                            let to = flat(self.on_body(o, 0, v3(0.0, 1.0, 0.0)));
+                            if gap(to, flat(feet)) > 0.95 && !self.folk.all[o].limp {
+                                (goes_to, low) = (Some((to, 2.0)), 0.3);
+                            }
                             if aids.is_none() {
                                 if self.folk.all[o].vitals.worst().is_some() && self.folk.all[o].vitals.alive {
                                     aids = Some((o, 4.0 * slow * self.folk.all[who].weary() * (1.5 - 0.5 * skill.training)));
@@ -779,13 +817,17 @@ impl World {
                     // Out, some shots, and back behind it.
                     if now >= m.turn_at || m.out && pinned {
                         m.out = !m.out && !pinned && !busy;
+                        // Who is not trained shoots all the same, without looking.
+                        m.blindly = pinned && !busy && luck.next() < 0.5 - 0.35 * skill.training;
                         let calm = 1.0 + 0.5 * (slow - 1.0);
-                        m.turn_at = now + ((if m.out { 1300.0 } else { 550.0 }) * (0.6 + 0.8 * luck.next()) * calm) as u64 * TICK;
+                        m.turn_at = now + ((if m.out { 1300.0 + 700.0 * (1.0 - skill.training) } else { 550.0 }) * (0.6 + 0.8 * luck.next()) * calm) as u64 * TICK;
                     }
                     let to = if m.out { s.out } else { s.at };
                     goes_to = (gap(to, flat(feet)) > 0.08).then_some((to, 2.2));
                     low = if m.out && s.over || !s.over { 0.0 } else { 1.7 };
-                    fires = m.out && ready;
+                    let (yaw, now_low) = (self.folk.all[who].yaw, self.folk.all[who].low);
+                    let blind = m.blindly && self.hold_blind(who, feet, yaw, now_low, &s).is_some();
+                    fires = (m.out || blind) && ready && self.folk.all[who].blind.ready();
                 } else {
                     low = if m.sees && !busy { 0.6 } else { 1.0 };
                     fires = ready;
@@ -834,6 +876,7 @@ impl World {
         if let Some((p, speed)) = goes_to {
             let to = v3(p[0] - feet.x, 0.0, p[1] - feet.z);
             let far = to.length();
+            let speed = if helped { f64::min(speed, 1.5) } else { speed };
             wish = to.unit() * (speed * if crawls { 0.18 * f_crawl } else { pace }).min(far * 6.0);
             // Not getting anywhere: think again.
             let f = &self.folk.all[who];
@@ -857,35 +900,50 @@ impl World {
         let height = 1.43 * f.height();
         let shoulder = feet + UP * height;
         let known = m.target.is_some() && (m.sees || now < m.seen_from + 9_000_000 || matches!(m.act, Act::Suppress | Act::Shoot | Act::Throw));
-        let goal = if known { m.aim_at - shoulder } else if wish.length() > 0.3 { wish } else { v3(if f.side == 0 { 1.0 } else { -1.0 }, 0.0, 0.0) };
+        let goal = if known {
+            m.aim_at - shoulder
+        } else if wish.length() > 0.3 {
+            wish
+        } else {
+            // Nobody in sight: look around.
+            let (s, c) = sin_cos(0.75 * sin_cos(now as f64 * 0.7e-6 + who as f64 * 2.1).0 + 0.35 * sin_cos(now as f64 * 1.9e-6 + who as f64).0);
+            v3(if f.side == 0 { c } else { -c }, 0.0, s)
+        };
         let l = (goal.x * goal.x + goal.z * goal.z).sqrt().max(1e-6);
         let yaw = angle_of(-goal.x / l, -goal.z / l);
         let g = goal.length().max(1e-6);
-        let pitch = angle_of(goal.y / g, l / g);
+        // The weapon hangs lower as long as there is nobody to point it at.
+        let pitch = if known || pinned { angle_of(goal.y / g, l / g) } else { -0.5 };
         // Turning a heavy or tired body takes longer.
-        let quick = 9.0 / (slow * self.folk.all[who].weary()).max(1.0) * dt;
+        let heavy = (slow * self.folk.all[who].weary()).max(1.0);
+        let quick = 9.0 / heavy * dt;
+        let unseen = self.unseen(who);
         let f = &mut self.folk.all[who];
         let dy = turned(f.yaw, yaw);
-        f.yaw += dy * (quick * 0.9).min(1.0);
+        // A body has weight: who is new to it turns too far and comes back.
+        let w = 11.0 / heavy;
+        f.yaw_rate += (w * w * dy - 2.0 * (0.5 + 0.45 * skill.training) * w * f.yaw_rate) * dt;
+        f.yaw_rate = f.yaw_rate.clamp(-7.5, 7.5);
+        f.yaw += f.yaw_rate * dt;
         f.pitch += (pitch - f.pitch) * quick.min(1.0);
         // The aim settles while the target is in sight, and never quite.
         let settled = skill.aim * (1.0 + 2.5 * panic) * f.unsettled() * f.vitals.shaking() * (1.0 + 0.8 * (1.0 - f.going.effort.fresh())) * (1.0 + 0.7 * f.body.speed.length()) * if f.down > 0.5 { 0.8 } else { 1.0 - 0.2 * f.low };
         let k = (dt / (0.45 * slow)).min(1.0);
         m.error += (if m.sees { settled } else { settled * 3.0 } - m.error) * k;
-        let reacted = now > m.since + (skill.react * slow * 1e6) as u64;
+        let reacted = now > m.since + (skill.react * slow * f.startled((m.aim_at - feet).length()) * 1e6) as u64;
         let t = now as f64 * 1e-6 + who as f64 * 7.0;
         let wave = |a: f64, b: f64| 0.8 * sin_cos(a * t).0 + 0.6 * sin_cos(b * t + who as f64).0;
         let (up, aside, back) = f.recoil.tool();
-        let (y, p) = (f.yaw + m.error * wave(1.9, 4.3) - aside, f.pitch + m.error * 0.7 * wave(2.3, 5.1) + up + f.tuck.1);
+        let (y, p) = (f.yaw + m.error * wave(1.9, 4.3) - aside - unseen.1, f.pitch + m.error * 0.7 * wave(2.3, 5.1) + up + unseen.0 + f.tuck.1);
         let ((sy, cy), (sp, cp)) = (sin_cos(y), sin_cos(p));
         f.barrel = v3(-sy * cp, sp, -cy * cp);
         let (sy, cy) = sin_cos(f.yaw);
-        f.shoulder = shoulder + v3(cy, 0.0, -sy) * 0.17 - UP * (f.tuck.0 * 0.3);
+        f.shoulder = shoulder + v3(cy, 0.0, -sy) * 0.17 - UP * (f.tuck.0 * 0.3) + f.blind.at;
         // One stance changes into the other like a body with weight does.
         f.low_wish = low;
         f.aids = aids;
         // Shots come in short bursts.
-        let on_it = dy.abs() < 0.12 && (m.sees || m.act == Act::Suppress || now < m.seen_from + 700_000);
+        let on_it = dy.abs() < 0.12 && (m.sees || m.blindly || m.act == Act::Suppress || now < m.seen_from + 700_000);
         let mut shoots = false;
         let grasp = f.grasp(self.guns[f.gun].single);
         if fires && ready && reacted && on_it && f.tuck.1 < 0.3 && now >= m.shoot_at && aids.is_none() && f.down_rate.abs() < 0.8 {
@@ -901,7 +959,8 @@ impl World {
         let (gun, load, barrel, muzzle) = (f.gun, f.load, f.barrel, f.shoulder + f.barrel * (self.guns[f.gun].reach - back - f.tuck.0));
         m.fires = fires && reacted && on_it;
         f.mind = m;
-        if shoots && !self.friend_in_line(who, muzzle, barrel) && self.use_round(who) {
+        // Who panics does not look who stands there.
+        if shoots && (panic > 0.45 || !self.friend_in_line(who, muzzle, barrel)) && self.use_round(who) {
             let kicks = self.let_fly(Some(who), muzzle, barrel, gun, load);
             self.folk.all[who].kicks.extend(kicks);
         }

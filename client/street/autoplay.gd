@@ -106,6 +106,10 @@ func _check_battle() -> void:
 	s.link.send("cover")
 	if not await _until(func(): return s.senses.sides.cover):
 		return _end("no cover", 1)
+	# Somebody may have been hit by now.
+	s.link.send("mend")
+	if not await _until(func(): return s.senses.health.state == 0 and s.senses.health.blood > 0.99):
+		return _end("not healed", 1)
 	s.link.send("throw")
 	if not await _until(func(): return s.ground._bowls.size() > 0, 15.0):
 		return _end("no crater drawn", 1)

@@ -172,6 +172,207 @@ fn cover_hides_and_aiming_leans_out() {
     assert!(!seen(&w));
 }
 
+/// How much of somebody an enemy at this place could hit: the share of body parts.
+fn open_to(w: &World, from: V3) -> f64 {
+    let parts = w.folk.plan.parts.len();
+    (0..parts).filter(|&i| {
+        let b = &w.folk.plan.parts[i];
+        let to = w.on_body(0, i, (b.joint + b.end) * 0.5);
+        w.look_past(from, (to - from).unit(), (to - from).length() - 0.1, 1).is_none()
+    }).count() as f64 / parts as f64
+}
+
+/// Firing without aiming from cover only brings out hands and weapon, over the top and
+/// around an edge: enemies see far less of the player than when aiming, the bullets get
+/// past the cover, and they spread much wider. Aiming at an edge comes out only a part.
+#[test]
+fn blind_fire_keeps_the_head_down() {
+    for (name, place, turn) in [("over a barrier", "player -5 6 -90", -90.0f64), ("beside a kiosk", "player -9.0 2.0 -90", -90.0)] {
+        let shoot = |aim: bool| {
+            let mut w = city(place, "soldier 30 -15 0");
+            w.command(Command::Look { yaw: turn.to_radians(), pitch: 0.0 });
+            if name.starts_with("over") {
+                w.command(Command::Cover);
+            }
+            wait(&mut w, 1.6);
+            assert!(w.player.cover.is_some(), "{name}: no cover at {:?}", w.player.body.feet);
+            let feet = w.player.body.feet;
+            let enemy = feet + v3(14.0, 1.4, 0.0);
+            let hidden = open_to(&w, enemy);
+            w.command(Command::Stance { sprint: false, crouch: false, aim });
+            if aim {
+                wait(&mut w, 0.8);
+            }
+            w.command(Command::Automatic(true));
+            w.command(Command::Trigger(true));
+            let (mut most, mut ways) = (0.0f64, vec![]);
+            let rounds = |w: &World| w.folk.all[0].arms[w.folk.all[0].held].rounds;
+            let mut left = rounds(&w);
+            for _ in 0..300 {
+                wait(&mut w, 0.005);
+                if rounds(&w) < left {
+                    left = rounds(&w);
+                    most = most.max(open_to(&w, enemy));
+                    ways.extend(w.own_bullet().map(|b| w.bullets[b.0].t.speed.unit()));
+                }
+            }
+            w.command(Command::Trigger(false));
+            let held = w.view();
+            let hand = w.on_body(0, 5, w.folk.plan.parts[5].end);
+            w.command(Command::Stance { sprint: false, crouch: false, aim: false });
+            wait(&mut w, 2.0);
+            let back = (w.player.body.feet - feet).length();
+            let n = ways.len().max(1) as f64;
+            let wide = (ways.iter().map(|x| { let d = *x - v3(1.0, 0.0, 0.0); d.dot(d) }).sum::<f64>() / n).sqrt();
+            let far = w.hits.iter().filter(|h| h.entry.x > feet.x + 2.5).count();
+            println!("{name}, aim {aim}: hidden {hidden:.2}, open {most:.2}, {} shots off by {:.0} mrad, {far} hits behind it, back {back:.2}, left hand {:.2} from the muzzle, head now {:.2}", ways.len(), wide * 1e3, (hand - held.muzzle).length(), open_to(&w, enemy));
+            (hidden, most, ways.len(), wide, back)
+        };
+        let (blind, aimed) = (shoot(false), shoot(true));
+            assert!(blind.0 < 0.1 && blind.1 < 0.3 && blind.1 < aimed.1 * 0.5, "{name}: seen {blind:?} {aimed:?}");
+            assert!(aimed.1 < 0.75, "{name}: aiming comes out too far, {aimed:?}");
+            assert!(blind.2 > 5 && aimed.2 > 5 && blind.3 > aimed.3 * 1.4 && blind.3 < 0.25, "{name}: {blind:?} {aimed:?}");
+            assert!(blind.4 < 0.3 && aimed.4 < 0.3, "{name}: does not go back {blind:?} {aimed:?}");
+    }
+}
+
+/// Somebody with a leg shot off, a torn belly and hardly any blood is well again at once,
+/// stands and walks, and the rest of the world stays as it was.
+#[test]
+fn the_player_can_be_mended() {
+    let mut w = city("player -5 9 0", "soldier 30 -15 0");
+    for at in [v3(0.1, 0.35, 0.0), v3(0.1, 0.37, 0.0), v3(0.1, 0.33, 0.0), v3(0.0, 1.0, 0.0), v3(0.05, 1.1, 0.0), v3(0.1, 0.6, 0.0)] {
+        let to = w.player.body.feet + at;
+        bullet(&mut w, to + v3(0.0, 0.0, 2.0), to);
+        wait(&mut w, 0.05);
+    }
+    wait(&mut w, 20.0);
+    let f = &w.folk.all[0];
+    println!("before: awake {}, blood {:.2}, legs {:?}, limp {}", f.vitals.awake, f.vitals.blood, f.vitals.legs, f.limp);
+    assert!(f.vitals.blood < 4.9 && f.vitals.pace() < 0.9);
+    let (holes, others) = (w.scene.craters.all.len(), w.folk.all[1].vitals.blood);
+    w.command(Command::Mend);
+    w.command(Command::Prone(false));
+    wait(&mut w, 4.0);
+    let f = &w.folk.all[0];
+    assert!(f.vitals.awake && !f.limp && f.vitals.blood > 4.99 && f.vitals.legs == [1.0, 1.0] && f.vitals.bleeds.is_empty(), "{:?} {:?}", f.vitals.blood, f.vitals.legs);
+    assert!(f.solids.iter().all(|s| !w.scene.solids[s.0].gone && w.scene.solids[s.0].own.is_none()));
+    let from = w.player.body.feet;
+    w.command(Command::Move { ahead: 1.0, side: 0.0 });
+    wait(&mut w, 1.5);
+    let head = w.on_body(0, 2, v3(0.0, 1.70, 0.0)).y - w.player.body.feet.y;
+    assert!((w.player.body.feet - from).length() > 3.0 && head > 1.5, "{} {head}", (w.player.body.feet - from).length());
+    assert!(w.scene.craters.all.len() == holes && w.folk.all[1].vitals.blood == others);
+}
+
+/// A bleeding friend who stands in the open goes behind something by himself as soon as
+/// the player starts to help, slowly, and the player walks along and stops the blood on
+/// the way.
+#[test]
+fn a_helped_friend_walks_to_cover() {
+    let mut w = city("player -5 9.0 -90, soldier -5 8.2 -90", "soldier 30 -15 90");
+    w.command(Command::Look { yaw: -std::f64::consts::FRAC_PI_2, pitch: 0.0 });
+    // Through the arm, from the side.
+    w.folk.all[1].resolve.nerve = 9.0;
+    let arm = w.on_body(1, 5, w.folk.plan.parts[5].joint);
+    bullet(&mut w, arm + v3(-2.0, 0.0, 0.0), arm);
+    wait(&mut w, 0.4);
+    let lost = |w: &World| w.folk.all[1].vitals.losing(&w.folk.plan).0;
+    let before = lost(&w);
+    w.folk.calm = false;
+    // They know where the enemy is.
+    w.folk.known[1][2] = street::brain::Known { at: v3(24.0, 0.0, 9.0), time: w.time, since: w.time };
+    w.command(Command::Aid(true));
+    let (mut far, mut safe) = (0.0f64, false);
+    for _ in 0..90 {
+        wait(&mut w, 0.1);
+        // The enemy stays where he is said to be, and does nothing.
+        w.folk.known[1][2] = street::brain::Known { at: v3(24.0, 0.0, 9.0), time: w.time, since: 1 };
+        w.folk.all[2].mind.think_at = u64::MAX;
+        far = far.max((w.folk.all[1].body.feet - w.player.body.feet).length());
+        let f = &w.folk.all[1];
+        safe |= w.folk.all[0].aids.is_some() && f.mind.act == street::brain::Act::Wait && f.mind.spot.is_some_and(|s| (s.at[0] - f.body.feet.x).hypot(s.at[1] - f.body.feet.z) < 0.4);
+    }
+    println!("lost {before:.2} then {:.2} litres a minute; behind something while helped: {safe}; never more than {far:.1} m apart", lost(&w));
+    assert!(safe && far < 1.6 && lost(&w) < before * 0.4);
+}
+
+/// Nobody is perfect: a conscript who turns to an enemy behind them turns too far and
+/// comes back, needs longer when somebody stands right in front, and trips easier than an
+/// elite soldier, most of all when tired. Bodies lean into a start and against a stop.
+#[test]
+fn people_are_not_perfect() {
+    let turns = |kind: &str| {
+        let mut w = city(&format!("player -30 20 0, {kind} -5 9 -90"), "soldier 30 -15 90");
+        w.folk.calm = false;
+        let mut beyond = 0.0f64;
+        for _ in 0..250 {
+            // Somebody is heard straight behind.
+            w.folk.known[1][2] = street::brain::Known { at: v3(-25.0, 0.0, 9.0), time: w.time, since: 1 };
+            w.folk.all[2].mind.think_at = u64::MAX;
+            wait(&mut w, 0.01);
+            let f = &w.folk.all[1];
+            let to = v3(-25.0, 0.0, 9.0) - f.body.feet;
+            let (s, c) = f.yaw.sin_cos();
+            // Past the target, in the direction of the turn.
+            let (ahead, side) = (v3(-s, 0.0, -c), v3(-c, 0.0, s));
+            if ahead.dot(to) > 0.0 && f.yaw_rate.abs() > 0.02 {
+                let off = to.unit().dot(side) * f.yaw_rate.signum();
+                beyond = beyond.max(-off);
+            }
+        }
+        let mut f = w.folk.all.swap_remove(1);
+        let (fresh, close) = (f.clumsy(), f.startled(2.0));
+        f.going.effort.left = 0.0;
+        (beyond, fresh, f.clumsy(), close)
+    };
+    let (new, old) = (turns("conscript"), turns("elite"));
+    println!("turned too far, clumsy, tired, startled: conscript {new:.2?}, elite {old:.2?}");
+    assert!(new.0 > old.0 && new.1 > 2.5 * old.1 && new.2 > 1.5 * new.1 && new.3 > 1.5 && old.3 < 1.2);
+    let mut w = city("player -5 9 -90", "soldier 30 -15 0");
+    w.command(Command::Look { yaw: -std::f64::consts::FRAC_PI_2, pitch: 0.0 });
+    w.command(Command::Move { ahead: 1.0, side: 0.0 });
+    let (mut start, mut stop) = (0.0f64, 0.0f64);
+    for i in 0..160 {
+        wait(&mut w, 0.01);
+        let tip = w.folk.all[0].tip.x;
+        if i < 80 { start = start.max(tip) } else { stop = stop.min(tip) }
+        if i == 80 {
+            w.command(Command::Move { ahead: 0.0, side: 0.0 });
+        }
+    }
+    println!("leans {start:.3} into the start and {stop:.3} against the stop");
+    assert!(start > 0.05 && stop < -0.05);
+}
+
+/// C while lying on the belly brings the body up to the knees and no further, by its own
+/// muscles and with time; C again stands up.
+#[test]
+fn from_the_belly_to_the_knees() {
+    let mut w = city("player -5 9 0", "soldier 30 -15 0");
+    w.command(Command::Prone(true));
+    wait(&mut w, 2.5);
+    let head = |w: &World| w.on_body(0, 2, v3(0.0, 1.70, 0.0)).y;
+    let lying = head(&w);
+    w.command(Command::Stance { sprint: false, crouch: true, aim: false });
+    wait(&mut w, 0.1);
+    w.command(Command::Stance { sprint: false, crouch: false, aim: false });
+    let (mut top, mut half) = (0.0f64, 0.0);
+    for i in 0..300 {
+        wait(&mut w, 0.01);
+        top = top.max(head(&w));
+        if half == 0.0 && head(&w) > 1.0 {
+            half = 0.1 + i as f64 * 0.01;
+        }
+    }
+    let kneels = head(&w);
+    w.command(Command::Stance { sprint: false, crouch: true, aim: false });
+    w.command(Command::Stance { sprint: false, crouch: false, aim: false });
+    wait(&mut w, 2.0);
+    println!("head lying {lying:.2}, kneeling {kneels:.2}, highest on the way {top:.2}, 1 m after {half:.2} s, standing {:.2}", head(&w));
+    assert!(lying < 0.75 && (0.9..1.35).contains(&kneels) && top < kneels + 0.15 && half > 0.3 && head(&w) > 1.5);
+}
+
 /// Nothing sticks: whoever walks past something low does not duck, whoever stops
 /// behind it does, and the first step away from it stands up and goes at full
 /// speed.

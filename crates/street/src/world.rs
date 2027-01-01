@@ -102,6 +102,8 @@ pub enum Command {
     Swap(usize),
     /// First aid, as long as the key is held.
     Aid(bool),
+    /// Heals the player completely, for trying things out.
+    Mend,
     /// Takes the weapon at one's feet.
     Take,
     /// Warn of danger and slow time down for it?
@@ -181,10 +183,12 @@ pub struct Player {
     pub down: f64,
     down_rate: f64,
     pub prone: bool,
+    /// Got up from the belly only as far as the knees, and stays there.
+    pub kneels: bool,
     jump: bool,
     pub trigger: bool,
     pub automatic: bool,
-    fresh: bool,
+    pub(crate) fresh: bool,
     pub(crate) ready_at: u64,
     pub recoil: Recoil,
     pub(crate) kicks: Vec<(u64, f64)>,
@@ -606,7 +610,7 @@ impl World {
                 eye: Default::default(),
                 body: Walker { grounded: true, ..Default::default() },
                 yaw: 0.0, pitch: 0.0, ahead: 0.0, side: 0.0,
-                sprint: false, crouch: false, aim: false, low: 0.0, low_rate: 0.0, down: 0.0, down_rate: 0.0, prone: false, jump: false,
+                sprint: false, crouch: false, aim: false, low: 0.0, low_rate: 0.0, down: 0.0, down_rate: 0.0, prone: false, kneels: false, jump: false,
                 trigger: false, automatic: true, fresh: false, ready_at: 0,
                 recoil: Recoil::default(), kicks: vec![], dodge_at: 0, dodging: 0, cover: None, run_to: None, home: None, slow: 0.0, tuck: (0.0, 0.0), going: Default::default(), aiding: false,
             },
@@ -645,15 +649,23 @@ impl World {
                 p.yaw = ok(yaw).clamp(-1e4, 1e4);
                 p.pitch = ok(pitch).clamp(-1.4, 1.4);
             }
-            Command::Stance { sprint, crouch, aim } => (p.sprint, p.crouch, p.aim) = (sprint, crouch, aim),
-            Command::Jump => (p.jump, p.prone, p.cover) = (!p.prone, false, None),
-            Command::Prone(on) => (p.prone, p.cover) = (on, None),
+            Command::Stance { sprint, crouch, aim } => {
+                if crouch && !p.crouch {
+                    // From the belly to the knees, and from there up again.
+                    (p.kneels, p.prone) = (p.prone, false);
+                }
+                p.kneels &= !sprint;
+                (p.sprint, p.crouch, p.aim) = (sprint, crouch, aim);
+            }
+            Command::Jump => (p.jump, p.prone, p.kneels, p.cover) = (!p.prone, false, false, None),
+            Command::Prone(on) => (p.prone, p.kneels, p.cover) = (on, false, None),
             Command::Dodge => self.dodge(),
             Command::Cover => self.take_cover(),
             Command::Reload if !self.folk.all.is_empty() => self.reload(0),
             Command::Swap(n) if !self.folk.all.is_empty() => self.swap(0, n),
             Command::Reload | Command::Swap(_) => {}
             Command::Aid(on) => p.aiding = on,
+            Command::Mend => self.mend(0),
             Command::Take => {
                 let feet = p.body.feet;
                 if let Some(l) = self.lying_near(feet, 2.2).filter(|_| !self.folk.all.is_empty()) {
@@ -845,7 +857,11 @@ impl World {
         // Somebody who fell sees the world from where the head is.
         match self.folk.all.first().filter(|f| f.limp) {
             Some(_) => self.on_body(0, 2, v3(0.0, 1.6, 0.0)) + v3(0.0, 0.25, 0.0),
-            None => p.body.feet + v3(0.0, 1.62 * height, 0.0),
+            None => {
+                let (sy, cy) = sin_cos(p.yaw);
+                let lean = self.folk.all.first().map_or(0.0, |f| crate::blind::LEAN * 1.15 * f.lean);
+                p.body.feet + v3(cy * lean, 1.62 * height, -sy * lean)
+            }
         }
     }
 
@@ -882,13 +898,14 @@ impl World {
         let ground = if steady.y < -1e-4 { (camera.y / -steady.y - skip).max(0.0) } else { 400.0 };
         let target = camera + steady * (skip + far.min(ground));
 
-        let shoulder = p.body.feet + v3(0.0, 1.43 * height, 0.0) + right * 0.17;
+        let shoulder = p.body.feet + v3(0.0, 1.43 * height, 0.0) + right * 0.17 + self.folk.all.first().map_or(ZERO, |f| f.blind.at + right * (crate::blind::LEAN * f.lean));
+        let unseen = self.unseen(0);
         let (up, side, back) = p.recoil.tool();
         let (sway_up, sway_side) = self.sway();
         let line = (target - shoulder).unit();
         let level = line.cross(v3(0.0, 1.0, 0.0)).unit();
         let above = level.cross(line);
-        let barrel = (line + above * (self.round().map_or(0.0, |r| r.rise) + up + sway_up + p.tuck.1) + level * (side + sway_side)).unit();
+        let barrel = (line + above * (self.round().map_or(0.0, |r| r.rise) + up + sway_up + unseen.0 + p.tuck.1) + level * (side + sway_side + unseen.1)).unit();
         let shoulder = shoulder - above * (p.tuck.0 * 0.3);
         let muzzle = shoulder + barrel * (self.rifle().reach - back - p.tuck.0);
         View { target, camera, look, shoulder, muzzle, barrel, reach: (target - muzzle).length(), far }
@@ -922,7 +939,9 @@ impl World {
         let dt = TICK as f64 * 1e-6;
         let cover = self.covered(dt);
         let me = self.folk.all.first();
-        let left = me.map_or(1.0, |f| if f.aids.is_some() || f.limp { 0.0 } else { f.vitals.pace() });
+        // Who binds a friend can walk along, slowly; for a wound of one's own one stays.
+        let helps = me.and_then(|f| f.aids).map(|a| a.0).filter(|&o| o > 0);
+        let left = me.map_or(1.0, |f| if f.aids.is_some() && helps.is_none() || f.limp { 0.0 } else { f.vitals.pace() });
         // On the belly the arms pull: that still works with broken legs.
         let crawl = me.map_or(1.0, |f| if f.aids.is_some() || f.limp { 0.0 } else { f.vitals.crawl() });
         let falls = me.is_some_and(|f| !f.vitals.can_stand());
@@ -939,12 +958,20 @@ impl World {
         let (sy, cy) = sin_cos(p.yaw);
         let wish = v3(-sy, 0.0, -cy) * p.ahead + v3(cy, 0.0, -sy) * p.side;
         let l = wish.length();
-        let pace = if p.down > 0.4 { crawl } else { left } * g.quick() * if p.down > 0.4 { 0.6 } else if p.crouch || p.aim || g.roof > 0.5 { 1.6 } else if cover.is_some_and(|c| c.1 > 0.3) { 2.3 } else if p.sprint { 6.2 } else { 3.4 };
+        let pace = if p.down > 0.4 { crawl } else { left } * g.quick() * if p.down > 0.4 { 0.6 } else if p.crouch || p.kneels || p.aim || g.roof > 0.5 { 1.6 } else if cover.is_some_and(|c| c.1 > 0.3) { 2.3 } else if p.sprint { 6.2 } else { 3.4 };
         let mut wish = if l > 1.0 { wish * (pace / l) } else { wish * pace };
-        let mut low = f64::from(p.crouch).max(g.roof);
+        let mut low = f64::from(p.crouch || p.kneels).max(g.roof);
         if let Some((go, how)) = cover {
             wish = go.map_or(wish, |g| g * left);
             low = low.max(how);
+        }
+        if let Some(o) = helps {
+            // Hands full: next to them by itself, as long as no key says otherwise.
+            let to = self.folk.all[o].body.feet - body.feet;
+            let to = v3(to.x, 0.0, to.z);
+            wish = if l > 0.1 { wish * (1.9 / wish.length().max(1.9)) } else { to.unit() * ((to.length() - 0.75) * 4.0).clamp(0.0, 2.0) * left };
+            let other = &self.folk.all[o];
+            low = low.max(if other.limp || other.down > 0.4 { 1.1 } else { 0.45 + 0.5 * other.low.min(1.0) });
         }
         // Towards a grenade that the hand can't reach yet.
         if let Some((w, l)) = lunge {
@@ -1015,9 +1042,10 @@ impl World {
             }
         }
         let able = self.player_able();
+        let out = self.folk.all.first().map_or(true, |f| f.blind.ready());
         let p = &mut self.player;
         // Recoil: every push that is due, then the arms and the body answer.
-        let firm = (1.0 + 0.25 * p.low + if p.aim { 0.1 } else { 0.0 }) * self.folk.all.first().map_or(1.0, |f| f.grasp(self.guns[self.gun].single));
+        let firm = (1.0 + 0.25 * p.low + if p.aim { 0.1 } else { 0.0 }) * self.folk.all.first().map_or(1.0, |f| f.grasp(self.guns[self.gun].single) * (1.0 - (1.0 - crate::blind::LOOSE) * f.blind.share()));
         let now = self.time;
         for k in p.kicks.iter().filter(|k| k.0 <= now) {
             p.recoil.kick(&self.guns[self.gun].hold, k.1);
@@ -1036,7 +1064,7 @@ impl World {
             } else if now % BEAM_TICK == 0 {
                 self.burn();
             }
-        } else if wants && now >= p.ready_at && p.tuck.1 < 0.3 {
+        } else if wants && now >= p.ready_at && p.tuck.1 < 0.3 && out {
             self.beam = None;
             p.fresh = false;
             p.ready_at = now + self.guns[self.gun].cycle;

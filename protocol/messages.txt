@@ -97,6 +97,8 @@ up reload
 up swap weapon
 # First aid for as long as it is on: a wounded friend at one's feet, or else oneself.
 up aid on
+# The player is unhurt again at once, lost limbs and armour too. For trying things out.
+up mend
 # The weapon on the ground here.
 up take
 # Feel danger coming, and slow down for it?
