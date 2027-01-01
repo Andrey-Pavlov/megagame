@@ -27,6 +27,18 @@ func forget() -> void:
 		c.queue_free()
 
 
+## What somebody in this room says now, short.
+func said(room: int) -> String:
+	for c in _calls.values():
+		if c.open and c.room == room:
+			match c.ask:
+				"trapped": return "\"%d of us, we can't breathe!\"" % c.says
+				"cut": return "\"%d of us, the air is going!\"" % c.says
+				"vent": return "\"%d of us, fire!\"" % c.says
+				"wait": return "\"%d of us are coming, wait!\"" % c.says
+	return ""
+
+
 ## Rooms where somebody still waits for an answer.
 func places() -> PackedInt32Array:
 	var out := PackedInt32Array()

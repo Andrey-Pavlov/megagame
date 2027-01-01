@@ -53,6 +53,7 @@ var _camera := Camera3D.new()
 var _planet := MeshInstance3D.new()
 ## How much of the straight plan one sees: 0 the real ship, 1 the plan.
 var _plain := 0.0
+var _reasons := PackedStringArray()
 var _lamps: Array[OmniLight3D] = []
 var _view := "Impact"
 var _turn := 0.0
@@ -168,6 +169,7 @@ func _ready() -> void:
 			if "--adviser" in _options:
 				link.send("adviser 1")
 				_bridge.adviser = true
+			_bridge.advise(not "--wrong" in _options)
 			_bridge.guided = "--guide" in _options or (_test and not "--adviser" in _options)
 			_bridge.hit = _hit
 			_bridge.level = _level
@@ -336,12 +338,21 @@ func _on_line(w: PackedStringArray) -> void:
 			_bridge.state(_control, _clock.time - _first_hit if _first_hit >= 0.0 else -1.0)
 			_bridge.write_card()
 		"advice":
-			_bridge.advised(int(w[1]), int(w[2]))
-			_inside[-1].advised = PackedInt32Array([int(w[2])] if int(w[1]) in [1, 2, 7, 8] and not _bridge.adviser else [])
-			_marks.advised_wall = int(w[2]) if w[1] == "0" and not _bridge.adviser else -1
+			# For programs that only want the first one; "tips" has them all.
+			pass
+		"reasons":
+			_reasons = w[1].split(",")
+		"tips":
+			_bridge.set_tips(_floats(w[1]), _reasons)
+			var advice: Array = _bridge.advice
+			_inside[-1].advised = PackedInt32Array([advice[1]] if advice[0] in [1, 2, 7, 8] else [])
+			_marks.advised_wall = advice[1] if advice[0] == 0 else -1
+		"cameras":
+			_inside[-1].cameras = _floats(w[1])
 		"sensed":
 			_inside[-1].sensed = _floats(w[1])
 			_bridge.calls.sensed = _inside[-1].sensed
+			_bridge.sensed = _inside[-1].sensed
 		"call":
 			_bridge.calls.heard(w, _ships[-1].names, _shown_time)
 			_marks.calls = _bridge.calls.places()
@@ -699,7 +710,7 @@ func _mouse(at: Vector2) -> void:
 ## bulkhead by its handle, and sees whether the simulation obeyed.
 func _try_clicking() -> void:
 	var step: int = _bridge.guide_step()
-	if _tried_step == -1 and _bridge.bulkheads.size() > 0 and _marks.visible and step >= 0 and step < 5:
+	if _tried_step == -1 and _bridge.bulkheads.size() > 0 and _marks.visible and step >= 0 and step < 6:
 		_tried_step = 0
 	if _tried_step == 0 and step == 0:
 		_bridge.next()
@@ -709,8 +720,10 @@ func _try_clicking() -> void:
 		_press(_bridge.first_problem())
 	elif _tried_step == 0 and step == 3:
 		_wanted_room = _bridge.chosen
-		_press(_bridge.room_button("water" if not _inside[-1].dark(_wanted_room) else "section"))
+		_press(_bridge.do_button())
 	elif _tried_step == 0 and step == 4:
+		_bridge.next()
+	elif _tried_step == 0 and step == 5:
 		_tried_step = 1
 		_bridge.next()
 		for n in _marks.bulkheads.size() / 3:
@@ -723,7 +736,10 @@ func _try_clicking() -> void:
 	elif _tried_step == 1:
 		_bridge.next()
 		if _marks.bulkheads[_wanted_wall * 3 + 1] > 0.2:
-			_finish_test("a new player was guided to %s, gave it an order and shut bulkhead %d" % [_ships[-1].names[_wanted_room], _wanted_wall + 1], 0)
+			if _bridge.check_hints() != "":
+				_finish_test(_bridge.check_hints(), 1)
+				return
+			_finish_test("a new player was guided to %s, gave it an order and shut bulkhead %d" % [_ships[-1].names.get(_wanted_room, "the whole ship"), _wanted_wall + 1], 0)
 	if _step_count_over():
 		_finish_test("stuck in step %d of the guide" % step, 1)
 
@@ -794,6 +810,8 @@ func _place_camera() -> void:
 	_camera.fov = lerpf(WIDE, FLAT, _plain)
 	var longer := tan(deg_to_rad(WIDE * 0.5)) / tan(deg_to_rad(_camera.fov * 0.5))
 	_planet.scale = Vector3.ONE / longer
+	# Room for the card below the ship.
+	_camera.v_offset = -9.0 * _plain * _away / 140.0 if not _bridge.starting() else 0.0
 	var back := turned * Vector3(0, 0, _away * longer).rotated(Vector3.RIGHT, -deg_to_rad(_tilt)).rotated(Vector3.UP, deg_to_rad(_turn))
 	var look := _look + _shift
 	_camera.look_at_from_position(look + back, look, turned.y)
@@ -846,6 +864,8 @@ func _key(key: int) -> void:
 		KEY_SPACE: _bridge.set_paused(not _bridge.paused)
 		KEY_F: _bridge.set_hurry(not _bridge.is_fast())
 		KEY_TAB: _look_in(not _see_in)
+		KEY_N: _bridge.next_tip()
+		KEY_H: _bridge.hint()
 		KEY_ENTER, KEY_KP_ENTER: _bridge.take_advice()
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5: _bridge.do(["doors", "section", "water", "air", "hatch"][key - KEY_1])
 

@@ -3,7 +3,6 @@
 //! move. Orders reach a room only while a cable ties it to a working computer. What they do follows from the same rules as everything.
 
 use crate::{Vessel, World};
-use mechanics::compartments::OUTSIDE;
 use mechanics::control::Queue;
 use mechanics::crew::State;
 pub use crate::calls::{Ask, Call};
@@ -191,7 +190,7 @@ impl Rescue {
     }
 
     /// A bulkhead next to the place where something big is going to hit soon.
-    fn braces(&self, world: &World) -> Option<u32> {
+    pub(crate) fn braces(&self, world: &World) -> Option<(u32, Option<u32>)> {
         let s = &world.ships[self.ship];
         for (_, danger, pass) in s.outlook() {
             if pass.parts == 0 || pass.when > BRACES || danger.radius < 2.0 {
@@ -201,7 +200,11 @@ impl Rescue {
             let after = s.walls.iter().position(|w| *w as f64 > square).unwrap_or(s.walls.len());
             for n in [after.checked_sub(1), Some(after)].into_iter().flatten().filter(|n| *n < s.walls.len()) {
                 if !s.parted(n) && self.can(world, Order::Bulkhead(n as u32)) {
-                    return Some(n as u32);
+                    let hit = (0..s.kinds.len()).filter(|r| !s.kinds[*r].is_tank()).min_by(|a, b| {
+                        let off = |r: usize| s.sections[r].abs_diff(after);
+                        off(*a).cmp(&off(*b)).then(s.known(*b)[3].total_cmp(&s.known(*a)[3]))
+                    });
+                    return Some((n as u32, hit.map(|r| r as u32)));
                 }
             }
         }
@@ -210,74 +213,6 @@ impl Rescue {
 
     pub fn outcome(&self, world: &World) -> Outcome {
         world.ships[self.ship].outcome()
-    }
-
-    /// What a careful computer would do now: cut off rooms that leak, starve
-    /// fires, and shut the valve of a leaking pipe.
-    pub fn advice(&self, world: &World) -> Option<Order> {
-        let s = &world.ships[self.ship];
-        if !self.waiting.is_empty() {
-            return None;
-        }
-        let since = world.time() - world.first_hit;
-        if since > 1.0 && s.outcome().air < 0.6 && self.can(world, Order::Abandon) {
-            return Some(Order::Abandon);
-        }
-        // The captain needs the engine as long as something comes.
-        let needs = s.needs_engine();
-        if s.valves_shut == needs && (needs || s.fuel_leaks()) && self.can(world, Order::FuelValve) {
-            return Some(Order::FuelValve);
-        }
-        if let Some(n) = self.braces(world) {
-            return Some(Order::Bulkhead(n));
-        }
-        if world.cruising {
-            return None;
-        }
-        // Through the ducts one hole empties every room.
-        if s.fans && self.can(world, Order::Fans) && (0..s.kinds.len()).any(|r| !s.kinds[r].is_tank() && s.rooms.openings.iter().any(|o| o.b == OUTSIDE && o.a as usize == r && o.area > 0.05)) {
-            return Some(Order::Fans);
-        }
-        // It reads the same sensors as the player, and believes them.
-        let seen = |r: usize| s.sensors[r].shown;
-        let mut best: Option<(f64, Order)> = None;
-        let holes = |r: usize| -> f64 { s.rooms.openings.iter().filter(|o| o.b == OUTSIDE && o.a as usize == r).map(|o| o.area).sum() };
-        // Bulkheads between a part that leaks or burns and a part that does not.
-        let last = s.sections.iter().copied().max().unwrap_or(0);
-        let part = |n: usize| {
-            let rooms = (0..s.kinds.len()).filter(move |r| s.sections[*r] == n && !s.kinds[*r].is_tank());
-            rooms.fold((false, 0.0), |(bad, air), r| (bad || holes(r) > 0.05 || seen(r)[2] > 0.5, air + seen(r)[0].min(1.0) * s.rooms.rooms[r].built))
-        };
-        let parts: Vec<(bool, f64)> = (0..=last).map(part).collect();
-        for n in 0..last {
-            if parts[n].0 == parts[n + 1].0 || s.parted(n) {
-                continue;
-            }
-            let behind: f64 = if parts[n].0 { parts[n + 1..].iter().take_while(|p| !p.0).map(|p| p.1).sum() } else { parts[..=n].iter().rev().take_while(|p| !p.0).map(|p| p.1).sum() };
-            if behind * 10.0 > best.map_or(1000.0, |b| b.0) && self.can(world, Order::Bulkhead(n as u32)) {
-                best = Some((behind * 10.0, Order::Bulkhead(n as u32)));
-            }
-        }
-        for r in 0..s.kinds.len() as u32 {
-            if s.kinds[r as usize].is_tank() {
-                continue;
-            }
-            let hole = holes(r as usize);
-            let next: f64 = s.doors_of(r).filter(|(_, n)| !s.sealed(*n)).map(|(_, n)| s.rooms.rooms[n as usize].built.min(400.0)).sum();
-            let (crew, burning) = (seen(r as usize)[3] + seen(r as usize)[4], seen(r as usize)[2] > 0.5);
-            let bad = if hole > 0.05 { 1.0 } else if burning { 0.8 } else { 0.0 };
-            let options = [
-                (bad * next * (1.0 - 0.08 * crew).max(0.1), Order::Doors(r), !s.sealed(r)),
-                (if burning && seen(r as usize)[0] > 1.3 && crew < 2.0 { 900.0 } else { 0.0 }, Order::Hatch(r), !s.hatches[r as usize]),
-                (if burning { 700.0 } else { 0.0 }, Order::Water(r), !s.sprinklers[r as usize]),
-            ];
-            for (worth, order, new) in options {
-                if new && worth > best.map_or(1.0, |b| b.0) && self.can(world, order) {
-                    best = Some((worth, order));
-                }
-            }
-        }
-        best.map(|b| b.1)
     }
 }
 

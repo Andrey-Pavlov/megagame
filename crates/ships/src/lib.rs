@@ -4,8 +4,10 @@
 //! decides what breaks, burns or explodes.
 
 mod calls;
+pub mod known;
 pub mod rescue;
 pub mod review;
+pub mod tips;
 mod vessel;
 
 use mechanics::datafile;

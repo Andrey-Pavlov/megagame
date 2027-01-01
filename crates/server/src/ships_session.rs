@@ -8,10 +8,12 @@ use mechanics::crew::State;
 use mechanics::evacuate::Berth;
 use mechanics::crew::Cause;
 use mechanics::hindsight::study;
+use mechanics::camera::View;
 use mechanics::minds::Urge;
 use ships::rescue::{self, Ask, Order, Outcome, Rescue, Wish};
 use ships::bridge::code as code_of;
 use ships::review::Review;
+use ships::tips::WHYS;
 use ships::{Content, Kind, Start, World};
 use std::sync::mpsc::{channel, Receiver};
 use std::fmt::Write;
@@ -64,6 +66,8 @@ pub struct ShipsSession {
     calls_sent: Vec<(u32, bool, bool)>,
 }
 
+/// Tips that the screen gets at once.
+const MOST_TIPS: usize = 40;
 /// Nets of pipes and cables in a ship.
 const SYSTEMS: usize = 6;
 
@@ -216,6 +220,7 @@ impl ShipsSession {
         self.cables_seen = [usize::MAX; SYSTEMS];
         self.sent_torn = vec![0; world.ships.len()];
         *out += &self.words;
+        let _ = writeln!(out, "reasons {}", WHYS.join(","));
         let _ = writeln!(out, "begin {what} {} {}", world.ships.len(), world.dt);
         for (n, k) in self.content.items.iter().enumerate() {
             let [r, g, b] = k.colour;
@@ -379,12 +384,25 @@ impl ShipsSession {
         let rooms = floats((0..s.kinds.len() as u32).flat_map(|r| {
             let flags = s.sealed(r) as u8 + 2 * s.hatches[r as usize] as u8 + 4 * game.can(world, Order::Doors(r)) as u8 + 8 * game.can(world, Order::Hatch(r)) as u8 + 16 * s.obeys[r as usize] as u8
                 + 32 * s.moving(s.doors_of(r).map(|d| d.0)) as u8 + 64 * s.airing[r as usize] as u8 + 128 * s.sprinklers[r as usize] as u8;
-            let seen = &s.sensors[r as usize].shown;
+            let seen = s.known(r as usize);
             [seen[3].round(), seen[4].round(), flags as f64]
         }));
         let _ = writeln!(out, "sensed {}", floats(s.sensors.iter().flat_map(|q| q.shown.into_iter().chain([if q.silent() { 1.0 } else { 0.0 }]))));
         let walls = floats(s.walls.iter().enumerate().flat_map(|(n, x)| [*x as f64, s.parted(n) as u8 as f64 * if s.moving(s.through(n)) { 0.5 } else { 1.0 }, game.can(world, Order::Bulkhead(n as u32)) as u8 as f64]));
-        let (what, which) = game.advice(world).map_or((-1.0, 0.0), |order| { let c = code(&(order, true)); (c[0], c[1]) });
+        let _ = writeln!(out, "cameras {}", floats((0..s.kinds.len()).flat_map(|r| {
+            let doubt = game.doubts(world, r) as f64;
+            s.watched(r).map_or([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, doubt], |w| {
+                let view = match w.view { View::Clear => 1.0, View::Smoke => 2.0, View::Broken => 3.0, View::NoLine => 4.0 };
+                [view, w.up as f64, w.down as f64, w.dead as f64, w.panic as f64, w.patching as f64, w.dousing as f64, w.hole, w.fire, doubt]
+            })
+        })));
+        let tips = game.tips(world);
+        let _ = writeln!(out, "tips {}", floats(tips.iter().take(MOST_TIPS).flat_map(|t| {
+            let c = t.order.map_or([-1.0, 0.0, 0.0], |o| code(&game.wish(world, o)));
+            [c[0], c[1], c[2], t.why as u8 as f64, t.room.map_or(-1.0, |r| r as f64), t.helps as f64, t.risks as f64]
+        })));
+        let first = tips.first().and_then(|t| t.order).filter(|_| game.waiting.is_empty());
+        let (what, which) = first.map_or((-1.0, 0.0), |order| { let c = code(&(order, true)); (c[0], c[1]) });
         let _ = writeln!(out, "advice {what} {which}");
         let o = game.outcome(world);
         let _ = writeln!(out, "controls {} {} {:.2} {} {} {} {} {} {} {} {} {} {} {rooms} {walls} {}", game.ship, game.waiting.len(), game.left(world), o.with_air, o.lost, o.people, s.valves_shut as u8,
@@ -690,6 +708,9 @@ mod tests {
             assert!(told("item", &i.name), "{}", i.name);
         }
         assert_eq!(out.lines().filter(|l| l.starts_with("words system ")).count(), SYSTEMS);
+        for why in WHYS {
+            assert!(told("title", why) && told("tip", why), "{why}");
+        }
         assert!((0..=s.content.attacks.len()).all(|n| told("attack", &n.to_string())));
     }
 

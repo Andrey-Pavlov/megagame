@@ -290,7 +290,7 @@ down helm person name state years nature stress order throttle engine cable last
 down danger values
 # After the game: an order of a captain, seconds since the start, and the best order by the computer's estimate. harm: 0 a wide miss, 1 and more a hit.
 down helm_choice time given harm best best_harm
-# The game. rooms: per room people with air, people without (as the sensors say), and 1 sealed + 2 hatch open + 4 doors obey + 8 hatch obeys
+# The game. rooms: per room people with air, people without (as the camera says, or else the sensors), and 1 sealed + 2 hatch open + 4 doors obey + 8 hatch obeys
 # + 16 a computer reaches it + 32 its doors are moving + 64 oxygen flows in + 128 sprinklers run. waiting: orders the computer is still working on.
 # outside: people in spacesuits outside. lockers: per suit locker its room and the suits left.
 # escaped: left in pods. aboard: sit in pods, gone or not. computers: per computer its room, works, seconds of battery.
@@ -298,6 +298,15 @@ down helm_choice time given harm best best_harm
 down controls ship waiting seconds_left with_air lost people valve_shut escaped aboard alarm outside lockers computers rooms bulkheads fans_off
 # What the built-in computer would order now, numbered as in "order"; what is -1 when it has nothing to say.
 down advice what which
+# The names of all reasons for tips, in order, with commas. Their words come as "title", "tip" and "price" of that name.
+down reasons names
+# What to do now, the most urgent first. Per tip: the order as in "order" and 1 on or 0 off (-1 0 0: no order helps there),
+# the number of the reason, the room in trouble (-1 none), people it helps, people who stay with the trouble.
+down tips values
+# What the cameras tell. Per room: 0 has none, 1 sees well, 2 blinded by smoke, 3 broken, 4 no cable or power; people on their feet,
+# fainted, dead; of those on their feet out of their mind, closing a hole, fighting a fire; metres of hole to space, megawatt of fire;
+# and what the sources contradict each other about: 1 fire + 2 people + 4 the number a caller says + 8 whether a caller has air.
+down cameras values
 # What the sensors of the player's ship say, right or wrong. Per room: pressure, kelvin, megawatt of fire,
 # people with air, people without, 1 if there is no signal.
 down sensed values

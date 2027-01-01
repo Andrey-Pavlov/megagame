@@ -14,6 +14,7 @@ const NETS := {
 const FIRE := Color("ff7a1a")
 const BAD := Color("ff4d5e")
 const CALL := Color("ffd21f")
+const SEES := Color("9fe8ff")
 
 ## What everything is for. Comes from the simulation program (content/ships_words.txt).
 var words := {}
@@ -243,6 +244,18 @@ func _small(r: int, text: String, paint: Color) -> void:
 		_write(at, text, 12, paint)
 
 
+## A little camera.
+static func camera_sign(on: CanvasItem, at: Vector2, paint: Color) -> void:
+	on.draw_rect(Rect2(at + Vector2(-6, -4), Vector2(9, 8)).grow(1.5), Color(0, 0, 0, 0.75))
+	on.draw_rect(Rect2(at + Vector2(-6, -4), Vector2(9, 8)), paint)
+	on.draw_colored_polygon(PackedVector2Array([at + Vector2(3, 0), at + Vector2(7, -4), at + Vector2(7, 4)]), paint)
+
+
+## Where the sign of a room's camera hangs: high in a corner.
+func _lens(r: int) -> Vector2:
+	return screen(inside.place(r, Vector3(0.12, inside.height(r), 0.88)))
+
+
 func _draw() -> void:
 	if inside == null or inside.ship == null:
 		return
@@ -256,6 +269,13 @@ func _draw() -> void:
 			_small(int(lockers[n * 2]), "S", Color("dfe8ee"))
 	for n in computers.size() / 3:
 		_small(int(computers[n * 3]), "C", Color("4dffb0") if computers[n * 3 + 1] > 0.5 else Color("ff3030"))
+	for r in ship.boxes:
+		var c: PackedFloat32Array = inside.camera(r)
+		# All at once would hide the ship.
+		if c.size() > 0 and c[0] > 0.5 and inside.has(r) and (r == inside.chosen or r == inside.over or inside.doubt(r) != 0):
+			camera_sign(self, _lens(r), [SEES, Color("ffb347"), Color("59636c"), Color("59636c")][int(c[0]) - 1])
+			if inside.doubt(r) != 0:
+				_write(_lens(r) - Vector2(0, 11), "?!", 13, CALL)
 	_draw_walls()
 	if captain >= 0:
 		var at := _helm()

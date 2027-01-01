@@ -10,6 +10,7 @@ pub mod blast;
 pub mod breakable;
 pub mod build;
 pub mod bump;
+pub mod camera;
 pub mod captain;
 pub mod carve;
 pub mod cavity;

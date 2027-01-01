@@ -24,6 +24,7 @@ var ship: Node3D
 ## As the sensors say; empty outside the game, then the picture shows what is true.
 var sensed := PackedFloat32Array()
 var rooms := PackedFloat32Array()
+var cameras := PackedFloat32Array()
 var chosen := -1
 var over := -1
 var advised := PackedInt32Array()
@@ -283,6 +284,16 @@ func move(raw: PackedByteArray) -> void:
 	_find_parts()
 
 
+## Ten numbers about a room that has a camera, see "cameras" in protocol/messages.txt.
+func camera(r: int) -> PackedFloat32Array:
+	return cameras.slice(r * 10, r * 10 + 10)
+
+
+## What the sources contradict each other about.
+func doubt(r: int) -> int:
+	return int(cameras[r * 10 + 9]) if cameras.size() > r * 10 + 9 else 0
+
+
 func flags(r: int) -> int:
 	return int(rooms[r * 3 + 2]) if rooms.size() > r * 3 + 2 else 0
 
@@ -298,7 +309,9 @@ func dark(r: int) -> bool:
 ## Pressure (1 is normal), kelvin, megawatt of fire, and whether the sensors are silent.
 func state(r: int) -> Array:
 	if sensed.size() > r * 6 + 5:
-		return [sensed[r * 6], sensed[r * 6 + 1], sensed[r * 6 + 2], sensed[r * 6 + 5] > 0.5]
+		# A camera that sees well knows better whether it burns.
+		var fire := cameras[r * 10 + 8] if cameras.size() > r * 10 + 9 and cameras[r * 10] == 1.0 else sensed[r * 6 + 2]
+		return [sensed[r * 6], sensed[r * 6 + 1], fire, sensed[r * 6 + 5] > 0.5]
 	if ship.values.size() > r * 8 + 7:
 		return [ship.values[r * 8], ship.values[r * 8 + 2], ship.values[r * 8 + 3], false]
 	return [1.0, 293.0, 0.0, false]
