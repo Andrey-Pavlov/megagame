@@ -14,7 +14,7 @@ use mechanics::{
     space::{v3, Turn, V3, ZERO},
 };
 use rapier3d_f64::{parry::utils::Array2, prelude::*};
-use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::{Arc, Mutex}};
+use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::{atomic::{AtomicUsize, Ordering}, Arc, Mutex}};
 
 const GRIP: f64 = 0.55;
 /// Broken walls by the tonne slide on crumbs and edges that give way.
@@ -49,6 +49,11 @@ const DEEPEST: usize = 4;
 
 /// What moves further than this (metres) in one step is followed all the way.
 const QUICK: f64 = 0.03;
+
+/// How many other processor cores help when much breaks at once.
+const HELPERS: usize = 3;
+/// Fewer pieces than this are done sooner than helpers are called.
+const WORTH_IT: usize = 120;
 
 /// What appears this deep (metres) inside somebody, such as a weapon that falls
 /// out of a hand, is not pressed out of them. The two pass through each other until
@@ -162,6 +167,8 @@ pub struct Rigid {
     hulls: HashMap<usize, (Arc<Shape>, Option<(Pose, SharedShape)>)>,
     /// Pairs of bodies that pass through each other until they are apart.
     inside: BTreeSet<(u32, u32)>,
+    /// Worked out at the start of a step for bodies that are new or changed.
+    ready: BTreeMap<u32, Vec<(Pose, SharedShape)>>,
     steps: usize,
     /// Is anything moving so quickly that its whole way has to be followed?
     quick: bool,
@@ -174,7 +181,7 @@ impl Default for Rigid {
         p.length_unit = 0.1;
         p.contact_softness.natural_frequency = STIFF;
         p.static_contact_softness.natural_frequency = STIFF;
-        Rigid { world, twins: vec![], still: BTreeMap::new(), ground: BTreeMap::new(), joints: BTreeMap::new(), hulls: HashMap::new(), inside: BTreeSet::new(), steps: 0, quick: false }
+        Rigid { world, twins: vec![], still: BTreeMap::new(), ground: BTreeMap::new(), joints: BTreeMap::new(), hulls: HashMap::new(), inside: BTreeSet::new(), ready: BTreeMap::new(), steps: 0, quick: false }
     }
 }
 
@@ -212,7 +219,7 @@ fn simpler(pieces: &mut [&Loosely], deep: usize, out: &mut Vec<(Pose, SharedShap
         return true;
     }
     let points: Vec<Vector> = pieces.iter().flat_map(|p| p.0.shape.corners().into_iter().map(|c| to(c + p.1 - middle))).collect();
-    if let Some(s) = SharedShape::convex_hull(&points) {
+    if let Some(s) = SharedShape::convex_hull(&outermost(points, (high - low) * 0.5)) {
         let full = s.mass_properties(1.0).mass();
         let fits = full < pieces.iter().map(|p| p.0.volume).sum::<f64>() * FILLED;
         if deep >= DEEPEST || fits {
@@ -228,17 +235,63 @@ fn simpler(pieces: &mut [&Loosely], deep: usize, out: &mut Vec<(Pose, SharedShap
     simpler(a, deep + 1, out) & simpler(b, deep + 1, out)
 }
 
+/// The same for many parts. A blast breaks a lot at once, and making it simpler is most
+/// of the work, so other processor cores help. Who does what changes nothing in the result.
+fn shared_out<'a>(parts: impl Iterator<Item = (u32, &'a [Piece])>) -> BTreeMap<u32, Vec<(Pose, SharedShape)>> {
+    let hard: Vec<(u32, &[Piece])> = parts.filter(|p| p.1.len() > FEW).collect();
+    let mut ready = BTreeMap::new();
+    if hard.iter().map(|p| p.1.len()).sum::<usize>() < WORTH_IT || hard.len() < 2 {
+        return ready;
+    }
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut done = vec![];
+        while let Some((p, pieces)) = hard.get(next.fetch_add(1, Ordering::Relaxed)) {
+            done.push((*p, simple(pieces)));
+        }
+        done
+    };
+    std::thread::scope(|s| {
+        let others: Vec<_> = (0..HELPERS).map(|_| s.spawn(work)).collect();
+        ready.extend(work());
+        others.into_iter().for_each(|o| ready.extend(o.join().unwrap()));
+    });
+    ready
+}
+
+/// Only the points furthest out in 26 directions, when there are many: the sides,
+/// edges and corners of the box around them. `half`: half the size of that box.
+fn outermost(points: Vec<Vector>, half: V3) -> Vec<Vector> {
+    if points.len() <= 40 {
+        return points;
+    }
+    let mut kept: Vec<usize> = (0..27).filter(|&d| d != 13).filter_map(|d| {
+        let way = |k: usize, size: f64| ((d / k % 3) as f64 - 1.0) / size.max(1e-6);
+        let way = Vector::new(way(1, half.x), way(3, half.y), way(9, half.z));
+        (0..points.len()).max_by(|&a, &b| points[a].dot(way).total_cmp(&points[b].dot(way)))
+    }).collect();
+    kept.sort_unstable();
+    kept.dedup();
+    kept.into_iter().map(|i| points[i]).collect()
+}
+
+/// A few shapes that stand for one part of many pieces. None for a part of few.
+fn simple(pieces: &[Piece]) -> Vec<(Pose, SharedShape)> {
+    let mut all = vec![];
+    if pieces.len() > FEW {
+        let whole: Vec<Loosely> = pieces.iter().map(|p| (p, ZERO)).collect();
+        simpler(&mut whole.iter().collect::<Vec<_>>(), 0, &mut all);
+    }
+    all
+}
+
 /// A piece and how far it is shifted.
 type Loosely<'a> = (&'a Piece, V3);
 
 impl Rigid {
     /// The shape of a part as one collider, moved by `shift`.
     fn collider(&mut self, pieces: &[Piece], shift: V3) -> Option<ColliderBuilder> {
-        let mut all: Vec<(Pose, SharedShape)> = vec![];
-        if pieces.len() > FEW {
-            let whole: Vec<Loosely> = pieces.iter().map(|p| (p, ZERO)).collect();
-            simpler(&mut whole.iter().collect::<Vec<_>>(), 0, &mut all);
-        }
+        let mut all = simple(pieces);
         if all.is_empty() {
             for p in pieces {
                 let found = self.hulls.entry(Arc::as_ptr(&p.shape) as usize).or_insert_with(|| (p.shape.clone(), hull(p)));
@@ -289,34 +342,42 @@ impl Rigid {
         }
     }
 
-    /// Makes sure that this part of the scenery is there, in its present shape.
-    fn stand(&mut self, part: u32, place: &impl Place) {
-        let stamp = place.stamp(part);
-        let old = match self.still.get(&part) {
-            Some(s) if s.0 == stamp => return,
-            Some(s) => s.1,
-            None => None,
-        };
-        self.drop_collider(old);
-        let (pieces, shift) = place.shape(part);
-        let c = self.collider(pieces, shift).map(|c| self.world.colliders.insert(c.collision_groups(groups(false))));
-        self.still.insert(part, (stamp, c, place.around(part)));
+    /// Makes sure that these parts of the scenery are there, in their present shape.
+    fn stand(&mut self, parts: &[u32], place: &impl Place) {
+        let new: Vec<(u32, u32)> = parts.iter().map(|&p| (p, place.stamp(p))).filter(|p| self.still.get(&p.0).is_none_or(|s| s.0 != p.1)).collect();
+        let mut ready = shared_out(new.iter().map(|p| (p.0, place.shape(p.0).0)));
+        for (part, stamp) in new {
+            self.drop_collider(self.still.get(&part).and_then(|s| s.1));
+            let (pieces, shift) = place.shape(part);
+            let c = match ready.remove(&part).filter(|r| !r.is_empty()) {
+                Some(all) => joined(all, shift),
+                None => self.collider(pieces, shift),
+            };
+            let c = c.map(|c| self.world.colliders.insert(c.collision_groups(groups(false))));
+            self.still.insert(part, (stamp, c, place.around(part)));
+        }
     }
 
     /// Where the scenery changed: forget what is gone, and have everybody look again.
     fn look_again(&mut self, l: &mut Loose, place: &impl Place) {
-        for (low, high) in l.take_changes() {
+        let changes = l.take_changes();
+        let (low, high) = changes.iter().fold((v3(1e9, 1e9, 1e9), v3(-1e9, -1e9, -1e9)), |a, c| (a.0.min(c.0), a.1.max(c.1)));
+        let mut close: Vec<(u32, (V3, V3))> = if changes.is_empty() { vec![] } else { self.still.iter().filter(|s| !apart(low, high, s.1 .2 .0, s.1 .2 .1)).map(|s| (*s.0, s.1 .2)).collect() };
+        for (low, high) in changes {
             for t in self.twins.iter_mut().flatten() {
                 t.seen &= apart(low, high, t.around.0, t.around.1);
             }
             let mut there = vec![];
             place.standing(low, high, &mut there);
             there.sort_unstable();
-            let gone: Vec<u32> = self.still.iter().filter(|(p, s)| !apart(low, high, s.2 .0, s.2 .1) && there.binary_search(p).is_err()).map(|s| *s.0).collect();
-            for p in gone {
-                let old = self.still.remove(&p).and_then(|s| s.1);
-                self.drop_collider(old);
-            }
+            close.retain(|(p, s)| {
+                let stays = apart(low, high, s.0, s.1) || there.binary_search(p).is_ok();
+                if !stays {
+                    let old = self.still.remove(p).and_then(|s| s.1);
+                    self.drop_collider(old);
+                }
+                stays
+            });
             // Only holes reach below the ground.
             if low.y < -0.1 {
                 let at = |v: f64| (v / TILE).floor() as i32;
@@ -399,7 +460,10 @@ impl Rigid {
                             Some(shape) => (k == 0).then(|| shape.clone()),
                             None => {
                                 let (pieces, shift) = place.shape(p);
-                                self.collider(pieces, shift - b.middle)
+                                match self.ready.remove(&p).filter(|r| !r.is_empty()) {
+                                    Some(all) => joined(all, shift - b.middle),
+                                    None => self.collider(pieces, shift - b.middle),
+                                }
                             }
                         };
                         c.map(|c| {
@@ -548,6 +612,10 @@ impl Rigid {
         }
         let all: Vec<usize> = (0..part.len()).filter(|&i| part[i]).collect();
         self.quick = false;
+        // New shapes that keep their own parts, all at once.
+        self.ready = shared_out(all.iter().map(|&i| (&l.bodies[i], &self.twins[i])).filter(|(b, _)| b.alive && (b.parts.len() == 1 || b.parts.len() > MANY)).flat_map(|(b, t)| {
+            b.parts.iter().enumerate().filter(move |(k, p)| t.as_ref().and_then(|t| t.parts.get(*k)).is_none_or(|o| o.0 != **p || o.1 != place.stamp(**p)))
+        }).map(|(_, &p)| (p, place.shape(p).0)));
         for &i in &all {
             // What lies still and was left alone needs no look every time.
             let b = &l.bodies[i];
@@ -557,6 +625,7 @@ impl Rigid {
             }
             self.follow(i, b, place);
         }
+        let mut near: Vec<u32> = vec![];
         for &i in &awake {
             let b = &l.bodies[i];
             let mut t = self.twins[i].take().unwrap();
@@ -570,11 +639,12 @@ impl Rigid {
                 t.seen = true;
                 self.lay_ground(t.around.0, t.around.1, place);
             }
-            for &p in &t.near {
-                self.stand(p, place);
-            }
+            near.extend(&t.near);
             self.twins[i] = Some(t);
         }
+        near.sort_unstable();
+        near.dedup();
+        self.stand(&near, place);
         self.tie(l);
         for t in &l.ties {
             for i in [t.a, t.b] {
