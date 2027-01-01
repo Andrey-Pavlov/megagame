@@ -6,6 +6,7 @@ var style := "good"
 var wait := 0.0
 var goal := Vector2.INF   ## The safe place it is walking to.
 var coaching := false
+var knows := Callable()   ## As the coach: only talks about dangers the player already met.
 var advice := {}      ## The first thing it would do now: {id, target}
 
 
@@ -57,7 +58,7 @@ func advise(s) -> Dictionary:
 	for z in s.zones:
 		if s.me.pos.distance_to(z.pos) < z.r + 8:
 			return {text = "Walk out of the red circle (W A S D)"}
-	if s.me.magic.has("bomb") and not s.clear(s.me):
+	if s.me.magic.has("bomb") and aware("Living Bomb") and not s.clear(s.me):
 		return {text = "You carry the bomb: walk away from your friends"}
 	var place: String = s.healer.stand(s)
 	if place and s.lowest().hp > s.lowest().max_hp * 0.55:
@@ -92,7 +93,7 @@ func _choose(s) -> void:
 			do(s, s.healer.SPELLS[0 if s.healer.NAME in ["Bard", "Bloodbinder", "Tarot Reader", "Tinker", "Alchemist"] else 1].id, low)
 		return
 	for p in s.party:
-		if p.alive and p.magic and (s.clear(p) or style == "new") and (health > 0.35 or p == low) and s.healer.cleanse(s, self, p):
+		if p.alive and p.magic and aware(p.magic.name) and (s.clear(p) or style == "new") and (health > 0.35 or p == low) and s.healer.cleanse(s, self, p):
 			return
 	if style != "good":
 		s.healer.plan(s, self, low, tank)
@@ -100,7 +101,7 @@ func _choose(s) -> void:
 	# A plan only looks at health, so a wound that swallows healing counts as missing health.
 	var hidden := {}
 	for p in s.party:
-		if p.alive and p.swallow:
+		if p.alive and p.swallow and aware(p.swallow.name):
 			hidden[p] = minf(p.hp - 1, p.swallow.eats)
 			p.hp -= hidden[p]
 			if p.hp / p.max_hp < low.hp / low.max_hp:
@@ -113,6 +114,10 @@ func _choose(s) -> void:
 
 func ok(s, id: String, target) -> bool:
 	return s.can_cast(s.spell(id), target) == ""
+
+
+func aware(what: String) -> bool:
+	return knows.is_null() or knows.call(what)
 
 
 ## Not walking, so spells with a cast time work.
@@ -129,7 +134,7 @@ func hurt(s, part: float) -> int:
 func coming(s) -> Array:
 	var out := [false, 99.0, 99.0]
 	for f in s.foes:
-		if f.alive and f.cast:
+		if f.alive and f.cast and aware(f.cast.name):
 			if f.cast.kind == "tank":
 				out[0] = true
 				out[2] = minf(out[2], f.cast.left)

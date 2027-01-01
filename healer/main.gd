@@ -7,6 +7,7 @@ const Icons := preload("res://icons.gd")
 const Loot := preload("res://loot.gd")
 const Treasure := preload("res://treasure.gd")
 const Matches := preload("res://matches.gd")
+const Journal := preload("res://journal.gd")
 const Keys := preload("res://keys.gd")
 const KEYS := "user://keys.cfg"
 const SAVE := "user://progress.json"
@@ -41,6 +42,7 @@ var rung := 0         ## Step on the ladder of difficulties. Your gear chooses i
 var fitted := 0       ## What your gear chose last.
 var gear_open := false
 var keys := Keys.new(self)
+var journal := Journal.new(self)
 var keys_open := false
 var sheet := false    ## Only for a picture of all spells.
 var dungeon := 0
@@ -73,6 +75,7 @@ var clock := 0.0
 
 func _ready() -> void:
 	font = ThemeDB.fallback_font
+	coach_bot.knows = journal.knows
 	sounds = preload("res://sounds.gd").new()
 	add_child(sounds)
 	RenderingServer.set_default_clear_color(Color("0d0e12"))
@@ -210,7 +213,9 @@ func _physics_process(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	clock += dt
-	treasure.tick(dt)
+	# The loot waits until you have read what was new.
+	if not journal.open:
+		treasure.tick(dt)
 	if not paused:
 		notice_t -= dt
 		banner_t -= dt
@@ -255,12 +260,14 @@ func _input(e: InputEvent) -> void:
 		mouse = e.position
 	if keys_open and keys.input(e):
 		return
+	if journal.open and not keys_open and journal.input(e):
+		return
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 		for i in range(clicks.size() - 1, -1, -1):
 			if clicks[i][0].has_point(mouse):
 				clicks[i][1].call()
 				return
-		if sim == null or paused or keys_open or gear_open:
+		if sim == null or paused or keys_open or gear_open or journal.open:
 			return
 		for f in sim.foes:
 			if f.alive and f.pos.distance_to(mouse) < f.radius + 12:
@@ -278,6 +285,8 @@ func _input(e: InputEvent) -> void:
 					_play(Loot.rung_name(rung))
 			if k == KEY_K and not gear_open:
 				keys_open = true
+			if k == KEY_J and not gear_open:
+				journal.show(dungeon * 3)
 			if k in [KEY_G, KEY_ESCAPE]:
 				gear_open = not gear_open and k == KEY_G
 			if k == KEY_LEFT:
@@ -288,6 +297,9 @@ func _input(e: InputEvent) -> void:
 		if gear_open:
 			if k in [KEY_G, KEY_ESCAPE]:
 				gear_open = false
+			return
+		if k == KEY_J and sim.phase != "fight":
+			journal.show(sim.dungeon * 3 + sim.pull)
 			return
 		if k == KEY_G and sim.phase != "fight":
 			gear_open = true
@@ -473,6 +485,7 @@ func _read_events() -> void:
 				sounds.play(e.t)
 				if e.t == "won":
 					_won()
+				journal.learn()
 			"phoenix":
 				_say("The Phoenix Feather saved %s" % e.unit.name)
 				_burst(e.unit.pos, Loot.RELIC_COLOR, 50, 240)
@@ -559,6 +572,9 @@ func _draw() -> void:
 	if gear_open:
 		treasure.screen()
 		return
+	if journal.open:
+		journal.screen()
+		return
 	if sim == null:
 		_menu()
 		return
@@ -596,7 +612,9 @@ func _draw() -> void:
 		_middle(280, "Paused", 40)
 		_button(Rect2(540, 320, 200, 46), "Keep healing", func(): paused = false, true)
 		_button(Rect2(540, 378, 200, 46), "Keys  (K)", func(): keys_open = true)
-		_button(Rect2(540, 436, 200, 46), "Leave dungeon", _home)
+		_button(Rect2(540, 436, 200, 46), "Leave dungeon", func():
+			journal.learn()
+			_home())
 
 
 func _ground() -> void:
@@ -718,6 +736,10 @@ func _badge(at: Vector2, size: float, u: Sim.Unit) -> void:
 	var c: Dictionary = sim.healer.cure(sim, u)
 	var wait: float = c.left
 	draw_circle(at, size + 3, Color(0.06, 0.02, 0.1))
+	if not journal.knows(u.magic.name):
+		draw_circle(at, size, MAGIC)
+		_middle(at.y + size * 0.4, "?", int(size * 1.15), Color.WHITE, at.x - 30, 60)
+		return
 	if not sim.clear(u):
 		draw_circle(at, size, Color("6b4a2a"))
 		_middle(at.y + 4, "wait", 12, Color.WHITE, at.x - 30, 60)
@@ -897,14 +919,15 @@ func _timeline() -> void:
 	var what := {all = "everyone", tank = "heavy", magic = "heal it" if "can't" in sim.healer.CURE else "remove it", zone = "walk", swallow = "heal it", bleed = "bleeding"}
 	for m in sim.upcoming().filter(func(x): return x.left < 15).slice(0, 4):
 		var near: bool = m.left < 5
-		var c: Color = KINDS[m.kind]
+		var c: Color = KINDS[m.kind] if journal.knows(m.name) else Color("6a6e7c")
 		var r := Rect2(1014, y - 18, 246, 25)
-		if near and m.kind in ["all", "tank"]:
+		if near and m.kind in ["all", "tank"] and journal.knows(m.name):
 			draw_rect(r.grow(3), Color(c, 0.6 + 0.4 * sin(clock * 8)))
 		_bar(r, m.left / 15.0, c.darkened(0.3))
 		draw_rect(Rect2(r.position, Vector2(6, r.size.y)), c)
-		_text(Vector2(1027, y), m.name, 16)
-		_text(Vector2(1120, y), what[m.kind], 13, Color(INK, 0.75), 102, HORIZONTAL_ALIGNMENT_RIGHT)
+		var known: bool = journal.knows(m.name)
+		_text(Vector2(1027, y), m.name if known else "???", 16)
+		_text(Vector2(1120, y), what[m.kind] if known else "new", 13, Color(INK, 0.75), 102, HORIZONTAL_ALIGNMENT_RIGHT)
 		_text(Vector2(1160, y), "%d" % ceili(m.left), 17, INK, 94, HORIZONTAL_ALIGNMENT_RIGHT)
 		y += 33
 
@@ -921,6 +944,9 @@ func alerts() -> Array:
 			break
 	for p in sim.party:
 		if p.alive and p.magic:
+			if not journal.knows(p.magic.name):
+				rows.append({kind = "magic", text = "%s on %s. What does it do?" % [p.magic.name, "you" if p == sim.me else p.name], key = "", left = p.magic.left, stuck = true, part = 1.0, soon = false})
+				continue
 			if not sim.clear(p):
 				rows.append({kind = "zone", text = "You carry the bomb: walk away from everyone!" if p == sim.me else "%s carries a bomb and runs away" % p.name,
 					key = "", left = p.magic.left, part = p.magic.left / 14.0, soon = false, wait = true})
@@ -931,23 +957,25 @@ func alerts() -> Array:
 				key = _key(sim.spell(c.id)) if c.id and c.left <= 0 else "", left = c.left if c.id else p.magic.left, stuck = c.id == "", part = 1.0, soon = false})
 	if sim.storm:
 		var c := {kind = "all", target = null}
-		rows.append({kind = "all", text = "%s hurts everyone" % sim.storm.name, key = _answer(c), left = sim.storm.left, part = sim.storm.left / sim.storm.total, soon = false})
+		rows.append({kind = "all", text = "%s hurts everyone" % sim.storm.name, key = _answer(c) if journal.knows(sim.storm.name) else "", left = sim.storm.left, part = sim.storm.left / sim.storm.total, soon = false})
 	for f in sim.foes:
 		if f.alive and f.cast and f.cast.kind in ["tank", "all"]:
 			var who: String = "everyone" if f.cast.kind == "all" else "you" if f.cast.target == sim.me else f.cast.target.name
 			var safe: bool = f.cast.kind == "tank" and f.cast.target.guard > 0
 			rows.append({kind = f.cast.kind, text = "%s hits %s%s" % [f.cast.name, who, ", protected" if safe else ""],
-				key = "" if safe else _answer(f.cast), left = f.cast.left, part = f.cast.left / f.cast.total, soon = false})
+				key = "" if safe or not journal.knows(f.cast.name) else _answer(f.cast), left = f.cast.left, part = f.cast.left / f.cast.total, soon = false})
 	if sim.charges.has("dissonance") and sim.spell("dissonance").since <= sim.learned and sim.charges.dissonance > 0 and sim.mana >= 10:
 		for f in sim.foes:
-			if f.alive and f.cast and f.cast.kind == "magic":
+			if f.alive and f.cast and f.cast.kind == "magic" and journal.knows(f.cast.name):
 				rows.append({kind = "magic", text = "%s casts %s: break it" % [f.name, f.cast.name], key = _key(sim.spell("dissonance")), left = 0.0, part = f.cast.left / f.cast.total, soon = false})
 				break
 	for p in sim.party:
-		if p.alive and p.swallow:
+		if p.alive and p.swallow and not journal.knows(p.swallow.name):
+			rows.append({kind = "swallow", text = "%s on %s. What does it do?" % [p.swallow.name, "you" if p == sim.me else p.name], key = "", left = p.swallow.left, part = p.swallow.left / p.swallow.total, soon = false})
+		elif p.alive and p.swallow:
 			rows.append({kind = "swallow", text = "Heal %s: %s swallows %d more" % ["yourself" if p == sim.me else p.name, p.swallow.name, p.swallow.eats], key = "", left = p.swallow.left, part = p.swallow.left / p.swallow.total, soon = false})
 	for m in sim.upcoming():
-		if m.left < 4 and m.kind in ["tank", "all"]:
+		if m.left < 4 and m.kind in ["tank", "all"] and journal.knows(m.name):
 			rows.append({kind = m.kind, text = "Soon: %s" % m.name, key = "", left = m.left, part = 0.0, soon = true})
 	return rows.slice(0, 3)
 
@@ -1081,7 +1109,7 @@ func _party_frame(i: int) -> void:
 	draw_rect(Rect2(h.position, Vector2(h.size.x * part, h.size.y)), c)
 	# What the coming hit will take away.
 	var deadly := false
-	if threat and threat.kind != "magic" and not threat.has("storm"):
+	if threat and threat.kind != "magic" and not threat.has("storm") and journal.knows(threat.name):
 		var loss: float = threat.damage * sim.level * (1.0 + u.melt) * (1.0 - u.guard_part if u.guard > 0 else 1.0) * (0.55 if sim.cover > 0 else 1.0)
 		loss = maxf(0, loss - u.shield) / u.max_hp
 		var from := maxf(0, part - loss)
@@ -1195,7 +1223,7 @@ func _spell_bar() -> void:
 		_text(Vector2(left - 142, 696), pips.name, 13, DIM)
 	var cures := {}       ## Friend -> the spell that helps against the purple effect now.
 	for p in sim.party:
-		if p.alive and p.magic:
+		if p.alive and p.magic and journal.knows(p.magic.name):
 			var c: Dictionary = sim.healer.cure(sim, p)
 			cures[p.id] = c.id if c.left <= 0 else ""
 	for i in n:
@@ -1244,6 +1272,17 @@ func _spell_bar() -> void:
 		draw_multiline_string(font, box.position + Vector2(14, 48), keys.text(_numbers(sim.healer.face(sim, tip)[2])), HORIZONTAL_ALIGNMENT_LEFT, 472, 15, -1, INK)
 
 
+## Tips about new spells may not give away what the boss does.
+func _secret(tip: String) -> String:
+	if not journal.knows("Toll"):
+		tip = tip.replace("a Toll", "Toll").replace("Toll", "a hit on everyone")
+	if not journal.knows("Smash"):
+		tip = tip.replace("a Smash", "a heavy hit")
+	if not journal.knows("Rot"):
+		tip = tip.replace("a Rot", "harmful magic")
+	return tip
+
+
 func _between() -> void:
 	# The party and the spell bar stay visible, so you can look spells up.
 	draw_rect(Rect2(0, 0, 1280, 500), Color(0.03, 0.03, 0.05, 0.87))
@@ -1263,13 +1302,26 @@ func _between() -> void:
 				_text(Vector2(174, 78 + i * 20), Sim.GEARS[u.gear], 15, MATCH_COLORS[u.gear])
 			var q: int = sim.quality()
 			_text(Vector2(36, 162), "A rough group: %d%% more dust and experience" % roundi(sim.extra() * 100) if q < 0 else "A strong group today" if q > 0 else "An average group", 14, DIM)
-			draw_multiline_string_outline(font, Vector2(190, 196), keys.text(fight.brief), HORIZONTAL_ALIGNMENT_CENTER, 900, 17, -1, 4, Color.BLACK)
-			draw_multiline_string(font, Vector2(190, 196), keys.text(fight.brief), HORIZONTAL_ALIGNMENT_CENTER, 900, 17)
+			var all: Array = Journal.of(sim.dungeon, sim.pull)
+			var left: int = journal.missing(sim.dungeon, sim.pull)
+			var brief: String = fight.brief
 			var tips: Array = fight.get("plan", sim.healer.TIPS[sim.pull])
+			if left > 0:
+				# What you have not met yet stays a surprise.
+				brief = "Your first time here. Nobody knows what waits. A wipe costs nothing, and teaches you for the next try."
+				if left < all.size():
+					brief = "You know %d of %d dangers here. A wipe costs nothing, and teaches you for the next try." % [all.size() - left, all.size()]
+				if sim.dungeon > 0:
+					tips = all.filter(func(x): return journal.knows(x)).slice(0, 4).map(func(x): return x + ":  " + Sim.Dungeons.LESSONS[x][1])
+				else:
+					tips = tips.map(_secret)
+			draw_multiline_string_outline(font, Vector2(190, 196), keys.text(brief), HORIZONTAL_ALIGNMENT_CENTER, 900, 17, -1, 4, Color.BLACK)
+			draw_multiline_string(font, Vector2(190, 196), keys.text(brief), HORIZONTAL_ALIGNMENT_CENTER, 900, 17)
 			for i in tips.size():
 				_middle(252 + i * 24, keys.text(tips[i]), 16, Color("ffdca0"))
-			if sim.foes.any(func(f): return f.moves.any(func(k): return k.kind == "magic")):
+			if all.any(func(x): return Sim.Dungeons.LESSONS[x][0] == "magic" and journal.knows(x)):
 				_middle(252 + tips.size() * 24 + 4, keys.text("Purple magic:  " + sim.healer.CURE), 16, MAGIC.lightened(0.4))
+			_button(Rect2(1060, 72, 190, 40), "Journal  (J)", func(): journal.show(sim.dungeon * 3 + sim.pull))
 			_button(Rect2(520, 360, 240, 50), "Pull  (Space)", _next, true)
 			if sim.pull == 0 and sim.dungeon == 0:
 				var x := 208.0
@@ -1367,6 +1419,7 @@ func _menu() -> void:
 		draw_circle(Vector2(980, 160), 420 - i * 10, Color(1, 0.72, 0.3, 0.005))
 	_text(Vector2(90, 72), "Keep them alive", 46)
 	_text(Vector2(92, 104), "Three dungeons for one healer and four friends who stand in the wrong place.", 17, DIM)
+	_button(Rect2(868, 36, 166, 40), "Journal  (J)", func(): journal.show(dungeon * 3))
 	_button(Rect2(1044, 36, 146, 40), "Keys  (K)", func(): keys_open = true)
 	var n := 0
 	var about := class_id
@@ -1422,7 +1475,7 @@ func _menu() -> void:
 		x += 373
 	_ladder()
 	if notice_t > 0:
-		_text(Vector2(560, 64), notice, 17, DANGER, 460, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(Vector2(480, 64), notice, 17, DANGER, 376, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## Green arrow up: this fight suits the class. Orange arrow down: a challenge. A line: neither.
@@ -1471,6 +1524,28 @@ func _ladder() -> void:
 func _film() -> void:
 	DirAccess.make_dir_recursive_absolute(shots)
 	await _shot("menu", 0.3)
+	if "--journal" in OS.get_cmdline_user_args():
+		class_id = "disc"
+		_play("Normal")
+		await _shot("new_ready", 0.2)
+		sim.pull = 2
+		sim._prepare()
+		await _shot("new_boss", 0.2)
+		sim.start()
+		bot = Bot.new()
+		await _shot("new_fight", 9.6)
+		bot.style = "none"
+		sim.party[1].hp = 1.0
+		while sim.phase == "fight":
+			await get_tree().process_frame
+		await _shot("new_page", 0.3)
+		journal.close()
+		await _shot("new_lost", 0.3)
+		_next()
+		await _shot("new_again", 0.3)
+		get_tree().quit()
+		return
+	loot.known = Sim.Dungeons.LESSONS.keys()
 	if "--loot" in OS.get_cmdline_user_args():
 		await _film_loot()
 		return

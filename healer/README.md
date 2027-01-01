@@ -8,6 +8,7 @@ It is a Godot project of its own and does not need the Rust simulation. Open thi
 | K | Shows all keys, and lets you change them (also to mouse buttons, or with Shift or Ctrl) |
 | Mouse over a friend + key | Cast on that friend; without pointing, on the friend you clicked (or F1 to F5) |
 | 1 2 3 4 5, Q E R F T | Spells. The same kind is on the same key in every class: 1 and 2 heal, 5 is for the whole party, Q removes magic, E attacks, R protects, F is the big rescue. Alt casts on yourself. Hover over one to read what it does. You start with five and learn the rest in fights 2 and 3; once you finished a dungeon with a class, it has all of them |
+| J | Journal: what you know about every fight |
 | H | Coach on or off: it shows what to press now, and why |
 | Tab, or click an enemy | Change the enemy you attack |
 | W A S D | Walk, out of red circles |
@@ -20,6 +21,7 @@ Colours mean one thing everywhere: purple is harmful magic, which every class ha
 - `dungeons.gd` every dungeon, fight and enemy spell; a new boss is mostly a new entry there
 - `matches.gd` which fights suit which class, measured. Classes differ on purpose: some are made for damage to one friend, others for damage to everyone. `GOOD` and `BAD` in the class file say so. No fight is locked: on Normal, without gear and with the weakest teammates, every class must reach about 1.0 in every fight. `./balance.sh weak fight1.2 fight1.3` measures that, `./balance.sh one` and `./balance.sh all` measure a class with damage to only the tank or only everyone at once
 - `hire()` in `sim.gd` picks the teammates of a run: name, skill (how fast they react and attack) and gear (health and damage). A weaker group gives more dust and experience
+- `journal.gd` what the player knows. A danger is explained only after the fight in which it happened, won or lost; before that the screen shows ??? and gives no advice, and the coach stays silent about it. A new enemy spell needs a text in `LESSONS` and its name in `learn` of the fight, both in `dungeons.gd`; `check.gd` finds missing ones
 - `loot.gd` gear, relics, gear score, the ladder of difficulties, bounties and the save file; `treasure.gd` draws the reveal and the gear screen
 - `sim.gd` the fight and its numbers, without graphics
 - `healer.gd` what a healer class can do, and one file per class: seven known from WoW and eight of our own

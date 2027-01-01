@@ -66,11 +66,14 @@ const TWISTS := {
 const LADDER := ["Relaxed", "Normal", "Brutal"]
 const PER_RUNG := 38   ## Gear score that every step up the ladder asks for.
 
+const Dungeons := preload("res://dungeons.gd")
+
 var dust := 0
 var bag := []          ## Items: {slot, level, rarity, fx, name}
 var worn := {}         ## slot -> item
 var relics := []       ## Ids you found.
 var active := {}       ## class -> relic id
+var known := []        ## Dangers you met, see journal.gd.
 var luck := 0          ## Bosses since the last relic.
 var xp := {}           ## class -> experience
 var cleared := {}      ## dungeon number as text -> {rung as text: class name}
@@ -329,7 +332,7 @@ func clear_dungeon(dungeon: int, rung: int, name: String) -> void:
 # --- Saving ---
 
 func save(path: String) -> bool:
-	var text := JSON.stringify({version = 1, dust = dust, bag = bag, worn = worn, relics = relics, active = active, luck = luck, xp = xp, cleared = cleared, bounty = bounty}, "\t")
+	var text := JSON.stringify({version = 1, dust = dust, bag = bag, worn = worn, relics = relics, active = active, luck = luck, xp = xp, cleared = cleared, known = known, bounty = bounty}, "\t")
 	# First a new file, then swap, so that a crash never leaves half a save. The old one stays as a copy.
 	var f := FileAccess.open(path + ".new", FileAccess.WRITE)
 	if f == null:
@@ -384,6 +387,12 @@ func _take(d: Dictionary) -> void:
 	var c := _dict(d.get("cleared"))
 	for k in c:
 		cleared[k] = _dict(c[k])
+	known = _list(d.get("known")).filter(func(x): return Dungeons.LESSONS.has(x))
+	if not d.has("known"):
+		# Saves from before the journal: you know what you already beat.
+		for k in cleared:
+			for f in Dungeons.DUNGEONS[clampi(int(k), 0, 2)].fights:
+				known.append_array(f.learn.filter(func(x): return x not in known))
 
 
 static func _number(v) -> float:

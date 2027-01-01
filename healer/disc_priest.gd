@@ -140,13 +140,9 @@ static func plan(sim, bot, low, tank) -> void:
 		else:
 			bot.do(sim, "smite")
 		return
-	var toll := 99.0
-	var heavy := false
-	for f in sim.foes:
-		if f.alive and f.cast and f.cast.kind == "tank":
-			heavy = true
-		if f.alive and f.cast and f.cast.kind == "all":
-			toll = f.cast.left
+	var coming: Array = bot.coming(sim)
+	var toll: float = coming[1]
+	var heavy: bool = coming[0]
 	if heavy and tank.alive:
 		if tank.weak <= 0 and bot.ok(sim, "shield", tank):
 			bot.do(sim, "shield", tank)

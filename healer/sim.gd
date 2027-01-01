@@ -131,6 +131,7 @@ var bell := 0.0
 var bell_hits := 0
 var events := []          ## For the screen and the sounds. main.gd empties it.
 var deaths := []
+var met := []              ## Names of the dangers that happened in this fight, for the journal.
 var why := ""
 var stats := {}
 var next_id := 0
@@ -292,6 +293,7 @@ func _prepare() -> void:
 	quick_hots = 0.0
 	free_blood = false
 	zones = []
+	met = []
 	summoned = false
 	bell = 0.0
 	bell_hits = 0
@@ -710,6 +712,7 @@ func _die(u: Unit, from: String) -> void:
 		deaths.append({unit = u.name, from = from, pull = pull, hits = u.hits.duplicate(), hint = _hint(from), time = fight_time})
 	elif u.boss and foes.any(func(f): return f.alive and f.boss):
 		# A sister is left, and she is furious.
+		_meet("The last sister")
 		for f in foes:
 			if f.alive and f.boss:
 				for m in f.moves:
@@ -988,7 +991,14 @@ func _foe_turn(u: Unit, dt: float) -> void:
 		events.append({t = "foe_cast", name = ready.name, kind = ready.kind, boss = u.boss})
 
 
+## The journal explains it after the fight.
+func _meet(what: String) -> void:
+	if what not in met:
+		met.append(what)
+
+
 func _land(u: Unit, c: Dictionary) -> void:
+	_meet(c.name)
 	match c.kind:
 		"all":
 			events.append({t = "toll", unit = u, bell = u.kind == "bell"})
@@ -1172,8 +1182,9 @@ func _flight(u: Unit, dt: float) -> void:
 	elif u.flights < u.info.flies.size() and u.hp < u.max_hp * u.info.flies[u.flights] and u.cast.is_empty():
 		u.flights += 1
 		u.flying = 12.0
+		_meet("Ashfall")
 		storm = {name = "Ashfall", left = 12.0, total = 12.0, tick = 1.5, damage = 78.0 + 10.0 * u.flights, grow = 0.0}
-		events.append({t = "say", text = "%s takes off! Use everything you have" % u.name})
+		events.append({t = "say", text = "%s takes off!" % u.name})
 		events.append({t = "last"})
 
 
@@ -1198,6 +1209,7 @@ func _zones(dt: float) -> void:
 func _boss(u: Unit, dt: float) -> void:
 	if not summoned and u.hp < u.max_hp * u.info.get("helpers_at", 0.0):
 		summoned = true
+		_meet("Mourners" if u.kind == "bell" else "Brine Witches")
 		for y in [150, 390]:
 			foes.append(_enemy(u.info.helpers, Vector2(1010, y)))
 		events.append({t = "help", text = "Two %ses rise from the water" % foes[-1].name if u.info.helpers == "spawn" else "%ss join the fight" % foes[-1].name})
@@ -1212,6 +1224,7 @@ func _boss(u: Unit, dt: float) -> void:
 		if bell <= 0:
 			bell = 2.0
 			bell_hits += 1
+			_meet("The last bell")
 			for p in party:
 				_hurt(p, 36.0 + 4.0 * bell_hits, "The last bell")
 

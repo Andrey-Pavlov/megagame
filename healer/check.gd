@@ -53,6 +53,7 @@ func _run() -> void:
 	main = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	await _wait(3)
+	await _journal()
 	await _mouse(Vector2(200, 397), false)
 	main._play("Normal")
 	await _wait(2)
@@ -477,3 +478,55 @@ func _keys() -> void:
 	again.load_from("user://test_keys.cfg")
 	_ok("Keys are saved", again.mine == k.mine)
 	DirAccess.remove_absolute("user://test_keys.cfg")
+
+
+## You only read about a danger after you met it.
+func _journal() -> void:
+	var D = main.Sim.Dungeons
+	var used := {}
+	for d in 3:
+		for f in D.DUNGEONS[d].fights:
+			_ok("%s: the journal page fits the screen" % f.name, f.learn.size() <= 6)
+			for x in f.learn:
+				used[x] = true
+				_ok("%s has a lesson" % x, D.LESSONS.has(x))
+			for kind in f.foes:
+				for k in D.ENEMIES[kind].get("moves", []):
+					if k.name not in f.learn:
+						_ok("%s is on the page of %s" % [k.name, f.name], false)
+	_ok("No lesson without a fight", used.size() == D.LESSONS.size())
+	_ok("At first you know nothing", main.journal.unread() > 30)
+	main._play("Normal")
+	var s = main.sim
+	s.pull = 2
+	s._prepare()
+	s.start()
+	s.party[3].magic = {name = "Grave Mark", left = 9.0, tick = 9.0, damage = 1.0, grow = 0.0}
+	s.foe.cast = {name = "Toll", left = 2.0, total = 2.0, target = null, damage = 10, kind = "all"}
+	_ok("A new danger shows, but not what to do about it", main.alerts().size() == 2 and main.alerts().all(func(x): return x.key == ""))
+	s._land(s.foe, s.foe.cast)
+	s.foe.cast = {}
+	_ok("Nothing is explained during the fight", not main.journal.knows("Toll"))
+	var xp: int = main.loot.xp.get("disc", 0)
+	s.me.hp = 0.0
+	s.me.alive = false
+	await _wait(4)
+	_ok("After a wipe the journal opens with what was new", s.phase == "lost" and main.journal.open and "Toll" in main.journal.fresh and main.journal.knows("Toll"))
+	_ok("What you did not meet stays secret", not main.journal.knows("The last bell"))
+	_ok("A wipe pays experience", main.loot.xp.disc > xp)
+	await _key(KEY_SPACE)
+	_ok("Space closes the journal first", not main.journal.open and s.phase == "lost")
+	await _key(KEY_SPACE)
+	_ok("And then tries again", s.phase == "ready")
+	s.start()
+	s.foe.cast = {name = "Toll", left = 2.0, total = 2.0, target = null, damage = 10, kind = "all"}
+	_ok("The next time it says what to press", main.alerts().any(func(x): return x.kind == "all" and x.key != ""))
+	main.loot.save("user://test_known.json")
+	var again = main.Loot.new()
+	_ok("What you know is saved", again.load_from("user://test_known.json") and again.known == main.loot.known)
+	again._take({cleared = {"0": {"1": "Druid"}}})
+	_ok("An old save knows the dungeons it cleared", "Toll" in again.known and "Ashfall" not in again.known)
+	DirAccess.remove_absolute("user://test_known.json")
+	main._home()
+	main.loot.xp.clear()
+	main.loot.known = D.LESSONS.keys()
