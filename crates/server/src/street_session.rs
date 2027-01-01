@@ -574,6 +574,8 @@ impl Scene for StreetSession {
             ("gun", &[n]) => Command::Gun(n.max(0.0) as usize),
             ("load", &[n]) => Command::Load(n.max(0.0) as usize),
             ("throw", []) => Command::Throw,
+            ("grenade", &[n]) => Command::Grenade(n.clamp(0.0, 3.0) as u8),
+            ("kick", []) => Command::Kick,
             ("prone", &[on]) => Command::Prone(on != 0.0),
             ("dodge", []) => Command::Dodge,
             ("cover", []) => Command::Cover,
@@ -602,6 +604,18 @@ impl Scene for StreetSession {
                 self.film = true;
                 self.film_time += seconds.clamp(0.0, 0.1);
                 return;
+            }
+            ("outfit", &[n]) if !self.crowd.limbs.is_empty() => {
+                // Another set of gear, and a battle that begins anew with it.
+                let sets = ["light", "player", "heavy"];
+                let (text, n) = (self.texts.last_mut().unwrap(), (n.max(0.0) as usize).min(2));
+                if let Some(i) = text.find("people = ").map(|i| i + 9) {
+                    let end = text[i..].find(' ').map_or(text.len(), |e| i + e);
+                    if sets.contains(&&text[i..end]) {
+                        text.replace_range(i..end, sets[n]);
+                    }
+                }
+                return self.receive("reset", out);
             }
             ("reset", []) => {
                 let (feet, senseless) = (self.world.player.body.feet, self.world.senseless);
@@ -764,6 +778,23 @@ mod tests {
         println!("battle, {:.1} s of it: ms per picture middle {:.2}, 1 in 20 {:.2}, worst {:.2}; KB sent: middle {}, most {}", s.world.time as f64 * 1e-6, times[300], times[570], times[599], sizes[300], sizes[599]);
         s.receive("reset", &mut out);
         assert!(out.ends_with("clear\n") && s.world.time == 0 && s.world.folk.all.len() == 20);
+    }
+
+    /// Three sets of gear: the heavier one stops a rifle bullet in the back, and costs speed.
+    #[test]
+    fn gear_is_a_trade_off() {
+        let (mut s, mut out) = (battle(), String::new());
+        let mut mass = vec![];
+        for n in 0..3 {
+            s.receive(&format!("outfit {n}"), &mut out);
+            assert!(s.world.time == 0 && s.world.folk.all.len() == 20);
+            for _ in 0..10 {
+                s.advance(1.0 / 60.0, &mut out);
+            }
+            mass.push((s.world.player.going.mass, s.world.player.going.quick()));
+        }
+        println!("kilograms and share of the usual speed: {mass:.2?}");
+        assert!(mass.windows(2).all(|m| m[1].0 > m[0].0 + 3.0 && m[1].1 < m[0].1));
     }
 
     /// Slow motion only changes how fast you watch, never what the bullets do.

@@ -278,6 +278,8 @@ fn a_cramp_on_a_pistol_fires_few_shots() {
 fn a_live_grenade_can_be_thrown_back() {
     for (wait_first, saved) in [(1.0, true), (2.9, false)] {
         let mut w = world("soldier 0 60 180");
+        // A fuse of 3.5 seconds, and not one of those that burn longer.
+        (w.grenade.fuse, w.grenade.spread) = (3.5, 0.0);
         let fuse = w.grenade.fuse;
         let feet = w.folk.all[0].body.feet;
         w.hurl(feet + v3(0.5, 0.3, -0.5), v3(0.0, -0.5, 0.0));
@@ -322,4 +324,57 @@ fn weight_and_tiredness_slow_everything() {
     let (a, b) = (try_it(92.0, 1.0), try_it(125.0, 0.05));
     println!("{a:?} {b:?}");
     assert!(b.0 > a.0 * 1.4 && b.1 < a.1 * 0.7 && b.2 > a.2 * 1.15);
+}
+
+/// A hurried kick sends a live grenade forward by some metres, never twice the same way,
+/// and somebody with a broken leg can't kick at all.
+#[test]
+fn a_kick_sends_a_grenade_away() {
+    let (mut angles, mut speeds) = (vec![], vec![]);
+    for n in 0..8 {
+        let mut w = world("soldier 0 60 180");
+        (w.grenade.fuse, w.grenade.spread) = (4.0, 0.0);
+        wait(&mut w, 0.05 * n as f64);
+        let feet = w.folk.all[0].body.feet;
+        w.hurl(feet + v3(0.1, 0.1, -0.6), v3(0.0, -0.5, 0.0));
+        let g = w.loose.bodies.len() - 1;
+        if n == 7 {
+            w.folk.all[0].vitals.legs[0] = 0.0;
+        }
+        wait(&mut w, 0.5);
+        w.command(street::world::Command::Kick);
+        let (mut most, mut way, end) = (0.0, ZERO, w.time + 700_000);
+        while w.time < end {
+            w.step();
+            let s = w.loose.bodies[g].speed;
+            if s.length() > most {
+                (most, way) = (s.length(), s);
+            }
+        }
+        wait(&mut w, 1.0);
+        let b = &w.loose.bodies[g];
+        println!("{n}: {most:.1} m/s, {:.0} degrees aside, {:.0} up, lies {:.1} m away", way.x.atan2(-way.z).to_degrees(), (way.y / most.max(0.01)).asin().to_degrees(), (b.at - feet).length());
+        if n == 7 {
+            assert!(most < 0.5);
+        } else {
+            angles.push(way.x.atan2(-way.z).to_degrees());
+            speeds.push(most);
+        }
+    }
+    assert!(speeds.iter().filter(|s| **s > 3.0).count() >= 5 && speeds.iter().all(|s| *s < 16.0), "{speeds:?}");
+    let spread = |v: &[f64]| v.iter().cloned().fold(f64::MIN, f64::max) - v.iter().cloned().fold(f64::MAX, f64::min);
+    assert!(spread(&angles) > 8.0 && spread(&speeds) > 0.8 && angles.iter().all(|a| a.abs() < 80.0), "{angles:?}");
+}
+
+/// A kevlar helmet keeps a pistol bullet out of the brain, and not a rifle bullet.
+#[test]
+fn a_kevlar_helmet_stops_pistol_bullets() {
+    for (round, stopped) in [(".45 full jacket", true), (AK, false)] {
+        let mut w = world("elite 0 20 180");
+        shoot(&mut w, 1, "head", v3(0.0, 1.77, -0.11), round);
+        let f = &w.folk.all[1];
+        let brain = w.folk.plan.organs.iter().position(|o| o.name == "brain").unwrap();
+        println!("{round}: brain {:.2}", f.vitals.torn[brain]);
+        assert_eq!(f.vitals.torn[brain] < 0.02, stopped, "{round}");
+    }
 }

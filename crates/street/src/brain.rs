@@ -35,6 +35,36 @@ pub struct Skill {
     pub fear: f64,
     /// Goes around, throws grenades and helps others: how often it is thought of.
     pub cunning: f64,
+    /// How strong and how enduring people with this training are, against the average.
+    pub strength: f64,
+    pub stamina: f64,
+    /// Temper: how gladly they go forward, help others, and how long they keep firing.
+    pub rush: f64,
+    pub help: f64,
+    pub burst: f64,
+}
+
+/// A temper changes what training gave.
+#[derive(Clone, Debug)]
+pub struct Temper {
+    pub name: String,
+    pub aim: f64,
+    pub react: f64,
+    pub fear: f64,
+    pub rush: f64,
+    pub help: f64,
+    pub burst: f64,
+}
+
+impl Skill {
+    /// One person with this training and this temper. Everyone is a little different.
+    pub fn person(&self, t: &Temper, luck: &mut Chance) -> Skill {
+        let mut vary = |much: f64| exp(much * luck.bell().clamp(-2.0, 2.0));
+        Skill {
+            aim: self.aim * t.aim * vary(0.18), react: self.react * t.react * vary(0.12), fear: self.fear * t.fear * vary(0.15),
+            cunning: (self.cunning * vary(0.15)).min(1.0), rush: t.rush * vary(0.1), help: t.help, burst: t.burst, ..self.clone()
+        }
+    }
 }
 
 /// A place to hide, and from where to shoot.
@@ -362,7 +392,7 @@ impl World {
                 continue;
             }
             let miss = (to - way * along).length();
-            let skill = &self.folk.kinds[f.kind].skill;
+            let skill = &f.skill;
             // Half of them duck at six metres, nine in ten within one.
             let chance = exp(-miss * 0.1155) * 0.35 * skill.fear;
             let mut luck = Chance::new(now.wrapping_mul(31) ^ i as u64);
@@ -392,7 +422,7 @@ impl World {
     pub(crate) fn think(&mut self, who: usize) {
         let now = self.time;
         let f = &self.folk.all[who];
-        let skill = self.folk.kinds[f.kind].skill.clone();
+        let skill = f.skill.clone();
         self.folk.all[who].mind.think_at = now + (180.0 * f.vitals.slowness().min(4.0)) as u64 * TICK;
         let mut luck = Chance::new(now ^ (who as u64) << 40);
         let f = &self.folk.all[who];
@@ -471,6 +501,10 @@ impl World {
                     }
                     return;
                 }
+                // Too late for the hands, perhaps not for a foot. Then away from it.
+                if self.dares_kick(who, luck.next()) {
+                    self.start_kick(who);
+                }
                 let from = flat(b);
                 let spot = self.find_cover(who, flat(me), 8.0, from, 8.0, false);
                 let away = (me - b).unit();
@@ -513,7 +547,7 @@ impl World {
             self.folk.all[who].mind.act = Act::Dress;
             return;
         }
-        if hands && !f.limp && !sees && now > f.mind.pinned && luck.next() < 0.5 * skill.cunning {
+        if hands && !f.limp && !sees && now > f.mind.pinned && luck.next() < 0.5 * skill.cunning * skill.help {
             let need = self.folk.all.iter().enumerate().filter(|(i, o)| {
                 *i != who && o.side as usize == side && o.vitals.alive && o.vitals.losing(&self.folk.plan).0 > 0.08 && o.vitals.worst().is_some()
                     && (o.body.feet - me).length() < 18.0 && !self.folk.all.iter().any(|h| h.mind.act == Act::Help(*i))
@@ -561,11 +595,11 @@ impl World {
         // while the others keep shooting.
         let ideal = if self.guns[f.gun].reach < 0.7 { 13.0 } else { 20.0 };
         let stayed = now.saturating_sub(m.here) as f64 * 1e-6;
-        let bored = ((stayed - 5.0) / 7.0).clamp(0.0, 1.0) * (0.4 + skill.cunning) * if far > ideal { 9.0 } else { 3.0 };
+        let bored = ((stayed - 5.0) / 7.0).clamp(0.0, 1.0) * (0.4 + skill.cunning) * skill.rush * if far > ideal { 9.0 } else { 3.0 };
         let moving = self.folk.all.iter().enumerate().filter(|(i, o)| *i != who && o.side as usize == side && !o.limp && o.mind.act == Act::Go && !o.mind.path.is_empty()).count();
         let crowded = if moving > 2 { 6.0 } else { 0.0 };
         let wounded = f.vitals.felt() + 2.0 * (1.0 - f.vitals.oxygen);
-        let risk = 2.0 + 4.0 * wounded + if pinned { 9.0 } else { 0.0 };
+        let risk = 2.0 / skill.rush + 4.0 * wounded + if pinned { 9.0 } else { 0.0 };
         let a = |name, needs, forbids, gives, ends, cost| Action { name, needs, forbids, gives, ends, cost };
         let actions = [
             a("shoot from cover", HIDDEN | LOADED | FRESH, 0, WON, 0, 2.0 + bored + if pinned { 3.0 } else { 0.0 }),
@@ -573,11 +607,11 @@ impl World {
             a("shoot now", SEES | LOADED, HIDDEN, WON, 0, 1.0 + risk * if far < 12.0 { 0.6 } else { 1.6 }),
             a("reload", 0, LOADED, LOADED, 0, if hidden { 1.0 } else { 4.0 }),
             a("take cover", KNOWN, HIDDEN, HIDDEN, SEES, 2.5),
-            a("go around", KNOWN | PINS, BEHIND, HIDDEN | BEHIND | FRESH | MOVED, SEES, crowded + 5.0 - 3.0 * skill.cunning + 4.0 * around as f64 + 2.0 * wounded),
+            a("go around", KNOWN | PINS, BEHIND, HIDDEN | BEHIND | FRESH | MOVED, SEES, crowded + 5.0 / skill.rush.sqrt() - 3.0 * skill.cunning + 4.0 * around as f64 + 2.0 * wounded),
             a("shoot from the side", BEHIND | LOADED | FRESH, 0, WON, 0, 0.5 + bored),
             a("throw a grenade", GRENADE | DUG_IN | KNOWN, 0, WON, 0, if (9.0..26.0).contains(&far) && !self.friend_near(side, threat) { 5.5 - 3.0 * skill.cunning } else { 99.0 }),
             a("keep them down", FRESH | LOADED, 0, WON, 0, if around > 0 && hot { 5.0 } else { 14.0 }),
-            a("move up", KNOWN, 0, HIDDEN | FRESH | MOVED, 0, crowded + if !hot { 1.5 } else if covered && !pinned { 3.5 } else { 8.0 } + 4.0 * wounded),
+            a("move up", KNOWN, 0, HIDDEN | FRESH | MOVED, 0, crowded + if !hot { 1.5 } else if covered && !pinned { 3.5 / skill.rush } else { 8.0 / skill.rush } + 4.0 * wounded),
             a("search", 0, KNOWN, KNOWN | FRESH | HIDDEN, 0, 3.0),
         ];
         let Some(steps) = plan(facts, WON, &actions) else { return };
@@ -637,7 +671,7 @@ impl World {
         let now = self.time;
         let mut luck = Chance::new(now.wrapping_mul(7) ^ (who as u64) << 44);
         let f = &self.folk.all[who];
-        let skill = self.folk.kinds[f.kind].skill.clone();
+        let skill = f.skill.clone();
         let mut m = f.mind.clone();
         let (feet, pace, slow) = (f.body.feet, f.vitals.pace(), f.vitals.slowness());
         let crawls = f.down > 0.5;
@@ -722,9 +756,9 @@ impl World {
                     let far = gap(flat(m.aim_at), flat(feet));
                     let most = self.grenade.throw * self.folk.all[who].throws();
                     if throw_angle(most, far * 0.88, -1.4, GRAVITY).is_some() {
-                        let speed = self.aim_throw(who, m.aim_at);
-                        self.hurl(feet + UP * 1.75 + speed.unit() * 0.4, speed);
-                        m.grenades -= 1;
+                        self.folk.all[who].mind = m.clone();
+                        self.take_out(who, m.aim_at, false);
+                        m = self.folk.all[who].mind.clone();
                         self.folk.all[who].mind = m.clone();
                         self.say(who, Shout::Throwing);
                         m = self.folk.all[who].mind.clone();
@@ -800,6 +834,10 @@ impl World {
                 m.act = Act::Wait;
             }
         }
+        // A hand or a foot that has to get somewhere takes the body along.
+        if let Some((w, l)) = self.lunge(who) {
+            (wish, low) = (w, low.max(l));
+        }
         // Eyes and barrel go where the target is, or where the way leads.
         let f = &self.folk.all[who];
         let height = 1.43 * f.height();
@@ -840,7 +878,7 @@ impl World {
             if m.burst == 0 {
                 let far = (m.aim_at - feet).length();
                 // With one hand the second round goes into the sky.
-                m.burst = if grasp < 0.5 { 1 } else if far > 35.0 { 2 } else { 3 } + (luck.next() * if grasp < 0.5 { 1.5 } else { 4.0 }) as u32;
+                m.burst = if grasp < 0.5 { 1 } else if far > 35.0 { 2 } else { 3 } + (luck.next() * if grasp < 0.5 { 1.5 } else { 4.0 * skill.burst }) as u32;
             }
             m.burst -= 1;
             m.shoot_at = now + self.guns[f.gun].cycle + if m.burst == 0 { ((180.0 + 350.0 * luck.next()) * slow) as u64 * TICK } else { 0 };

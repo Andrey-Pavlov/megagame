@@ -4,8 +4,6 @@
 use crate::{folk::UP, scene::SolidId, world::World};
 use mechanics::{climb::{level, Climb, Climbing, Limbs}, effort::Effort, flight::GRAVITY, space::{v3, V3, ZERO}, walker::{Legs, Walker}};
 
-/// A body and its clothes without gear (kg).
-pub const BODY: f64 = 80.0;
 /// The gear the normal speeds below are meant for.
 const USUAL: f64 = 92.0;
 /// Hardest push of the feet (N), of a jump (N s), and of two arms on an edge (N).
@@ -36,8 +34,9 @@ pub enum Fail {
 #[derive(Clone, Copy, Debug)]
 pub struct Going {
     pub effort: Effort,
-    /// With everything that is carried (kg).
+    /// With everything that is carried (kg), and the body alone.
     pub mass: f64,
+    pub body: f64,
     pub climb: Option<Climb>,
     pub failed: Option<Fail>,
     /// A leap aside: which way, and until when.
@@ -49,7 +48,7 @@ pub struct Going {
 
 impl Default for Going {
     fn default() -> Going {
-        Going { effort: Effort::new(18e3), mass: USUAL, climb: None, failed: None, leap: (ZERO, 0), legs: Legs::of(PUSH, SPRING, USUAL, ROAD), roof: 0.0 }
+        Going { effort: Effort::new(18e3), mass: USUAL, body: mechanics::makeup::USUAL, climb: None, failed: None, leap: (ZERO, 0), legs: Legs::of(PUSH, SPRING, USUAL, ROAD), roof: 0.0 }
     }
 }
 
@@ -83,7 +82,7 @@ impl World {
         let worn: f64 = f.solids.iter().map(|&s| &self.scene.solids[s.0])
             .filter(|s| !s.gone && s.owner.is_some_and(|o| !o.flesh && o.who == who)).filter(|s| s.name.ends_with("armour"))
             .filter_map(|s| s.weight.as_ref()).map(|w| w.mass).sum();
-        BODY + arms + worn + f.mind.grenades as f64 * 0.6
+        f.going.body + arms + worn + f.mind.grenades as f64 * 0.6
     }
 
     /// How well the ground holds here, and how it slopes.

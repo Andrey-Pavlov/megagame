@@ -383,7 +383,7 @@ fn enemies_sometimes_throw_grenades_back() {
         wait(&mut w, 0.1 + 0.05 * k as f64);
         let feet = w.folk.all[1].body.feet;
         w.hurl(feet + v3(1.0, 0.2, 0.5), v3(0.0, -0.5, 0.0));
-        let end = w.time + 3_600_000;
+        let end = w.time + 5_600_000;
         let (mut dared, mut far) = (false, 0.0);
         while w.time < end {
             w.events.clear();
@@ -402,4 +402,81 @@ fn enemies_sometimes_throw_grenades_back() {
     let (tried, done) = (all.iter().filter(|a| a.0).count(), all.iter().filter(|a| a.0 && a.1 > 5.0).count());
     println!("{tried} of 12 tried, {done} managed {all:.1?}");
     assert!((2..=10).contains(&tried) && done > 0);
+}
+
+/// A grenade that is aimed at a window mostly goes through it, one without aiming or
+/// with empty muscles misses more often.
+#[test]
+fn aimed_grenades_go_through_windows() {
+    let inside = |aim: f64, tired: bool| -> usize {
+        let one = |k: u64| {
+            // The window of the climbing test, from 9 metres away.
+            let mut w = city("player -23.5 4.5 0", "soldier 30 -15 0");
+            wait(&mut w, 0.05 * k as f64);
+            w.command(Command::Look { yaw: 0.0, pitch: -0.02 });
+            if tired {
+                w.player.going.effort.spend(1e6);
+            }
+            w.command(Command::Grenade(1));
+            wait(&mut w, 0.6 + aim);
+            w.command(Command::Grenade(0));
+            let g = w.loose.bodies.len() - 1;
+            wait(&mut w, 3.2);
+            let at = w.loose.bodies[g].at;
+            println!("aim {aim} tired {tired}: {at:.1?}");
+            at.z < -4.9 && at.z > -14.0 && at.y < 2.0
+        };
+        std::thread::scope(|s| {
+            let parts: Vec<_> = (0..4u64).map(|t| s.spawn(move || (0..3).filter(|i| one(t * 3 + i)).count())).collect();
+            parts.into_iter().map(|p| p.join().unwrap()).sum()
+        })
+    };
+    let (calm, hasty) = (inside(1.0, false), inside(0.0, true));
+    println!("{calm} of 12 when calm, {hasty} of 12 in a hurry and out of breath");
+    assert!(calm >= 9 && hasty < calm);
+}
+
+/// A grenade that was never lit can be put away again. A cooked one can't, goes off soon
+/// after it lands, and goes off in the hand of whoever waits too long.
+#[test]
+fn grenades_can_be_cooked_or_put_away() {
+    let mut w = city("player -5 5 -90", "soldier 30 -15 0");
+    let had = w.folk.all[0].mind.grenades;
+    w.command(Command::Grenade(1));
+    wait(&mut w, 1.0);
+    assert!(w.folk.all[0].mind.grenades == had - 1 && !w.arc.is_empty());
+    w.command(Command::Grenade(3));
+    wait(&mut w, 0.1);
+    assert!(w.folk.all[0].mind.grenades == had && w.folk.all[0].toss.is_none());
+    // Cooked for too long.
+    w.command(Command::Grenade(1));
+    wait(&mut w, 1.0);
+    w.command(Command::Grenade(2));
+    wait(&mut w, 0.1);
+    w.command(Command::Grenade(3));
+    wait(&mut w, 3.0);
+    assert!(w.folk.all[0].toss.is_some() && w.folk.all[0].vitals.awake, "a lit one was put away");
+    wait(&mut w, 3.0);
+    let f = &w.folk.all[0].vitals;
+    assert!(!f.awake || !f.alive, "blood {} arms {:?}", f.blood, f.arms);
+}
+
+/// Nobody is the same: in one team people differ in strength, stamina, weight, aim and
+/// temper, and the strong ones with little gear run faster than the weak ones with much.
+#[test]
+fn nobody_is_the_same() {
+    let w = World::with_city(&text("materials"), &text("ammo"), &text("weapons"), &text("holds"), &text("street_car"), &text("street_house"), &text("city"));
+    let mut w = w.unwrap();
+    w.populate(&text("body"), &format!("{}\n{}", text("folk"), text("battle"))).unwrap();
+    wait(&mut w, 0.1);
+    let mut all: Vec<(f64, f64)> = vec![];
+    for (i, f) in w.folk.all.iter().enumerate() {
+        let e = &f.going.effort;
+        println!("{i:2} {:10} {:9} strong {:.2} lasting {:.2} body {:3.0} kg, all {:3.0} kg, runs {:.2}, aims {:.1} mrad, reacts {:.2} s, nerve {:.2}", w.folk.kinds[f.kind].name, f.temper,
+            e.strong, e.lasting / 300.0, f.going.body, f.going.mass, f.going.quick(), f.skill.aim * 1e3, f.skill.react, f.resolve.nerve);
+        all.push((f.going.quick(), e.strong));
+    }
+    let tempers: std::collections::BTreeSet<_> = w.folk.all.iter().map(|f| f.temper.clone()).collect();
+    let (low, high) = all.iter().fold((9.0f64, 0.0f64), |m, a| (m.0.min(a.0), m.1.max(a.0)));
+    assert!(tempers.len() >= 4 && high / low > 1.1, "{tempers:?} {low:.2} to {high:.2}");
 }

@@ -4,6 +4,9 @@
 # skill   aim: error once settled (radians); react: seconds; fear: how easily
 #         bullets close by keep the head down; cunning: flanking, grenades, help
 #         Numbers follow studies, see docs/combat-studies.md
+#         strength, stamina: against an average trained body. Everyone differs a bit.
+# temper  multiplies what training gave; rush: how gladly they go forward; help: how
+#         often they help others; burst: how long they keep firing
 # team    people: kind x z turn (degrees, 0 looks towards -z)
 
 [armor front plate]
@@ -18,7 +21,13 @@ box = 1.17:1.44:0:0.129:0.120:0.0033:0.110:0.0033
 part = head
 material = helmet steel
 box = 1.685:1.815:0:0.0:0.088:0.108:0.060:0.076
-hollow = 1.60:1.8135:0:0.0:0.0860:0.1060:0.0580:0.0740
+hollow = 1.600:1.8133:0:0.0:0.1046:0.1272:0.0587:0.0747
+
+[armor kevlar helmet]
+part = head
+material = aramid
+box = 1.672:1.826:0:0.0:0.0955:0.1155:0.067:0.083
+hollow = 1.600:1.8180:0:0.0:0.1008:0.1227:0.0605:0.0767
 
 [armor vest]
 part = chest
@@ -31,22 +40,74 @@ aim = 0.030
 react = 0.55
 fear = 1.6
 cunning = 0.15
+strength = 0.95
+stamina = 0.75
 [skill soldier]
 aim = 0.015
 react = 0.40
 fear = 1.0
 cunning = 0.5
+strength = 1.0
+stamina = 1.0
 [skill veteran]
 aim = 0.010
 react = 0.30
 fear = 0.6
 cunning = 0.8
+strength = 1.03
+stamina = 1.1
 [skill elite]
 aim = 0.006
 react = 0.22
 fear = 0.4
 cunning = 1.0
+strength = 1.12
+stamina = 1.35
 
+[temper steady]
+aim = 1
+react = 1
+fear = 1
+rush = 1
+help = 1
+burst = 1
+[temper bold]
+aim = 1.05
+react = 0.9
+fear = 0.6
+rush = 2.2
+help = 1
+burst = 1.2
+[temper careful]
+aim = 0.85
+react = 1.15
+fear = 1.25
+rush = 0.5
+help = 0.8
+burst = 0.6
+[temper loyal]
+aim = 1
+react = 1
+fear = 0.8
+rush = 0.9
+help = 3
+burst = 1
+[temper hothead]
+aim = 1.4
+react = 0.7
+fear = 0.75
+rush = 1.8
+help = 0.3
+burst = 2.5
+[temper nervous]
+aim = 1.25
+react = 0.85
+fear = 1.7
+rush = 0.4
+help = 0.4
+burst = 1.8
+
+# What the player can wear: player is the medium set.
 [kind player]
 skin = skin
 top = green cloth body
@@ -57,7 +118,32 @@ load = 0
 spares = 6
 grenades = 4
 skill = veteran
-armor = vest, front plate, back plate
+tempers = steady
+armor = vest, front plate, kevlar helmet
+[kind light]
+skin = skin
+top = green cloth body
+trousers = dark cloth body
+gun = ak-103
+sidearm = pistol .45
+load = 0
+spares = 4
+grenades = 3
+skill = veteran
+tempers = steady
+armor = kevlar helmet
+[kind heavy]
+skin = skin
+top = green cloth body
+trousers = dark cloth body
+gun = ak-103
+sidearm = pistol .45
+load = 0
+spares = 9
+grenades = 6
+skill = veteran
+tempers = steady
+armor = vest, front plate, back plate, kevlar helmet
 [kind soldier]
 skin = skin
 top = green cloth body
@@ -68,6 +154,7 @@ load = 0
 spares = 5
 grenades = 1
 skill = soldier
+tempers = steady, steady, bold, careful, loyal, hothead
 armor = none
 [kind medic]
 skin = skin
@@ -79,6 +166,7 @@ load = 1
 spares = 5
 grenades = 0
 skill = veteran
+tempers = loyal
 armor = vest, helmet
 [kind conscript]
 skin = skin
@@ -90,6 +178,7 @@ load = 0
 spares = 3
 grenades = 0
 skill = rookie
+tempers = steady, careful, nervous, nervous, hothead, bold
 armor = none
 [kind raider]
 skin = skin
@@ -101,6 +190,7 @@ load = 1
 spares = 4
 grenades = 1
 skill = soldier
+tempers = bold, hothead, steady
 armor = vest
 [kind guard]
 skin = skin
@@ -112,6 +202,7 @@ load = 0
 spares = 6
 grenades = 2
 skill = veteran
+tempers = steady, careful, loyal
 armor = vest, front plate, back plate, helmet
 [kind elite]
 skin = skin
@@ -123,4 +214,5 @@ load = 1
 spares = 7
 grenades = 3
 skill = elite
-armor = vest, front plate, back plate, helmet
+tempers = steady, bold, loyal
+armor = vest, front plate, back plate, kevlar helmet

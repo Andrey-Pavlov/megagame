@@ -66,7 +66,12 @@ up teleport metres_from_car
 # The numbers follow the order in content/holds.txt.
 up gun number
 up load number
+# A grenade of one's own, or the live one within reach. kick: whatever lies in front, a live grenade first.
 up throw
+up kick
+# The grenade key: 1 pressed (a live one within reach is thrown back, else one's own is held ready), 0 let go: throws,
+# 2 lets the lever go and cooks it, 3 puts it away, if it does not burn yet.
+up grenade step
 # A grenade that goes off at this place at once. For pictures and tests.
 up wreck x y z
 # May things burn; may smoke, dust and steam hang in the air. 1 or 0.
@@ -76,6 +81,8 @@ up slow times_slower
 # The same, but only while the player's own bullet flies. 1: off
 up follow times_slower
 up reset
+# What the player wears: 0 light, 1 medium, 2 heavy. Begins a new battle.
+up outfit set
 # From now on time only passes by this much for each such line. For recording films.
 up film seconds
 # Only in a battle ("ship-sim <port> <content> battle").
@@ -190,6 +197,9 @@ down shout fighter what
 # What is about to hurt the player, ten numbers each: x y z, 0 bullet 1 somebody aims 2 fuse, seconds left,
 # metres it will miss by, joules (for a fuse: 1 when a hand can reach it), and which way it goes. "-": nothing.
 down danger packed
+# The grenade in the player's hand: 0 none, 1 the lever is held, 2 it burns; for how many seconds already; and the way it
+# would fly, three numbers per point. Nobody knows when it goes off.
+down arc state seconds packed
 # state: 0 awake 1 out 2 dead. All others: 1 is well, except pain, smeared (1 is blind), ringing and stunned (seconds),
 # outside and inside (litres per minute lost). aids: who gets first aid now, or -1.
 down health state blood oxygen pain sight smeared hearing ringing stunned left_arm right_arm left_leg right_leg outside inside aids

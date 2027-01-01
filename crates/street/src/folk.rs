@@ -4,6 +4,7 @@
 //! them.
 
 use crate::{
+    brain::Temper, feet::Going,
     brain::{Act, Known, Mind, Skill},
     build::list,
     kit::{Arm, Busy, Lying},
@@ -11,6 +12,7 @@ use crate::{
     world::{Event, Happening, World, TICK},
 };
 use mechanics::{
+    effort::{Effort, LASTING}, makeup::Makeup,
     chance::Chance, datafile::{read, Entry}, loose::{Body, Tie, Weight}, muscle::{Frame, Limb, Muscles}, math::{sin_cos, PI}, pierce::{self, Piece},
     carve::{Shape, Tool}, recoil::Recoil, resolve::{Broken, Resolve}, steps::{Gait, Steps}, space::{side, v3, Turn, V3, ZERO}, vitals::{Path, Plan, Vitals, Voice}, walker::Walker, roads::Roads,
 };
@@ -53,6 +55,8 @@ pub struct Kind {
     parts: Vec<Vec<(crate::scene::FormId, bool)>>,
     pub armor: bool,
     pub skill: Skill,
+    /// Some of these tempers, and as often as they are named.
+    pub tempers: Vec<Temper>,
     /// Weapons with their magazines.
     pub arms: Vec<Arm>,
     pub grenades: u32,
@@ -120,15 +124,19 @@ pub struct Fighter {
     pub joined: Vec<bool>,
     pub limp: bool,
     /// Getting up: the arms and legs push the hips up from there.
-    rising: Option<Rising>,
+    pub(crate) rising: Option<Rising>,
     /// Crawling on the belly: how far the knees are.
     stride: f64,
     /// The feet on the ground.
     pub steps: Steps,
     /// What the mind can bear.
     pub resolve: Resolve,
+    /// Their own training, and the name of their temper.
+    pub skill: Skill,
+    pub temper: String,
     /// Busy with a grenade that lies there.
     pub toss: Option<crate::toss::Toss>,
+    pub kick: Option<crate::toss::Kick>,
     /// Until when a cramp keeps the trigger pulled.
     pub cramp: u64,
     /// The hand that holds the grip: 1 is the right one.
@@ -155,7 +163,7 @@ pub struct Fighter {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Rising {
+pub struct Rising {
     from: V3,
     /// How high the hips are above the feet, and how fast they go up.
     high: f64,
@@ -304,7 +312,12 @@ impl World {
             let arms: Vec<Arm> = [arm("gun")?, arm("sidearm")?].into_iter().flatten().collect();
             let name = e.text("skill")?;
             let k = entries.iter().find(|k| k.name.strip_prefix("skill ") == Some(name)).ok_or(format!("unknown skill '{name}'"))?;
-            let skill = Skill { name: name.to_string(), aim: k.above_zero("aim")?, react: k.above_zero("react")?, fear: k.above_zero("fear")?, cunning: k.number("cunning")? };
+            let skill = Skill { name: name.to_string(), aim: k.above_zero("aim")?, react: k.above_zero("react")?, fear: k.above_zero("fear")?, cunning: k.number("cunning")?, strength: k.above_zero("strength")?, stamina: k.above_zero("stamina")?, rush: 1.0, help: 1.0, burst: 1.0 };
+            let tempers = e.text("tempers")?.split(',').map(|n| {
+                let n = n.trim();
+                let k = entries.iter().find(|k| k.name.strip_prefix("temper ") == Some(n)).ok_or(format!("unknown temper '{n}'"))?;
+                Ok(Temper { name: n.to_string(), aim: k.above_zero("aim")?, react: k.above_zero("react")?, fear: k.above_zero("fear")?, rush: k.above_zero("rush")?, help: k.number("help")?, burst: k.number("burst")? })
+            }).collect::<Result<Vec<_>, String>>()?;
             let stuff = [self.scene.stuff_id(e.text("skin")?)?, self.scene.stuff_id(e.text("top")?)?, self.scene.stuff_id(e.text("trousers")?)?];
             let gun = arms.first().ok_or(format!("[{}] needs a gun", e.name))?.gun;
             let mut forms = vec![];
@@ -333,7 +346,7 @@ impl World {
                 }
                 forms.push(mine);
             }
-            self.folk.kinds.push(Kind { name: e.name[5..].to_string(), gun, parts: forms, armor: e.text("armor").is_ok_and(|a| a != "none"), skill, arms, grenades: e.number("grenades")? as u32 });
+            self.folk.kinds.push(Kind { name: e.name[5..].to_string(), gun, parts: forms, armor: e.text("armor").is_ok_and(|a| a != "none"), skill, tempers, arms, grenades: e.number("grenades")? as u32 });
         }
         self.weapon_forms()?;
         let start = self.player.body.feet;
@@ -409,7 +422,17 @@ impl World {
         vitals.feels = if luck < 0.32 { 0.15 } else if luck < 0.57 { 0.5 } else { 1.1 };
         let mut luck = Chance::new(who as u64 * 104_729 + 11);
         vitals.luck = luck.next();
-        let skill = &self.folk.kinds[kind].skill;
+        let (k, mut differ) = (&self.folk.kinds[kind], Chance::new(who as u64 * 15_485_863 + 29));
+        let temper = &k.tempers[(differ.next() * k.tempers.len() as f64) as usize];
+        let (mut skill, mut makeup) = (k.skill.person(temper, &mut differ), Makeup::of(k.skill.strength, k.skill.stamina, &mut differ));
+        if who == 0 {
+            // The player is exactly what was chosen.
+            (skill, makeup) = (k.skill.clone(), Makeup::default());
+        }
+        let temper = temper.name.clone();
+        let mut going = Going { body: makeup.weight, ..Default::default() };
+        going.effort = Effort::new(18e3 * makeup.lasting);
+        (going.effort.strong, going.effort.lasting) = (makeup.strong, LASTING * makeup.lasting);
         // Who keeps calm when bullets pass also bears more.
         let resolve = Resolve::new(NERVE / skill.fear.sqrt(), luck.next());
         self.folk.known.iter_mut().for_each(|k| k.push(Known::default()));
@@ -423,8 +446,8 @@ impl World {
         self.folk.all.push(Fighter {
             side: team, kind, body: Walker { feet, speed: ZERO, grounded: true, ..Default::default() }, yaw, pitch: 0.0, low: 0.0, down: 0.0, low_wish: 0.0, low_rate: 0.0, prone: false, down_rate: 0.0, lean: 0.0, gun, load: 0,
             armed: true, arms, held: 0, busy: None, mind, barrel: v3(0.0, 0.0, -1.0), shoulder: feet + UP * 1.4, vitals, mains, solids,
-            joined: vec![true; count], limp: false, rising: None, stride: who as f64, steps: Steps::default(), resolve, toss: None, cramp: 0, hand: 1, recoil: Recoil::default(), kicks: vec![], frame, muscles, sag: (0.0, 0.0), tuck: (0.0, 0.0), room: (9.0, 9.0),
-            pending: vec![], voice: Voice::Calm, aids: None, going: Default::default(), fell_at: 0,
+            joined: vec![true; count], limp: false, rising: None, stride: who as f64, steps: Steps::default(), resolve, toss: None, kick: None, cramp: 0, hand: 1, recoil: Recoil::default(), kicks: vec![], frame, muscles, sag: (0.0, 0.0), tuck: (0.0, 0.0), room: (9.0, 9.0),
+            pending: vec![], voice: Voice::Calm, aids: None, going, fell_at: 0, skill, temper,
         });
         self.pose_person(who, 0.004);
         who
@@ -462,6 +485,7 @@ impl World {
             self.tend(who, dt);
             self.fire_cramped(who);
             self.toss_on(who, dt);
+            self.kick_on(who, dt);
             if self.folk.all[who].limp {
                 self.tie_up(who);
                 continue;
@@ -491,7 +515,7 @@ impl World {
                 f.low_rate += std::mem::take(&mut f.body.landed) * 1.3;
                 let before = f.low;
                 let heavy = f.weary();
-                ease(&mut f.low, &mut f.low_rate, if f.toss.is_some_and(|t| !t.held) { 1.3 } else { f.low_wish }, 8.0 / heavy, dt);
+                ease(&mut f.low, &mut f.low_rate, f.low_wish, 8.0 / heavy, dt);
                 if !f.body.grounded {
                     f.body.feet.y += (f.low - before) * 0.42;
                 }
@@ -710,6 +734,8 @@ impl World {
     /// Where somebody wants all parts to be, and what the muscles make of it.
     /// Every part has weight: hits turn it, and weak or wounded muscles are late.
     fn pose_person(&mut self, who: usize, dt: f64) {
+        let f = &self.folk.all[who];
+        let (leg, swings) = (f.kick.map(|k| k.leg), f.kick.map_or(ZERO, |k| self.kicking_foot(&k, f.body.feet)));
         let f = &mut self.folk.all[who];
         // Hits push the whole body, and turn the part that they hit.
         let (mut push, mut jolt) = (ZERO, ZERO);
@@ -796,7 +822,7 @@ impl World {
         // Pain bends people, and lets them tremble.
         let time = self.time as f64 * 1e-6;
         let tremble = (felt - 0.5).max(0.0) * 0.07 * sin_cos(time * 41.0 + who as f64).0;
-        let bent = (0.08 + 0.18 * low + 0.7 * (low - 1.0).max(0.0) + 0.05 * speed.min(5.0) * 0.5 + 0.28 * felt) * (1.0 - down) + 1.30 * down + tremble;
+        let bent = (0.08 + 0.18 * low + 0.7 * (low - 1.0).max(0.0) + 0.05 * speed.min(5.0) * 0.5 + 0.28 * felt + if f.toss.is_some_and(|t| !t.held) { 0.5 * low.min(1.4) } else { 0.0 }) * (1.0 - down) + 1.30 * down + tremble;
         // No head in the wall: the hips go back as far as the head comes forward.
         if f.room.1 < 1.0 && down < 0.3 {
             let far = 0.52 * sin_cos(bent.min(1.5)).0 + 0.17;
@@ -836,7 +862,7 @@ impl World {
             let leans = k == 0 || f.vitals.arms[0] < 0.3;
             let hand = if let Some(t) = f.toss.filter(|t| t.hand == k) {
                 // Down to the grenade, then back over the shoulder.
-                if t.held { top + UP * 0.35 - ahead * (0.35 * (t.left * 6.0).min(1.0)) } else { self.loose.bodies[t.body].at }
+                if t.held { World::throwing_hand(&t, feet, top) } else { self.loose.bodies[t.body].at }
             } else if let (Some(e), true) = (edge, leans && f.vitals.arms[k] > 0.1) {
                 e
             } else if let Some((_, at)) = presses.filter(|p| p.0 == k && f.aids.is_none()) {
@@ -866,6 +892,7 @@ impl World {
         }
         // Legs: one step after the other, or dragged along on the belly.
         for k in 0..2 {
+            let kicks = leg == Some(k);
             let s = if k == 0 { -1.0 } else { 1.0 };
             let (thigh, shin) = (7 + k, 9 + k);
             let top = m.joint(frame, thigh);
@@ -873,12 +900,12 @@ impl World {
             let stand = v3(f.steps.at[k].x, feet.y + 0.09 + f.steps.high[k], f.steps.at[k].z);
             let stand = if f.steps.ready() { stand } else { feet + right * (s * 0.12) + UP * 0.09 };
             let crawl = hip - ahead * (0.70 + 0.12 * ws * speed.min(1.0)) + right * (s * 0.16) - UP * 0.08;
-            let foot = stand * (1.0 - down) + crawl * down;
+            let foot = if kicks { swings } else { stand * (1.0 - down) + crawl * down };
             // Knees go aside where a wall is in front of them.
             let open = ((f.room.0 - 0.15) * 2.5).clamp(0.1, 1.0);
             let bend = if down > 0.5 { right * s - UP * 0.2 } else { ahead * open + right * (s * (1.15 - open)) };
             let (knee, _) = joint(top, foot, LEG, bend);
-            let firm = able * calm * (0.1 + 0.9 * f.vitals.legs[k]);
+            let firm = able * calm * (0.1 + 0.9 * f.vitals.legs[k]) * if kicks { 1.8 } else { 1.0 };
             m.pull(frame, thigh, from(-UP, (knee - top).unit()), 260.0 * firm * f64::from(f.vitals.there[thigh]), None, dt);
             let knee = m.joint(frame, shin);
             m.pull(frame, shin, from(-UP, (foot - knee).unit()), 220.0 * firm * f64::from(f.vitals.there[shin]), None, dt);
