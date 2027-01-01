@@ -27,8 +27,17 @@ Rust server, no graphics
 - On joining, a client gets the layout it can see. After that it gets only changes.
 - Fine detail, such as every bolt, is sent only when a player opens a panel.
 - A client never receives what its character cannot see.
-- All messages are defined in one file, and the code for each language is generated from it.
+- All messages are defined in one file, `protocol/messages.txt`. Tests compare it with what the simulation sends and with what the screen sends.
 - Objects have an ID and fixed dimensions in the simulation. Each client has its own model for that ID.
+
+## Replacing the renderer
+
+- Godot can be replaced without touching the simulation. Godot only draws, plays sounds and passes on what the player does.
+- Proof: `crates/sketch` is a second, very plain screen without Godot and without any library. It shows all six scenes from the messages alone.
+- Tests guard this. They fail when the simulation mentions a graphics engine, when Godot starts to do physics or reads the content files, when it sends a command that is not in the list, or when the second screen can no longer show a scene.
+- `docs/new-renderer.md` explains how to build a new one.
+- Not carried over in a swap: models of weapons and clothing, light, smoke and fire as pictures, sounds, menus, on-screen text, keys and camera. About 11,000 lines today. They have to be made again for a new renderer.
+- Anything new that decides something goes into the simulation, never into the screen.
 
 ## Update speeds (starting values)
 
