@@ -53,6 +53,8 @@ pub struct Rescue {
     /// What people have asked by radio, and whether to listen at all.
     pub calls: Vec<Call>,
     pub listens: bool,
+    /// Seconds that it lasts, when the usual times do not count.
+    pub lasts: Option<f64>,
     looked: f64,
 }
 
@@ -71,7 +73,7 @@ pub struct Outcome {
 
 impl Rescue {
     pub fn new(ship: usize) -> Rescue {
-        Rescue { ship, waiting: Queue::default(), calls: vec![], listens: true, looked: 0.0 }
+        Rescue { ship, waiting: Queue::default(), calls: vec![], listens: true, lasts: None, looked: 0.0 }
     }
 
     /// Call after every step of the world. Gives the numbers of new radio calls.
@@ -89,6 +91,9 @@ impl Rescue {
     /// Seconds after the hit at which the game ends.
     pub fn length(&self, world: &World) -> f64 {
         let s = &world.ships[self.ship];
+        if let Some(lasts) = self.lasts {
+            return lasts;
+        }
         if s.alarm { EVACUATION } else if s.bridge.as_ref().is_some_and(|b| b.more) { UNDER_FIRE } else { LASTS }
     }
 

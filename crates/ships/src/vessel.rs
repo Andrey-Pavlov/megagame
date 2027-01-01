@@ -1,6 +1,7 @@
 //! One vessel: its metal, its rooms and what runs through them.
 
 pub mod bridge;
+pub mod faults;
 pub mod people;
 
 use mechanics::compartments::{Room, Rooms, FUEL_DENSITY, NORMAL, OUTSIDE, WATER_DENSITY};

@@ -70,6 +70,7 @@ pub mod tactics;
 pub mod timber;
 pub mod touch;
 pub mod trained;
+pub mod trial;
 pub mod tumble;
 pub mod tumble_simple;
 pub mod vitals;

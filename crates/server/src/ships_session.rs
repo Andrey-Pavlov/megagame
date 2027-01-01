@@ -11,7 +11,9 @@ use mechanics::hindsight::study;
 use mechanics::camera::View;
 use mechanics::minds::Urge;
 use ships::rescue::{self, Ask, Order, Outcome, Rescue, Wish};
+use mechanics::trial::Stand;
 use ships::bridge::code as code_of;
+use ships::drill::{Deed, Drill, Training};
 use ships::review::Review;
 use ships::tips::WHYS;
 use ships::{Content, Kind, Start, World};
@@ -43,6 +45,9 @@ pub struct ShipsSession {
     sent_bursts: usize,
     /// The game "save the ship", and how it began.
     game: Option<(Rescue, Start)>,
+    /// The lessons, and the one that is being played.
+    training: Training,
+    drill: Option<Drill>,
     over: bool,
     /// The built-in computer gives the orders, to show how it works.
     adviser: bool,
@@ -190,13 +195,17 @@ fn ask(a: Ask) -> &'static str {
 
 impl ShipsSession {
     /// words: one line "what name = text" for everything that needs explaining.
-    pub fn new(content: Content, words: &str) -> ShipsSession {
+    pub fn new(content: Content, words: &str, training: Training) -> ShipsSession {
         let words = words.lines().filter(|l| !l.starts_with('#'))
-            .filter_map(|l| l.split_once(" = ")).map(|(name, text)| format!("words {name} {}\n", text.trim().replace(' ', "_"))).collect();
+            .filter_map(|l| l.split_once(" = ")).map(|(name, text)| format!("words {name} {}\n", text.trim().replace(' ', "_"))).collect::<String>()
+            + &training.lessons.iter().enumerate().map(|(n, l)| {
+                let text = [&l.title, &l.learn, &l.task, &l.hint, &l.done, &l.wrong].map(|t| t.replace(' ', "_")).join(" ");
+                format!("lesson {n} {} {text}\n", l.net.first().map_or(-1, |n| *n as i64))
+            }).collect::<String>();
         ShipsSession {
             words, content, world: None, governor: Governor::new(0.001, SHARE), normal: 1.0, slower: 1.0, paused: false,
             ticks: None, since_picture: 0.0, sent_torn: vec![], sent_events: 0, sent_holes: 0, sent_bursts: 0,
-            game: None, over: false, adviser: false, captain: None, soonest: f64::MAX, struck: -1e9, hurry: false, cables_seen: [usize::MAX; SYSTEMS], looked: 0, alone: None,
+            game: None, training, drill: None, over: false, adviser: false, captain: None, soonest: f64::MAX, struck: -1e9, hurry: false, cables_seen: [usize::MAX; SYSTEMS], looked: 0, alone: None,
             review: None, tried: None, done: (0, 0), calls_sent: vec![],
         }
     }
@@ -212,7 +221,7 @@ impl ShipsSession {
         self.governor = Governor::new(world.dt, SHARE);
         self.normal = normal;
         self.paused = false;
-        (self.game, self.over, self.alone) = (None, false, None);
+        (self.game, self.drill, self.over, self.alone) = (None, None, false, None);
         (self.review, self.tried) = (None, None);
         self.calls_sent.clear();
         (self.soonest, self.struck) = (f64::MAX, -1e9);
@@ -293,7 +302,11 @@ impl ShipsSession {
         if self.paused || self.over {
             return;
         }
-        let slower = self.game.as_ref().map_or(self.slower, |(g, _)| self.slower.max(game_pace(world, g, self.adviser, self.hurry, self.soonest, self.struck)));
+        let slower = match (&self.drill, &self.game) {
+            (Some(d), _) => if self.hurry { (d.slower / 5.0).max(1.0) } else { d.slower },
+            (None, Some((g, _))) => self.slower.max(game_pace(world, g, self.adviser, self.hurry, self.soonest, self.struck)),
+            _ => self.slower,
+        };
         let wanted = self.normal / slower;
         let steps = match &mut self.ticks {
             Some(t) => (std::mem::take(t) * wanted / world.dt).round() as usize,
@@ -319,7 +332,12 @@ impl ShipsSession {
                         game.order(world, order);
                     }
                 }
-                if game.left(world) <= 0.0 {
+                if let Some(drill) = &mut self.drill {
+                    if drill.step(world) != Stand::Busy {
+                        self.over = true;
+                        break;
+                    }
+                } else if game.left(world) <= 0.0 {
                     self.over = true;
                     break;
                 }
@@ -338,7 +356,7 @@ impl ShipsSession {
         if self.over {
             self.report(out);
         }
-        if let (true, Some((game, start)), Some(world)) = (self.over, &self.game, &self.world) {
+        if let (true, None, Some((game, start)), Some(world)) = (self.over, &self.drill, &self.game, &self.world) {
             tell_ending(0, game.outcome(world), out);
             let s = &world.ships[game.ship];
             let died = |c: Cause| s.crew.iter().filter(|b| b.state == State::Lost(c)).count();
@@ -384,8 +402,9 @@ impl ShipsSession {
         let rooms = floats((0..s.kinds.len() as u32).flat_map(|r| {
             let flags = s.sealed(r) as u8 + 2 * s.hatches[r as usize] as u8 + 4 * game.can(world, Order::Doors(r)) as u8 + 8 * game.can(world, Order::Hatch(r)) as u8 + 16 * s.obeys[r as usize] as u8
                 + 32 * s.moving(s.doors_of(r).map(|d| d.0)) as u8 + 64 * s.airing[r as usize] as u8 + 128 * s.sprinklers[r as usize] as u8;
+            let flags = flags as f64 + 256.0 * s.holding[r as usize] as u8 as f64;
             let seen = s.known(r as usize);
-            [seen[3].round(), seen[4].round(), flags as f64]
+            [seen[3].round(), seen[4].round(), flags]
         }));
         let _ = writeln!(out, "sensed {}", floats(s.sensors.iter().flat_map(|q| q.shown.into_iter().chain([if q.silent() { 1.0 } else { 0.0 }]))));
         let walls = floats(s.walls.iter().enumerate().flat_map(|(n, x)| [*x as f64, s.parted(n) as u8 as f64 * if s.moving(s.through(n)) { 0.5 } else { 1.0 }, game.can(world, Order::Bulkhead(n as u32)) as u8 as f64]));
@@ -401,6 +420,15 @@ impl ShipsSession {
             let c = t.order.map_or([-1.0, 0.0, 0.0], |o| code(&game.wish(world, o)));
             [c[0], c[1], c[2], t.why as u8 as f64, t.room.map_or(-1.0, |r| r as f64), t.helps as f64, t.risks as f64]
         })));
+        if let Some(d) = &self.drill {
+            let stand = match d.trial.stand { Stand::Busy => 0, Stand::Solved => 1, Stand::Failed => 2 };
+            let next = match d.next(world, game) {
+                Some(Deed::Look(r)) => [-2.0, r as f64, 1.0],
+                Some(Deed::Give(wish)) => code(&wish),
+                None => [-1.0, 0.0, 0.0],
+            };
+            let _ = writeln!(out, "drill {} {stand} {:.2} {:.1} {} {} {} {}", d.number, d.trial.share(), d.trial.left(), d.here.map_or(-1, |r| r as i64), next[0], next[1], next[2]);
+        }
         let first = tips.first().and_then(|t| t.order).filter(|_| game.waiting.is_empty());
         let (what, which) = first.map_or((-1.0, 0.0), |order| { let c = code(&(order, true)); (c[0], c[1]) });
         let _ = writeln!(out, "advice {what} {which}");
@@ -532,7 +560,11 @@ impl ShipsSession {
             let _ = writeln!(out, "tell {} {} {} {:.6} {:.2}", e.ship, word(e.kind), e.room.map_or(-1, |r| r as i64), e.time, e.value);
         }
         self.sent_events = world.events.len();
-        let slower = self.game.as_ref().map_or(self.slower, |(g, _)| self.slower.max(game_pace(world, g, self.adviser, self.hurry, self.soonest, self.struck)));
+        let slower = match (&self.drill, &self.game) {
+            (Some(d), _) => if self.hurry { (d.slower / 5.0).max(1.0) } else { d.slower },
+            (None, Some((g, _))) => self.slower.max(game_pace(world, g, self.adviser, self.hurry, self.soonest, self.struck)),
+            _ => self.slower,
+        };
         let limited = self.ticks.is_none() && self.governor.pace() < 0.9 * self.normal / slower;
         let pace = if self.ticks.is_some() { 1.0 / slower } else { self.governor.pace() / self.normal };
         let _ = writeln!(out, "tempo {:.6} {pace:.4} {} {:.4} {}", world.time(), limited as u8, self.governor.cost(), world.touch.contacts);
@@ -568,6 +600,19 @@ impl crate::Scene for ShipsSession {
                     self.review = self.world.as_ref().map(Review::new);
                     self.game = Some((Rescue::new(0), start));
                     self.report(out);
+                }
+            }
+            ("train", Some(&[number])) => match Drill::begin(&self.content, &self.training, number.max(0.0) as usize) {
+                Ok((world, game, drill)) => {
+                    self.begin(Ok(world), "lesson", 1.0, out);
+                    (self.game, self.drill) = (Some((game, ships::START)), Some(drill));
+                    self.report(out);
+                }
+                Err(problem) => self.begin(Err(problem), "lesson", 1.0, out),
+            },
+            ("look", Some(&[room])) => {
+                if let Some(d) = &mut self.drill {
+                    d.look(room.max(0.0) as u32);
                 }
             }
             ("order", Some(&[what, which])) => {
@@ -627,7 +672,7 @@ mod tests {
     use ships::START;
 
     fn session() -> ShipsSession {
-        ShipsSession::new(Content::load(include_str!("../../../content/ships.txt")).unwrap(), include_str!("../../../content/ships_words.txt"))
+        ShipsSession::new(Content::load(include_str!("../../../content/ships.txt")).unwrap(), include_str!("../../../content/ships_words.txt"), Training::load(include_str!("../../../content/training.txt")).unwrap())
     }
 
     /// Every line sent to the screen is in the message list and has the right length.
@@ -676,6 +721,14 @@ mod tests {
             s.advance(0.3, &mut out);
         }
         assert!(out.contains("\nhelm_choice ") && out.contains(" helm_order "));
+        for line in ["train 0", "look 79"] {
+            s.receive(line, &mut out);
+        }
+        while !s.over {
+            s.receive("tick 0.3", &mut out);
+            s.advance(0.3, &mut out);
+        }
+        assert!(out.lines().any(|l| l.starts_with("drill 0 1 1.00")));
         // An attack, as the names in the list are numbered.
         for line in ["attack 3 0 0 1.57 0.1 0 1 0", "abandon", "pause 0"] {
             s.receive(line, &mut out);

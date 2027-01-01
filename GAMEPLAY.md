@@ -91,6 +91,7 @@ The player is the computer that runs a damaged ship.
 | Everything explains itself | Points at rooms, machines, people, signs and pipes to read what they are; the words are content, not code | Every game | ships | |
 | What to do, and why | For every problem a card says what is going on, which order helps, why, and what it costs; one key does it. With less help it only says what is wrong, and one key asks for a hint | Learning, easy and hard levels of any game | ships | `order` |
 | Sources that contradict each other | Clicks a room and reads what its sensors, its camera and callers on the radio say, apart. They can disagree: sensors break unseen, callers exaggerate, smoke blinds cameras | Doubt and detective work; spy games, bases, submarines | ships | |
+| Training | Plays 14 short lessons, each a whole ship with one real problem. The game only checks the result, so every way that works counts. A hint marks the next order | Every game; missions, driving school, flight school | ships | `train`, `look` |
 | Guided first game | Time stands still while one thing at a time is explained and tried | Every game | ships | `pause` |
 | Seal or let out the air | Shuts doors to keep air in, or opens a hatch so that a fire dies, with everyone in that room | Hard choices | ships | `order` |
 | Cut off the fuel | Shuts the valve: less fire, but no engine | Hard choices | ships | `order`, `orders` |
@@ -104,6 +105,7 @@ The player is the computer that runs a damaged ship.
 | Instruments that lie | Decides on readings that may be missing, old or wrong | Doubt; comparing one room with the next | ships | |
 | A crew that acts by itself | Reckons with people who fill holes with foam, balloons or plates, fight fires and turn doors by hand, each with their own training, experience and courage; it can also make things worse | Rescue games, sieges, colony games | ships | |
 | Frightened and helpful crew | Reckons with people who freeze, follow others, do stupid things or save someone | Every crew plays differently | ships | |
+| Pods that wait | Tells the pods of one bay to leave only when every seat is taken | Hard choices | ships | `order` |
 | Pods and oxygen | Lets the pods of one bay wait until full, or feeds oxygen to a room | Hard choices | ships | `order` |
 | Report that replays every decision | Sees afterwards how the same game would have ended with other orders | Learning from mistakes, one more try | ships | |
 | Abandon ship | Sounds the alarm; people walk to the pods, some by way of spacesuits | Knowing when to give up | ships | `abandon`, `order` |
