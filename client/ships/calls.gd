@@ -169,3 +169,13 @@ func _line(n: int, c: Dictionary, names: Dictionary) -> void:
 		b.add_theme_font_size_override("font_size", 13)
 		b.pressed.connect(func(): answer.emit(n, k))
 		row.add_child(b)
+
+
+## For the self-test: gives the answer that is this order.
+func press_order(what: int, which: int) -> void:
+	for n in _calls:
+		var a: PackedFloat32Array = _calls[n].answers
+		for k in a.size() / 3:
+			if _calls[n].open and int(a[k * 3]) == what and int(a[k * 3 + 1]) == which:
+				answer.emit(n, k)
+				return

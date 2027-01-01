@@ -15,11 +15,15 @@ signal menu
 signal free_play
 signal outside(on: bool)
 signal leave
+signal train(lesson: int)
+## The player reads the card of a room.
+signal looked(room: int)
 
 const Calls := preload("res://ships/calls.gd")
 const Report := preload("res://ships/report.gd")
 const Marks := preload("res://ships/marks.gd")
 const Helm := preload("res://ships/helm.gd")
+const Training := preload("res://ships/training.gd")
 
 const BACK := Color(0.035, 0.06, 0.085, 0.9)
 const LINE := Color("2c4657")
@@ -68,6 +72,7 @@ var calls := Calls.new()
 var report := Report.new()
 var adviser := false
 var helm := Helm.new()
+var training := Training.new()
 ## The player has read who steers.
 var _met := false
 
@@ -263,6 +268,11 @@ func _init() -> void:
 	_build_start()
 	_build_guide()
 	_build_pages()
+	training.build(self)
+	add_child(training)
+	training.start.connect(func(n: int): train.emit(n))
+	training.changed.connect(_send_hold)
+	training.leave.connect(func(): menu.emit(); training.show_list(true))
 	show_game(false)
 
 
@@ -416,7 +426,26 @@ func _order_words(t: Dictionary) -> String:
 	return Calls.words(PackedFloat32Array([t.what, t.which, t.on]), ship.names)
 
 
+## The card while a lesson runs: the task, and on demand a hint. The order is up to the player.
+func _show_task() -> void:
+	var l: Dictionary = training.task()
+	var n: Array = training.next
+	advice = [n[0], n[1]] if training.hinted else [-1, 0]
+	_advice.visible = training.running() and not training.reading()
+	_advice_title.text = "Lesson %d: %s" % [training.now + 1, l.title]
+	_advice_text.visible = true
+	_advice_text.text = l.task
+	_advice_price.visible = training.hinted
+	_advice_price.text = "Hint: " + l.hint
+	_advice_hint.visible = not training.hinted
+	_advice_do.visible = false
+	_advice_next.visible = false
+
+
 func _show_tip() -> void:
+	if training.now >= 0:
+		_show_task()
+		return
 	var t := _tip_now
 	var on: bool = not t.is_empty() and not adviser and (_waiting_for == "" or _guide.get_meta("at", "") in ["advice", "alerts"])
 	var tells := tells_all() or _hinted
@@ -439,7 +468,14 @@ func _show_tip() -> void:
 
 ## Whether the card also says which order helps. In the guided game it always does.
 func tells_all() -> bool:
+	if training.now >= 0:
+		return false
 	return guided or _advice_on
+
+
+## Whether the button of the order that helps is marked.
+func _marks_orders() -> bool:
+	return _advice_on or training.now >= 0
 
 
 func advise(on: bool) -> void:
@@ -449,10 +485,13 @@ func advise(on: bool) -> void:
 ## Shows the answer to the problem on the card.
 func hint() -> void:
 	_hinted = true
+	training.hinted = true
 	_show_tip()
 
 
 func next_tip() -> void:
+	if training.now >= 0:
+		return
 	for i in _tips.size():
 		if _same(_tips[i], _tip_now):
 			_pin_tip(_tips[(i + 1) % _tips.size()])
@@ -472,6 +511,9 @@ func _find_problems() -> void:
 	var list := []
 	var seen := {}
 	for t in _tips:
+		# In a lesson nobody says that there is nothing to do.
+		if training.now >= 0 and t.what < 0:
+			continue
 		if t.room < 0 or not seen.has(t.room):
 			seen[t.room] = true
 			list.append(t)
@@ -482,7 +524,7 @@ func _find_problems() -> void:
 		b.visible = n < mini(list.size(), shown)
 		if b.visible:
 			var t: Dictionary = list[n]
-			b.text = "%s\n%s" % [_fill("title", t), "> " + _order_words(t) if tells_all() and t.what >= 0 else (Calls.people(inside.people(t.room)) + " there" if t.room >= 0 else "")]
+			b.text = "%s\n%s" % [_fill("title", t), "> " + _order_words(t) if tells_all() and t.what >= 0 else (Calls.people(inside.people(t.room)) + " there" if t.room >= 0 and inside.people(t.room) > 0 else "")]
 			b.tooltip_text = b.text
 			var on: bool = not _tip_now.is_empty() and t.room == _tip_now.room
 			var paint: Color = PAINTS.get(t.why, SOFT)
@@ -537,7 +579,7 @@ func _build_right() -> void:
 	grid.add_theme_constant_override("v_separation", 5)
 	inner.add_child(grid)
 	var keys := 1
-	for what in ["doors", "section", "water", "air", "hatch"]:
+	for what in ["doors", "section", "water", "air", "hatch", "pods"]:
 		var a := _act(grid, str(keys), func(): do(what))
 		a.button.custom_minimum_size.y = 34
 		a.about.visible = false
@@ -580,6 +622,7 @@ func do(what: String) -> void:
 		"hatch": order.emit(2, chosen)
 		"air": order.emit(7, chosen)
 		"water": order.emit(8, chosen)
+		"pods": order.emit(6, chosen)
 		"section":
 			var walls := _walls_of(chosen)
 			var shut := not _all_shut(walls)
@@ -600,6 +643,7 @@ func choose(r: int) -> void:
 	chosen = r
 	_alert_wait = 0.0
 	if r >= 0:
+		looked.emit(r)
 		_did("pick")
 	write_card()
 
@@ -625,19 +669,21 @@ func write_card() -> void:
 	var people: int = inside.people(r)
 	var dark: bool = inside.dark(r)
 	_card_state.text = _what_we_know(r, dark)
-	var hints := {1: "doors", 2: "hatch", 7: "air", 8: "water"}
-	var hint: String = hints.get(advice[0], "") if advice[1] == r and _advice_on else ""
+	var hints := {1: "doors", 2: "hatch", 6: "pods", 7: "air", 8: "water"}
+	var hint: String = hints.get(advice[0], "") if advice[1] == r and _marks_orders() else ""
 	var shut := f & 1 != 0
 	_say(_card_acts.doors, "Open doors" if shut else "Shut doors", "Lets people through again" if shut else "Keeps the air in, and the people too", f & 5 != 0 and not dark, shut, TEXT, hint == "doors")
 	var walls := _walls_of(r)
 	var all := not walls.is_empty() and _all_shut(walls)
 	var can := walls.any(func(n): return bulkheads[n * 3 + 2] > 0.5)
-	var wall_hint: bool = advice[0] == 0 and advice[1] in walls and not all and _advice_on
+	var wall_hint: bool = advice[0] == 0 and advice[1] in walls and not all and _marks_orders()
 	_say(_card_acts.section, "Open section" if all else "Seal section", "Through the bulkheads on both sides", can, all, TEXT, wall_hint)
 	_say(_card_acts.water, "Stop water" if f & 128 else "Sprinklers", "Put out fire. Water carries current", not dark, f & 128 != 0, TEXT, hint == "water")
 	_say(_card_acts.air, "Stop oxygen" if f & 64 else "Send oxygen", "Air for people, but it feeds a fire", not dark, f & 64 != 0, TEXT, hint == "air")
 	_say(_card_acts.hatch, "Shut hatch" if f & 2 else "Open hatch", ("Kills fire. Kills the %d inside too!" % people if people > 0 else "No air, no fire. Nobody is inside") if f & 2 == 0 else "Air can come back",
 		f & 10 != 0 and not dark, f & 2 != 0, BAD if people > 0 and f & 2 == 0 else TEXT, hint == "hatch")
+	_card_acts.pods.button.visible = ship.kinds[r] == "pods"
+	_say(_card_acts.pods, "Let pods go" if f & 256 else "Pods wait", "Pods leave when they like again" if f & 256 else "They only leave when every seat is taken", not dark, f & 256 != 0, TEXT, hint == "pods")
 	if f & 10 == 0 and not dark:
 		_card_acts.hatch.button.tooltip_text = "This room has no hatch that works"
 
@@ -826,6 +872,15 @@ func show_net(what: String) -> void:
 	_net_about.text = marks.about("system", what) + " Red cross: cut." if what != "" else "SHOW PIPES AND CABLES"
 
 
+## The pipes or cables that the lesson is about.
+func show_lesson() -> void:
+	var what := ""
+	for n in Marks.NETS:
+		if Marks.NETS[n].net == training.task().net:
+			what = n
+	show_net(what)
+
+
 func set_paused(on: bool) -> void:
 	paused = on
 	_pause.set_pressed_no_signal(on)
@@ -849,7 +904,7 @@ func set_outside(on: bool) -> void:
 
 ## Time stands still while one reads.
 func _send_hold() -> void:
-	hold.emit(paused or _waiting_for != "" or _start.visible or _pages.visible)
+	hold.emit(paused or _waiting_for != "" or _start.visible or _pages.visible or training.reading())
 
 
 func take_advice() -> void:
@@ -905,9 +960,15 @@ func _build_start() -> void:
 	_start.add_child(rows)
 	_label(rows, "Save the ship", 36)
 	_label(rows, "You are the ship's computer. Something is about to hit you. Keep as many of the 138 people alive as you can: in rooms with air, or in escape pods.", 17, SOFT, 740)
+	var teach := _act(rows, "", func(): training.show_list(true))
+	teach.title.text = "New here? Training"
+	teach.title.add_theme_font_size_override("font_size", 19)
+	teach.about.text = "Short lessons: one real problem each, until you know every order and every system"
+	teach.button.custom_minimum_size.y = 60
+	teach.button.add_theme_stylebox_override("normal", box(Color("23506a"), BLUE, 8))
 	_label(rows, "What hits you", 15, BLUE)
 	var grid := GridContainer.new()
-	grid.columns = 3
+	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	rows.add_child(grid)
@@ -917,7 +978,7 @@ func _build_start() -> void:
 		a.title.text = HITS[i][0]
 		_hit_abouts.append(a.about)
 		var b: Button = a.button
-		b.custom_minimum_size = Vector2(242, 56)
+		b.custom_minimum_size = Vector2(180, 56)
 		b.toggle_mode = true
 		b.button_group = one
 		_hit_buttons.append(b)
@@ -989,6 +1050,8 @@ func _begin(watch: bool) -> void:
 
 
 func show_start(on: bool) -> void:
+	training.stop()
+	training.show_list(false)
 	_start.visible = on
 	_game.visible = not on
 	_end.visible = false
@@ -1079,7 +1142,8 @@ func ended(who: int, people: int, air: int, lost: int, score: int, pods: int) ->
 
 # --- help ---
 
-const PAGE := """[b]Goal[/b]   Keep people in rooms with air until the time at the top is over, or get them into escape pods.
+const PAGE := """[b]New here?[/b]   Menu, then Training: short lessons for every order and every system.
+[b]Goal[/b]   Keep people in rooms with air until the time at the top is over, or get them into escape pods.
 
 [b]How[/b]   Left: what goes wrong, the most urgent on top. Green card: what to do, why, and what it costs. Right: what is known about the room you clicked.
 
@@ -1103,7 +1167,7 @@ Ventilation links all rooms: with one hole, stop it. People walk 20 to 60 second
 The crew also acts by itself, sometimes badly. Callers and sensors can be wrong. A camera that sees well is right, but smoke blinds it.
 
 [b]Mouse[/b]   Drag: turn.   Wheel: closer.   Right button: move.
-[b]Keys[/b]   Space: pause.   1 to 5: orders for the room.   Enter: do what the green card says.   N: next problem.   H: hint.   Tab: outside view.   F: fast."""
+[b]Keys[/b]   Space: pause.   1 to 6: orders for the room.   Enter: do what the green card says.   N: next problem.   H: hint.   Tab: outside view.   F: fast."""
 
 
 func _build_pages() -> void:
@@ -1134,7 +1198,7 @@ func show_pages(on: bool) -> void:
 
 
 func reading() -> bool:
-	return _pages.visible
+	return _pages.visible or training.reading()
 
 
 # --- the guide: one thing at a time, and time stands still meanwhile ---
@@ -1273,7 +1337,7 @@ func do_button() -> Control:
 
 
 func room_button(what: String) -> Control:
-	return _card_acts[what].button
+	return _card_acts.get(what, _ship_acts.get(what, {})).button
 
 
 func next() -> void:
@@ -1353,7 +1417,7 @@ func state(c: Dictionary, since_hit: float) -> void:
 	_bar.queue_redraw()
 	_score.text = "%d of %d safe" % [c.with_air + c.escaped, c.people]
 	var far := helm.visible and since_hit < 0.0
-	_left.text = ("%d s" % ceili(helm.soonest) if helm.soonest >= 0.0 else "Going past") if far else "Hit in a moment" if since_hit < 0.0 else "Hold out %d s" % ceili(c.left)
+	_left.text = ("%d s" % ceili(helm.soonest) if helm.soonest >= 0.0 else "Going past") if far else "Hit in a moment" if since_hit < 0.0 else ("%d s left" % ceili(training.left) if training.now >= 0 else "Hold out %d s" % ceili(c.left))
 	var parts := PackedStringArray()
 	if c.lost > 0:
 		parts.append("%d lost" % c.lost)
@@ -1369,7 +1433,9 @@ func state(c: Dictionary, since_hit: float) -> void:
 		elif left < 19.9:
 			parts.append("%s: battery %d s" % [name_of, ceili(left)])
 	_computer.text = "     ".join(parts) if not parts.is_empty() else "Everybody is well"
-	if helm.visible and since_hit < 0.0 and helm.soonest > 3.0:
+	if training.now >= 0:
+		_now.text = "Good! Keep it so" if training.held > 0.0 else "Lesson %d: %s" % [training.now + 1, training.task().title]
+	elif helm.visible and since_hit < 0.0 and helm.soonest > 3.0:
 		_now.text = "The captain tries to dodge. Shut bulkheads where it may hit"
 	elif helm.visible and since_hit > 3.0 and helm.soonest > 3.0 and c.valve:
 		_now.text = "More is coming in %d s. Without fuel the captain cannot dodge it" % ceili(helm.soonest)
@@ -1385,9 +1451,9 @@ func state(c: Dictionary, since_hit: float) -> void:
 		_now.text = _fill("title", _tip_now)
 	else:
 		_now.text = "Now: " + _order_words(_tip_now)
-	_say(_ship_acts.fans, "Start the ventilation" if c.fans else "Stop the ventilation", "Air moves between the rooms again" if c.fans else "So one hole does not empty every room", true, c.fans, TEXT, advice[0] == 9 and _advice_on)
-	_say(_ship_acts.valve, "Open the fuel valve" if c.valve else "Shut the fuel valve", ("The captain needs the engine!" if helm.visible and helm.soonest >= 0.0 else "The engine can run again") if c.valve else ("Then the captain cannot dodge" if helm.visible and helm.soonest >= 0.0 else "Less to burn, but the engine stops"), true, c.valve, TEXT, advice[0] == 3 and _advice_on)
-	_say(_ship_acts.abandon, "Everybody goes to the pods" if c.alarm else "Abandon ship", "This cannot be undone" if c.alarm else "All walk to the pods, 20 to 60 seconds", not c.alarm, c.alarm, PODS, advice[0] == 4 and _advice_on)
+	_say(_ship_acts.fans, "Start the ventilation" if c.fans else "Stop the ventilation", "Air moves between the rooms again" if c.fans else "So one hole does not empty every room", true, c.fans, TEXT, advice[0] == 9 and _marks_orders())
+	_say(_ship_acts.valve, "Open the fuel valve" if c.valve else "Shut the fuel valve", ("The captain needs the engine!" if helm.visible and helm.soonest >= 0.0 else "The engine can run again") if c.valve else ("Then the captain cannot dodge" if helm.visible and helm.soonest >= 0.0 else "Less to burn, but the engine stops"), true, c.valve, TEXT, advice[0] == 3 and _marks_orders())
+	_say(_ship_acts.abandon, "Everybody goes to the pods" if c.alarm else "Abandon ship", "This cannot be undone" if c.alarm else "All walk to the pods, 20 to 60 seconds", not c.alarm, c.alarm, PODS, advice[0] == 4 and _marks_orders())
 
 
 func pace(slower: float, limited: bool) -> void:
@@ -1405,15 +1471,17 @@ func run(delta: float, since_hit: float, safe: float) -> void:
 			_find_problems()
 		write_card()
 	_tip_age += delta
+	if training.now >= 0:
+		_show_task()
 	_toast_left -= delta
 	_toast.modulate.a = clampf(_toast_left, 0.0, 1.0)
 	_call_title.visible = calls.get_child_count() > 0
 	_call_title.text = "RADIO" + (", %d more: click a ! on the ship" % calls.others if calls.others > 0 else ", people ask for help")
-	if helm.visible and not _met and _waiting_for == "" and not adviser and not _end.visible and since_hit < 0.0:
+	if helm.visible and not _met and training.now < 0 and _waiting_for == "" and not adviser and not _end.visible and since_hit < 0.0:
 		_met = true
 		_step = GUIDE.size()
 		_tell(LATER["captain"])
-	if guided and not adviser and not _end.visible:
+	if guided and training.now < 0 and not adviser and not _end.visible:
 		_guide_on(since_hit, safe)
 	_place_guide()
 

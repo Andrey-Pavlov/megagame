@@ -61,6 +61,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `ducts` | Ventilation that joins many rooms: air, smoke and heat go through it, and one hole can empty them all | ships, mines, tower blocks, submarines | yes |
 | `plug` | Plates, hardening foam and balloons in a hole; size, pressure, heat and care decide whether they hold | ships, submarines, pipes, dykes, tyres | yes |
 | `trained` | Jobs, training, experience and courage: who dares what, how fast and how well | crews, rescue teams, soldiers, workers | yes |
+| `trial` | A task to solve: goals that must all stay true for a while, a time limit, and mistakes that end it | lessons, missions, driving tests, checks of machines | yes |
 | `steady` | Measures the spin of a body and picks the steering jets that brake it | space ships, satellites, drones | yes |
 | `strike` | Shells, rail shots, splinters and rocks that hit thin metal: they go through or stay, leave holes, explode behind a wall, and rocks break up | battles, meteorites, accidents, blasting | yes |
 | `stowed` | Solid objects that do not bend: stand on a floor, break loose from a knock, are dragged along and out by escaping air, bump into walls, and burst if they are sealed and the air around them is gone | cargo, furniture, machines, supply crates | yes |
