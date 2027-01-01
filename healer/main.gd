@@ -4,11 +4,12 @@ extends Control
 
 const Sim := preload("res://sim.gd")
 const Icons := preload("res://icons.gd")
-const Healer := Sim.Healer
+const Bot := preload("res://bot.gd")
 const GOLD := Color("f0c35a")
 const INK := Color("e9e4d8")
 const DIM := Color("9a978f")
 const PANEL := Color("17191f")
+const COACH := Color("5be0c8")
 const MAGIC := Color("b06cff")
 const DANGER := Color("ff5340")
 const ROLES := {tank = Color("5d83c4"), healer = Color("e6e0cf"), melee = Color("c9a23f"), ranged = Color("52a37c")}
@@ -20,7 +21,12 @@ const BAR_Y := 638.0
 var sim: Sim
 var sounds: Node
 var font: Font
-var level := "Normal"
+var level := "Relaxed"
+var class_id := "disc"
+var coach := true     ## Shows what a good healer would do now. H switches it.
+var coach_bot := Bot.new()
+var advice := {}
+var advice_t := 0.0
 var paused := false
 var hover: Sim.Unit
 var mouse := Vector2.ZERO
@@ -56,7 +62,7 @@ func _ready() -> void:
 
 func _play(l: String) -> void:
 	level = l
-	sim = Sim.new(int(Time.get_unix_time_from_system()) if shots == "" else 3, l)
+	sim = Sim.new(int(Time.get_unix_time_from_system()) if shots == "" else 3, l, class_id)
 	_clear()
 
 
@@ -89,6 +95,12 @@ func _physics_process(dt: float) -> void:
 			if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): w.y += 1
 			sim.walk = w
 		sim.step(dt)
+		advice_t -= dt
+		if sim.phase != "fight" or sim.casting and sim.casting.left > 0.5:
+			advice = {}
+		elif advice_t <= 0:
+			advice_t = 0.2
+			advice = coach_bot.advise(sim) if coach else {}
 		_read_events()
 
 
@@ -173,6 +185,9 @@ func _input(e: InputEvent) -> void:
 			return
 		if k >= KEY_F1 and k <= KEY_F5:
 			sim.selected = sim.party[k - KEY_F1]
+		if k == KEY_H:
+			coach = not coach
+			advice = {}
 		if k == KEY_TAB:
 			var i := sim.foes.find(sim.foe)
 			for n in range(1, sim.foes.size() + 1):
@@ -180,7 +195,7 @@ func _input(e: InputEvent) -> void:
 				if f.alive:
 					sim.foe = f
 					break
-		for s in Healer.SPELLS:
+		for s in sim.healer.SPELLS:
 			if k == s.key:
 				_cast(s.id)
 
@@ -223,7 +238,8 @@ func _read_events() -> void:
 				notice_t = 1.2
 				sounds.play("no")
 			"heal":
-				var atone: bool = e.from == "Atonement"
+				# Healing that comes by itself is quiet, the rest is not.
+				var atone: bool = e.from in ["Atonement", "Beacon", "Rejuvenation", "Lifebloom", "Wild Growth"]
 				if atone:
 					rings.append({pos = e.unit.pos, r = 22.0, color = GOLD, age = 0.1})
 					sounds.play("atone", randf_range(0.95, 1.1))
@@ -271,8 +287,6 @@ func _read_events() -> void:
 			"magic":
 				_burst(e.unit.pos, MAGIC, 16)
 				sounds.play("no", 1.6)
-			"bite":
-				_burst(e.unit.pos, MAGIC, 6)
 			"help":
 				_say("Mourners join the fight")
 				sounds.play("warn")
@@ -303,24 +317,27 @@ func _spell_look(e: Dictionary) -> void:
 		"shield":
 			rings.append({pos = at, r = 30.0, color = c, age = 0.0})
 			sounds.play("shield")
-		"flash", "purify":
-			_beam(sim.me.pos, at, c, 3.0)
-			_burst(at, c, 12)
-			if e.id == "purify":
-				sounds.play("purify")
-		"penance", "smite", "pain":
-			_beam(sim.me.pos, at, c, 5.0)
-			_burst(at, c, 8)
-			sounds.play("holy", 1.25 if e.id == "penance" else 1.0)
-		"radiance":
+		"radiance", "growth", "tranquility", "dawn":
 			for p in sim.party:
 				if p.alive:
 					_beam(sim.me.pos, p.pos, c, 2.0)
+					_burst(p.pos, c, 5)
 			sounds.play("power", 1.3)
-		_:
+		"suppress", "ironbark", "blessing", "evangelism", "hands":
 			rings.append({pos = at, r = 54.0, color = c, age = 0.0})
 			_burst(at, c, 20)
-			sounds.play("power", 0.7 if e.id == "fiend" else 1.0)
+			sounds.play("power")
+		"purify", "cure", "cleanse":
+			_beam(sim.me.pos, at, c, 3.0)
+			_burst(at, c, 12)
+			sounds.play("purify")
+		_:
+			_beam(sim.me.pos, at, c, 3.0 if e.unit.friend else 5.0)
+			_burst(at, c, 10)
+			if not e.unit.friend:
+				sounds.play("holy", 1.25 if e.id == "penance" else 1.0)
+			elif e.id in ["rejuv", "lifebloom"]:
+				sounds.play("shield", 1.3)
 
 
 func _beam(a: Vector2, b: Vector2, color: Color, width: float) -> void:
@@ -369,6 +386,7 @@ func _draw() -> void:
 	_boss_bar()
 	_timeline()
 	_cast_bar()
+	_coach()
 	for i in 5:
 		_party_frame(i)
 	_spell_bar()
@@ -447,6 +465,10 @@ func _friend(u: Sim.Unit) -> void:
 			draw_line(p + Vector2(-8, 0), p + Vector2(9, 0), dark, 2)
 	if u.atonement > 0:
 		draw_arc(p, u.radius + 4, -PI / 2, -PI / 2 + TAU * u.atonement / u.atonement_max, 32, GOLD, 3, true)
+	if u.hots:
+		draw_arc(p, u.radius + 4, 0, TAU, 32, Color(Icons.COLORS.rejuv, 0.35 + 0.2 * u.hots.size()), 3, true)
+	if u == sim.beacon:
+		draw_arc(p, u.radius + 5, 0, TAU, 32, GOLD, 2, true)
 	if u.shield > 0:
 		draw_circle(p, u.radius + 7, Color(1, 0.95, 0.7, 0.16))
 	if u.guard > 0:
@@ -488,12 +510,6 @@ func _enemy(u: Sim.Unit) -> void:
 			draw_colored_polygon(Icons._at(p, 0.7, [0, -18, 13, 2, 9, 14, -9, 14, -13, 2]), Color("2a1b3b"))
 			draw_circle(p + Vector2(-4, 0), 2.5, MAGIC.lightened(0.4))
 			draw_circle(p + Vector2(4, 0), 2.5, MAGIC.lightened(0.4))
-	if u.burn > 0:
-		draw_circle(p + Vector2(u.radius * 0.7, -u.radius * 0.7), 5, Icons.COLORS.pain)
-	if u == sim.fiend_foe and sim.fiend > 0:
-		var q := p + Vector2.from_angle(clock * 5) * (u.radius + 14)
-		draw_circle(q, 9, Color("3a1f66"))
-		draw_circle(q, 4, MAGIC)
 	if u.kind != "boss":
 		var r := Rect2(p.x - 32, p.y - u.radius - 15, 64, 7)
 		_bar(r, shown.get(u.id, u.hp) / u.max_hp, Color("c2473c"))
@@ -565,6 +581,19 @@ func _cast_bar() -> void:
 		_middle(473, notice, 16, Color(1, 0.55, 0.45, minf(1, notice_t * 3)))
 
 
+func _coach() -> void:
+	if advice.is_empty() or sim.phase != "fight":
+		return
+	var text: String = advice.get("text", "")
+	if text == "":
+		text = sim.healer.WHY[advice.id]
+		if "%s" in text:
+			text = text % ("yourself" if advice.target == sim.me else advice.target.name)
+		var k: int = sim.spell(advice.id).key
+		text = "%s   %s" % [OS.get_keycode_string(k), text]
+	_middle(440, text, 17, COACH)
+
+
 func _party_frame(i: int) -> void:
 	var u: Sim.Unit = sim.party[i]
 	var r := _frame(i)
@@ -577,6 +606,7 @@ func _party_frame(i: int) -> void:
 	var edge := Color("363a45")
 	if u == sim.selected: edge = Color(INK, 0.75)
 	if u == hover: edge = Color.WHITE
+	if advice.get("target") == u and sim.spell(advice.id).on != "self": edge = COACH.lerp(Color.WHITE, 0.3 + 0.3 * sin(clock * 8))
 	if u.magic: edge = MAGIC
 	draw_rect(r.grow(3), edge)
 	draw_rect(r, PANEL)
@@ -603,13 +633,25 @@ func _party_frame(i: int) -> void:
 	_text(h.position + Vector2(8, 28), u.name, 17)
 	_text(h.position + Vector2(8, 48), "%d%%" % ceili(u.hp / u.max_hp * 100), 15, Color(INK, 0.85))
 	if u.guard > 0:
-		Icons.draw(self, "suppress", Rect2(h.end - Vector2(26, 26), Vector2(22, 22)))
+		Icons.draw(self, sim.healer.SPELLS[6].id, Rect2(h.end - Vector2(26, 26), Vector2(22, 22)))
 	if u.magic:
 		var m := h.end - Vector2(42, 20)
 		draw_circle(m, 15 + 1.5 * sin(clock * 10), MAGIC)
 		_middle(m.y + 6, "Q", 16, Color.WHITE, m.x - 15, 30)
 	if threat:
 		_text(Vector2(r.position.x, r.position.y - 8), "%s %.1f" % [threat.name, threat.left], 13, Color("ff9a88"), r.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	# Running heals over time, darker as they run out.
+	var x := h.end.x - 22
+	for id in u.hots:
+		var q := Rect2(x, h.position.y + 3, 19, 19)
+		Icons.draw(self, id, q)
+		var gone: float = 1 - u.hots[id].left / u.hots[id].total
+		draw_rect(Rect2(q.position, Vector2(19, 19 * gone)), Color(0, 0, 0, 0.65))
+		x -= 22
+	if u == sim.beacon:
+		_text(Vector2(h.position.x, h.position.y + 18), "Beacon", 13, GOLD, h.size.x - 6, HORIZONTAL_ALIGNMENT_RIGHT)
+	if sim.healer.NAME != "Discipline Priest":
+		return
 	# Atonement, and below it how long until the next Shield.
 	var a := Rect2(r.position + Vector2(4, 65), Vector2(r.size.x - 8, 8))
 	draw_rect(a, Color("24262d"))
@@ -621,18 +663,36 @@ func _party_frame(i: int) -> void:
 
 
 func _spell_bar() -> void:
-	var n := Healer.SPELLS.size()
-	var left := (1280 - n * (BUTTON + 8) + 8) / 2
+	var n: int = sim.healer.SPELLS.size()
+	var left: float = (1280 - n * (BUTTON + 8) + 8) / 2
 	var mana := Rect2(left, 606, n * (BUTTON + 8) - 8, 16)
 	_bar(mana, sim.mana / Sim.MANA, Color("3f74d6"))
 	_middle(619, "%d mana" % sim.mana, 13)
 	var tip := {}
+	if sim.healer.NAME == "Holy Paladin":
+		for i in 5:
+			var d := Vector2(left - 128 + i * 25, 664)
+			var pts := Icons._at(d, 0.62, [0, -17, 14, 0, 0, 17, -14, 0])
+			draw_colored_polygon(pts, GOLD if i < sim.holy else Color("2b2618"))
+		_text(Vector2(left - 142, 696), "Holy Power", 13, DIM)
 	for i in n:
-		var s: Dictionary = Healer.SPELLS[i]
+		var s: Dictionary = sim.healer.SPELLS[i]
 		var r := Rect2(left + i * (BUTTON + 8), BAR_Y, BUTTON, BUTTON)
 		var armed: bool = sim.casting and sim.casting.spell.id == s.id or sim.queued and sim.queued.id == s.id
 		draw_rect(r.grow(2), GOLD if armed else Color("3a3e4a"))
 		Icons.draw(self, s.id, r)
+		var since: int = s.get("since", 0)
+		if since > sim.pull:
+			draw_rect(r, Color(0.05, 0.05, 0.07, 0.86))
+			_middle(r.position.y + 24, "Fight", 12, DIM, r.position.x, BUTTON)
+			_middle(r.position.y + 41, str(since + 1), 16, DIM, r.position.x, BUTTON)
+			if r.has_point(mouse):
+				tip = s
+			continue
+		if since == sim.pull and since > 0 and sim.phase == "ready":
+			_middle(r.position.y - 4, "New", 14, COACH, r.position.x, BUTTON)
+		if advice.get("id", "") == s.id:
+			draw_rect(r.grow(4 + sin(clock * 8)), COACH, false, 3)
 		var wait: float = sim.cds[s.id] if sim.charges[s.id] < 1 else 0.0
 		if sim.mana < s.mana:
 			draw_rect(r, Color(0.1, 0.15, 0.5, 0.6))
@@ -652,7 +712,7 @@ func _spell_bar() -> void:
 		var b := Rect2(390, 508, 500, 92)
 		draw_rect(b.grow(2), GOLD)
 		draw_rect(b, PANEL)
-		_text(b.position + Vector2(14, 25), "%s   %d mana%s" % [tip.name, tip.mana, "   every %d s" % tip.cd if tip.cd else ""], 17, GOLD)
+		_text(b.position + Vector2(14, 25), "%s   %s%s" % [tip.name, "%d Holy Power" % tip.power if tip.has("power") else "%d mana" % tip.mana, "   every %d s" % tip.cd if tip.cd else ""], 17, GOLD)
 		draw_multiline_string(font, b.position + Vector2(14, 48), tip.text, HORIZONTAL_ALIGNMENT_LEFT, 472, 15, -1, INK)
 
 
@@ -664,11 +724,14 @@ func _between() -> void:
 		"ready":
 			_middle(130, "%s" % fight.name, 38, GOLD)
 			_middle(160, "Fight %d of %d" % [sim.pull + 1, Sim.PULLS.size()], 16, DIM)
-			for i in fight.brief.size():
-				_middle(212 + i * 30, fight.brief[i], 18)
+			draw_multiline_string_outline(font, Vector2(300, 196), fight.brief, HORIZONTAL_ALIGNMENT_CENTER, 680, 17, -1, 4, Color.BLACK)
+			draw_multiline_string(font, Vector2(300, 196), fight.brief, HORIZONTAL_ALIGNMENT_CENTER, 680, 17)
+			var tips: Array = sim.healer.TIPS[sim.pull]
+			for i in tips.size():
+				_middle(276 + i * 27, tips[i], 17, Color("ffdca0"))
 			_button(Rect2(520, 360, 240, 50), "Pull  (Space)", _next, true)
 			_middle(442, "Point at a friend and press a key. Without pointing, the spell goes to the friend you clicked.", 15, DIM)
-			_middle(464, "W A S D walk    Tab or click changes enemy    Esc pauses", 15, DIM)
+			_middle(464, "W A S D walk    Tab or click changes enemy    Esc pauses    H switches the coach " + ("off" if coach else "on"), 15, DIM)
 		"won":
 			if sim.finished():
 				_summary()
@@ -704,31 +767,46 @@ func _summary() -> void:
 	_middle(138, rank, 20)
 	var rows := [
 		["Healing done", "%d" % s.healing], ["Damage absorbed by Shield", "%d" % s.absorbed],
-		["Healing that came from Atonement", "%d%%" % (100 * s.atonement / maxf(1, s.healing))],
 		["Healing wasted on full health", "%d%%" % (100 * s.over / maxf(1, s.healing + s.over))],
 		["Healing and absorbs per second", "%d" % (made / maxf(1, s.time))],
 		["Damage you dealt", "%d" % s.damage], ["Magic effects purified", "%d" % s.purified],
 	]
+	var from: Array = s.by.keys()
+	from.sort_custom(func(a, b): return s.by[a] > s.by[b])
+	for f in from.slice(0, 2):
+		rows.insert(rows.size() - 2, ["Healing from " + f, "%d%%" % (100 * s.by[f] / maxf(1, s.healing))])
+	if s.absorbed < 1:
+		rows.remove_at(1)
 	for i in rows.size():
-		_text(Vector2(430, 184 + i * 27), rows[i][0], 17, DIM)
-		_text(Vector2(730, 184 + i * 27), rows[i][1], 17, INK, 120, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(Vector2(430, 176 + i * 25), rows[i][0], 17, DIM)
+		_text(Vector2(730, 176 + i * 25), rows[i][1], 17, INK, 120, HORIZONTAL_ALIGNMENT_RIGHT)
 	_button(Rect2(520, 396, 240, 50), "Back to the menu", func(): sim = null, true)
 
 
 func _menu() -> void:
 	for i in 40:
-		draw_circle(Vector2(900, 330), 420 - i * 10, Color(1, 0.72, 0.3, 0.006))
-	Icons.draw(self, "evangelism", Rect2(790, 220, 220, 220))
-	_text(Vector2(110, 180), "Keep them alive", 58, INK)
-	_text(Vector2(112, 222), "A dungeon for one healer and four friends who stand in the wrong place.", 18, DIM)
-	_text(Vector2(112, 290), "Discipline Priest", 24, GOLD)
-	_text(Vector2(112, 320), "Shield first, then attack. Your damage heals everyone with Atonement.", 17)
-	var texts := {"Relaxed": "Half the damage, for learning the spells", "Normal": "The boss asks for a plan", "Brutal": "For people who miss raiding"}
-	var y := 372.0
+		draw_circle(Vector2(980, 160), 420 - i * 10, Color(1, 0.72, 0.3, 0.005))
+	_text(Vector2(90, 108), "Keep them alive", 52)
+	_text(Vector2(92, 144), "A dungeon for one healer and four friends who stand in the wrong place.", 18, DIM)
+	var x := 92.0
+	for id in Sim.HEALERS:
+		var h: GDScript = Sim.HEALERS[id]
+		var r := Rect2(x, 190, 350, 250)
+		var on: bool = id == class_id
+		draw_rect(r.grow(3), GOLD if on else Color("2b2e38"))
+		draw_rect(r, PANEL.lightened(0.05 if on or r.has_point(mouse) else 0.0))
+		_text(r.position + Vector2(18, 34), h.NAME, 22, GOLD if on else INK)
+		draw_multiline_string(font, r.position + Vector2(18, 64), h.ABOUT, HORIZONTAL_ALIGNMENT_LEFT, 314, 16, -1, INK)
+		for i in h.SPELLS.size():
+			Icons.draw(self, h.SPELLS[i].id, Rect2(r.position + Vector2(18 + (i % 4) * 52, 136 + (i / 4) * 52), Vector2(44, 44)))
+		clicks.append([r, func(): class_id = id])
+		x += 373
+	var texts := {"Relaxed": "Half the damage. Start here", "Normal": "The boss asks for a plan", "Brutal": "For people who miss raiding"}
+	x = 92
 	for l in texts:
-		_button(Rect2(112, y, 190, 50), l, _play.bind(l), l == "Normal")
-		_text(Vector2(322, y + 31), texts[l], 17, DIM)
-		y += 64
+		_button(Rect2(x, 490, 350, 54), l, _play.bind(l), l == level)
+		_middle(572, texts[l], 16, DIM, x, 350)
+		x += 373
 
 
 # --- Pictures for checking ---
@@ -736,20 +814,17 @@ func _menu() -> void:
 func _film() -> void:
 	DirAccess.make_dir_recursive_absolute(shots)
 	await _shot("menu", 0.3)
-	_play("Normal")
-	await _shot("ready", 0.3)
-	bot = preload("res://bot.gd").new()
-	sim.pull = 1
-	sim._prepare()
-	sim.start()
-	await _shot("yard", 11.0)
-	sim.pull = 2
-	sim._prepare()
-	_clear()
-	sim.start()
-	for i in 4:
-		await _shot("boss%d" % i, [14.6, 3.5, 8.0, 7.0][i])
-	sim.press("smite")
+	for id in Sim.HEALERS:
+		class_id = id
+		bot = null
+		_play("Normal")
+		await _shot(id + "_ready", 0.3)
+		bot = Bot.new()
+		sim.pull = 2
+		sim._prepare()
+		sim.start()
+		await _shot(id + "_toll", 14.6)
+		await _shot(id + "_after", 2.5)
 	bot.style = "none"
 	RenderingServer.render_loop_enabled = false
 	while sim.phase == "fight":

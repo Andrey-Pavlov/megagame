@@ -2,7 +2,15 @@ extends RefCounted
 ## The fight, without any graphics. main.gd draws it, bot.gd can play it.
 ## Same seed and same commands give the same result.
 
-const Healer := preload("res://disc_priest.gd")
+## A healer class is a script with NAME, ABOUT, TIPS, HINTS and SPELLS, and these functions:
+## start, blocked (why a spell can't be cast), effect (what a spell does), power (healing
+## multiplier), healed and damaged (what else happens when you heal or deal damage).
+## Spells: `on` is friend, foe, self or both (friend when you point at one, otherwise foe).
+const HEALERS := {
+	disc = preload("res://disc_priest.gd"),
+	druid = preload("res://druid.gd"),
+	paladin = preload("res://paladin.gd"),
+}
 const GCD := 1.2
 const QUEUE := 0.35  ## A key pressed this long before you are free still counts.
 const ARENA := Rect2(70, 90, 1140, 350)
@@ -11,17 +19,11 @@ const DIFFICULTY := {"Relaxed": 0.56, "Normal": 1.0, "Brutal": 1.1}
 
 const PULLS := [
 	{name = "The crypt stairs", foes = ["skeleton", "skeleton", "skeleton", "cultist"],
-		brief = ["Skeletons chew on the tank. The cultist shoots at random friends.",
-			"Put Shield on whoever gets hit, then Penance and Smite the enemy.",
-			"Your damage heals everyone who has Atonement, the gold bar under their health."]},
+		brief = "Skeletons chew on the tank. The cultist shoots at random friends."},
 	{name = "The bone yard", foes = ["warlock", "brute", "brute", "warlock"],
-		brief = ["Warlocks cast Rot, a magic effect. Remove it with Purify (Q).",
-			"Brutes wind up a Smash on the tank. Shield the tank before it lands."]},
+		brief = "Brutes wind up a Smash on the tank. Warlocks cast Rot, a magic effect: remove it with Q."},
 	{name = "The Bell Keeper", foes = ["boss"],
-		brief = ["Toll hits everyone. Have Atonement on the whole party first (Radiance), then deal damage.",
-			"Crushing Blow nearly kills the tank. Use Shield or Pain Suppression (R).",
-			"Grave Mark grows until you Purify it (Q). Walk out of red circles.",
-			"Help arrives at 60% health. Below 30% the bell never stops, so save Evangelism (F)."]},
+		brief = "Toll hits everyone, Crushing Blow the tank. Grave Mark grows until you remove it (Q). Walk out of red circles. Help arrives at 60%, and below 30% the bell never stops."},
 ]
 
 class Unit:
@@ -43,8 +45,7 @@ class Unit:
 	var atonement_max := 15.0
 	var guard := 0.0      ## Pain Suppression.
 	var magic := {}       ## {name, left, tick, damage, grow}
-	var burn := 0.0       ## Searing Word.
-	var burn_tick := 0.0
+	var hots := {}        ## Your heals over time: {name, left, total, tick, amount, bloom, less}
 	var swing := 0.0
 	var every := 1.5
 	var hit := 0.0
@@ -72,10 +73,10 @@ var charges := {}
 var casting := {}         ## {spell, left, total, target, bolts}
 var queued := {}
 var walk := Vector2.ZERO
-var evangelism := 0.0
-var fiend := 0.0
-var fiend_tick := 0.0
-var fiend_foe: Unit
+var healer: GDScript
+var evangelism := 0.0     ## Priest.
+var holy := 0             ## Paladin: Holy Power.
+var beacon: Unit
 var zones := []           ## Circles on the ground: {pos, r, warn, left, tick}
 var summoned := false
 var bell := 0.0
@@ -87,10 +88,11 @@ var stats := {}
 var next_id := 0
 
 
-func _init(seed_number: int, difficulty := "Normal") -> void:
+func _init(seed_number: int, difficulty := "Normal", class_id := "disc") -> void:
+	healer = HEALERS[class_id]
 	rng.seed = seed_number
 	level = DIFFICULTY[difficulty]
-	stats = {healing = 0.0, over = 0.0, absorbed = 0.0, atonement = 0.0, damage = 0.0, deaths = 0, purified = 0, wipes = 0, time = 0.0}
+	stats = {healing = 0.0, over = 0.0, absorbed = 0.0, by = {}, damage = 0.0, deaths = 0, purified = 0, wipes = 0, time = 0.0}
 	party = [
 		_friend("Bram", "tank", 2100, Vector2(590, 260), 1.5, 40),
 		_friend("You", "healer", 1000, Vector2(330, 285), 0, 0),
@@ -171,13 +173,14 @@ func _prepare() -> void:
 	gcd = 0.0
 	cds = {}
 	charges = {}
-	for s in Healer.SPELLS:
+	for s in healer.SPELLS:
 		cds[s.id] = 0.0
 		charges[s.id] = s.get("charges", 1)
 	casting = {}
 	queued = {}
 	evangelism = 0.0
-	fiend = 0.0
+	holy = 0
+	beacon = null
 	zones = []
 	summoned = false
 	bell = 0.0
@@ -191,6 +194,7 @@ func _prepare() -> void:
 		u.atonement = 0.0
 		u.guard = 0.0
 		u.magic = {}
+		u.hots = {}
 		u.cast = {}
 		u.hits = []
 		u.dodge_at = -1.0
@@ -200,6 +204,7 @@ func _prepare() -> void:
 	for i in kinds.size():
 		foes.append(_enemy(kinds[i], Vector2(800 + 70 * (i % 2), 265 + (i - (kinds.size() - 1) / 2.0) * 78)))
 	foe = foes[0]
+	healer.start(self)
 
 
 func start() -> void:
@@ -221,7 +226,7 @@ func finished() -> bool:
 
 
 func spell(id: String) -> Dictionary:
-	for s in Healer.SPELLS:
+	for s in healer.SPELLS:
 		if s.id == id:
 			return s
 	return {}
@@ -256,14 +261,21 @@ func press(id: String, point: Unit = null) -> void:
 func can_cast(s: Dictionary, target: Unit) -> String:
 	if target == null or not target.alive:
 		return "No target"
+	if s.get("since", 0) > pull:
+		return "You learn this in fight %d" % (s.since + 1)
 	if charges[s.id] < 1:
 		return "Not ready"
 	if mana < s.mana:
 		return "Not enough mana"
-	if s.id == "shield" and target.weak > 0:
-		return "Shielded too recently"
-	if s.id == "purify" and target.magic.is_empty():
-		return "Nothing to purify"
+	if holy < s.get("power", 0):
+		return "Needs %d Holy Power" % s.power
+	if s.has("reach") and me.pos.distance_to(target.pos) > s.reach + target.radius:
+		return "Too far away"
+	if s.has("cleans") and target.magic.is_empty():
+		return "Nothing to remove"
+	var no: String = healer.blocked(self, s.id, target)
+	if no:
+		return no
 	if s.cast > 0 and walk != Vector2.ZERO and not s.get("mobile", false):
 		return "Stand still to cast"
 	return ""
@@ -288,6 +300,7 @@ func _begin(s: Dictionary, target: Unit) -> void:
 
 func _pay(s: Dictionary) -> void:
 	mana -= s.mana
+	holy -= s.get("power", 0)
 	if s.cd > 0:
 		charges[s.id] -= 1
 		if cds[s.id] <= 0:
@@ -299,80 +312,47 @@ func stop_cast() -> void:
 	queued = {}
 
 
-func _atone(u: Unit, seconds: float) -> void:
-	if seconds > u.atonement:
-		u.atonement = seconds
-		u.atonement_max = seconds
-
-
 func _effect(s: Dictionary, u: Unit) -> void:
 	events.append({t = "spell", id = s.id, unit = u})
-	match s.id:
-		"shield":
-			u.shield = 300.0
-			u.shield_t = 15.0
-			u.weak = 6.0
-			_atone(u, 15.0)
-		"flash":
-			_atone(u, 15.0)
-			_heal(u, 340.0, "Flash Heal")
-		"penance":
-			if u.friend:
-				_heal(u, 200.0, "Penance")
-			else:
-				_my_damage(u, 120.0)
-		"smite":
-			_my_damage(u, 95.0)
-		"radiance":
-			for p in party:
-				if p.alive:
-					_atone(p, 9.0)
-					_heal(p, 120.0, "Radiance")
-		"purify":
-			stats.purified += 1
-			u.magic = {}
-		"pain":
-			u.burn = 16.0
-			u.burn_tick = 1.0
-		"suppress":
-			u.guard = 8.0
-		"evangelism":
-			evangelism = 7.0
-			for p in party:
-				if p.alive and p.atonement > 0:
-					p.atonement += 7.0
-					p.atonement_max = maxf(p.atonement_max, p.atonement)
-		"fiend":
-			fiend = 12.0
-			fiend_tick = 1.0
-			fiend_foe = u
+	healer.effect(self, s.id, u)
 
-
-func _heal(u: Unit, amount: float, from: String) -> void:
+func heal(u: Unit, amount: float, from: String, boosted := true) -> void:
 	if not u.alive:
 		return
 	amount *= rng.randf_range(0.95, 1.05)
-	var big := rng.randf() < 0.15
+	if boosted:
+		amount *= healer.power(self, u, from)
+	var big := rng.randf() < 0.15 and from != "Beacon"
 	if big:
 		amount *= 1.5
 	var real := minf(amount, u.max_hp - u.hp)
 	u.hp += real
 	stats.healing += real
 	stats.over += amount - real
-	if from == "Atonement":
-		stats.atonement += real
+	stats.by[from] = stats.by.get(from, 0.0) + real
 	if real >= 1:
 		events.append({t = "heal", unit = u, amount = real, big = big, from = from})
+	if boosted:
+		healer.healed(self, u, amount, from)
 
 
-func _my_damage(u: Unit, amount: float) -> void:
+## A heal over time, once a second. `bloom` heals when it runs out, `less` weakens every tick.
+func hot(u: Unit, id: String, title: String, seconds: float, amount: float, bloom := 0.0, less := 0.0) -> void:
+	if u.alive:
+		u.hots[id] = {name = title, left = seconds, total = seconds, tick = 1.0, amount = amount, bloom = bloom, less = less}
+
+
+func clean(u: Unit) -> void:
+	stats.purified += 1
+	u.magic = {}
+
+
+func my_damage(u: Unit, amount: float) -> void:
 	if not u.alive:
 		return
 	stats.damage += amount
 	_hurt(u, amount, "You")
-	for p in party:
-		if p.alive and p.atonement > 0:
-			_heal(p, amount * Healer.ATONEMENT * (1.5 if evangelism > 0 else 1.0), "Atonement")
+	healer.damaged(self, amount)
 
 
 func _hurt(u: Unit, amount: float, from: String) -> void:
@@ -405,7 +385,7 @@ func _die(u: Unit, from: String) -> void:
 	u.shield = 0
 	u.atonement = 0
 	u.magic = {}
-	u.burn = 0
+	u.hots = {}
 	events.append({t = "death", unit = u})
 	if u.friend:
 		stats.deaths += 1
@@ -420,18 +400,18 @@ func _die(u: Unit, from: String) -> void:
 func _hint(from: String) -> String:
 	match from:
 		"Rot", "Grave Mark":
-			return "Purify (Q) removes it. The longer you wait, the more it hurts."
-		"Smash", "Crushing Blow":
-			return "It shows on the party frame before it lands. Shield (1) or Pain Suppression (R) first."
-		"Toll":
-			return "Watch the list on the right. Cast Radiance (5) just before it, then Penance and Smite."
+			return "Remove it with Q. The longer you wait, the more it hurts."
 		"Falling Stones":
 			return "Walk out of the red circle with W A S D."
+		"Smash", "Crushing Blow":
+			return healer.HINTS.heavy
+		"Toll":
+			return healer.HINTS.all
 		"The last bell":
-			return "It gets worse every ring. Save Evangelism (F) and mana for the last 30%."
+			return healer.HINTS.last
 		"Shadow Bolt":
-			return "The cast shows who it is aimed at. A Shield (1) in time absorbs most of it."
-	return "Keep Shield and Atonement on the tank, and use Flash Heal (2) in an emergency."
+			return healer.HINTS.bolt
+	return healer.HINTS.other
 
 
 func step(dt: float) -> void:
@@ -450,10 +430,10 @@ func step(dt: float) -> void:
 
 
 func _my_turn(dt: float) -> void:
-	mana = minf(MANA, mana + 4.5 * dt)
+	mana = minf(MANA, mana + 6.0 * dt)
 	gcd = maxf(0, gcd - dt)
 	evangelism = maxf(0, evangelism - dt)
-	for s in Healer.SPELLS:
+	for s in healer.SPELLS:
 		if cds[s.id] > 0:
 			cds[s.id] -= dt
 			if cds[s.id] <= 0:
@@ -493,17 +473,6 @@ func _my_turn(dt: float) -> void:
 		var q := queued
 		queued = {}
 		_begin(spell(q.id), q.target if q.target and q.target.alive else (foe if q.target and not q.target.friend else null))
-	if fiend > 0:
-		fiend -= dt
-		fiend_tick -= dt
-		if fiend_tick <= 0:
-			fiend_tick += 1.2
-			if fiend_foe == null or not fiend_foe.alive:
-				fiend_foe = foe
-			if fiend_foe and fiend_foe.alive:
-				_my_damage(fiend_foe, 40.0)
-				mana = minf(MANA, mana + 26)
-				events.append({t = "bite", unit = fiend_foe})
 
 
 func _first(list: Array[Unit]) -> Unit:
@@ -547,6 +516,18 @@ func _friend_turn(u: Unit, dt: float) -> void:
 			u.magic = {}
 		if not u.alive:
 			return
+	for id in u.hots.keys():
+		var h: Dictionary = u.hots[id]
+		h.left -= dt
+		h.tick -= dt
+		if h.tick <= 0.001:
+			h.tick += 1.0
+			heal(u, h.amount, h.name)
+			h.amount -= h.less
+		if h.left <= 0:
+			u.hots.erase(id)
+			if h.bloom > 0:
+				heal(u, h.bloom, h.name)
 	if u == me:
 		return
 	# Walking: out of circles after a moment to react, otherwise to the own place.
@@ -590,14 +571,6 @@ func _random_friend(spare_tank := true) -> Unit:
 func _foe_turn(u: Unit, dt: float) -> void:
 	if not u.alive:
 		return
-	if u.burn > 0:
-		u.burn -= dt
-		u.burn_tick -= dt
-		if u.burn_tick <= 0:
-			u.burn_tick += 1.0
-			_my_damage(u, 16.25)
-			if not u.alive:
-				return
 	var victim := _victim()
 	if victim == null:
 		return

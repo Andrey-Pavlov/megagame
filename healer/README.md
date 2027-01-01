@@ -6,17 +6,18 @@ It is a Godot project of its own and does not need the Rust simulation. Open thi
 | Key | |
 |---|---|
 | Mouse over a friend + key | Cast on that friend; without pointing, on the friend you clicked (or F1 to F5) |
-| 1 2 3 4 5, Q E R F T | Spells. Hover over one to read what it does |
+| 1 2 3 4 5, Q R F | Spells. Hover over one to read what it does. You start with four and learn the rest in fights 2 and 3 |
+| H | Coach on or off: it shows what to press now, and why |
 | Tab, or click an enemy | Change the enemy you attack |
 | W A S D | Walk, out of red circles |
 | Space | Start a fight, or stop a cast |
 | Esc | Pause |
 
 - `sim.gd` the fight and its numbers, without graphics
-- `disc_priest.gd` the spells of the Discipline Priest
+- `disc_priest.gd`, `druid.gd`, `paladin.gd` the healer classes; what a class needs is listed in `sim.gd`
 - `main.gd`, `icons.gd`, `sounds.gd` screen, pictures and sound, all made in code
-- `bot.gd` automatic healers, `./tune.sh` lets them play every fight on every level to check the difficulty
+- `bot.gd` automatic healers, also used by the coach; `./tune.sh`, or `./tune.sh druid` for one class, lets them play every fight on every level to check the difficulty
 - `check.gd` plays with real keys and clicks: `godot --headless --path healer -s res://check.gd`
 - `./package.sh` builds the Windows zip
 
-Aim for the boss: on Normal a healer with a plan nearly always wins, one who only reacts loses; on Relaxed the one who only reacts wins mostly.
+Aim for the boss: on Normal a healer with a plan nearly always wins and one who only reacts mostly loses; on Relaxed the one who only reacts nearly always wins.

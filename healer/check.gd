@@ -82,12 +82,18 @@ func _run() -> void:
 	await _key(KEY_D, false)
 	s.party[2].hp = 500.0
 	s.party[2].atonement = 10.0
-	s._my_damage(s.foe, 100.0)
+	s.my_damage(s.foe, 100.0)
 	_ok("Damage heals through Atonement", s.party[2].hp > 540)
 	await _wait(80)
-	var button := Vector2(640 - 306 + 27 + 62 * 3, 665)
+	var button := Vector2(640 - 244 + 27 + 62 * 3, 665)
 	await _mouse(button, true)
 	_ok("Clicking a spell casts it", not s.casting.is_empty() and s.casting.spell.id == "smite")
+	await _wait(20)
+	_ok("The coach says something", main.advice.size() > 0 or not s.casting.is_empty())
+	await _key(KEY_H)
+	await _wait(20)
+	_ok("H switches the coach off", main.advice.is_empty())
+	_ok("Later spells are locked", s.can_cast(s.spell("radiance"), s.me) != "")
 	await _key(KEY_ESCAPE)
 	var t: float = s.fight_time
 	await _wait(10)
@@ -108,5 +114,22 @@ func _run() -> void:
 		_ok("Fight %d can be won" % (i + 1), s.phase == "won" and s.pull == i)
 		await _key(KEY_SPACE)
 	_ok("After the last fight comes the menu", main.sim == null)
+	for id in main.Sim.HEALERS:
+		main.class_id = id
+		main._play("Relaxed")
+		main.sim.pull = 2
+		main.sim._prepare()
+		main.sim.start()
+		for sp in main.sim.healer.SPELLS:
+			main.sim.holy = 5
+			main.sim.gcd = 0.0
+			main.sim.stop_cast()
+			main.sim.me.magic = {name = "Rot", left = 9.0, tick = 1.0, damage = 1.0, grow = 0.0}
+			main.sim.foe.pos = main.sim.me.pos + Vector2(60, 0)
+			var target = main.sim.foe if sp.on == "foe" else main.sim.me
+			_ok("%s: %s can be cast" % [id, sp.name], main.sim.can_cast(sp, target) == "")
+			main.sim.press(sp.id, main.sim.me)
+			_ok("%s has an explanation" % sp.name, main.sim.healer.WHY.has(sp.id) and main.Icons.COLORS.has(sp.id))
+			await _wait(1)
 	print("All fine" if bad == 0 else "%d wrong" % bad)
 	quit(bad)

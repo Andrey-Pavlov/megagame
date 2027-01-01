@@ -1,7 +1,6 @@
 extends SceneTree
 ## Lets automatic healers play every fight many times:
 ## godot --headless --path healer -s res://tune.gd -- Normal
-## Without a level it plays all of them; one process per level is quicker.
 
 const Sim := preload("res://sim.gd")
 const Bot := preload("res://bot.gd")
@@ -10,9 +9,11 @@ const Bot := preload("res://bot.gd")
 func _init() -> void:
 	var rounds := 30
 	var levels := OS.get_cmdline_user_args()
-	for level in levels if levels else PackedStringArray(Sim.DIFFICULTY.keys()):
+	# A level and a healer class, for example: Normal druid
+	var level := levels[0] if levels.size() > 0 else "Normal"
+	for id in levels.slice(1) if levels.size() > 1 else PackedStringArray(Sim.HEALERS.keys()):
 		for style in ["none", "flash", "new", "good"]:
-			var line := "%-8s %-6s" % [level, style]
+			var line := "%-8s %-8s %-6s" % [level, id, style]
 			for pull in Sim.PULLS.size():
 				var won := 0
 				var time := 0.0
@@ -20,7 +21,7 @@ func _init() -> void:
 				var dead := 0
 				var killers := {}
 				for i in rounds:
-					var s := Sim.new(i + 1, level)
+					var s := Sim.new(i + 1, level, id)
 					s.pull = pull
 					s._prepare()
 					s.start()

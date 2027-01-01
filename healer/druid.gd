@@ -1,0 +1,98 @@
+extends RefCounted
+## The Restoration Druid: heals that work over time, planted before the damage comes.
+
+const NAME := "Restoration Druid"
+const ABOUT := "Plant heals that work over time. Each one makes all your healing on that friend stronger."
+const MASTERY := 0.12  ## Extra healing for every heal over time on the friend.
+const TIPS := [
+	["1.  Plant: Lifebloom (4) on the tank, Rejuvenation (1) on whoever gets hurt. They heal by themselves.", "2.  Each running heal makes all your healing on that friend 12% stronger.", "3.  In trouble: Swiftmend (3), which needs a running heal. Then Regrowth (2)."],
+	["New: Nature's Cure (Q) removes the purple effect.", "New: Ironbark (R) halves damage on the tank. Use it when a Smash is coming."],
+	["New: Wild Growth (5) heals everyone. Cast it right after Toll.", "New: Tranquility (F) is your rescue when everyone is low. Stand still for it."],
+]
+const HINTS := {
+	heavy = "It shows on the party frame before it lands. Ironbark (R) halves it, Swiftmend (3) heals the rest.",
+	all = "Watch the list on the right. Plant Rejuvenation (1) before it and cast Wild Growth (5) right after.",
+	last = "It gets worse every ring. Save Tranquility (F) and mana for the last 30%.",
+	bolt = "A running Rejuvenation (1) and a quick Swiftmend (3) make up for it.",
+	other = "Keep Lifebloom (4) and Rejuvenation (1) on the tank, and use Swiftmend (3) in an emergency.",
+}
+## What the coach says. %s is the target.
+const WHY := {
+	rejuv = "Rejuvenation on %s: heals while you do other things",
+	regrowth = "Regrowth on %s: low health, heal now",
+	swiftmend = "Swiftmend %s: big heal at once",
+	lifebloom = "Lifebloom on %s: keep it running on the tank",
+	growth = "Wild Growth: several friends are hurt",
+	cure = "Nature's Cure on %s: removes the purple effect",
+	ironbark = "Ironbark on %s: a heavy hit is coming",
+	tranquility = "Tranquility: everyone is low, stand still",
+}
+const SPELLS := [
+	{id = "rejuv", name = "Rejuvenation", key = KEY_1, on = "friend", cast = 0.0, mana = 24, cd = 0.0,
+		text = "Heals 408 over 12 s. Instant, so you can plant it while walking."},
+	{id = "regrowth", name = "Regrowth", key = KEY_2, on = "friend", cast = 1.3, mana = 40, cd = 0.0,
+		text = "Heals 260, and 120 more over 8 s. Quick but expensive."},
+	{id = "swiftmend", name = "Swiftmend", key = KEY_3, on = "friend", cast = 0.0, mana = 14, cd = 9.0,
+		text = "Heals 430 at once. The friend needs one of your heals over time, and keeps it."},
+	{id = "lifebloom", name = "Lifebloom", key = KEY_4, on = "friend", cast = 0.0, mana = 14, cd = 0.0,
+		text = "Heals 540 over 12 s, for one friend at a time. Blooms for 260 when it ends, or when you renew it in the last 4 s."},
+	{id = "growth", since = 2, name = "Wild Growth", key = KEY_5, on = "self", cast = 1.3, mana = 55, cd = 11.0,
+		text = "Heals the whole party for 210 each over 7 s, most of it at the start."},
+	{id = "cure", since = 1, name = "Nature's Cure", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
+		text = "Removes a magic effect, shown in purple on the party frame."},
+	{id = "ironbark", since = 1, name = "Ironbark", key = KEY_R, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true,
+		text = "The friend takes half damage for 8 s. Save it for a heavy hit."},
+	{id = "tranquility", since = 2, name = "Tranquility", key = KEY_F, on = "self", cast = 4.0, mana = 40, cd = 75.0, channel = 5,
+		text = "Five waves that heal the whole party for 150 each. Stand still for 4 s."},
+]
+
+
+static func start(_sim) -> void:
+	pass
+
+
+static func blocked(sim, id: String, u) -> String:
+	if id == "swiftmend" and u.hots.is_empty():
+		return "Needs a heal over time first"
+	return ""
+
+
+static func power(_sim, u, _from: String) -> float:
+	return 1.0 + MASTERY * u.hots.size()
+
+
+static func damaged(_sim, _amount: float) -> void:
+	pass
+
+
+static func healed(_sim, _u, _amount: float, _from: String) -> void:
+	pass
+
+
+static func effect(sim, id: String, u) -> void:
+	match id:
+		"rejuv":
+			sim.hot(u, id, "Rejuvenation", 12.0, 34.0)
+		"regrowth":
+			sim.heal(u, 260.0, "Regrowth")
+			sim.hot(u, id, "Regrowth", 8.0, 15.0)
+		"swiftmend":
+			sim.heal(u, 430.0, "Swiftmend")
+		"lifebloom":
+			for p in sim.party:
+				if p != u:
+					p.hots.erase(id)
+			if u.hots.has(id) and u.hots[id].left <= 4.0:
+				sim.heal(u, 260.0, "Lifebloom")
+			sim.hot(u, id, "Lifebloom", 12.0, 45.0, 260.0)
+		"growth":
+			for p in sim.party:
+				# 48, 42, 36 ... 12
+				sim.hot(p, id, "Wild Growth", 7.0, 48.0, 0.0, 6.0)
+		"cure":
+			sim.clean(u)
+		"ironbark":
+			u.guard = 8.0
+		"tranquility":
+			for p in sim.party:
+				sim.heal(p, 150.0, "Tranquility")
