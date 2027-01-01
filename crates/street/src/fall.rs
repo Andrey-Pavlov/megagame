@@ -457,7 +457,12 @@ impl World {
         if self.loose.moving() == 0 {
             return;
         }
-        self.loose.step(&self.scene, GRAVITY, dt);
+        match &mut self.rapier {
+            // It needs only half as many steps.
+            Some(r) if (self.time as f64 * 1e-6 / dt).round() as u64 % 2 == 0 => r.step(&mut self.loose, &self.scene, GRAVITY, rigid::STEP),
+            Some(_) => return,
+            None => self.loose.step(&self.scene, GRAVITY, dt),
+        }
         let mut shaken = vec![];
         let mut blows: Vec<(usize, f64)> = vec![];
         for t in std::mem::take(&mut self.loose.thuds) {

@@ -118,6 +118,8 @@ pub struct Solid {
     pub at: V3,
     /// Its own pieces once it is damaged.
     pub own: Option<Vec<Piece>>,
+    /// How often its shape changed.
+    pub changes: u32,
     /// To find those near a place.
     pub rows: Rows,
     pub gone: bool,
@@ -244,7 +246,7 @@ impl Scene {
     pub fn add(&mut self, name: &str, form: FormId, at: V3) -> SolidId {
         let (low, high) = (self.forms[form.0].low + at, self.forms[form.0].high + at);
         self.solids.push(Solid {
-            name: name.to_string(), form, at, own: None, rows: Rows::default(), gone: false, wall_of: None, liquid_of: None, inside: None,
+            name: name.to_string(), form, at, own: None, changes: 0, rows: Rows::default(), gone: false, wall_of: None, liquid_of: None, inside: None,
             body: None, low, high, weight: None, dry: OnceLock::new(), links: vec![], grounded: low.y < 0.008, worn: 0.0, cracked: 0, item: 0, owner: None,
         });
         SolidId(self.solids.len() - 1)
@@ -292,6 +294,7 @@ impl Scene {
         s.grounded = s.low.y < 0.008;
         s.rows = Rows::of(&pieces);
         s.own = Some(pieces);
+        s.changes += 1;
     }
 
     /// Without what is in a tank.
@@ -555,5 +558,8 @@ impl Place for Scene {
     }
     fn around(&self, part: u32) -> (V3, V3) {
         self.bounds(SolidId(part as usize))
+    }
+    fn stamp(&self, part: u32) -> u32 {
+        self.solids[part as usize].changes
     }
 }

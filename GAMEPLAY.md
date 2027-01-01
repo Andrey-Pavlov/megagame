@@ -48,6 +48,7 @@ An automatic test fails when a command from the player is missing from this list
 | Ride along with a bullet | The camera follows it while time runs 500 times slower, and stays a moment to show what it did | Replays, sniping | AK, battle | `follow` |
 | See the path of a bullet | Switches lines on | Learn why a shot missed | AK | |
 | Fire and smoke on or off | Decides whether things may burn and smoke may hang | Difficulty, slow PCs | AK | `fire`, `fog` |
+| New or old physics | Changes at any moment what moves loose things: the library Rapier, which stacks and piles properly, or our own older rules | Comparing, slow PCs | AK, battle | `rapier` |
 
 ## In a battle
 

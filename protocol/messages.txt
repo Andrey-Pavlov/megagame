@@ -77,6 +77,7 @@ up wreck x y z
 # May things burn; may smoke, dust and steam hang in the air. 1 or 0.
 up fire on
 up fog on
+up rapier on
 up slow times_slower
 # The same, but only while the player's own bullet flies. 1: off
 up follow times_slower

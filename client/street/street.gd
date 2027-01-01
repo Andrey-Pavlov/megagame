@@ -95,6 +95,8 @@ var _patience := 10.0
 var _went_up := false
 var burns := true
 var foggy := true
+## Loose things moved by the new physics, or by the old ones?
+var new_physics := true
 var _by_itself := true
 var _holds := {gun = 0, name = "AK-103", round = "", beam = false}
 
@@ -517,6 +519,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				quality(0 if _by_itself else (_quality + 1) % LEVELS.size())
 			KEY_T: allow_fire(not burns)
 			KEY_Y: allow_fog(not foggy)
+			KEY_P: physics(not new_physics)
 			KEY_H: hud.show_help = not hud.show_help
 			KEY_SPACE:
 				# Sideways or back: a dodge. Otherwise a jump.
@@ -606,6 +609,12 @@ func allow_fog(on: bool) -> void:
 	foggy = on
 	effects.foggy = on
 	link.send("fog %d" % int(on))
+
+
+## Everything loose goes on from where it is, moved by the other physics.
+func physics(new: bool) -> void:
+	new_physics = new
+	link.send("rapier %d" % int(new))
 
 
 ## The other kind of bullet for this weapon.
@@ -819,7 +828,7 @@ func _write_battle() -> void:
 	hud.aim = Vector2.ZERO if senses.health.state or crowd.all.is_empty() or crowd.all[0].gun < 0 else hud.aim
 	hud.info = "Your side %d      Enemies %d%s" % [senses.sides.west, senses.sides.east, senses.body_text() + _muscle_text()]
 	if not _film:
-		hud.info += "\n\n%d fps, picture %s" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality]]
+		hud.info += "\n\n%d fps, picture %s%s" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], "" if new_physics else "\nOld physics (P)"]
 	hud.shot = senses.gear_text() + ("\nIn cover" if senses.sides.cover else "") + ("\nLying down" if _prone else "") + ("" if _senses_on else "\nDanger sense OFF")
 	if _over == "" and senses.sides.east == 0:
 		_over = "The other side is beaten.  N  fight again"
@@ -844,7 +853,7 @@ func _write() -> void:
 	for t in _tanks:
 		hud.info += "\n%s %d%%" % [{"fuel": "Petrol", "cooling": "Coolant", "oil": "Oil"}.get(t, t), roundi(_tanks[t] * 100)]
 	if not _film:
-		hud.info += "\n%d fps, picture %s%s\nFire %s, smoke and dust %s" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], " (chosen by itself)" if _by_itself else "", "on" if burns else "OFF", "on" if foggy else "OFF"]
+		hud.info += "\n%d fps, picture %s%s\nFire %s, smoke and dust %s\nPhysics %s (P)" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], " (chosen by itself)" if _by_itself else "", "on" if burns else "OFF", "on" if foggy else "OFF", "new" if new_physics else "OLD"]
 	hud.info += _muscle_text()
 	hud.banner = _failed if _failed_for > 0.0 else ""
 	if _slow:

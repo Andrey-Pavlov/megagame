@@ -109,6 +109,8 @@ pub enum Command {
     /// May things burn, and may smoke and dust hang in the air?
     Fire(bool),
     Fog(bool),
+    /// Loose things moved by the library Rapier, or by our own `loose`.
+    Rapier(bool),
 }
 
 /// A kind of bullet. Soft ones flatten: then the later bodies count.
@@ -367,6 +369,8 @@ pub struct World {
     splinters: Vec<Option<RoundId>>,
     /// Everything that has come loose.
     pub loose: Loose,
+    /// Moves `loose` when it is there. Otherwise that moves itself.
+    pub rapier: Option<rigid::Rigid>,
     pub(crate) blows: Vec<Blow>,
     pub(crate) unsettled: Vec<crate::fall::Unsettled>,
     /// Wood that breaks across: where, and how fast the ends are thrown.
@@ -578,6 +582,7 @@ impl World {
             gun: 0,
             rounds,
             loose: Loose::default(),
+            rapier: Some(rigid::Rigid::default()),
             blows: vec![],
             unsettled: vec![],
             waves: vec![],
@@ -677,6 +682,7 @@ impl World {
             }
             Command::Fire(on) => self.allow_fire(on),
             Command::Fog(on) => self.allow_fog(on),
+            Command::Rapier(on) => if on != self.rapier.is_some() { self.rapier = on.then(rigid::Rigid::default) },
             Command::Teleport(d) => {
                 p.body = Walker { feet: v3(0.0, 0.0, ok(d).clamp(3.0, 400.0)), speed: ZERO, grounded: true, ..Default::default() };
                 (p.yaw, p.pitch) = (0.0, 0.0);

@@ -597,6 +597,7 @@ impl Scene for StreetSession {
             }
             ("fire", &[on]) => Command::Fire(on != 0.0),
             ("fog", &[on]) => Command::Fog(on != 0.0),
+            ("rapier", &[on]) => Command::Rapier(on != 0.0),
             ("teleport", &[d]) => Command::Teleport(d),
             ("slow", &[n]) => {
                 self.slower = n.clamp(1.0, 10_000.0);
@@ -626,7 +627,7 @@ impl Scene for StreetSession {
             ("reset", []) => {
                 let (feet, senseless) = (self.world.player.body.feet, self.world.senseless);
                 let (gun, load) = (self.world.gun, self.world.rifle().loaded);
-                let (fire, fog) = (!self.world.fire.off, self.world.foggy());
+                let (fire, fog, rapier) = (!self.world.fire.off, self.world.foggy(), self.world.rapier.is_some());
                 if let Ok(fresh) = StreetSession::new(std::mem::take(&mut self.texts)) {
                     let (slower, film, follow) = (self.slower, self.film, self.follow);
                     *self = fresh;
@@ -639,6 +640,7 @@ impl Scene for StreetSession {
                     self.world.command(Command::Load(load));
                     self.world.command(Command::Fire(fire));
                     self.world.command(Command::Fog(fog));
+                    self.world.command(Command::Rapier(rapier));
                 }
                 self.mine = None;
                 *out += "clear\n";

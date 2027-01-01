@@ -19,6 +19,10 @@ pub trait Place {
     }
     /// The box around a part, where it was built.
     fn around(&self, part: u32) -> (V3, V3);
+    /// Another number whenever the shape of this part has changed.
+    fn stamp(&self, _part: u32) -> u32 {
+        0
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -360,6 +364,21 @@ impl Body {
         self.still = 0.0;
     }
 
+    /// How easily it turns, as it was built (the inverse of its turning weight).
+    pub fn lightness(&self) -> M3 {
+        self.light
+    }
+
+    /// Where another way of working out the movement has brought it.
+    pub fn moved(&mut self, at: V3, turn: Turn, speed: V3, spin: V3, asleep: bool) {
+        (self.at, self.turn, self.table) = (at, turn, turn.table());
+        (self.speed, self.spin, self.asleep, self.still) = (speed, spin, asleep, 0.0);
+        for f in &mut self.feelers {
+            f.clear = self.at + self.table.of(f.at);
+        }
+        self.box_up();
+    }
+
     fn box_up(&mut self) {
         let far = crate::space::v3(1e9, 1e9, 1e9);
         let (mut l, mut h) = (far, -far);
@@ -404,6 +423,11 @@ impl Loose {
     /// Call when something was added to what stands still, or went away there.
     pub fn scenery_changed(&mut self, low: V3, high: V3) {
         self.fresh.push((low, high));
+    }
+
+    /// Boxes where the scenery changed since somebody last asked.
+    pub fn take_changes(&mut self) -> Vec<(V3, V3)> {
+        std::mem::take(&mut self.fresh)
     }
 
     /// Living bodies whose box touches this one.
