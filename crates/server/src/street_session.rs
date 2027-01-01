@@ -21,6 +21,8 @@ const SHAPES_PER_PICTURE: usize = 20;
 const PIECES_PER_PICTURE: usize = 300;
 /// For every so many pieces that a solid has, its shape waits one picture longer.
 const PIECES_PER_WAIT: usize = 40;
+/// Seconds of work after which the biggest shapes and the smoke wait for the next picture.
+const HEAVY: f64 = 0.006;
 /// Share of a picture's time that may go into work before the picture goes
 /// first, and the limits of that in seconds.
 const WORK_SHARE: f64 = 0.55;
@@ -60,6 +62,10 @@ pub struct StreetSession {
     first: usize,
     /// How many pictures there were, and when something full of holes was last shown.
     picture: u64,
+    /// Working out this picture took long, and for how many in a row: then what can be
+    /// shown a moment later waits.
+    busy: bool,
+    waited: u32,
     shown: std::collections::HashMap<usize, u64>,
     /// Solids and loose bodies the screen has heard of.
     solids: usize,
@@ -134,7 +140,7 @@ impl StreetSession {
         let crowd = Crowd::new(&world);
         Ok(StreetSession {
             texts, world, slower: 1.0, owed: 0.0, started: false, film: false, film_time: 0.0, hits: 0, events: 0, trails: vec![], ended: vec![],
-            first: 0, picture: 0, shown: Default::default(), solids: 0, bodies: vec![], leaks: vec![], tanks: vec![], reported: 0, me: String::new(), muscles: String::new(), failures: (0, false), holds: String::new(), hazed: 0, hazy: false, holes: vec![], draped: 0, lit: (0, false), crowd, craters: 0, alarm: 1.0, focus: FOCUS, follow: 1.0, linger: 0.0, watched: 0.0, mine: None,
+            first: 0, picture: 0, busy: false, waited: 0, shown: Default::default(), solids: 0, bodies: vec![], leaks: vec![], tanks: vec![], reported: 0, me: String::new(), muscles: String::new(), failures: (0, false), holds: String::new(), hazed: 0, hazy: false, holes: vec![], draped: 0, lit: (0, false), crowd, craters: 0, alarm: 1.0, focus: FOCUS, follow: 1.0, linger: 0.0, watched: 0.0, mine: None,
         })
     }
 
@@ -271,7 +277,7 @@ impl StreetSession {
             let many = self.world.scene.pieces(id).len();
             let full = now.len() >= SHAPES_PER_PICTURE || !now.is_empty() && size + many > PIECES_PER_PICTURE;
             let wait = (many / PIECES_PER_WAIT) as u64;
-            if full || wait > 0 && self.shown.get(&id.0).is_some_and(|n| self.picture < n + wait) {
+            if full || self.busy && many > PIECES_PER_WAIT || wait > 0 && self.shown.get(&id.0).is_some_and(|n| self.picture < n + wait) {
                 later.push(id);
                 continue;
             }
@@ -309,7 +315,7 @@ impl StreetSession {
         // Half as often as it is worked out, except while a blast moves it.
         let now = self.world.time / street::air::AIR_TICK;
         let now = if self.world.air.haze.gusty() { now } else { now / 2 * 2 };
-        if now == self.hazed {
+        if now == self.hazed || self.busy {
             return;
         }
         self.hazed = now;
@@ -685,6 +691,9 @@ impl Scene for StreetSession {
             self.owed -= cost;
             self.world.step_within(most);
         }
+        // Up to three pictures (0.05 s) late: nobody sees that, but a late picture stutters.
+        self.busy = arrived.elapsed().as_secs_f64() > HEAVY && self.waited < 3;
+        self.waited = if self.busy { self.waited + 1 } else { 0 };
         self.report(out);
         let _ = writeln!(out, "work {:.1}", arrived.elapsed().as_secs_f64() * 1e3);
     }
@@ -853,12 +862,15 @@ mod tests {
                 s.receive("reload", &mut out);
             }
             let before = s.world.time;
+            let spent = s.world.spent;
             let t = std::time::Instant::now();
             s.advance(1.0 / 60.0, &mut out);
             let ms = t.elapsed().as_secs_f64() * 1e3;
+            let parts: Vec<String> = s.world.spent.iter().zip(&spent).map(|(a, b)| format!("{:.0}", (a - b) * 1e3)).collect();
             let mut lines: Vec<&str> = out.lines().collect();
             lines.sort_by_key(|l| std::cmp::Reverse(l.len()));
-            let big = lines.iter().take(3).map(|l| format!("{} {}k", l.split(' ').take(2).collect::<Vec<_>>().join(" "), l.len() / 1024)).collect::<Vec<_>>().join(", ");
+            let big = lines.iter().take(3).map(|l| format!("{} {}k", l.split(' ').take(2).map(|w| &w[..w.len().min(12)]).collect::<Vec<_>>().join(" "), l.len() / 1024)).collect::<Vec<_>>().join(", ");
+            let big = format!("bullets, damage, falling, people, air {}; {big}", parts.join(" "));
             all.push((ms, out.len() / 1024, s.world.time / 1000, (s.world.time - before) as f64 / 16_667.0, big));
         }
         for part in all.chunks(all.len().div_ceil(5)) {
@@ -873,7 +885,7 @@ mod tests {
         }
         let mut worst: Vec<_> = all.iter().collect();
         worst.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for w in &worst[..8] {
+        for w in &worst[..30] {
             println!("  {:.1} ms at {:.2} s, {} KB: {}", w.0, w.2 as f64 * 1e-3, w.1, w.4);
         }
         let late = all.iter().filter(|a| a.0 > 16.7).count();

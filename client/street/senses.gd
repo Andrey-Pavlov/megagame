@@ -111,14 +111,18 @@ func _draw() -> void:
 		draw_rect(Rect2(bar.position, Vector2(180 * sides.focus, 6)), Color("ffd24a") if sides.focus > 0.0 else Color.RED)
 	if arc.state > 0:
 		var lit: bool = arc.state == 2
-		var paint := Color("ff7a1e") if lit else Color("bfe8ff")
+		var paint := Color("ff7a1e") if lit else Color("7ee04a")
 		for i in range(1, arc.way.size()):
 			if not (camera.is_position_behind(arc.way[i]) or camera.is_position_behind(arc.way[i - 1])):
-				draw_line(camera.unproject_position(arc.way[i - 1]), camera.unproject_position(arc.way[i]), Color(paint, 0.8), 2.5, true)
+				# Dark below, so that it shows against a bright wall as well.
+				for under in [true, false]:
+					draw_line(camera.unproject_position(arc.way[i - 1]), camera.unproject_position(arc.way[i]), Color(0, 0, 0, 0.55) if under else paint, 7.0 if under else 3.5, true)
 		if arc.way.size() > 1 and not camera.is_position_behind(arc.way[-1]):
-			draw_arc(camera.unproject_position(arc.way[-1]), 9.0, 0, TAU, 20, paint, 2.5, true)
+			draw_arc(camera.unproject_position(arc.way[-1]), 11.0, 0, TAU, 20, Color(0, 0, 0, 0.55), 7.0, true)
+			draw_arc(camera.unproject_position(arc.way[-1]), 11.0, 0, TAU, 20, paint, 3.5, true)
 		var words := "Burning for %.1f s. Let go of G to throw!" % arc.seconds if lit else "Let go of G: throw      Left mouse: cook it      Right mouse: put it away"
 		var wide := ThemeDB.fallback_font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+		draw_string_outline(ThemeDB.fallback_font, Vector2(middle.x - wide * 0.5, size.y * 0.72), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 6, Color(0, 0, 0, 0.7))
 		draw_string(ThemeDB.fallback_font, Vector2(middle.x - wide * 0.5, size.y * 0.72), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, paint)
 	for d in dangers:
 		var hits: bool = d.kind == 0 and d.miss < 0.30

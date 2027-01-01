@@ -30,7 +30,7 @@ func play() -> void:
 	s.automatic(true)
 	# What the player feels belongs in the player's own view only.
 	if OS.get_environment("TAKE") != "sense":
-		s.senses.visible = false
+		s.senses.visible = OS.get_environment("TAKE") == "nade"
 		s.link.send("sense 0")
 	await call("_" + OS.get_environment("TAKE"))
 	print("CUT end %.3f" % (Engine.get_process_frames() / FPS))
