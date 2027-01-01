@@ -91,8 +91,8 @@ impl Crowd {
                 poses.push(b.turn.w as f32);
             }
             let back = f.recoil.tool().2;
-            let gun = if f.armed && !f.limp { f.gun as f32 } else { -1.0 };
-            push(&mut people, if who == 0 { w.view().muzzle } else { f.shoulder + f.barrel * (w.guns[f.gun].reach - back - f.tuck.0) });
+            let gun = if f.armed && !f.limp || f.cramp > 0 { f.gun as f32 } else { -1.0 };
+            push(&mut people, if who == 0 && !f.limp { w.view().muzzle } else { f.shoulder + f.barrel * (w.guns[f.gun].reach - back - f.tuck.0) });
             people.push(gun);
             push(&mut people, f.barrel);
             people.push(if !f.vitals.alive { 2.0 } else if !f.vitals.awake { 1.0 } else { 0.0 });

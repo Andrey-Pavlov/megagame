@@ -269,3 +269,32 @@ func _chips() -> void:
 	await _go(50)
 	s.set_slow(false, 0)
 	await _go(45, func(t, _s): _look(spot + Vector3(2.0, 0.5, 1.6).lerp(Vector3(1.6, 1.2, 3.2), t), spot + Vector3.DOWN * t * 0.8))
+
+
+## Somebody stands in the open, and the camera rides on the bullet.
+func _follow() -> void:
+	await _skip(0.4)
+	s.automatic(false)
+	s.follow_bullets(true, 3)
+	var who := 1
+	for k in range(1, s.crowd.all.size()):
+		if s.crowd.all[k].side == 1:
+			who = k
+			break
+	for i in 40:
+		var d: Vector3 = (_chest(who) - s._me.camera).normalized()
+		s.turn((atan2(-d.x, -d.z) - s._yaw) * 0.3, (asin(d.y) - s._pitch) * 0.3)
+		await s.get_tree().process_frame
+	await _begin("V: the camera follows your bullet, 500 times slower")
+	s.link.send("trigger 1")
+	await _go(2)
+	s.link.send("trigger 0")
+	await _go(330)
+
+
+## What is left after people were shot at from close by.
+func _hell() -> void:
+	_look(Vector3(-7, 2.4, 14.5), Vector3(-2, 0.8, 9))
+	await _skip(float(OS.get_environment("AT")))
+	await _begin("War is hell")
+	await _go(360, func(t, _s): _look(Vector3(-7, 2.4, 14.5).lerp(Vector3(-6, 1.8, 13.5), t), Vector3(-2, 0.7, 9)))

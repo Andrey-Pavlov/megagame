@@ -58,6 +58,8 @@ pub enum Act {
     Throw,
     Flee,
     Grab(usize),
+    /// To the grenade, and back with it.
+    Toss,
 }
 
 #[derive(Clone, Debug)]
@@ -364,6 +366,9 @@ impl World {
             // Half of them duck at six metres, nine in ten within one.
             let chance = exp(-miss * 0.1155) * 0.35 * skill.fear;
             let mut luck = Chance::new(now.wrapping_mul(31) ^ i as u64);
+            if miss < 1.5 {
+                self.folk.all[i].resolve.bear(0.02);
+            }
             if miss < 9.0 && luck.next() < chance {
                 let m = &mut self.folk.all[i].mind;
                 m.pinned = (m.pinned + 600_000).clamp(now + 1_800_000, now + 6_000_000);
@@ -372,6 +377,15 @@ impl World {
                 }
             }
         }
+    }
+
+    /// Runs behind something, away from there.
+    pub(crate) fn run_from(&mut self, who: usize, from: V3) {
+        let me = self.folk.all[who].body.feet;
+        let spot = self.find_cover(who, flat(me), 12.0, flat(from), 25.0, false);
+        let away = (me - from).unit();
+        let to = spot.map_or([(me.x + away.x * 8.0).clamp(-34.0, 34.0), (me.z + away.z * 8.0).clamp(-18.0, 26.0)], |s| s.at);
+        self.send(who, to);
     }
 
     /// Looks around, remembers, and makes a plan.
@@ -441,8 +455,22 @@ impl World {
         // Something that is about to go off nearby comes before anything else.
         let danger = self.fuses.iter().map(|f| self.loose.bodies[f.body].at).find(|b| (*b - me).length() < 6.0);
         if let Some(b) = danger {
-            if self.folk.all[who].mind.act != Act::Flee {
+            let act = self.folk.all[who].mind.act;
+            if self.folk.all[who].toss.is_some() {
+                return;
+            }
+            if !matches!(act, Act::Flee | Act::Toss) {
                 self.say(who, Shout::Grenade);
+                if let Some(at) = self.dares_toss(who, luck.next()) {
+                    self.folk.all[who].mind.path = vec![flat(at)];
+                    let m = &mut self.folk.all[who].mind;
+                    (m.act, m.spot) = (Act::Toss, None);
+                    if m.target.is_none() {
+                        // Just away from the others: to where the enemy comes from.
+                        m.aim_at = me + v3(if side == 0 { 14.0 } else { -14.0 }, 0.0, 0.0);
+                    }
+                    return;
+                }
                 let from = flat(b);
                 let spot = self.find_cover(who, flat(me), 8.0, from, 8.0, false);
                 let away = (me - b).unit();
@@ -465,6 +493,14 @@ impl World {
                 }
                 return;
             }
+            // Nothing to fight with, or no hand that could hold it: out of sight.
+            if f.mind.act != Act::Flee && now > f.mind.here + 12_000_000 {
+                let from = known.map_or(me + v3(if side == 0 { 10.0 } else { -10.0 }, 0.0, 0.0), |k| k.at);
+                let m = &mut self.folk.all[who].mind;
+                (m.act, m.spot, m.here) = (Act::Flee, None, now);
+                self.run_from(who, from);
+            }
+            return;
         }
         let hot = known.is_some_and(|k| now < k.time + 4_000_000);
         let threat = known.map(|k| flat(k.at));
@@ -605,6 +641,7 @@ impl World {
         let mut m = f.mind.clone();
         let (feet, pace, slow) = (f.body.feet, f.vitals.pace(), f.vitals.slowness());
         let crawls = f.down > 0.5;
+        let frozen = f.resolve.broken.is_some();
         let (mut wish, mut low, mut fires) = (ZERO, 0.0f64, false);
         let mut goes_to = None;
         if f.busy.is_none() && f.arms.get(f.held).is_some_and(|a| a.rounds == 0 || a.jammed) {
@@ -631,7 +668,7 @@ impl World {
                             low = 1.0;
                             if aids.is_none() {
                                 if self.folk.all[o].vitals.worst().is_some() && self.folk.all[o].vitals.alive {
-                                    aids = Some((o, 4.0 * slow));
+                                    aids = Some((o, 4.0 * slow * self.folk.all[who].weary()));
                                 } else {
                                     m.act = Act::Wait;
                                 }
@@ -647,11 +684,29 @@ impl World {
                     },
                 }
             }
+            Act::Toss => {
+                let near = self.live_grenade(feet, crate::toss::REACH * 0.8).is_some();
+                if self.folk.all[who].toss.is_some() {
+                    low = 1.0;
+                } else if near {
+                    self.start_toss(who);
+                    m.path.clear();
+                    low = 1.0;
+                } else if let Some(p) = m.path.first().copied() {
+                    goes_to = Some((p, 4.8));
+                    if gap(p, flat(feet)) < 0.3 {
+                        m.path.clear();
+                    }
+                } else {
+                    // Gone, or too late: think of something else.
+                    m.act = Act::Wait;
+                }
+            }
             Act::Dress => {
                 low = 1.0;
                 if aids.is_none() {
                     if self.folk.all[who].vitals.worst().is_some() {
-                        aids = Some((who, 4.5 * slow));
+                        aids = Some((who, 4.5 * slow * self.folk.all[who].weary()));
                     } else {
                         m.act = Act::Wait;
                     }
@@ -664,17 +719,11 @@ impl World {
                 if now >= m.turn_at {
                     m.turn_at = 0;
                     m.act = Act::Wait;
-                    let to = m.aim_at - feet;
-                    let far = (to.x * to.x + to.z * to.z).sqrt();
-                    // It rolls on a little, so it is thrown short.
-                    if let Some(up) = throw_angle(self.grenade.throw, far * 0.88, -1.4, GRAVITY) {
-                        let up = if up < 0.35 { 0.35 } else { up };
-                        let (s, c) = sin_cos(up);
-                        let speed = (GRAVITY * far * 0.88 * far * 0.88 / (2.0 * c * c * (far * 0.88 * s / c + 1.4))).max(1.0).sqrt();
-                        let way = v3(to.x / far, 0.0, to.z / far);
-                        let miss = skill.aim * 6.0;
-                        let way = (way + v3(-way.z, 0.0, way.x) * (miss * luck.bell())).unit();
-                        self.hurl(feet + UP * 1.75 + way * 0.4, (way * c + UP * s) * (speed * (1.0 + miss * 0.5 * luck.bell())));
+                    let far = gap(flat(m.aim_at), flat(feet));
+                    let most = self.grenade.throw * self.folk.all[who].throws();
+                    if throw_angle(most, far * 0.88, -1.4, GRAVITY).is_some() {
+                        let speed = self.aim_throw(who, m.aim_at);
+                        self.hurl(feet + UP * 1.75 + speed.unit() * 0.4, speed);
                         m.grenades -= 1;
                         self.folk.all[who].mind = m.clone();
                         self.say(who, Shout::Throwing);
@@ -703,6 +752,7 @@ impl World {
                     m.act = Act::Wait;
                 }
             }
+            Act::Wait if frozen => low = 1.25,
             Act::Wait => low = if m.spot.is_some_and(|s| s.over) { 1.7 } else if pinned || busy { 1.0 } else { 0.0 },
         }
         if aids.is_some() && !matches!(m.act, Act::Dress | Act::Help(_)) {
@@ -760,13 +810,14 @@ impl World {
         let yaw = angle_of(-goal.x / l, -goal.z / l);
         let g = goal.length().max(1e-6);
         let pitch = angle_of(goal.y / g, l / g);
-        let quick = (9.0 / slow).min(9.0) * dt;
+        // Turning a heavy or tired body takes longer.
+        let quick = 9.0 / (slow * self.folk.all[who].weary()).max(1.0) * dt;
         let f = &mut self.folk.all[who];
         let dy = turned(f.yaw, yaw);
         f.yaw += dy * (quick * 0.9).min(1.0);
         f.pitch += (pitch - f.pitch) * quick.min(1.0);
         // The aim settles while the target is in sight, and never quite.
-        let settled = skill.aim * f.vitals.shaking() * (1.0 + 0.8 * (1.0 - f.going.effort.fresh())) * (1.0 + 0.7 * f.body.speed.length()) * if f.down > 0.5 { 0.8 } else { 1.0 - 0.2 * f.low };
+        let settled = skill.aim * f.unsettled() * f.vitals.shaking() * (1.0 + 0.8 * (1.0 - f.going.effort.fresh())) * (1.0 + 0.7 * f.body.speed.length()) * if f.down > 0.5 { 0.8 } else { 1.0 - 0.2 * f.low };
         let k = (dt / (0.45 * slow)).min(1.0);
         m.error += (if m.sees { settled } else { settled * 3.0 } - m.error) * k;
         let reacted = now > m.since + (skill.react * slow * 1e6) as u64;
@@ -784,10 +835,12 @@ impl World {
         // Shots come in short bursts.
         let on_it = dy.abs() < 0.12 && (m.sees || m.act == Act::Suppress || now < m.seen_from + 700_000);
         let mut shoots = false;
+        let grasp = f.grasp(self.guns[f.gun].single);
         if fires && ready && reacted && on_it && f.tuck.1 < 0.3 && now >= m.shoot_at && aids.is_none() && f.down_rate.abs() < 0.8 {
             if m.burst == 0 {
                 let far = (m.aim_at - feet).length();
-                m.burst = if far > 35.0 { 2 } else { 3 } + (luck.next() * 4.0) as u32;
+                // With one hand the second round goes into the sky.
+                m.burst = if grasp < 0.5 { 1 } else if far > 35.0 { 2 } else { 3 } + (luck.next() * if grasp < 0.5 { 1.5 } else { 4.0 }) as u32;
             }
             m.burst -= 1;
             m.shoot_at = now + self.guns[f.gun].cycle + if m.burst == 0 { ((180.0 + 350.0 * luck.next()) * slow) as u64 * TICK } else { 0 };

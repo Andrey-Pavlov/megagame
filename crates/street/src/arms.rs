@@ -222,19 +222,27 @@ impl World {
     // ---- grenades ----
 
     pub(crate) fn throw(&mut self) {
-        if self.folk.all.first().is_some_and(|f| f.mind.grenades == 0 || !f.vitals.awake || f.limp || f.vitals.arms[0].max(f.vitals.arms[1]) < 0.3) {
+        if self.folk.all.first().is_some_and(|f| !f.vitals.awake || f.limp || f.vitals.arms[0].max(f.vitals.arms[1]) < 0.3) {
+            return;
+        }
+        // One that lies here already goes first: back where it came from.
+        if !self.folk.all.is_empty() && self.start_toss(0) {
             return;
         }
         if let Some(f) = self.folk.all.first_mut() {
+            if f.mind.grenades == 0 {
+                return;
+            }
             f.mind.grenades -= 1;
         }
         let v = self.view();
         let hand = v.shoulder + v.look * 0.35 + v3(0.0, 0.25, 0.0);
-        self.hurl(hand, (v.look + v3(0.0, 0.22, 0.0)).unit() * self.grenade.throw + self.player.body.speed);
+        let speed = self.player_throw();
+        self.hurl(hand, speed);
     }
 
     /// A grenade with a burning fuse, from this hand with this speed.
-    pub(crate) fn hurl(&mut self, hand: V3, speed: V3) {
+    pub fn hurl(&mut self, hand: V3, speed: V3) {
         let id = self.scene.add("grenade", self.grenade_form, ZERO);
         self.scene.solids[id.0].grounded = false;
         let w = self.scene.weigh(id);
@@ -494,6 +502,7 @@ impl World {
                 v.blast(&self.folk.plan, kpa);
                 // Dirt in the face.
                 v.smeared = (v.smeared + (kpa - 20.0).max(0.0) / 160.0).min(1.0);
+                self.folk.all[o.who].resolve.bear((kpa / 90.0).min(0.8));
             }
             if push / self.loose.bodies[i].mass < 0.1 {
                 return;

@@ -156,22 +156,23 @@ impl World {
             }
         }
         let mut kicked = None;
-        for y in [0.35, 0.8, 1.3, 1.7] {
-            if y > top {
-                continue;
-            }
-            let c = feet + v3(0.0, y, 0.0);
-            for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-                self.scene.near(c, c + v3(x, 0.0, z) * radius, 0.05, &mut near);
-                for id in &near {
-                    let (l, h) = self.scene.bounds(*id);
-                    if h.y > feet.y + stair && l.y < feet.y + top && self.scene.solids[id.0].liquid_of.is_none() {
-                        let before = body.speed;
-                        body.keep_out(l, h, radius);
-                        let lost = body.speed - before;
-                        if lost.length() > 0.4 && self.scene.solids[id.0].item > 0 && kicked.is_none() {
-                            kicked = Some((*id, lost * -g.mass, c));
-                        }
+        // The head bends out of the way of what is just above it.
+        let over = [0.35, 0.8, 1.3, 1.7].into_iter().rev().find(|y| *y <= top).unwrap_or(0.35);
+        let side = v3(radius, 0.0, radius);
+        near.clear();
+        if top >= 0.35 {
+            self.scene.around(feet - side + UP * 0.30, feet + side + UP * (over + 0.05), &mut near);
+        }
+        // Twice: out of one wall can be into the next.
+        for _ in 0..2 {
+            for id in &near {
+                let (l, h) = self.scene.bounds(*id);
+                if h.y > feet.y + stair && l.y < feet.y + top && self.scene.solids[id.0].liquid_of.is_none() {
+                    let before = body.speed;
+                    body.keep_out(l, h, radius);
+                    let lost = body.speed - before;
+                    if lost.length() > 0.4 && self.scene.solids[id.0].item > 0 && kicked.is_none() {
+                        kicked = Some((*id, lost * -g.mass, v3(feet.x, l.y.max(feet.y + 0.35).min(feet.y + over), feet.z)));
                     }
                 }
             }

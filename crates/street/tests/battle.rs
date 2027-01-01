@@ -120,7 +120,7 @@ fn weapons_break_and_can_be_taken() {
     w.folk.all[1].vitals.alive = false;
     w.folk.all[1].vitals.awake = false;
     wait(&mut w, 1.5);
-    assert!(w.folk.all[1].limp && w.folk.lying.len() == 1);
+    assert!(w.folk.all[1].limp && w.folk.lying.len() == 1, "{} {}", w.folk.all[1].limp, w.folk.lying.len());
     w.command(Command::Take);
     wait(&mut w, 1.0);
     assert!(w.rifle().name == "kriss vector" && w.ready(0), "{:?}", w.folk.all[0].arms);
@@ -371,4 +371,35 @@ fn enemies_climb_and_gear_weighs() {
     wait(&mut w, 7.0);
     let f = &w.folk.all[1];
     assert!(f.body.feet.z < -6.5 && f.body.feet.y < 0.3, "{:?} {:?} {:?}", f.body.feet, f.mind.path, f.going);
+}
+
+/// Enemies dare to throw a live grenade back now and then, and mostly run.
+#[test]
+fn enemies_sometimes_throw_grenades_back() {
+    let one = |k: u64| {
+        let mut w = city("player -5 5 -90", "elite 30 -15 0");
+        w.folk.calm = false;
+        // Another moment is another roll of the dice.
+        wait(&mut w, 0.1 + 0.05 * k as f64);
+        let feet = w.folk.all[1].body.feet;
+        w.hurl(feet + v3(1.0, 0.2, 0.5), v3(0.0, -0.5, 0.0));
+        let end = w.time + 3_600_000;
+        let (mut dared, mut far) = (false, 0.0);
+        while w.time < end {
+            w.events.clear();
+            w.step();
+            dared |= w.folk.all[1].toss.is_some();
+            if let Some(e) = w.events.iter().find(|e| matches!(e.what, Happening::Blast)) {
+                far = (e.at - feet).length();
+            }
+        }
+        (dared, far)
+    };
+    let all: Vec<_> = std::thread::scope(|s| {
+        let parts: Vec<_> = (0..4u64).map(|t| s.spawn(move || (0..3).map(|i| one(t * 3 + i)).collect::<Vec<_>>())).collect();
+        parts.into_iter().flat_map(|p| p.join().unwrap()).collect()
+    });
+    let (tried, done) = (all.iter().filter(|a| a.0).count(), all.iter().filter(|a| a.0 && a.1 > 5.0).count());
+    println!("{tried} of 12 tried, {done} managed {all:.1?}");
+    assert!((2..=10).contains(&tried) && done > 0);
 }

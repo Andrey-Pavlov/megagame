@@ -11,6 +11,7 @@
 # reach                shoulder to muzzle (m)
 # magazine             rounds in it; heat: degrees the barrel gains per shot;
 #                      jams: chance per shot while it is clean and cool
+# single               1: one shot per pull of the trigger, never automatic
 # grips                right and left hand: along the barrel from the muzzle, above it
 [ak-103]
 magazine = 30
@@ -93,6 +94,7 @@ reach = 0.66
 grips = -0.15,-0.055 -0.145,-0.075
 mass = 1.1
 rounds_per_minute = 360
+single = 1
 gas_mass = 0.0004
 gas_speed = 900
 brake = 0.0

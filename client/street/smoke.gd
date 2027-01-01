@@ -43,8 +43,10 @@ func _whirls() -> ImageTexture3D:
 func space(w: PackedStringArray) -> void:
 	low = Vector3(float(w[1]), float(w[2]), float(w[3]))
 	cell = float(w[4])
-	count = Vector3i(int(w[5]), int(w[6]), int(w[7]))
-	_blank = Image.create(count.x, count.z, false, Image.FORMAT_RGB8)
+	var size := Vector3i(int(w[5]), int(w[6]), int(w[7]))
+	# First this: `unpack` runs next to it.
+	_blank = Image.create(size.x, size.z, false, Image.FORMAT_RGB8)
+	count = size
 	_air = ImageTexture3D.new()
 	var layers: Array[Image] = []
 	for y in count.y:

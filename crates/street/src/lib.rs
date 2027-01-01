@@ -14,6 +14,7 @@ pub mod folk;
 pub mod hold;
 pub mod kit;
 mod rest;
+pub mod toss;
 pub mod scene;
 pub mod sense;
 pub mod wood;

@@ -1,7 +1,7 @@
 //! Spent bullets stay in what stopped them: they go along when it moves, and
 //! drop when the material around them is gone.
 
-use crate::{hold::distance, scene::{BulletId, SolidId}, world::World};
+use crate::{hold::nearer, scene::{BulletId, SolidId}, world::World};
 use mechanics::{flight::GRAVITY, space::{v3, V3}};
 
 const MOST: usize = 200;
@@ -31,7 +31,7 @@ impl World {
     fn gap_to(&self, id: SolidId, at: V3) -> f64 {
         let s = &self.scene.solids[id.0];
         let built = s.body.map_or(at, |b| self.loose.bodies[b].to_built(at));
-        distance(self.scene.pieces(id), built - s.at).0
+        nearer(self.scene.pieces(id), built - s.at, 2.0 * HELD).0
     }
 
     fn stay(&self, id: SolidId, at: V3, axis: V3) -> (SolidId, V3, V3) {

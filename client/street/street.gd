@@ -70,6 +70,8 @@ var _slow := false
 var _pace := 2
 var _automatic := true
 var _ride := false
+var _ride_pace := 3
+var _mine := -1
 var _ride_hold := 0.0
 var _online := false
 ## Milliseconds spent on the last picture, for the speed check.
@@ -277,6 +279,7 @@ func _on_line(w: PackedStringArray) -> void:
 			_bullets.clear()
 			_tanks.clear()
 			_latest = -1
+			_mine = -1
 			_last_hits.clear()
 		"me":
 			_me = {feet = at.call(1), low = float(w[4]), speed = float(w[5]), camera = at.call(6),
@@ -324,6 +327,7 @@ func _on_line(w: PackedStringArray) -> void:
 				person.hold(_holds.gun)
 			sounds.beam(_holds.beam)
 		"round": _on_round(w, at.call(2), at.call(5))
+		"mine": _mine = int(w[1])
 		"trail": lines.point(int(w[1]), at.call(2), float(w[5]))
 		"hit":
 			var h := {entry = at.call(3), exit = at.call(6), before = float(w[12]), after = float(w[13]), stuck = w[14] == "1",
@@ -464,9 +468,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			trigger(event.pressed)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			set_slow(true, _pace + 1)
+			change_pace(1)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			set_slow(true, _pace - 1)
+			change_pace(-1)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_ESCAPE:
@@ -479,8 +483,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_F: lines.show_lines(not lines.on)
 			KEY_1 when battle: link.send("swap 0")
 			KEY_2 when battle: link.send("swap 1")
-			KEY_3, KEY_4, KEY_5, KEY_6, KEY_B, KEY_V when battle: pass
-			KEY_V: _ride = not _ride
+			KEY_3, KEY_4, KEY_5, KEY_6, KEY_B when battle: pass
+			KEY_V: follow_bullets(not _ride, _ride_pace)
 			KEY_X: automatic(not _automatic)
 			KEY_1: teleport(0)
 			KEY_2: teleport(1)
@@ -603,6 +607,20 @@ func set_slow(on: bool, pace: int) -> void:
 	link.send("slow %d" % (SLOWNESS[_pace] if on else 1))
 
 
+func change_pace(more: int) -> void:
+	if _ride and not _slow:
+		follow_bullets(true, _ride_pace + more)
+	else:
+		set_slow(true, _pace + more)
+
+
+## Every own bullet is followed, and time slows down while it flies.
+func follow_bullets(on: bool, pace: int) -> void:
+	_ride = on
+	_ride_pace = clampi(pace, 0, SLOWNESS.size() - 1)
+	link.send("follow %d" % (SLOWNESS[_ride_pace] if on else 1))
+
+
 func teleport(n: int) -> void:
 	_place = PLACES[n]
 	_yaw = 0.0
@@ -722,8 +740,8 @@ func _new_state() -> void:
 
 
 func _place_camera(delta: float) -> void:
-	var b: Dictionary = _bullets.get(_latest, {})
-	var riding: bool = _ride and _slow and not b.is_empty() and (b.fate == "flying" or _ride_hold > 0.0)
+	var b: Dictionary = _bullets.get(_mine, {})
+	var riding: bool = _ride and not b.is_empty() and (b.fate == "flying" or _ride_hold > 0.0)
 	# With the camera right behind the head there would be nothing to see but hair.
 	var head: Vector3 = _shown.feet + Vector3.UP * lerpf(1.62, 1.1, minf(_me.low, 1.0))
 	var close: bool = not riding and not _prone and _shown.camera.distance_to(head) < 0.62 and not (battle and senses.health.state)
@@ -732,13 +750,15 @@ func _place_camera(delta: float) -> void:
 	elif person:
 		person.see_through(close)
 	if riding:
-		_ride_hold = 1.2 if b.fate == "flying" else _ride_hold - delta
+		_ride_hold = 1.6 if b.fate == "flying" else _ride_hold - delta
 		var way: Vector3 = b.get("way", _me.barrel)
 		if b.node.position.distance_to(b.at) > 1e-4:
 			way = way.lerp((b.at - b.node.position).normalized(), 0.2).normalized()
 		b.way = way
 		var side := way.cross(Vector3.UP).normalized()
-		var spot: Vector3 = b.node.position - way * 0.20 + Vector3.UP * 0.055 + side * 0.07
+		# Once it is stuck, the camera goes back the way it came, to show what it did.
+		var far := 0.20 if b.fate == "flying" else lerpf(1.1, 0.20, clampf((_ride_hold - 0.9) / 0.7, 0.0, 1.0) ** 2)
+		var spot: Vector3 = b.node.position - way * far + Vector3.UP * (0.055 + (far - 0.2) * 0.25) + side * (0.07 + (far - 0.2) * 0.2)
 		spot.y = maxf(spot.y, 0.05)
 		_camera.position = spot
 		_camera.look_at(b.node.position + way * 0.35)
@@ -794,6 +814,8 @@ func _write_battle() -> void:
 		return
 	if _over == "" and _now.slower > 1.5:
 		hud.banner = "Slow motion %d×" % roundi(_now.slower)
+	elif _over == "" and _ride:
+		hud.banner = "Your next bullet will be followed"
 
 
 func _write() -> void:
@@ -812,6 +834,8 @@ func _write() -> void:
 		hud.banner = "Slow motion %d×" % SLOWNESS[_pace]
 		if _now.flying and _now.slower < SLOWNESS[_pace]:
 			hud.banner += "  (bullet on its way)"
+	elif _ride:
+		hud.banner = "Slow motion %d×" % roundi(_now.slower) if _now.slower > 1.5 else "Your next bullet will be followed"
 	hud.shot = ""
 	if lines.on and _latest >= 0:
 		hud.shot = "Last bullet   %d J" % _shot_energy
