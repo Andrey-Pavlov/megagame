@@ -30,6 +30,8 @@ const SKILLS := {-1: "Rookie", 0: "Solid", 1: "Veteran"}
 const GEARS := {-1: "worn gear", 0: "fair gear", 1: "great gear"}
 ## A group is never further than this from average, so every dungeon can be won with every group.
 const SPREAD := 3
+const GAP := 0.2         ## Chains hurt when the health is further apart than this.
+const GREED := 0.3       ## This part of a heal on someone with Greed hurts each of the others.
 const QUEUE := 0.35  ## A key pressed this long before you are free still counts.
 const ARENA := Rect2(70, 90, 1140, 350)
 const MANA := 1000.0
@@ -72,6 +74,7 @@ class Unit:
 	var flights := 0
 	var swallow := {}     ## A wound that eats healing: {name, left, total, eats, most, damage}
 	var bleed := {}       ## {name, left, total, tick, damage}
+	var greed := {}       ## {name, left, total}: healing this friend hurts the others.
 	var melt := 0.0       ## Takes this much more damage, for a while.
 	var melt_t := 0.0
 	var skill := 0        ## -1 rookie, 0 solid, 1 veteran: reacts and attacks slower or faster.
@@ -130,6 +133,11 @@ var summoned := false
 var bell := 0.0
 var bell_hits := 0
 var events := []          ## For the screen and the sounds. main.gd empties it.
+var dark := 0.0           ## Seconds without seeing anyone's health.
+var chain := {}           ## {a, b, name, left, total, tick, damage}
+var extras := []          ## The twists its rounds bring.
+var rounds := []          ## The bosses of The Wager: [dungeon, pull]
+var saved := []           ## Friends the Moonstone already helped in this fight.
 var deaths := []
 var met := []              ## Names of the dangers that happened in this fight, for the journal.
 var why := ""
@@ -260,14 +268,60 @@ func _enemy(kind: String, pos: Vector2) -> Unit:
 
 
 func fight() -> Dictionary:
-	return DUNGEONS[dungeon].fights[pull]
+	var at := where()
+	return DUNGEONS[at[0]].fights[at[1]]
+
+
+## Where this fight is from: [dungeon, pull]. A wager borrows its bosses from the other dungeons.
+func where() -> Array:
+	return rounds[pull] if rounds else [dungeon, pull]
+
+
+func many() -> int:
+	return rounds.size() if rounds else DUNGEONS[dungeon].fights.size()
+
+
+## The Wager: five different bosses, every round a bit harder. Epic ones only when you beat them before.
+func draw(seed_number: int, epic := false) -> void:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = seed_number
+	var all := []
+	for d in DUNGEONS.size():
+		if DUNGEONS[d].get("epic", false) and not epic:
+			continue
+		for p in DUNGEONS[d].fights.size():
+			if DUNGEONS[d].fights[p].foes.any(func(k): return Dungeons.ENEMIES[k].get("boss", false)):
+				all.append([d, p])
+	var spare := Loot.TWISTS.keys()
+	rounds = []
+	extras = []
+	while rounds.size() < 5:
+		rounds.append(all.pop_at(dice.randi() % all.size()))
+		extras.append(spare.pop_at(dice.randi() % spare.size()) if rounds.size() in [3, 5] else "")
+	_prepare()
+
+
+## Twists of this round of a wager.
+func _round() -> void:
+	twists = Loot.twists(rung, dungeon)
+	level = Loot.damage(rung) * pow(0.92, twists.size()) * (1.0 + 0.04 * pull)
+	for t in extras.slice(0, pull + 1):
+		if t and t not in twists:
+			twists.append(t)
 
 
 ## Everyone back on their feet, next group of enemies waiting.
 func _prepare() -> void:
+	if rounds:
+		_round()
+	elif DUNGEONS[dungeon].fights.is_empty():
+		return
 	phase = "ready"
 	learned = pull if dungeon == 0 and not kit.all else 2
 	storm = {}
+	dark = 0.0
+	chain = {}
+	saved = []
 	echo = {}
 	restless = 9.0
 	phoenix = false
@@ -308,6 +362,7 @@ func _prepare() -> void:
 		u.guard = 0.0
 		u.magic = {}
 		u.swallow = {}
+		u.greed = {}
 		u.bleed = {}
 		u.melt = 0.0
 		u.hots = {}
@@ -332,7 +387,7 @@ func start() -> void:
 
 
 func go_on() -> void:
-	if phase == "won" and pull < DUNGEONS[dungeon].fights.size() - 1:
+	if phase == "won" and pull < many() - 1:
 		pull += 1
 		_prepare()
 	elif phase == "lost":
@@ -340,7 +395,7 @@ func go_on() -> void:
 
 
 func finished() -> bool:
-	return phase == "won" and pull == DUNGEONS[dungeon].fights.size() - 1
+	return phase == "won" and pull == many() - 1
 
 
 func spell(id: String) -> Dictionary:
@@ -551,6 +606,16 @@ func heal(u: Unit, amount: float, from: String, boosted := true) -> void:
 	u.hp += real
 	stats.healing += real
 	stats.over += left - real
+	if u.greed and real >= 1:
+		for p in party:
+			if p != u and p.alive:
+				lose(p, real * GREED, u.greed.name)
+		if not u.alive:
+			return
+	if relic == "lantern" and left - real > 15:
+		var weak := lowest(u)
+		if weak and weak.hp < weak.max_hp:
+			heal_exact(weak, (left - real) * 0.5, "Lantern")
 	stats.by[from] = stats.by.get(from, 0.0) + real
 	if real >= 1:
 		events.append({t = "heal", unit = u, amount = real, big = big, from = from})
@@ -669,6 +734,11 @@ func _hurt(u: Unit, amount: float, from: String) -> void:
 		stats.absorbed += soaked
 		u.hits.append({time = fight_time, from = from, amount = amount, soaked = soaked, left = maxf(0, u.hp - amount)})
 		u.took.append([fight_time, minf(amount, u.hp)])
+		if relic == "moonstone" and u not in saved and amount < u.hp and u.hp - amount < u.max_hp * 0.3:
+			saved.append(u)
+			u.shield = maxf(u.shield, 300.0 * (1.0 + kit.heal))
+			u.shield_t = 10.0
+			events.append({t = "phoenix", unit = u, moon = true})
 		if u.hits.size() > 5:
 			u.hits.pop_front()
 		if soaked > 0:
@@ -703,6 +773,7 @@ func _die(u: Unit, from: String) -> void:
 	u.atonement = 0
 	u.magic = {}
 	u.swallow = {}
+	u.greed = {}
 	u.bleed = {}
 	u.melt = 0.0
 	u.hots = {}
@@ -766,6 +837,7 @@ func step(dt: float) -> void:
 	for u in foes.duplicate():
 		_foe_turn(u, dt * (0.5 if slowed > 0 else 1.0))
 	_twist(dt)
+	_moon(dt)
 	_storm(dt)
 	_zones(dt)
 	_check_end()
@@ -777,7 +849,7 @@ func _my_turn(dt: float) -> void:
 	evangelism = maxf(0, evangelism - dt)
 	for s in healer.SPELLS:
 		if cds[s.id] > 0:
-			cds[s.id] -= dt
+			cds[s.id] -= dt * (1.5 if relic == "crown" and s.key == KEY_F else 1.0)
 			if cds[s.id] <= 0:
 				charges[s.id] += 1
 				cds[s.id] = s.cd if charges[s.id] < s.get("charges", 1) else 0.0
@@ -1026,6 +1098,32 @@ func _land(u: Unit, c: Dictionary) -> void:
 					c.target.magic.bomb = c.bomb
 					_run_away(c.target)
 				events.append({t = "magic", unit = c.target})
+		"judge":
+			events.append({t = "toll", unit = u, bell = false})
+			for p in party:
+				if p.alive and p.hp < p.max_hp * c.need:
+					events.append({t = "smash", unit = u, target = p})
+					_hurt(p, c.damage, c.name)
+		"dark":
+			dark = float(c.lasts)
+			events.append({t = "say", text = "It gets dark!"})
+		"greed":
+			var list := party.filter(func(p): return p.alive and p.role != "tank" and p.greed.is_empty())
+			if list:
+				var p: Unit = list[rng.randi() % list.size()]
+				p.greed = {name = c.name, left = float(c.lasts), total = float(c.lasts)}
+				events.append({t = "wound", unit = p, kind = c.kind})
+				_hurt(p, c.damage, c.name)
+		"link":
+			var list := party.filter(func(p): return p.alive and p.role != "tank")
+			if list.size() >= 2:
+				var a: Unit = list.pop_at(rng.randi() % list.size())
+				var b: Unit = list.pop_at(rng.randi() % list.size())
+				chain = {a = a, b = b, name = c.name, left = float(c.lasts), total = float(c.lasts), tick = 1.0, damage = float(c.damage)}
+				for p in [a, b]:
+					events.append({t = "wound", unit = p, kind = c.kind})
+				# One of them starts lower, so there is something to do.
+				_hurt(a, a.max_hp * 0.3, c.name)
 		"swallow", "bleed":
 			var list := party.filter(func(p): return p.alive and p.role != "tank" and p.swallow.is_empty() and p.bleed.is_empty())
 			for i in c.get("count", 1):
@@ -1150,6 +1248,35 @@ func _twist(dt: float) -> void:
 			_scatter()
 
 
+## The tricks of The Hollow Moon.
+func _moon(dt: float) -> void:
+	dark = maxf(0, dark - dt)
+	for p in party:
+		if p.greed:
+			p.greed.left -= dt
+			if p.greed.left <= 0:
+				p.greed = {}
+	if chain.is_empty():
+		return
+	chain.left -= dt
+	chain.tick -= dt
+	if chain.left <= 0 or not chain.a.alive or not chain.b.alive:
+		chain = {}
+		return
+	if chain.tick <= 0:
+		chain.tick += 1.0
+		if gap() > GAP:
+			var both := [chain.a, chain.b]
+			var c := chain
+			for p in both:
+				_hurt(p, c.damage, c.name)
+
+
+## How far apart the health of the two in Chains is.
+func gap() -> float:
+	return absf(chain.a.hp / chain.a.max_hp - chain.b.hp / chain.b.max_hp) if chain else 0.0
+
+
 func _storm(dt: float) -> void:
 	if storm.is_empty():
 		return
@@ -1209,7 +1336,7 @@ func _zones(dt: float) -> void:
 func _boss(u: Unit, dt: float) -> void:
 	if not summoned and u.hp < u.max_hp * u.info.get("helpers_at", 0.0):
 		summoned = true
-		_meet("Mourners" if u.kind == "bell" else "Brine Witches")
+		_meet({bell = "Mourners", brine = "Brine Witches", king = "Shades"}[u.kind])
 		for y in [150, 390]:
 			foes.append(_enemy(u.info.helpers, Vector2(1010, y)))
 		events.append({t = "help", text = "Two %ses rise from the water" % foes[-1].name if u.info.helpers == "spawn" else "%ss join the fight" % foes[-1].name})

@@ -61,10 +61,12 @@ func reveal(x: float, w: float, y: float) -> void:
 	for i in n:
 		_card(got.drops[i], i, Rect2(x + (w - n * 226 + 16) / 2 + i * 226, y, 210, 176))
 	if n == 0:
-		m._middle(y + 60, "No item this time. Bosses always drop one.", 17, m.DIM, x, w)
+		m._middle(y + 60, "" if m.sim.rounds else "No item this time. Bosses always drop one.", 17, m.DIM, x, w)
 	var who: String = m.sim.class_id
 	var now := loot.level_of(who)
-	var line := "+%d dust" % got.dust
+	var line := "+%d dust   +%d seals" % [got.dust, got.seals]
+	if m.sim.rounds:
+		line = "" if got.drops else "No items in this pot"
 	if got.scrapped:
 		line += "   (your bag was full, the weakest went to dust)"
 	m._middle(y + 204, line, 15, Color("d9c58a"), x, w)
@@ -182,7 +184,7 @@ func screen() -> void:
 	var who: String = m.class_id
 	m._text(Vector2(90, 62), "Gear", 38)
 	m._text(Vector2(200, 60), "Gear score %d" % loot.score(), 24, m.GOLD)
-	m._text(Vector2(430, 60), "%d dust" % loot.dust, 20, Color("d9c58a"))
+	m._text(Vector2(430, 60), "%d dust      %d seals" % [loot.dust, loot.seals], 20, Color("d9c58a"))
 	m._button(Rect2(1030, 32, 160, 42), "Back  (Esc)", m.close_gear, true)
 	var look = null
 	m._text(Vector2(92, 104), "You wear. All classes share these.", 15, m.DIM)
@@ -226,19 +228,19 @@ func screen() -> void:
 	for i in ids.size():
 		var id: String = ids[i]
 		var x: Dictionary = Loot.RELICS[id]
-		var r := Rect2(92 + (i % 10) * 111, 410 + (i / 10) * 96, 99, 86)
+		var r := Rect2(92 + (i % 12) * 92, 410 + (i / 12) * 96, 84, 86)
 		var have: bool = id in loot.relics
 		var mine: bool = x.who in ["", who]
 		var on := loot.relic_of(who) == id
 		_tile(r, on, Loot.RELIC_COLOR if have and mine else Loot.RELIC_COLOR.darkened(0.55) if have else Color("23262f"))
-		Icons.draw(m, x.icon, Rect2(r.position + Vector2(29, 8), Vector2(41, 41)))
+		Icons.draw(m, x.icon, Rect2(r.position + Vector2(21, 8), Vector2(41, 41)))
 		if not have:
-			m.draw_rect(Rect2(r.position + Vector2(28, 7), Vector2(43, 43)), Color(0.06, 0.065, 0.08, 0.86))
+			m.draw_rect(Rect2(r.position + Vector2(20, 7), Vector2(43, 43)), Color(0.06, 0.065, 0.08, 0.86))
 			m._middle(r.position.y + 38, "?", 26, Color("6a6e7c"), r.position.x, r.size.x)
 		elif not mine:
-			m.draw_rect(Rect2(r.position + Vector2(28, 7), Vector2(43, 43)), Color(0.06, 0.065, 0.08, 0.5))
+			m.draw_rect(Rect2(r.position + Vector2(20, 7), Vector2(43, 43)), Color(0.06, 0.065, 0.08, 0.5))
 		var whose: String = "Everyone" if x.who == "" else m.Sim.HEALERS[x.who].NAME
-		m._middle(r.position.y + 67, whose if m.font.get_string_size(whose, 0, -1, 12).x < 95 else whose.split(" ")[-1], 12, m.GOLD if mine else m.DIM, r.position.x, r.size.x)
+		m._middle(r.position.y + 67, whose if m.font.get_string_size(whose, 0, -1, 12).x < 80 else whose.split(" ")[-1], 12, m.GOLD if mine else m.DIM, r.position.x, r.size.x)
 		m._middle(r.position.y + 81, "In use" if on else "", 12, m.COACH, r.position.x, r.size.x)
 		if r.has_point(m.mouse):
 			look = id
@@ -246,6 +248,11 @@ func screen() -> void:
 	m._middle(636, "A boss drops a relic with a chance of %d%% on %s. Every boss without one adds 5%%." % [roundi(loot.relic_chance(m.rung) * 100), Loot.rung_name(m.rung)], 15, Color("ffdca0"))
 	m._middle(662, "Dust makes the gear you like stronger, up to level %d. Clear a harder level to raise that." % loot.limit(), 15, m.DIM)
 	_details(look if look != null else picked)
+
+
+func _buy(id: String) -> void:
+	m.sounds.play("legend" if loot.buy_relic(id, m.class_id) else "no")
+	m.changed_gear()
 
 
 func _tile(r: Rect2, on: bool, edge: Color) -> void:
@@ -288,6 +295,14 @@ func _details(what) -> void:
 		m._text(at + Vector2(0, 24), "Relic for %s" % ("everyone" if x.who == "" else m.Sim.HEALERS[x.who].NAME), 14, m.DIM)
 		_wrap(x.text, Rect2(at + Vector2(0, 54), Vector2(342, 90)), 17, m.INK)
 		var say: String = "Not found yet." if not have else "You carry it. Click to put it away." if loot.relic_of(m.class_id) == what else "Click to carry it." if loot.fits(what, m.class_id) else "Choose that class in the menu to use it."
+		if not have and x.get("epic", false):
+			say = "Only in The Hollow Moon, from the last boss."
+		elif not have and picked == what:
+			var enough := loot.seals >= Loot.RELIC
+			m._button(Rect2(at.x, r.end.y - 52, 342, 38), ("Get it for %d seals" if enough else "Needs %d seals") % Loot.RELIC, _buy.bind(what), enough)
+			return
+		elif not have:
+			say = "Not found yet. Click to get it for seals."
 		m._text(at + Vector2(0, 186), say, 15, m.COACH if have else m.DIM)
 		return
 	var item: Dictionary = what

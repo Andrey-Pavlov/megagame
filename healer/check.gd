@@ -271,7 +271,7 @@ func _progress() -> void:
 		if got.drops.any(func(d): return d.has("relic")):
 			longest = maxi(longest, since)
 			since = 0
-	_ok("400 bosses give every relic once", l.relics.size() == 20 and Loot.RELICS.keys().all(func(r): return l.relics.count(r) == 1))
+	_ok("400 bosses give every relic once", l.relics.size() == 20 and Loot.RELICS.keys().all(func(r): return l.relics.count(r) == (0 if Loot.RELICS[r].has("epic") else 1)))
 	_ok("Never more than 15 bosses without a relic (it was %d)" % longest, longest <= 15)
 	_ok("The bag never overflows", l.bag.size() <= Loot.BAG)
 	_ok("Your own relic is carried at once", l.relic_of("bard") != "")
@@ -399,6 +399,7 @@ func _screens() -> void:
 	await _key(KEY_ESCAPE)
 	await _key(KEY_SPACE)
 	_keys()
+	await _seals()
 	_ok("Back in the menu", main.sim == null and not main.gear_open)
 
 
@@ -434,8 +435,8 @@ func _keys() -> void:
 	# Nothing is locked: every class can win every fight on Normal without gear, some with more trouble.
 	for id in Sim.HEALERS:
 		var m: Array = main.Matches.LEVELS[id]
-		var marks := range(9).map(func(i): return main.Matches.of(id, i / 3, i % 3))
-		_ok("%s: can win everywhere, suits some fights and is challenged in others" % id, m.size() == 8 and m.min() >= 1.05 and 1 in marks and -1 in marks)
+		var marks := range(12).map(func(i): return main.Matches.of(id, i / 3, i % 3))
+		_ok("%s: can win everywhere, suits some fights and is challenged in others" % id, m.size() == 11 and m.slice(0, 8).min() >= 1.05 and m.min() >= 1.0 and 1 in marks and -1 in marks)
 	var groups := {}
 	for i in 60:
 		var g = Sim.new(1, "Normal", "disc", 1)
@@ -484,7 +485,7 @@ func _keys() -> void:
 func _journal() -> void:
 	var D = main.Sim.Dungeons
 	var used := {}
-	for d in 3:
+	for d in D.DUNGEONS.size():
 		for f in D.DUNGEONS[d].fights:
 			_ok("%s: the journal page fits the screen" % f.name, f.learn.size() <= 6)
 			for x in f.learn:
@@ -530,3 +531,120 @@ func _journal() -> void:
 	main._home()
 	main.loot.xp.clear()
 	main.loot.known = D.LESSONS.keys()
+
+
+## Seals, the epic dungeon and The Wager.
+func _seals() -> void:
+	var Sim = main.Sim
+	var Loot = main.Loot
+	main._home()
+	main.loot = Loot.new()
+	main.loot.known = Sim.Dungeons.LESSONS.keys()
+	main.treasure = main.Treasure.new(main, main.loot)
+	main.loot.next_bounty(Sim.HEALERS.keys())
+	main.class_id = "disc"
+	main.rung = 1
+	var l = main.loot
+	l.reward("disc", 1, 0, true, true)
+	_ok("A boss pays seals", l.seals == Loot.earns(1, true) and l.seals >= 4)
+	_ok("A challenge pays more", Loot.earns(3, true, 0.0, true) > Loot.earns(3, true))
+	# The epic dungeon.
+	main.dungeon = 3
+	l.seals = 39
+	main._go()
+	_ok("Without enough seals the epic dungeon stays shut", main.sim == null and l.seals == 39 and l.open.is_empty())
+	l.seals = 45
+	main._go()
+	_ok("Opening it costs seals once", main.sim != null and l.seals == 5)
+	main._home()
+	main._go()
+	_ok("It stays open until you win", main.sim != null and l.seals == 5)
+	var s = main.sim
+	s.start()
+	s.party[2].hp = s.party[2].max_hp * 0.6
+	s._land(s.foe, {name = "Verdict", kind = "judge", damage = 300.0, need = 0.7})
+	_ok("Verdict only hits who is below the line", s.party[2].hp < s.party[2].max_hp * 0.5 and s.party[3].hp == s.party[3].max_hp)
+	s.chain = {a = s.party[3], b = s.party[4], name = "Chains", left = 9.0, total = 9.0, tick = 0.0, damage = 50.0}
+	s._moon(0.01)
+	_ok("Chains do nothing while both are equal", s.party[3].hp == s.party[3].max_hp)
+	s.party[4].hp *= 0.5
+	s.chain.tick = 0.0
+	s._moon(0.01)
+	_ok("Chains hurt both when they are far apart", s.party[3].hp < s.party[3].max_hp)
+	var before: float = s.party[3].hp
+	s.party[4].greed = {name = "Greed", left = 5.0, total = 5.0}
+	s.heal(s.party[4], 300.0, "Flash Heal")
+	_ok("Healing under Greed hurts the others", s.party[3].hp < before)
+	before = s.party[3].hp
+	s.absorb(s.party[4], 300.0, 9.0)
+	_ok("Shields under Greed are fine", s.party[3].hp == before)
+	s.pull = 2
+	s._prepare()
+	_ok("A new fight starts clean", s.chain.is_empty() and s.party[4].greed.is_empty() and s.dark == 0)
+	s.start()
+	for f in s.foes:
+		f.alive = false
+	s._check_end()
+	await _wait(3)
+	_ok("The last epic boss drops an epic relic", l.relics.any(func(r): return Loot.RELICS[r].get("epic", false)))
+	_ok("Once beaten, it closes again", l.open.is_empty() and l.cleared.has("3"))
+	# Buying a relic.
+	l.seals = 130
+	_ok("You can buy a relic", ("mirror" in l.relics or l.buy_relic("mirror", "disc")) and "mirror" in l.relics)
+	_ok("But not an epic one, and not twice", not l.buy_relic("crown", "disc") and not l.buy_relic("mirror", "disc"))
+	# The Wager.
+	main._home()
+	main.dungeon = 4
+	l.seals = 14
+	main._go()
+	_ok("No bet without enough seals", main.sim == null and l.seals == 14)
+	for how in ["take", "leave", "wipe"]:
+		l.seals = 20
+		main._go()
+		s = main.sim
+		_ok("A try costs the bet", l.seals == 20 - Loot.STAKE and s.rounds.size() == 5)
+		for round in 2:
+			s.start()
+			for f in s.foes:
+				f.alive = false
+			s._check_end()
+			await _wait(3)
+			_ok("The pot is not yours yet", l.seals == 5 and s.phase == "won")
+			if round == 0:
+				await _key(KEY_SPACE)
+				_ok("Space risks it", s.pull == 1 and s.phase == "ready")
+		if how == "take":
+			main._cash()
+			main._cash()
+			_ok("Taking the pot pays it once", l.seals == 5 + Loot.pot(s.rung, 2).seals)
+			main._home()
+			_ok("And not again on the way out", l.seals == 5 + Loot.pot(s.rung, 2).seals)
+		elif how == "leave":
+			main._home()
+			_ok("Leaving between rounds takes the pot too", l.seals == 5 + Loot.pot(s.rung, 2).seals)
+		else:
+			main._next()
+			s.start()
+			s.me.alive = false
+			s._check_end()
+			await _wait(3)
+			if main.journal.open:
+				main.journal.close()
+			_ok("A wipe loses the pot", s.phase == "lost" and l.seals == 5)
+			await _key(KEY_SPACE)
+			_ok("There is no second try", main.sim == null and l.seals == 5)
+	l.open = {"3": true}
+	l.save("user://test_seals.json")
+	var again = Loot.new()
+	_ok("Seals and open dungeons are saved", again.load_from("user://test_seals.json") and again.seals == 5 and again.open.has("3"))
+	DirAccess.remove_absolute("user://test_seals.json")
+	var seen := {}
+	for i in 30:
+		var g = Sim.new(1, "Normal", "disc", 4)
+		g.draw(i)
+		for r in g.rounds:
+			seen[r] = true
+		if g.rounds.any(func(r): return r[0] == 3) or range(5).any(func(k): return g.rounds.count(g.rounds[k]) > 1):
+			_ok("Rounds are different, and no epic ones before you beat them", false)
+	_ok("The Wager draws all bosses", seen.size() == 5)
+	main._home()

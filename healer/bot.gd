@@ -98,14 +98,34 @@ func _choose(s) -> void:
 	if style != "good":
 		s.healer.plan(s, self, low, tank)
 		return
-	# A plan only looks at health, so a wound that swallows healing counts as missing health.
+	# A plan only looks at health, so a wound that swallows healing counts as missing health,
+	# and so does being below the line of a Verdict. Someone with Greed counts as healthy unless they would die.
+	var line := 0.0
+	for f in s.foes:
+		if f.alive and f.cast and f.cast.kind == "judge" and aware(f.cast.name):
+			line = f.cast.need
 	var hidden := {}
 	for p in s.party:
-		if p.alive and p.swallow and aware(p.swallow.name):
+		if not p.alive:
+			continue
+		var part: float = p.hp / p.max_hp
+		if p.swallow and aware(p.swallow.name):
 			hidden[p] = minf(p.hp - 1, p.swallow.eats)
-			p.hp -= hidden[p]
-			if p.hp / p.max_hp < low.hp / low.max_hp:
-				low = p
+		elif part < line + 0.03 and part > 0.35:
+			hidden[p] = p.hp - p.max_hp * 0.45 if part > 0.45 else 0.0
+		elif p.greed and aware(p.greed.name) and part > 0.35:
+			hidden[p] = p.hp - p.max_hp
+		elif s.chain and p in [s.chain.a, s.chain.b] and aware(s.chain.name):
+			var other = s.chain.b if p == s.chain.a else s.chain.a
+			if other.hp / other.max_hp - part > 0.1 and part > 0.5:
+				hidden[p] = p.hp - p.max_hp * 0.5
+	for p in hidden:
+		p.hp -= hidden[p]
+	for p in s.party:
+		if p.alive and p.hp / p.max_hp < low.hp / low.max_hp:
+			low = p
+	if low in hidden and hidden[low] < 0:
+		low = s.lowest()
 	s.healer.plan(s, self, low, tank)
 	for p in hidden:
 		if p.alive:

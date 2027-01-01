@@ -12,7 +12,7 @@ const BAG := 18
 const NAMES := {
 	staff = ["Crook", "Scepter", "Staff", "Wand"], robe = ["Robe", "Mantle", "Vestment", "Cloak"], ring = ["Ring", "Band", "Signet", "Loop"],
 }
-const FROM := [["Crypt", "Bell", "Bone", "Grave"], ["Tide", "Coral", "Siren", "Brine"], ["Ember", "Anvil", "Ash", "Drake"]]
+const FROM := [["Crypt", "Bell", "Bone", "Grave"], ["Tide", "Coral", "Siren", "Brine"], ["Ember", "Anvil", "Ash", "Drake"], ["Moon", "Moth", "Hollow", "Night"], ["Gambler's", "Lucky", "Golden", "Daring"]]
 
 ## Special effects of epic items.
 const FX := {
@@ -51,6 +51,9 @@ const RELICS := {
 	mirror = {who = "", name = "Mirror Shard", icon = "purify", text = "Cleansing a friend also heals the whole party a little."},
 	grimoire = {who = "", name = "Hungry Grimoire", icon = "evangelism", text = "Every eighth spell you cast works twice."},
 	glass = {who = "", name = "Glass Heart", icon = "serenity", text = "You heal 30% more, but have 30% less health yourself."},
+	moonstone = {who = "", epic = true, name = "Moonstone", icon = "shield", text = "When a hit leaves a friend below 30% health, they get a shield of 300. Once per friend and fight."},
+	lantern = {who = "", epic = true, name = "Moth Lantern", icon = "radiance", text = "Half of all healing beyond full health flies on to your weakest friend."},
+	crown = {who = "", epic = true, name = "Hollow Crown", icon = "apotheosis", text = "Your big rescue (F) comes back one and a half times as fast."},
 	boots = {who = "", name = "Wanderer's Boots", icon = "roll", text = "You can cast while you walk."},
 }
 
@@ -68,7 +71,13 @@ const PER_RUNG := 38   ## Gear score that every step up the ladder asks for.
 
 const Dungeons := preload("res://dungeons.gd")
 
+const OPEN := 40       ## Seals to open an epic dungeon. It stays open until you beat it.
+const STAKE := 15      ## Seals for one try at The Wager.
+const RELIC := 60      ## Seals for a relic of your choice.
+
 var dust := 0
+var seals := 0         ## Points from every fight. They open dungeons and buy relics.
+var open := {}         ## Epic dungeons you opened: number as text -> true
 var bag := []          ## Items: {slot, level, rarity, fx, name}
 var worn := {}         ## slot -> item
 var relics := []       ## Ids you found.
@@ -273,7 +282,7 @@ func roll_item(rung: int, dungeon: int, boss: bool, clean: bool) -> Dictionary:
 func roll_relic(who: String) -> String:
 	var groups := [[], [], []]
 	for id in RELICS:
-		if id not in relics:
+		if id not in relics and not RELICS[id].get("epic", false):
 			groups[0 if RELICS[id].who == who else 1 if RELICS[id].who == "" else 2].append(id)
 	var order := [0, 1, 2] if rng.randf() < 0.7 else [1, 2, 0]
 	for g in order:
@@ -283,13 +292,18 @@ func roll_relic(who: String) -> String:
 
 
 ## A won fight. Returns what you got: {drops: [{item} or {relic}], dust, xp, scrapped}
-func reward(who: String, rung: int, dungeon: int, boss: bool, clean: bool, last := false, extra := 0.0) -> Dictionary:
+func reward(who: String, rung: int, dungeon: int, boss: bool, clean: bool, last := false, extra := 0.0, hard := false) -> Dictionary:
+	var epic: bool = Dungeons.DUNGEONS[dungeon].get("epic", false)
 	var got := {drops = [], dust = 0, xp = 0, scrapped = 0, bounty = false, level = level_of(who), chance = relic_chance(rung) if boss else 0.0}
 	var many := 1 if boss or rng.randf() < 0.5 else 0
 	if boss and rng.randf() < 0.4:
 		many += 1
 	for i in many:
-		var item := roll_item(rung, dungeon, boss, clean)
+		# Epic dungeons drop one level higher.
+		var item := roll_item(rung + int(epic), dungeon, boss, clean)
+		if epic and i == 0:
+			while item.rarity < 2:
+				item = roll_item(rung + 1, dungeon, boss, clean)
 		if i == 0 and last and bounty and bounty.who == who and bounty.dungeon == dungeon:
 			got.bounty = true
 			while item.rarity < 2:
@@ -299,32 +313,114 @@ func reward(who: String, rung: int, dungeon: int, boss: bool, clean: bool, last 
 			bag.append(item)
 		else:
 			worn[item.slot] = item
+	if epic and last:
+		for id in RELICS:
+			if RELICS[id].get("epic", false) and id not in relics:
+				_find_relic(id, who, got)
+				break
 	if boss:
 		luck += 1
 		if rng.randf() < got.chance:
 			var id := roll_relic(who)
 			if id:
 				luck = 0
-				relics.append(id)
-				got.drops.append({relic = id})
-				if fits(id, who) and relic_of(who) == "":
-					active[who] = id
+				_find_relic(id, who, got)
 	got.dust = roundi((3 + rung * 2) * (2 if boss else 1) * (4 if got.bounty else 1) * (1.0 + extra))
 	got.xp = roundi((30 if boss else 12) * (1.0 + 0.4 * rung) * (1.25 if clean else 1.0) * (1.0 + extra))
+	got.seals = earns(rung, boss, extra, hard)
+	seals += got.seals
 	dust += got.dust
 	xp[who] = xp.get(who, 0) + got.xp
-	# A full bag turns its weakest items into dust.
+	got.scrapped = _tidy()
+	return got
+
+
+## A full bag turns its weakest items into dust.
+func _tidy() -> int:
+	var n := 0
 	while bag.size() > BAG:
 		var weak: Dictionary = bag[0]
 		for i in bag:
 			if item_score(i) < item_score(weak):
 				weak = i
 		scrap(weak)
-		got.scrapped += 1
+		n += 1
+	return n
+
+
+func _find_relic(id: String, who: String, got := {drops = []}) -> void:
+	relics.append(id)
+	got.drops.append({relic = id})
+	if fits(id, who) and relic_of(who) == "":
+		active[who] = id
+
+
+# --- Seals ---
+
+## What a won fight pays. More on higher steps, with a weaker group, and when the fight is a challenge for the class.
+static func earns(rung: int, boss: bool, extra := 0.0, hard := false) -> int:
+	return roundi((4 if boss else 1) * (1.0 + 0.2 * rung) * (1.0 + extra) * (1.25 if hard else 1.0))
+
+
+func pay(what: int) -> bool:
+	if seals < what:
+		return false
+	seals -= what
+	return true
+
+
+func open_dungeon(dungeon: int) -> bool:
+	if open.has(str(dungeon)) or not pay(OPEN):
+		return false
+	open[str(dungeon)] = true
+	return true
+
+
+func buy_relic(id: String, who: String) -> bool:
+	if id in relics or RELICS[id].get("epic", false) or not pay(RELIC):
+		return false
+	_find_relic(id, who)
+	return true
+
+
+## What is in the pot of The Wager after this many bosses.
+static func pot(rung: int, bosses: int) -> Dictionary:
+	var sum := 0.0
+	for i in bosses:
+		sum += Dungeons.POT[i]
+	# On Relaxed the risk is small, and so is the pot.
+	return {seals = roundi(sum * (0.35 if rung == 0 else 0.9 + 0.1 * rung)), items = [0, 0, 1, 2, 3, 4][bosses] if rung else maxi(0, bosses - 3), relic = bosses == 5 and rung > 0}
+
+
+## Takes the pot. The same kind of answer as reward().
+func cash(who: String, rung: int, dungeon: int, bosses: int) -> Dictionary:
+	var p := pot(rung, bosses)
+	var got := {drops = [], dust = 0, xp = 0, scrapped = 0, bounty = false, level = level_of(who), chance = 0.0, seals = p.seals}
+	seals += p.seals
+	for i in p.items:
+		var item := roll_item(rung + 1, dungeon, true, true)
+		while item.rarity < 2:
+			item = roll_item(rung + 1, dungeon, true, true)
+		if i < 3:
+			got.drops.append({item = item})
+		if worn.has(item.slot):
+			bag.append(item)
+		else:
+			worn[item.slot] = item
+	if p.relic:
+		var id := roll_relic(who)
+		if id:
+			luck = 0
+			_find_relic(id, who, got)
+		else:
+			seals += RELIC
+			got.seals += RELIC
+	got.scrapped = _tidy()
 	return got
 
 
 func clear_dungeon(dungeon: int, rung: int, name: String) -> void:
+	open.erase(str(dungeon))
 	var d: Dictionary = cleared.get_or_add(str(dungeon), {})
 	d[str(rung)] = name
 
@@ -332,7 +428,7 @@ func clear_dungeon(dungeon: int, rung: int, name: String) -> void:
 # --- Saving ---
 
 func save(path: String) -> bool:
-	var text := JSON.stringify({version = 1, dust = dust, bag = bag, worn = worn, relics = relics, active = active, luck = luck, xp = xp, cleared = cleared, known = known, bounty = bounty}, "\t")
+	var text := JSON.stringify({version = 1, dust = dust, seals = seals, open = open, bag = bag, worn = worn, relics = relics, active = active, luck = luck, xp = xp, cleared = cleared, known = known, bounty = bounty}, "\t")
 	# First a new file, then swap, so that a crash never leaves half a save. The old one stays as a copy.
 	var f := FileAccess.open(path + ".new", FileAccess.WRITE)
 	if f == null:
@@ -360,6 +456,10 @@ func load_from(path: String) -> bool:
 func _take(d: Dictionary) -> void:
 	dust = maxi(0, int(_number(d.get("dust"))))
 	luck = maxi(0, int(_number(d.get("luck"))))
+	seals = maxi(0, int(_number(d.get("seals"))))
+	open = {}
+	for k in _dict(d.get("open")):
+		open[str(k)] = true
 	bag = []
 	for i in _list(d.get("bag")):
 		var item := _item(i)
@@ -391,7 +491,7 @@ func _take(d: Dictionary) -> void:
 	if not d.has("known"):
 		# Saves from before the journal: you know what you already beat.
 		for k in cleared:
-			for f in Dungeons.DUNGEONS[clampi(int(k), 0, 2)].fights:
+			for f in Dungeons.DUNGEONS[clampi(int(k), 0, 3)].fights:
 				known.append_array(f.learn.filter(func(x): return x not in known))
 
 

@@ -24,9 +24,13 @@ const EVERYONE := Color("ff9f2e")
 const BOLT := Color("8fb4e8")
 const WOUND := Color("a4cc3a")   ## Green: heal until it is closed.
 const BLOOD := Color("d84a78")
+const JUDGE := Color("ffe9a8")
+const LINK := Color("ff8fd0")
+const GREED := Color("d8d83a")
+const DARK := Color("7c88c8")
 const STONES := Color("c87a50")
 ## One colour for one kind of trouble, everywhere on the screen. Purple is only for what you can remove.
-const KINDS := {all = EVERYONE, tank = DANGER, magic = MAGIC, zone = STONES, random = BOLT, swallow = WOUND, bleed = BLOOD}
+const KINDS := {all = EVERYONE, tank = DANGER, magic = MAGIC, zone = STONES, random = BOLT, swallow = WOUND, bleed = BLOOD, judge = JUDGE, link = LINK, greed = GREED, dark = DARK}
 const ROLES := {tank = Color("5d83c4"), healer = Color("e6e0cf"), melee = Color("c9a23f"), ranged = Color("52a37c")}
 const FRAME := Vector2(176, 84)
 const FRAMES_Y := 510.0
@@ -43,6 +47,7 @@ var fitted := 0       ## What your gear chose last.
 var gear_open := false
 var keys := Keys.new(self)
 var journal := Journal.new(self)
+var cashed := false    ## The pot of The Wager was taken.
 var keys_open := false
 var sheet := false    ## Only for a picture of all spells.
 var dungeon := 0
@@ -143,15 +148,26 @@ func close_gear() -> void:
 
 
 func _home() -> void:
+	if sim and sim.rounds and sim.phase == "won":
+		# Never lose a pot by leaving.
+		_cash()
 	sim = null
 	treasure.got = {}
 	_fit()
 
 
 func _won() -> void:
+	if sim.rounds:
+		# The pot is only yours once you take it. Experience is always safe.
+		loot.xp[sim.class_id] = loot.xp.get(sim.class_id, 0) + roundi(30 * (1.0 + 0.4 * sim.rung))
+		if sim.finished():
+			_cash()
+		changed_gear()
+		return
 	var boss: bool = sim.foes.any(func(f): return f.boss)
 	var clean: bool = sim.party.all(func(p): return p.alive)
-	var got := loot.reward(sim.class_id, sim.rung, sim.dungeon, boss, clean, sim.finished(), sim.extra())
+	var hard: bool = Matches.of(sim.class_id, sim.dungeon, sim.pull) < 0
+	var got := loot.reward(sim.class_id, sim.rung, sim.dungeon, boss, clean, sim.finished(), sim.extra(), hard)
 	treasure.show(got)
 	if sim.finished():
 		loot.clear_dungeon(sim.dungeon, sim.rung, sim.healer.NAME)
@@ -162,11 +178,41 @@ func _won() -> void:
 	changed_gear()
 
 
+## Takes the pot of The Wager and ends it.
+func _cash() -> void:
+	if cashed:
+		return
+	cashed = true
+	treasure.show(loot.cash(sim.class_id, sim.rung, sim.dungeon, sim.pull + 1))
+	sounds.play("legend")
+	changed_gear()
+
+
+## Starts the chosen dungeon, and pays for it when it costs something.
+func _go() -> void:
+	var d: Dictionary = Sim.DUNGEONS[dungeon]
+	var no := ""
+	if d.get("epic", false) and not loot.open.has(str(dungeon)) and not loot.open_dungeon(dungeon):
+		no = "You need %d seals to open it" % Loot.OPEN
+	elif d.get("wager", false) and not loot.pay(Loot.STAKE):
+		no = "You need %d seals for a try" % Loot.STAKE
+	if no:
+		notice = no
+		notice_t = 3.0
+		sounds.play("no")
+		return
+	_save()
+	_play(Loot.rung_name(rung))
+
+
 func _play(l: String) -> void:
 	rung = Loot.rung_of(l)
 	treasure.got = {}
 	gear_open = false
+	cashed = false
 	sim = Sim.new(int(Time.get_unix_time_from_system()) if shots == "" else 3, l, class_id, dungeon, loot.kit(class_id))
+	if Sim.DUNGEONS[dungeon].get("wager", false):
+		sim.draw(sim.rng.seed, loot.cleared.has("3"))
 	sim.hire(sim.rng.seed)
 	_clear()
 
@@ -186,6 +232,8 @@ func _clear() -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and sim and sim.rounds and sim.phase == "won":
+		_cash()
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and shots == "" and sim and sim.phase == "fight":
 		paused = true
 
@@ -282,11 +330,11 @@ func _input(e: InputEvent) -> void:
 		if sim == null:
 			if k in [KEY_SPACE, KEY_ENTER]:
 				if not gear_open:
-					_play(Loot.rung_name(rung))
+					_go()
 			if k == KEY_K and not gear_open:
 				keys_open = true
 			if k == KEY_J and not gear_open:
-				journal.show(dungeon * 3)
+				journal.show(mini(dungeon, 3) * 3)
 			if k in [KEY_G, KEY_ESCAPE]:
 				gear_open = not gear_open and k == KEY_G
 			if k == KEY_LEFT:
@@ -299,7 +347,7 @@ func _input(e: InputEvent) -> void:
 				gear_open = false
 			return
 		if k == KEY_J and sim.phase != "fight":
-			journal.show(sim.dungeon * 3 + sim.pull)
+			journal.show(journal.here())
 			return
 		if k == KEY_G and sim.phase != "fight":
 			gear_open = true
@@ -352,7 +400,7 @@ func _step(by: int) -> void:
 func _next() -> void:
 	if sim.phase == "won" and not treasure.done():
 		treasure.hurry()
-	elif sim.finished():
+	elif sim.finished() or cashed or sim.rounds and sim.phase == "lost":
 		_home()
 	elif sim.phase == "ready":
 		sim.start()
@@ -474,7 +522,7 @@ func _read_events() -> void:
 			"last":
 				sounds.play("toll", 0.8)
 			"foe_cast":
-				if e.kind in ["tank", "all"]:
+				if e.kind in ["tank", "all", "judge"]:
 					sounds.play("warn", 1.0 if e.kind == "tank" else 0.75)
 			"death":
 				_burst(e.unit.pos, Color("cfd3dc") if e.unit.friend else Color("7a8a8a"), 24, 160)
@@ -487,7 +535,7 @@ func _read_events() -> void:
 					_won()
 				journal.learn()
 			"phoenix":
-				_say("The Phoenix Feather saved %s" % e.unit.name)
+				_say("The %s saved %s" % ["Moonstone" if e.has("moon") else "Phoenix Feather", e.unit.name])
 				_burst(e.unit.pos, Loot.RELIC_COLOR, 50, 240)
 				sounds.play("legend")
 			"twice":
@@ -658,6 +706,8 @@ func _ground() -> void:
 					draw_arc(Vector2(x * 105 + 40 * sin(clock + i), y), 30, PI * 1.15, PI * 1.85, 10, Color(c, 0.4), 3, true)
 				else:
 					draw_circle(Vector2(fposmod(x * 105 + i * 37 + 20 * sin(clock * 2 + x), 1280.0), y), 3, Color(c, 0.7))
+	if sim.dark > 0:
+		draw_rect(Rect2(-20, -20, 1320, 520), Color(0.02, 0.02, 0.08, 0.6 * minf(1, sim.dark)))
 	for z in sim.zones:
 		if z.warn > 0:
 			draw_circle(z.pos, z.r, Color(1, 0.25, 0.15, 0.16))
@@ -755,6 +805,11 @@ func _key(s: Dictionary) -> String:
 
 ## The Threadweaver's threads: thin when slack, thick when tight, red when about to snap.
 func _threads() -> void:
+	if sim.chain:
+		var c: Color = LINK if sim.gap() <= sim.GAP else DANGER.lerp(Color.WHITE, 0.3 + 0.3 * sin(clock * 14))
+		var way: Vector2 = sim.chain.b.pos - sim.chain.a.pos
+		for i in int(way.length() / 15):
+			draw_arc(sim.chain.a.pos + way.normalized() * (i * 15 + 8), 6, 0, TAU, 12, c, 2.5, true)
 	if sim.healer.NAME != "Threadweaver" or not sim.me.alive:
 		return
 	var all: Array = sim.healer.tied(sim)
@@ -840,6 +895,34 @@ func _enemy(u: Sim.Unit) -> void:
 			draw_colored_polygon(Icons._at(p, 1.0, [-14, 8, 14, 8, 8, 32, -8, 32]), Color("8a3522"))
 			draw_circle(p + Vector2(-5, 24), 2.5, Color("ffb040"))
 			draw_circle(p + Vector2(5, 24), 2.5, Color("ffb040"))
+		"gaoler":
+			p = _body(u, Color("5c6274"))
+			draw_rect(Rect2(p + Vector2(-26, -22), Vector2(52, 40)), Color("1a1c24"))
+			for i in 5:
+				draw_rect(Rect2(p + Vector2(-25 + i * 11.5, -26), Vector2(5, 48)), Color("aab2c8"))
+			draw_circle(p + Vector2(-9, -4), 4, DANGER)
+			draw_circle(p + Vector2(9, -4), 4, DANGER)
+			for k in 6:
+				draw_arc(p + Vector2(-46 + 6 * sin(clock * 2), 10 + k * 9), 5, 0, TAU, 10, Color("aab2c8"), 2.5, true)
+		"moth":
+			var flap := 1.0 + 0.18 * sin(clock * 7)
+			for side in [-1, 1]:
+				draw_colored_polygon(PackedVector2Array([u.pos + Vector2(side * 8, -10), u.pos + Vector2(side * 78 * flap, -62), u.pos + Vector2(side * 92 * flap, -14), u.pos + Vector2(side * 30, 12)]), Color("8d86b8"))
+				draw_colored_polygon(PackedVector2Array([u.pos + Vector2(side * 8, 6), u.pos + Vector2(side * 70 * flap, 20), u.pos + Vector2(side * 46 * flap, 56)]), Color("6c6498"))
+				draw_circle(u.pos + Vector2(side * 62 * flap, -30), 9, Color("f0e6a8"))
+				draw_circle(u.pos + Vector2(side * 62 * flap, -30), 4, Color("2a2440"))
+			p = _body(u, Color("cfc8e8"))
+			for side in [-1, 1]:
+				draw_line(p + Vector2(side * 8, -36), p + Vector2(side * 24, -62), Color("cfc8e8"), 3, true)
+				draw_circle(p + Vector2(side * 13, -8), 9, Color("2a2440"))
+				draw_circle(p + Vector2(side * 10, -11), 3, Color.WHITE)
+		"king":
+			p = _body(u, Color("34304e"))
+			draw_circle(p + Vector2(0, 4), 30, Color("0b0a14"))
+			draw_circle(p + Vector2(-11, 0), 5 + sin(clock * 4), Color("b8c4ff"))
+			draw_circle(p + Vector2(11, 0), 5 + sin(clock * 4), Color("b8c4ff"))
+			draw_colored_polygon(Icons._at(p, 1.0, [-34, -28, -36, -62, -18, -46, 0, -70, 18, -46, 36, -62, 34, -28]), Color("d8c078"))
+			draw_circle(p + Vector2(0, -42), 5, Color("b8c4ff"))
 		"bell":
 			p = _body(u, Color("6d5a3c"))
 			# A bell with one eye.
@@ -868,7 +951,7 @@ func _enemy(u: Sim.Unit) -> void:
 	if u.cast and u.cast.kind == "tank" and u.cast.target:
 		# A ring that closes on the target: when it touches, it hits.
 		draw_arc(u.cast.target.pos, 24 + 60 * u.cast.left / u.cast.total, 0, TAU, 40, DANGER, 4, true)
-	elif u.cast and u.cast.kind == "all":
+	elif u.cast and u.cast.kind in ["all", "judge"]:
 		draw_arc(p, u.radius + 520 * (1 - u.cast.left / u.cast.total), 0, TAU, 64, Color(EVERYONE, 0.7), 5, true)
 
 
@@ -916,7 +999,7 @@ func _timeline() -> void:
 	if sim.phase != "fight":
 		return
 	var y := 34.0
-	var what := {all = "everyone", tank = "heavy", magic = "heal it" if "can't" in sim.healer.CURE else "remove it", zone = "walk", swallow = "heal it", bleed = "bleeding"}
+	var what := {all = "everyone", tank = "heavy", magic = "heal it" if "can't" in sim.healer.CURE else "remove it", zone = "walk", swallow = "heal it", bleed = "bleeding", judge = "fill up", link = "chains", greed = "no heals", dark = "dark"}
 	for m in sim.upcoming().filter(func(x): return x.left < 15).slice(0, 4):
 		var near: bool = m.left < 5
 		var c: Color = KINDS[m.kind] if journal.knows(m.name) else Color("6a6e7c")
@@ -969,6 +1052,19 @@ func alerts() -> Array:
 			if f.alive and f.cast and f.cast.kind == "magic" and journal.knows(f.cast.name):
 				rows.append({kind = "magic", text = "%s casts %s: break it" % [f.name, f.cast.name], key = _key(sim.spell("dissonance")), left = 0.0, part = f.cast.left / f.cast.total, soon = false})
 				break
+	for f in sim.foes:
+		if f.alive and f.cast and f.cast.kind == "judge":
+			var below: int = sim.party.filter(func(p): return p.alive and p.hp < p.max_hp * f.cast.need).size()
+			var known: bool = journal.knows(f.cast.name)
+			rows.append({kind = "judge", text = f.cast.name + ". What does it do?" if not known else "%s: everyone is above the line" % f.cast.name if below == 0 else "%s: get %d above the line" % [f.cast.name, below],
+				key = _answer(f.cast) if known and below else "", left = f.cast.left, part = f.cast.left / f.cast.total, soon = false})
+	for p in sim.party:
+		if p.alive and p.greed:
+			var who: String = "yourself" if p == sim.me else p.name
+			rows.append({kind = "greed", text = "Don't heal %s" % who if journal.knows(p.greed.name) else "%s on %s. What does it do?" % [p.greed.name, "you" if p == sim.me else p.name], key = "", left = p.greed.left, part = p.greed.left / p.greed.total, soon = false})
+	if sim.chain and sim.gap() > sim.GAP:
+		var low: Sim.Unit = sim.chain.a if sim.chain.a.hp / sim.chain.a.max_hp < sim.chain.b.hp / sim.chain.b.max_hp else sim.chain.b
+		rows.append({kind = "link", text = "Chains: heal %s up" % ("yourself" if low == sim.me else low.name) if journal.knows(sim.chain.name) else "%s. What do they do?" % sim.chain.name, key = "", left = sim.chain.left, part = sim.chain.left / sim.chain.total, soon = false})
 	for p in sim.party:
 		if p.alive and p.swallow and not journal.knows(p.swallow.name):
 			rows.append({kind = "swallow", text = "%s on %s. What does it do?" % [p.swallow.name, "you" if p == sim.me else p.name], key = "", left = p.swallow.left, part = p.swallow.left / p.swallow.total, soon = false})
@@ -1090,6 +1186,7 @@ func _party_frame(i: int) -> void:
 	if advice.get("target") == u and sim.spell(advice.id).on != "self": edge = COACH.lerp(Color.WHITE, 0.3 + 0.3 * sin(clock * 8))
 	if threat and threat.kind in ["tank", "all"]: edge = KINDS[threat.kind]
 	if u.swallow: edge = WOUND
+	if u.greed: edge = GREED
 	if u.magic: edge = MAGIC.lerp(Color.WHITE, 0.25 + 0.25 * sin(clock * 10))
 	draw_rect(r.grow(5 if u.magic or threat and threat.kind in ["tank", "all"] else 3), edge)
 	draw_rect(r, PANEL)
@@ -1106,10 +1203,14 @@ func _party_frame(i: int) -> void:
 		c = c.lerp(WOUND.darkened(0.5), 0.6)
 	if u.magic:
 		c = c.lerp(MAGIC.darkened(0.35), 0.75)
+	var hidden: bool = sim.dark > 0 and sim.phase == "fight" and part >= 0.35
+	if hidden:
+		c = DARK.darkened(0.6)
+		part = 1.0
 	draw_rect(Rect2(h.position, Vector2(h.size.x * part, h.size.y)), c)
 	# What the coming hit will take away.
 	var deadly := false
-	if threat and threat.kind != "magic" and not threat.has("storm") and journal.knows(threat.name):
+	if threat and threat.kind != "magic" and not threat.has("storm") and journal.knows(threat.name) and not hidden:
 		var loss: float = threat.damage * sim.level * (1.0 + u.melt) * (1.0 - u.guard_part if u.guard > 0 else 1.0) * (0.55 if sim.cover > 0 else 1.0)
 		loss = maxf(0, loss - u.shield) / u.max_hp
 		var from := maxf(0, part - loss)
@@ -1120,7 +1221,14 @@ func _party_frame(i: int) -> void:
 		draw_rect(Rect2(h.position + Vector2(h.size.x - w, 0), Vector2(w, 9)), Color("fff0b0"))
 	draw_rect(h, Color(1, 1, 1, 0.45 * flash.get(u.id, 0.0)), false, 3)
 	_text(h.position + Vector2(8, 28), u.name, 17)
-	_text(h.position + Vector2(8, 48), "%d%%" % ceili(u.hp / u.max_hp * 100), 15, Color(INK, 0.85))
+	for f in sim.foes:
+		if f.alive and f.cast and f.cast.kind == "judge" and journal.knows(f.cast.name) and not hidden:
+			# Everyone has to be right of this line.
+			var x: float = h.position.x + h.size.x * f.cast.need
+			draw_line(Vector2(x, h.position.y), Vector2(x, h.end.y), JUDGE, 3)
+			if part < f.cast.need:
+				draw_rect(h, Color(JUDGE, 0.5 + 0.4 * sin(clock * 10)), false, 3)
+	_text(h.position + Vector2(8, 48), "???" if hidden else "%d%%" % ceili(u.hp / u.max_hp * 100), 15, Color(INK, 0.85))
 	if u != sim.me:
 		# One to three dots: how good they are.
 		for k in u.skill + 2:
@@ -1131,6 +1239,13 @@ func _party_frame(i: int) -> void:
 		_badge(h.end - Vector2(46, 18), 16, u)
 		draw_rect(Rect2(r.position + Vector2(4, 61), Vector2(r.size.x - 8, 15)), MAGIC.darkened(0.45))
 		_middle(r.position.y + 73, "%s, %d a second" % [u.magic.name, u.magic.damage * sim.level], 12, Color.WHITE, r.position.x, r.size.x)
+	elif u.greed:
+		draw_rect(Rect2(r.position + Vector2(4, 61), Vector2((r.size.x - 8) * u.greed.left / u.greed.total, 15)), GREED.darkened(0.55))
+		_middle(r.position.y + 73, "%s, %d s" % [u.greed.name, ceili(u.greed.left)], 12, Color.WHITE, r.position.x, r.size.x)
+	elif sim.chain and u in [sim.chain.a, sim.chain.b]:
+		var other: Sim.Unit = sim.chain.b if u == sim.chain.a else sim.chain.a
+		draw_rect(Rect2(r.position + Vector2(4, 61), Vector2(r.size.x - 8, 15)), (LINK if sim.gap() <= sim.GAP else DANGER).darkened(0.5))
+		_middle(r.position.y + 73, "Chained to %s, %d s" % ["you" if other == sim.me else other.name, ceili(sim.chain.left)], 12, Color.WHITE, r.position.x, r.size.x)
 	elif u.swallow:
 		var w := Rect2(r.position + Vector2(4, 61), Vector2(r.size.x - 8, 15))
 		draw_rect(w, WOUND.darkened(0.75))
@@ -1290,9 +1405,9 @@ func _between() -> void:
 	match sim.phase:
 		"ready":
 			_middle(130, "%s" % fight.name, 38, GOLD)
-			_middle(160, "%s, fight %d of 3" % [Sim.DUNGEONS[sim.dungeon].name, sim.pull + 1] + ("" if sim.rung == 1 else ", " + Loot.rung_name(sim.rung)) + ("" if sim.twists.is_empty() else ": " + ", ".join(sim.twists.map(func(t): return Loot.TWISTS[t].text))), 16, DIM)
+			_middle(160, "%s, fight %d of %d" % [Sim.DUNGEONS[sim.dungeon].name, sim.pull + 1, sim.many()] + ("" if sim.rung == 1 else ", " + Loot.rung_name(sim.rung)) + ("" if sim.twists.is_empty() else ": " + ", ".join(sim.twists.map(func(t): return Loot.TWISTS[t].text))), 16, DIM)
 			_gear_button(Rect2(1060, 24, 190, 40))
-			var m: int = Matches.of(sim.class_id, sim.dungeon, sim.pull)
+			var m: int = Matches.of(sim.class_id, sim.where()[0], sim.where()[1])
 			_match_mark(Vector2(44, 44), m)
 			_text(Vector2(60, 50), sim.healer.NAME + ": " + ["even", "this fight suits you", "this fight is a challenge"][m], 17, MATCH_COLORS[m])
 			for i in 4:
@@ -1302,15 +1417,16 @@ func _between() -> void:
 				_text(Vector2(174, 78 + i * 20), Sim.GEARS[u.gear], 15, MATCH_COLORS[u.gear])
 			var q: int = sim.quality()
 			_text(Vector2(36, 162), "A rough group: %d%% more dust and experience" % roundi(sim.extra() * 100) if q < 0 else "A strong group today" if q > 0 else "An average group", 14, DIM)
-			var all: Array = Journal.of(sim.dungeon, sim.pull)
-			var left: int = journal.missing(sim.dungeon, sim.pull)
+			var all: Array = Journal.of(sim.where()[0], sim.where()[1])
+			var left: int = journal.missing(sim.where()[0], sim.where()[1])
 			var brief: String = fight.brief
-			var tips: Array = fight.get("plan", sim.healer.TIPS[sim.pull])
+			var tips: Array = fight.get("plan", sim.healer.TIPS[sim.where()[1]])
+			var wipe := "A wipe costs nothing, and teaches you for the next try." if sim.rounds.is_empty() else "A wipe costs you the pot."
 			if left > 0:
 				# What you have not met yet stays a surprise.
-				brief = "Your first time here. Nobody knows what waits. A wipe costs nothing, and teaches you for the next try."
+				brief = "Your first time here. Nobody knows what waits. " + wipe
 				if left < all.size():
-					brief = "You know %d of %d dangers here. A wipe costs nothing, and teaches you for the next try." % [all.size() - left, all.size()]
+					brief = "You know %d of %d dangers here. " % [all.size() - left, all.size()] + wipe
 				if sim.dungeon > 0:
 					tips = all.filter(func(x): return journal.knows(x)).slice(0, 4).map(func(x): return x + ":  " + Sim.Dungeons.LESSONS[x][1])
 				else:
@@ -1321,7 +1437,7 @@ func _between() -> void:
 				_middle(252 + i * 24, keys.text(tips[i]), 16, Color("ffdca0"))
 			if all.any(func(x): return Sim.Dungeons.LESSONS[x][0] == "magic" and journal.knows(x)):
 				_middle(252 + tips.size() * 24 + 4, keys.text("Purple magic:  " + sim.healer.CURE), 16, MAGIC.lightened(0.4))
-			_button(Rect2(1060, 72, 190, 40), "Journal  (J)", func(): journal.show(sim.dungeon * 3 + sim.pull))
+			_button(Rect2(1060, 72, 190, 40), "Journal  (J)", func(): journal.show(journal.here()))
 			_button(Rect2(520, 360, 240, 50), "Pull  (Space)", _next, true)
 			if sim.pull == 0 and sim.dungeon == 0:
 				var x := 208.0
@@ -1340,6 +1456,9 @@ func _between() -> void:
 			_middle(432, "Point at a friend and press a key. Without pointing, the spell goes to the friend you clicked.", 15, DIM)
 			_middle(454, keys.text("W A S D walk    Tab or click changes enemy    Alt casts on yourself    Esc pauses    H switches the coach ") + ("off" if coach else "on"), 15, DIM)
 		"won":
+			if sim.rounds:
+				_pot()
+				return
 			if sim.finished():
 				_summary()
 				return
@@ -1365,6 +1484,10 @@ func _between() -> void:
 					_text(Vector2(x + 310, y), "%d absorbed" % h.soaked if h.soaked >= 1 else "", 15, GOLD)
 					_text(Vector2(x + 420, y), "%d left" % h.left, 15, DIM)
 				_middle(346, keys.text(d.hint), 17, Color("ffdca0"))
+			if sim.rounds:
+				_middle(374, "The pot is gone. What you learned and your experience stay." if sim.pull else "Your bet is gone. What you learned and your experience stay.", 17, GOLD)
+				_button(Rect2(490, 396, 300, 50), "Back to the menu  (Space)", _home, true)
+				return
 			var stuck: bool = sim.stats.wipes >= 2 and sim.rung > 0
 			_button(Rect2(385 if stuck else 520, 376, 240, 50), "Try again  (Space)", _next, true)
 			if stuck:
@@ -1372,6 +1495,39 @@ func _between() -> void:
 					sim.climb(sim.rung - 1)
 					_clear())
 			_gear_button(Rect2(1060, 24, 190, 40))
+
+
+## Between the rounds of The Wager: take it, or risk it.
+func _pot() -> void:
+	var now := Loot.pot(sim.rung, sim.pull + 1)
+	if cashed:
+		_middle(56, "You won the whole wager!" if sim.finished() else "The pot is yours", 38, GOLD)
+		_middle(90, "+%d seals. You have %d now." % [now.seals, loot.seals], 18)
+		treasure.reveal(0, 1280, 116)
+		_gear_button(Rect2(1060, 24, 190, 40))
+		_button(Rect2(490, 414, 300, 50), "Back to the menu  (Space)", _home, true)
+		return
+	var next := Loot.pot(sim.rung, sim.pull + 2)
+	_middle(64, "Round %d won" % (sim.pull + 1), 40, GOLD)
+	_middle(96, "Take the pot, or play one more round for a bigger one. A wipe costs you all of it.", 17, DIM)
+	var at: Array = sim.rounds[sim.pull + 1]
+	for side in 2:
+		var p: Dictionary = [now, next][side]
+		var r := Rect2(300 + side * 350, 126, 330, 214)
+		draw_rect(r.grow(2), COACH if side == 0 else GOLD)
+		draw_rect(r, PANEL)
+		_middle(154, "In the pot now" if side == 0 else "After the next round", 16, DIM, r.position.x, r.size.x)
+		_middle(204, "%d seals" % p.seals, 34, GOLD, r.position.x, r.size.x)
+		_middle(236, "%d epic item%s" % [p["items"], "" if p["items"] == 1 else "s"] if p["items"] else "No items yet", 17, Loot.RARITY_COLORS[2] if p["items"] else DIM, r.position.x, r.size.x)
+		_middle(262, "and a relic" if p.relic else "", 17, Loot.RELIC_COLOR, r.position.x, r.size.x)
+		if side == 1:
+			var m: int = Matches.of(sim.class_id, at[0], at[1])
+			_middle(296, "Next: " + Sim.DUNGEONS[at[0]].fights[at[1]].name, 17, INK, r.position.x, r.size.x)
+			var twist: String = sim.extras[sim.pull + 1]
+			_middle(320, ["Even", "Suits you", "A challenge"][m] + (", and " + Loot.TWISTS[twist].text if twist else ""), 13, MATCH_COLORS[m], r.position.x, r.size.x)
+	_button(Rect2(300, 360, 330, 54), "Take the pot", _cash, false)
+	_button(Rect2(650, 360, 330, 54), "Risk it  (Space)", _next, true)
+	_middle(446, "Leaving also takes the pot.", 14, DIM)
 
 
 func _summary() -> void:
@@ -1404,7 +1560,7 @@ func _summary() -> void:
 		_middle(452, "Your gear is ready for %s." % Loot.rung_name(best), 16, COACH)
 	elif sim.rung == loot.highest() - 1 and sim.rung > 1 and treasure.done():
 		_middle(452, "%s is open." % Loot.rung_name(loot.highest()), 16, COACH)
-	if sim.dungeon < Sim.DUNGEONS.size() - 1:
+	if sim.dungeon < 2:
 		_button(Rect2(385, 396, 240, 50), "Back to the menu", _home)
 		_button(Rect2(655, 396, 240, 50), "Next dungeon", func():
 			dungeon = sim.dungeon + 1
@@ -1418,8 +1574,9 @@ func _menu() -> void:
 	for i in 40:
 		draw_circle(Vector2(980, 160), 420 - i * 10, Color(1, 0.72, 0.3, 0.005))
 	_text(Vector2(90, 72), "Keep them alive", 46)
-	_text(Vector2(92, 104), "Three dungeons for one healer and four friends who stand in the wrong place.", 17, DIM)
-	_button(Rect2(868, 36, 166, 40), "Journal  (J)", func(): journal.show(dungeon * 3))
+	_text(Vector2(92, 104), "Dungeons for one healer and four friends who stand in the wrong place.", 17, DIM)
+	_text(Vector2(868, 104), "%d seals      %d dust" % [loot.seals, loot.dust], 17, GOLD, 322, HORIZONTAL_ALIGNMENT_RIGHT)
+	_button(Rect2(868, 36, 166, 40), "Journal  (J)", func(): journal.show(mini(dungeon, 3) * 3))
 	_button(Rect2(1044, 36, 146, 40), "Keys  (K)", func(): keys_open = true)
 	var n := 0
 	var about := class_id
@@ -1443,36 +1600,41 @@ func _menu() -> void:
 	_text(Vector2(92, 388), Sim.HEALERS[about].ABOUT, 17, Color("ffdca0"))
 	var over := -1
 	for i in Sim.DUNGEONS.size():
-		if Rect2(92 + i * 373, 428, 350, 92).has_point(mouse):
+		if Rect2(92 + i * 221, 428, 210, 92).has_point(mouse):
 			over = i
 	if over < 0:
 		_text(Vector2(92, 411), "Good at:  " + Sim.HEALERS[about].GOOD, 15, MATCH_COLORS[1])
 		_text(Vector2(641, 411), "Harder:  " + Sim.HEALERS[about].BAD, 15, MATCH_COLORS[-1])
+	elif Sim.DUNGEONS[over].fights.is_empty():
+		_text(Vector2(92, 411), "Five random bosses, each a bit harder. After every round you take the pot or risk it. One wipe and it is gone.", 15, GOLD)
 	else:
 		for i in 3:
 			var m: int = Matches.of(about, over, i)
 			_text(Vector2(92 + i * 373, 411), "%s: %s" % [Sim.DUNGEONS[over].fights[i].name, Matches.WORDS[m]], 15, MATCH_COLORS[m])
-	var x := 92.0
 	for i in Sim.DUNGEONS.size():
 		var d: Dictionary = Sim.DUNGEONS[i]
-		var r := Rect2(x, 428, 350, 92)
+		var r := Rect2(92 + i * 221, 428, 210, 92)
 		var on := i == dungeon
-		draw_rect(r.grow(3), GOLD if on else Color("2b2e38"))
+		var wager: bool = d.get("wager", false)
+		var shut: bool = d.get("epic", false) and not loot.open.has(str(i))
+		draw_rect(r.grow(3), GOLD if on else Loot.RARITY_COLORS[2].darkened(0.4) if d.get("epic", false) else Color("2b2e38"))
 		draw_rect(r, d.floor[0].darkened(0.3).lightened(0.06 if on or r.has_point(mouse) else 0.0))
-		draw_circle(r.position + Vector2(322, 24), 9 + sin(clock * 7 + i), d.fire)
-		_text(r.position + Vector2(14, 28), d.name, 20, GOLD if on else INK)
-		_text(r.position + Vector2(14, 52), d.about, 15, DIM)
-		var best := ""
+		draw_circle(r.position + Vector2(198, 13), 4.5 + sin(clock * 7 + i), d.fire.darkened(0.6 if shut else 0.0))
+		_text(r.position + Vector2(12, 25), d.name, 17, GOLD if on else INK)
+		draw_multiline_string(font, r.position + Vector2(12, 45), d.about, HORIZONTAL_ALIGNMENT_LEFT, 192, 13, 2, DIM)
 		var far := -1
 		for l in loot.cleared.get(str(i), {}):
-			if int(l) > far:
-				far = int(l)
-				best = "Cleared on %s as %s" % [Loot.rung_name(far), loot.cleared[str(i)][l]]
-		_text(r.position + Vector2(14, 78), best if best else "Not cleared yet", 14, COACH if best else Color(DIM, 0.6))
-		for k in 3:
-			_match_mark(r.position + Vector2(292 + k * 19, 73), Matches.of(about, i, k))
+			far = maxi(far, int(l))
+		var say := "Cleared: " + Loot.rung_name(far) if far >= 0 else "Not cleared yet"
+		if wager:
+			say = "%d seals for every try" % Loot.STAKE
+		elif d.get("epic", false):
+			say = "Opens for %d seals" % Loot.OPEN if shut else "Open until you win"
+		_text(r.position + Vector2(12, 82), say, 13, GOLD if wager or shut else COACH if far >= 0 or d.has("epic") else Color(DIM, 0.6))
+		if not wager:
+			for k in 3:
+				_match_mark(r.position + Vector2(160 + k * 18, 77), Matches.of(about, i, k))
 		clicks.append([r, func(): dungeon = i])
-		x += 373
 	_ladder()
 	if notice_t > 0:
 		_text(Vector2(480, 64), notice, 17, DANGER, 376, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -1490,6 +1652,15 @@ func _gear_button(r: Rect2) -> void:
 	_button(r, "Gear  (G)", func(): gear_open = true)
 
 
+func _play_text() -> String:
+	var d: Dictionary = Sim.DUNGEONS[dungeon]
+	if d.get("wager", false):
+		return "Bet %d seals  (Space)" % Loot.STAKE
+	if d.get("epic", false) and not loot.open.has(str(dungeon)):
+		return "Open for %d seals  (Space)" % Loot.OPEN
+	return "Play  (Space)"
+
+
 ## How hard, and what it gives.
 func _ladder() -> void:
 	var score := loot.score()
@@ -1500,14 +1671,14 @@ func _ladder() -> void:
 	_middle(572, Loot.rung_name(rung), 24, GOLD, 142, 334)
 	var c := COACH if score >= asks else Color("ffb35c") if score >= asks * 0.75 else DANGER
 	_middle(594, "No gear needed" if asks == 0 else "Gear score %d or more, you have %d" % [asks, score], 14, c, 142, 334)
-	_button(Rect2(556, 546, 400, 58), "Play  (Space)", func(): _play(Loot.rung_name(rung)), true)
+	_button(Rect2(556, 546, 400, 58), _play_text(), _go, true)
 	_button(Rect2(976, 546, 214, 58), "Gear  %d" % score, func(): gear_open = true)
 	var tell: String = ["Half the damage. Start here.", "The bosses ask for a plan.", "For people who miss raiding."][rung] if rung < 3 else "Hits %d%% harder than Normal." % roundi(Loot.damage(rung) * pow(0.92, Loot.twists(rung, dungeon).size()) * 100 - 100)
 	var twists := Loot.twists(rung, dungeon)
 	if twists:
 		tell += " Here, " + ", and ".join(twists.map(func(t): return Loot.TWISTS[t].text)) + "."
 	_text(Vector2(92, 632), tell, 16)
-	_text(Vector2(92, 656), "Drops level %d gear. Relic chance per boss: %d%%." % [rung + 1, roundi(loot.relic_chance(rung) * 100)] + ("  Your gear fits %s." % Loot.rung_name(fitted) if rung != fitted else "  This fits your gear."), 15, DIM)
+	_text(Vector2(92, 656), "Drops level %d gear. Relic chance per boss: %d%%.  %d seals for a boss." % [rung + 1, roundi(loot.relic_chance(rung) * 100), Loot.earns(rung, true)] + ("  Your gear fits %s." % Loot.rung_name(fitted) if rung != fitted else "  This fits your gear."), 15, DIM)
 	var open: bool = class_id == loot.bounty.who and dungeon == loot.bounty.dungeon
 	var line := "Bounty: clear %s as %s for a sure epic item and four times the dust." % [Sim.DUNGEONS[loot.bounty.dungeon].name, Sim.HEALERS[loot.bounty.who].NAME]
 	var b := Rect2(92, 670, 1098, 32)
@@ -1524,6 +1695,47 @@ func _ladder() -> void:
 func _film() -> void:
 	DirAccess.make_dir_recursive_absolute(shots)
 	await _shot("menu", 0.3)
+	if "--moon" in OS.get_cmdline_user_args():
+		loot.known = Sim.Dungeons.LESSONS.keys()
+		loot.seals = 57
+		dungeon = 3
+		mouse = Vector2(1000, 470)
+		await _shot("moon_menu", 0.2)
+		_go()
+		await _shot("moon_ready", 0.2)
+		bot = Bot.new()
+		sim.start()
+		await _shot("moon_chains", 8.0)
+		await _shot("moon_verdict", 9.5)
+		sim.pull = 1
+		sim._prepare()
+		sim.start()
+		await _shot("moon_greed", 8.2)
+		await _shot("moon_dark", 6.0)
+		sim.pull = 2
+		sim._prepare()
+		sim.start()
+		await _shot("moon_king", 10.5)
+		dungeon = 4
+		mouse = Vector2.ZERO
+		loot.seals = 30
+		_go()
+		sim.pull = 1
+		sim._prepare()
+		sim.phase = "won"
+		await _shot("wager_pot", 0.2)
+		_cash()
+		await _shot("wager_cash", 3.0)
+		sim = null
+		class_id = "druid"
+		gear_open = true
+		treasure.picked = "mirror"
+		await _shot("moon_gear", 0.2)
+		journal.show(11)
+		gear_open = false
+		await _shot("moon_page", 0.2)
+		get_tree().quit()
+		return
 	if "--journal" in OS.get_cmdline_user_args():
 		class_id = "disc"
 		_play("Normal")

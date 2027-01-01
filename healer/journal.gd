@@ -5,6 +5,7 @@ extends RefCounted
 const Dungeons := preload("res://dungeons.gd")
 ## Experience for everything you meet for the first time, so that a wipe pays too.
 const PAYS := 8
+const FIGHTS := 12     ## Every dungeon but The Wager, which has no dangers of its own.
 
 var m: Control         ## main.gd
 var open := false
@@ -30,7 +31,7 @@ func missing(dungeon: int, pull: int) -> int:
 
 
 func unread() -> int:
-	return range(9).reduce(func(sum, i): return sum + missing(i / 3, i % 3), 0)
+	return range(FIGHTS).reduce(func(sum, i): return sum + missing(i / 3, i % 3), 0)
 
 
 ## After a fight: writes down what was new, and opens the page when there is something to read.
@@ -41,12 +42,16 @@ func learn() -> void:
 	m.loot.known.append_array(fresh)
 	var who: String = m.sim.class_id
 	m.loot.xp[who] = m.loot.xp.get(who, 0) + PAYS * fresh.size()
-	show(m.sim.dungeon * 3 + m.sim.pull)
+	show(here())
 	m._save()
 
 
+func here() -> int:
+	return m.sim.where()[0] * 3 + m.sim.where()[1]
+
+
 func show(page: int) -> void:
-	at = posmod(page, 9)
+	at = posmod(page, FIGHTS)
 	open = true
 
 
@@ -63,9 +68,9 @@ func input(e: InputEvent) -> bool:
 		KEY_SPACE, KEY_ENTER, KEY_ESCAPE, KEY_J:
 			close()
 		KEY_UP, KEY_W, KEY_LEFT:
-			at = posmod(at - 1, 9)
+			at = posmod(at - 1, FIGHTS)
 		KEY_DOWN, KEY_S, KEY_RIGHT:
-			at = posmod(at + 1, 9)
+			at = posmod(at + 1, FIGHTS)
 	return true
 
 
@@ -77,21 +82,21 @@ func screen() -> void:
 		line = "%s for the next try, and %d experience." % ["One thing you know now" if fresh.size() == 1 else "%d things you know now" % fresh.size(), PAYS * fresh.size()]
 	m._text(Vector2(62, 96), line, 16, m.DIM)
 	m._button(Rect2(1010, 36, 210, 44), "Go on  (Space)" if fresh else "Close  (Space)", close, true)
-	var y := 132.0
-	for i in 9:
+	var y := 112.0
+	for i in FIGHTS:
 		if i % 3 == 0:
 			m._text(Vector2(62, y + 14), Dungeons.DUNGEONS[i / 3].name, 15, m.DIM)
-			y += 24
+			y += 21
 		var all := of(i / 3, i % 3).size()
 		var left := missing(i / 3, i % 3)
-		var r := Rect2(60, y, 300, 42)
+		var r := Rect2(60, y, 300, 36)
 		m.draw_rect(r.grow(2), m.GOLD if i == at else Color("2b2e38"))
 		m.draw_rect(r, m.PANEL.lightened(0.06 if i == at or r.has_point(m.mouse) else 0.0))
 		# Names of fights you never saw would give away who waits there.
-		m._text(r.position + Vector2(12, 27), _name(i), 16, m.INK if left < all else m.DIM)
-		m._text(r.position + Vector2(0, 27), "%d of %d" % [all - left, all], 15, m.COACH if left == 0 else m.DIM, 288, HORIZONTAL_ALIGNMENT_RIGHT)
+		m._text(r.position + Vector2(12, 24), _name(i), 16, m.INK if left < all else m.DIM)
+		m._text(r.position + Vector2(0, 24), "%d of %d" % [all - left, all], 15, m.COACH if left == 0 else m.DIM, 288, HORIZONTAL_ALIGNMENT_RIGHT)
 		m.clicks.append([r, func(): at = i])
-		y += 49
+		y += 42
 	_page()
 
 
@@ -130,7 +135,7 @@ func answer(kind: String) -> String:
 	var h: GDScript = m.Sim.HEALERS[who]
 	if kind == "magic":
 		return h.CURE
-	if kind not in ["tank", "all"]:
+	if kind not in ["tank", "all", "judge"]:
 		return ""
 	var names := []
 	for id in h.ANSWER["heavy" if kind == "tank" else "all"]:

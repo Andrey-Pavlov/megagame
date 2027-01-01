@@ -7,6 +7,10 @@ extends RefCounted
 ##   magic   an effect you can remove; a `bomb` hurts everyone near its carrier when you do
 ##   swallow a wound that eats healing, and bursts when it is not closed in time
 ##   bleed   wounds that can't be removed
+##   judge   at the end of the cast, everyone below `need` of their health is hit very hard
+##   link    two friends in chains: both are hurt every second while one has much more health than the other
+##   greed   healing this friend hurts everyone else, for `lasts` seconds
+##   dark    you can't see anyone's health, except of those who are nearly dead
 ##   zone    circles on the ground, `shape` is stones, wall or line
 
 const DUNGEONS := [
@@ -40,7 +44,24 @@ const DUNGEONS := [
 			brief = "On the ground he bites the tank and breathes lines of fire. At 70% and 35% he takes off: Ashfall hurts everyone for 12 s and fire rains down.",
 			plan = ["Your approach: save. Spend little while he is on the ground.", "When he takes off, use everything you have: shields first, then party heals.", "Living Bomb: wait until its carrier stands alone, then remove it."]},
 	]},
+	# `epic`: opened with seals, and open until you beat it.
+	{name = "The Hollow Moon", about = "Epic. Three bosses, unlike any other.", epic = true, floor = [Color("23233a"), Color("2c2c48")], fire = Color("b8c4ff"), fights = [
+		{name = "The Gaoler", learn = ["Chains", "Iron Rain", "Verdict", "Maul"], foes = ["gaoler"],
+			brief = "Chains hurt two friends while one has much more health than the other. Verdict strikes down everyone below 70% health.",
+			plan = ["Your approach: nobody may be forgotten. It counts who is lowest, not how much you heal.", "After Iron Rain you have a few seconds to get everyone above 70%.", "In Chains, heal only the one with less health."]},
+		{name = "The Moth Queen", learn = ["Greed", "Nightfall", "Dust Storm", "Moonlight"], foes = ["moth"],
+			brief = "While Greed lies on a friend, healing them hurts everyone else. In Nightfall you can't see how much health anyone has.",
+			plan = ["Your approach: hold back. The right heal at the wrong moment hurts your friends.", "Shields are fine under Greed. Healing is only for someone who would die.", "Before Nightfall, get everyone up and put heals over time on them."]},
+		{name = "The Hollow King", learn = ["Kingsblow", "Greed", "Verdict", "Nightfall", "Eclipse", "Shades"], foes = ["king"],
+			brief = "He knows the tricks of the others, and uses them together. At half health his Shades join him.",
+			plan = ["Your approach: look ahead. Two of his spells at once are the real danger.", "A friend with Greed who is below 70% when Verdict comes needs healing anyway.", "Keep your rescue for the time after the Shades arrive."]},
+	]},
+	# `wager`: paid for every try. The fights are bosses of the other dungeons, drawn by sim.gd.
+	{name = "The Wager", about = "Random bosses. Leave with the pot, or risk it.", wager = true, floor = [Color("2f2418"), Color("3a2c1c")], fire = Color("ffd24a"), fights = []},
 ]
+
+## What the pot of The Wager grows by after every boss, in seals.
+const POT := [8, 14, 22, 34, 52]
 
 ## next is when a spell comes first, [from, to] is random.
 const ENEMIES := {
@@ -93,10 +114,32 @@ const ENEMIES := {
 		{name = "Fire Breath", next = 8.0, every = 15.0, cast = 1.2, damage = 290, kind = "zone", shape = "line"},
 		{name = "Living Bomb", next = 20.0, every = 26.0, cast = 1.4, damage = 26, kind = "magic", grow = 2.0, bomb = 330},
 		{name = "Wing Beat", next = 28.0, every = 31.0, cast = 2.6, damage = 360, kind = "all"}]},
+
+	gaoler = {name = "The Gaoler", hp = 32000, hit = 112, every = 1.7, radius = 44, boss = true, moves = [
+		{name = "Chains", next = 5.0, every = 20.0, cast = 1.6, damage = 105, kind = "link", lasts = 11},
+		{name = "Iron Rain", next = 12.0, every = 24.0, cast = 2.0, damage = 370, kind = "all"},
+		{name = "Verdict", next = 15.0, every = 24.0, cast = 4.5, damage = 850, kind = "judge", need = 0.7},
+		{name = "Maul", next = 26.0, every = 24.0, cast = 2.6, damage = 980, kind = "tank"}]},
+	moth = {name = "The Moth Queen", hp = 32000, hit = 108, every = 1.6, radius = 44, boss = true, moves = [
+		{name = "Greed", next = 6.0, every = 14.0, cast = 1.5, damage = 350, kind = "greed", lasts = 8},
+		{name = "Nightfall", next = 11.0, every = 26.0, cast = 2.0, damage = 0, kind = "dark", lasts = 8},
+		{name = "Dust Storm", next = 15.0, every = 26.0, cast = 2.4, damage = 96, kind = "all", storm = 6},
+		{name = "Moonlight", next = 22.0, every = 14.0, cast = 0.8, damage = 330, kind = "zone"}]},
+	shade = {name = "Shade", hp = 1900, first = true, moves = [
+		{name = "Shadow Bolt", next = 1.5, every = 4.0, cast = 1.8, damage = 190, kind = "random"}]},
+	king = {name = "The Hollow King", hp = 35000, hit = 110, every = 1.6, radius = 48, boss = true, helpers = "shade", helpers_at = 0.5, moves = [
+		{name = "Kingsblow", next = 9.0, every = 21.0, cast = 2.6, damage = 820, kind = "tank", melt = 0.2},
+		{name = "Greed", next = 5.0, every = 21.0, cast = 1.5, damage = 300, kind = "greed", lasts = 7},
+		{name = "Eclipse", next = 14.0, every = 27.0, cast = 2.6, damage = 370, kind = "all"},
+		{name = "Verdict", next = 17.5, every = 27.0, cast = 4.5, damage = 750, kind = "judge", need = 0.7},
+		{name = "Nightfall", next = 24.0, every = 27.0, cast = 2.0, damage = 0, kind = "dark", lasts = 7}]},
 }
 
 ## What to learn from a death. Everything else comes from the healer class.
 const HINTS := {
+	"Chains": "Both are hurt while their health is far apart. Heal the one with less, and leave the other alone.",
+	"Verdict": "Everyone below 70% is struck down. Get all of them above the line before it ends.",
+	"Greed": "Healing that friend hurt everyone else. Wait until it is over, unless they would die.",
 	"Rot": "Remove it with Q. The longer you wait, the more it hurts.",
 	"Grave Mark": "Remove it with Q. The longer you wait, the more it hurts.",
 	"Sorrow": "Remove it with Q. The longer you wait, the more it hurts.",
@@ -114,6 +157,17 @@ const HINTS := {
 ## The journal: name of a danger -> [kind, what to know]. Shown only after the player met it in a fight.
 ## Every fight lists its dangers in `learn`; sim.gd notes them in `met` when they happen.
 const LESSONS := {
+	"Chains": ["link", "Ties two friends for 11 s. Both are hurt while their health is far apart: heal only the lower one."],
+	"Verdict": ["judge", "Strikes down everyone below 70% health when the cast ends. The line on the health bars shows it."],
+	"Greed": ["greed", "For some seconds, healing this friend hurts everyone else. Shields are fine. Heal them only if they would die."],
+	"Nightfall": ["dark", "Hides everyone's health for some seconds. Only friends below 35% still show. Prepare, then trust your feeling."],
+	"Iron Rain": ["all", "One hit on everyone, and Verdict follows soon after. Heal the whole party at once."],
+	"Dust Storm": ["all", "Hurts everyone for 5 s, and often starts in the dark."],
+	"Eclipse": ["all", "One hit on everyone, and Verdict follows soon after."],
+	"Maul": ["tank", "A heavy hit on the tank. It comes right after Verdict, so keep one protection back."],
+	"Kingsblow": ["tank", "A heavy hit that melts armor for 16 s, so the next one is worse."],
+	"Moonlight": ["zone", "Circles fall under you and a friend. Walk out before they land."],
+	"Shades": ["random", "At half health two Shades join and shoot at random friends. Your party fights them first."],
 	"Shadow Bolt": ["random", "Hits one random friend, every few seconds. Nobody should be low for long."],
 	"Brine Bolt": ["random", "Hits one random friend, every few seconds. Nobody should be low for long."],
 	"Fire Bolt": ["random", "Hits one random friend, every few seconds. Nobody should be low for long."],
