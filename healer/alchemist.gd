@@ -3,7 +3,7 @@ extends "res://healer.gd"
 
 const NAME := "Alchemist"
 const ABOUT := "Two ingredients make a bottle. Fill your belt in quiet moments, throw the right bottle when it counts."
-const STRENGTH := 1.25  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 1.28  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const BELT := 4
 ## Ingredients in the order of the alphabet.
 const RECIPES := {
@@ -11,9 +11,11 @@ const RECIPES := {
 	"dew+ember": "steam", "dew+moss": "haze", "ember+moss": "powder",
 }
 const TITLES := {draught = "Red Draught", glass = "Glass Skin", sap = "Slow Sap", steam = "Steam", haze = "Green Haze", powder = "Blast Powder"}
+## How this class deals with purple magic.
+const CURE := "No cleanse. A Slow Sap (3+3) washes it off while it heals."
 const TIPS := [
 	["1.  Press two ingredients: Ember (1), Dew (2), Moss (3). The bottle goes to your belt, left of the spells.", "2.  Throw (4) the first bottle at a friend.   1+1 big heal    2+2 absorbs    3+3 heals over time", "For everyone:   1+2 heals the party    2+3 heals the party over time.   And 1+3 explodes at the enemy."],
-	["Cleanse: Antidote (Q) removes the purple effect. Next Bottle (E) turns the belt.", "Throw a Glass Skin (2+2) at the tank when a Smash is coming."],
+	["New: Next Bottle (E) turns the belt.", "Throw a Glass Skin (2+2) at the tank when a Smash is coming."],
 	["New: Uncork All (5) uses the whole belt at once. Fill it with Steam (1+2) before Toll.", "New: Philosopher's Stone (F): for 10 s, bottles for one friend also reach everyone else."],
 ]
 const HINTS := {
@@ -30,7 +32,6 @@ const WHY := {
 	moss = "Moss: for %s",
 	throw = "Throw it to %s",
 	uncork = "Uncork All: everyone is hurt, use the whole belt",
-	antidote = "Antidote for %s: removes the purple effect",
 	turn = "Next Bottle: a better one is waiting behind it",
 	philo = "Philosopher's Stone: bottles now reach everyone",
 }
@@ -40,13 +41,11 @@ const SPELLS := [
 	{id = "dew", name = "Dew", key = KEY_2, on = "self", cast = 0.0, mana = 11, cd = 0.0,
 		text = "Dew + Dew: absorbs {340} damage.\nDew + Ember: heals the whole party for {170}.   Dew + Moss: heals the whole party for {175} over 7 s."},
 	{id = "moss", name = "Moss", key = KEY_3, on = "self", cast = 0.0, mana = 11, cd = 0.0,
-		text = "Moss + Moss: heals {552} over 12 s.\nMoss + Dew: heals the whole party for {175} over 7 s.   Moss + Ember: 240 damage."},
+		text = "Moss + Moss: heals {552} over 12 s and washes off a purple effect.\nMoss + Dew: heals the whole party for {175} over 7 s.   Moss + Ember: 240 damage."},
 	{id = "throw", name = "Throw", key = KEY_4, on = "friend", cast = 0.0, mana = 0, cd = 0.0,
 		text = "Uses the first bottle on your belt. Costs nothing, and works while you walk."},
 	{id = "uncork", name = "Uncork All", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, cd = 20.0,
 		text = "Uses every bottle on your belt at once, 30% stronger. Each goes to whoever is lowest."},
-	{id = "antidote", name = "Antidote", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
-		text = "Removes a magic effect, shown in purple on the party frame."},
 	{id = "turn", name = "Next Bottle", key = KEY_E, since = 1, on = "self", cast = 0.0, mana = 0, cd = 0.0, off_gcd = true,
 		text = "Moves the first bottle on your belt to the end."},
 	{id = "philo", name = "Philosopher's Stone", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 0, cd = 65.0, off_gcd = true,
@@ -74,6 +73,26 @@ static func tick(sim, dt: float) -> void:
 	sim.own.stone -= dt
 
 
+static func cure(sim, _u) -> Dictionary:
+	var belt: Array = sim.own.belt
+	if belt and belt[0] == "sap":
+		return {id = "throw", left = 0.0}
+	if "sap" in belt and sim.learned > 0:
+		return {id = "turn", left = 0.0}
+	# The first bottle has to go when nothing else fits on the belt.
+	return {id = "throw" if belt.size() >= BELT or sim.learned == 0 and "sap" in belt else "moss", left = 0.0}
+
+
+static func cleanse(sim, bot, u) -> bool:
+	if sim.lowest().hp < sim.lowest().max_hp * 0.5 and "sap" not in sim.own.belt:
+		return false
+	var c := cure(sim, u)
+	sim.own.wish = "sap"
+	# A bottle that is only in the way goes to whoever is hurt.
+	bot.do(sim, c.id, sim.lowest() if c.id == "throw" and sim.own.belt[0] != "sap" else u)
+	return true
+
+
 static func effect(sim, id: String, u) -> void:
 	match id:
 		"ember", "dew", "moss":
@@ -97,8 +116,6 @@ static func effect(sim, id: String, u) -> void:
 			sim.own.belt = []
 			for b in belt:
 				_use(sim, b, sim.lowest(), 1.3)
-		"antidote":
-			sim.clean(u)
 		"philo":
 			sim.own.stone = 10.0
 
@@ -126,6 +143,7 @@ static func _use(sim, bottle: String, u, strong: float) -> void:
 						sim.absorb(p, 340.0 * part, 14.0)
 					"sap":
 						sim.hot(p, "sap", "Slow Sap", 12.0, 46.0 * part)
+						sim.wash(p)
 
 
 static func pips(sim) -> Dictionary:

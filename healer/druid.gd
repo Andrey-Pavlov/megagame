@@ -3,11 +3,13 @@ extends "res://healer.gd"
 
 const NAME := "Restoration Druid"
 const ABOUT := "Plant heals that work over time. Each one makes all your healing on that friend stronger."
-const STRENGTH := 0.89  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 0.84  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const MASTERY := 0.12  ## Extra healing for every heal over time on the friend.
+## How this class deals with purple magic.
+const CURE := "Nature's Cure (Q) turns it into a Rejuvenation."
 const TIPS := [
 	["1.  Plant: Lifebloom (4) on the tank, Rejuvenation (1) on whoever gets hurt. They heal by themselves.", "2.  Each running heal makes all your healing on that friend 12% stronger.", "3.  In trouble: Swiftmend (3), which needs a running heal. Then Regrowth (2)."],
-	["Cleanse: Nature's Cure (Q) removes the purple effect.", "New: Ironbark (R) protects the tank, more for every running heal. Use it when a Smash is coming.", "New: Wrath (E) in quiet moments. It hurts the enemy and your running heals last longer."],
+	["New: Ironbark (R) protects the tank, more for every running heal. Use it when a Smash is coming.", "New: Wrath (E) in quiet moments. It hurts the enemy and your running heals last longer."],
 	["New: Wild Growth (5) heals everyone. Cast it right after Toll.", "New: Tranquility (F) is your rescue when everyone is low. Stand still for it.", "New: Flourish (T) makes all running heals twice as fast. Plant many first."],
 ]
 const HINTS := {
@@ -42,14 +44,14 @@ const SPELLS := [
 		text = "Heals {540} over 12 s, for one friend at a time. Blooms for {260} when it ends, or when you renew it in the last 4 s."},
 	{id = "growth", since = 2, name = "Wild Growth", key = KEY_5, on = "self", cast = 1.3, mana = 55, cd = 11.0,
 		text = "Heals the whole party for {210} each over 7 s, most of it at the start."},
-	{id = "cure", name = "Nature's Cure", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
-		text = "Removes a magic effect, shown in purple on the party frame."},
+	{id = "cure", name = "Nature's Cure", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 14, cd = 7.0,
+		text = "Turns a purple effect into 6 s of Rejuvenation, which heals {204}."},
 	{id = "dwrath", name = "Wrath", key = KEY_E, since = 1, on = "foe", cast = 1.2, mana = 4, cd = 0.0,
 		text = "90 damage, and all your running heals last 1 s longer."},
 	{id = "ironbark", since = 1, name = "Ironbark", key = KEY_R, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true, guards = true,
 		text = "For 8 s the friend takes 20% less damage, and 15% less for each of your running heals on them. At most 65%."},
 	{id = "tranquility", since = 2, name = "Tranquility", key = KEY_F, on = "self", cast = 4.0, mana = 40, cd = 75.0, channel = 5,
-		text = "Five waves that heal the whole party for {150} each. Stand still for 4 s."},
+		text = "Five waves that heal the whole party for {125} each, and every wave renews all your running heals. Stand still for 4 s."},
 	{id = "flourish", name = "Flourish", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 0, cd = 60.0, off_gcd = true,
 		text = "For 7 s, all your running heals work twice as fast."},
 ]
@@ -105,11 +107,15 @@ static func effect(sim, id: String, u) -> void:
 				sim.hot(p, id, "Wild Growth", 7.0, 48.0, 0.0, 6.0)
 		"cure":
 			sim.clean(u)
+			if u.alive and (not u.hots.has("rejuv") or u.hots.rejuv.left < 6):
+				sim.hot(u, "rejuv", "Rejuvenation", 6.0, 34.0)
 		"ironbark":
 			sim.guard(u, 8.0, minf(0.65, 0.2 + 0.15 * u.hots.size()))
 		"tranquility":
 			for p in sim.party:
-				sim.heal(p, 150.0, "Tranquility")
+				sim.heal(p, 125.0, "Tranquility")
+				for k in p.hots:
+					p.hots[k].left = p.hots[k].total
 
 
 static func plan(sim, bot, low, tank) -> void:

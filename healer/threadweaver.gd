@@ -7,9 +7,11 @@ const STRENGTH := 1.14  ## All healing and absorbing, set by balance.gd. {Number
 const MOST := 3
 const SLACK := 110.0   ## A thread this short does almost nothing.
 const SNAP := 400.0    ## A thread this long breaks.
+## How this class deals with purple magic.
+const CURE := "Unpick (Q) pulls it off along a thread and sews it onto your enemy. Tie the friend first (1)."
 const TIPS := [
 	["1.  Knot (1) ties a friend to you. Three can be tied. Every thread heals its friend once a second.", "2.  Walk away from them (W A S D): a tight thread heals five times as much. Past the white ring it snaps!", "3.  Stitch (2) and Tug (3) are also stronger on a tight thread. Needle (E) in quiet moments."],
-	["Cleanse: Unpick (Q) removes the purple effect. Silk (4): for 8 s all threads are tight and can't snap.", "New: Lifeline (R) shares the tank's damage between everyone. Use it when a Smash is coming."],
+	["New: Silk (4): for 8 s all threads are tight and can't snap.", "New: Lifeline (R) shares the tank's damage between everyone. Use it when a Smash is coming."],
 	["New: Web (5) ties the whole party for 10 s. Cast it just before or after Toll.", "New: Cut (F) turns every thread into one heal, huge when it is tight."],
 ]
 const HINTS := {
@@ -42,8 +44,8 @@ const SPELLS := [
 		text = "For 8 s all threads count as tight, wherever you stand, and can't snap."},
 	{id = "web", name = "Web", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 36, cd = 20.0,
 		text = "Heals the whole party for {150}. For 10 s everyone is tied, and no thread can snap."},
-	{id = "unpick", name = "Unpick", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
-		text = "Removes a magic effect, shown in purple on the party frame."},
+	{id = "unpick", name = "Unpick", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 10, cd = 5.0,
+		text = "Pulls a purple effect off along a thread and sews it onto your enemy for 160 damage. The friend has to be tied. Works on yourself too."},
 	{id = "needle", name = "Needle", key = KEY_E, on = "foe", cast = 1.2, mana = 3, cd = 0.0,
 		text = "90 damage, and every thread heals once more."},
 	{id = "lifeline", name = "Lifeline", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 40.0, off_gcd = true,
@@ -60,6 +62,8 @@ static func start(sim) -> void:
 static func blocked(sim, id: String, u) -> String:
 	if id == "knot" and u == sim.me:
 		return "You hold the threads yourself"
+	if id == "unpick" and u != sim.me and u not in tied(sim):
+		return "Tie them first"
 	return "Nobody is tied" if id in ["silk", "cut"] and tied(sim).is_empty() else ""
 
 
@@ -112,6 +116,12 @@ static func incoming(sim, u, amount: float) -> float:
 	return amount * (0.4 + 0.6 / others.size())
 
 
+static func cure(sim, u) -> Dictionary:
+	if u != sim.me and u not in tied(sim):
+		return {id = "knot", left = 0.0}
+	return {id = "unpick", left = sim.cds.unpick}
+
+
 static func effect(sim, id: String, u) -> void:
 	match id:
 		"knot":
@@ -138,6 +148,9 @@ static func effect(sim, id: String, u) -> void:
 				sim.heal(p, 150.0, "Web")
 		"unpick":
 			sim.clean(u)
+			if sim.foe and sim.foe.alive:
+				sim.events.append({t = "jump", from = u, unit = sim.foe, id = id})
+				sim.my_damage(sim.foe, 160.0)
 		"silk":
 			sim.own.silk = 8.0
 		"lifeline":

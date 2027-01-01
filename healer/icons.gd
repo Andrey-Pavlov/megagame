@@ -49,11 +49,11 @@ const KIND := {
 	protect = ["shield", "suppress", "barrier", "guardian", "ironbark", "blessing", "stone", "cocoon", "dilation", "anchor", "stasis", "slow", "scab", "brother",
 		"ward", "lullaby", "dissonance", "lifeline", "dew", "glass", "tortoise", "shell", "tower", "hanged", "plating", "generator"],
 	attack = ["penance", "smite", "mindblast", "hammer", "dwrath", "bolt", "kick", "palm", "drain", "sharp", "needle", "fox", "swords", "omen", "rivet", "powder"],
-	magic = ["purify", "cure", "cleanse", "spirit", "hpurify", "detox", "natural", "undo", "draw", "tone", "unpick", "antidote", "lick", "rite", "flush"],
+	magic = ["purify", "cure", "cleanse", "spirit", "hpurify", "detox", "natural", "undo", "draw", "unpick"],
 	boost = ["evangelism", "apotheosis", "flourish", "beacon", "wrath", "swift", "tea", "roll", "echo", "hasten", "drop", "fermata", "encore", "silk",
 		"turn", "philo", "overdrive", "coolant", "shuffle", "twice", "wheel"],
 }
-const PARTY := ["radiance", "barrier", "sanctify", "prayer", "hymn", "growth", "tranquility", "dawn", "chain", "rain", "tide", "wave", "revival", "breath",
+const PARTY := ["hpurify", "spirit", "radiance", "barrier", "sanctify", "prayer", "hymn", "growth", "tranquility", "dawn", "chain", "rain", "tide", "wave", "revival", "breath",
 	"blossom", "flight", "back", "hour", "repeat", "even", "brain", "chorus", "lullaby", "slow", "web", "cut", "uncork", "herd", "bear", "cups", "fortune",
 	"world", "vent", "generator", "steam", "haze", "stone"]
 
@@ -90,13 +90,32 @@ static func people(c: CanvasItem, at: Vector2, s: float) -> void:
 
 static func _picture(c: CanvasItem, id: String, m: Vector2, s: float, col: Color) -> void:
 	match id:
-		"purify", "cure", "cleanse", "spirit", "hpurify", "detox", "natural", "undo", "draw", "tone", "unpick", "antidote", "lick", "rite", "flush":
+		"purify", "cure", "cleanse", "spirit", "hpurify", "detox", "natural", "undo", "draw", "unpick":
 			# The purple effect, crossed out.
 			for k in 6:
 				c.draw_circle(m + Vector2.from_angle(k * TAU / 6) * 10 * s, 5 * s, Color("8a40d8"))
 			c.draw_circle(m, 11 * s, Color("8a40d8"))
-			c.draw_line(m + Vector2(-11, -11) * s, m + Vector2(11, 11) * s, Color.WHITE, 5 * s)
-			c.draw_line(m + Vector2(11, -11) * s, m + Vector2(-11, 11) * s, Color.WHITE, 5 * s)
+			match id:
+				"cure":
+					_leaf(c, m, s, 0.85, 0.6, Color("a8f070"))
+				"spirit":
+					c.draw_rect(Rect2(m + Vector2(-5, -15) * s, Vector2(10, 30) * s), Color.WHITE)
+					c.draw_rect(Rect2(m + Vector2(-12, -9) * s, Vector2(24, 6) * s), Color.WHITE)
+				"natural":
+					c.draw_colored_polygon(_at(m, s, [0, -17, 9, -2, 10, 8, 0, 16, -10, 8, -8, -3, -3, 1]), Color("ffb050"))
+				"undo":
+					for k in 2:
+						c.draw_colored_polygon(_at(m + Vector2(-11 + k * 11, 0) * s, s, [0, -10, 11, 0, 0, 10]), Color.WHITE)
+				"draw":
+					_drop(c, m + Vector2(0, -1) * s, s, 0.9, Color("ff4058"))
+				"unpick":
+					c.draw_line(m + Vector2(-13, 13) * s, m + Vector2(12, -12) * s, Color.WHITE, 3.5 * s)
+					c.draw_arc(m + Vector2(-4, -4) * s, 9 * s, 1.2, 5.6, 14, Color("ffa0d8"), 2.5 * s)
+				"cleanse":
+					_cross(c, m, 12 * s, 3.5 * s, Color("ffe27a"))
+				_:
+					c.draw_line(m + Vector2(-11, -11) * s, m + Vector2(11, 11) * s, Color.WHITE, 5 * s)
+					c.draw_line(m + Vector2(11, -11) * s, m + Vector2(-11, 11) * s, Color.WHITE, 5 * s)
 		"suppress", "blessing", "ironbark", "dilation", "scab", "plating", "guardian":
 			var dark := col.darkened(0.6)
 			if id == "guardian":

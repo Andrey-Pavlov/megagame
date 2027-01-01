@@ -91,10 +91,8 @@ func _choose(s) -> void:
 		if health < 0.85:
 			do(s, s.healer.SPELLS[0 if s.healer.NAME in ["Bard", "Bloodbinder", "Tarot Reader", "Tinker", "Alchemist"] else 1].id, low)
 		return
-	var clean: String = _cleaner(s)
 	for p in s.party:
-		if p.alive and p.magic and (s.clear(p) or style == "new") and ok(s, clean, p):
-			do(s, clean, p)
+		if p.alive and p.magic and (s.clear(p) or style == "new") and (health > 0.35 or p == low) and s.healer.cleanse(s, self, p):
 			return
 	if style != "good":
 		s.healer.plan(s, self, low, tank)
@@ -111,13 +109,6 @@ func _choose(s) -> void:
 	for p in hidden:
 		if p.alive:
 			p.hp = minf(p.max_hp, p.hp + hidden[p])
-
-
-func _cleaner(s) -> String:
-	for x in s.healer.SPELLS:
-		if x.has("cleans"):
-			return x.id
-	return ""
 
 
 func ok(s, id: String, target) -> bool:

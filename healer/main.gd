@@ -712,22 +712,15 @@ func _friend(u: Sim.Unit) -> void:
 
 ## The key that removes magic, or how long until it works again.
 func _badge(at: Vector2, size: float, u: Sim.Unit) -> void:
-	var s := _cleaner()
-	var wait: float = sim.cds[s.id] if sim.charges[s.id] < 1 else 0.0
+	var c: Dictionary = sim.healer.cure(sim, u)
+	var wait: float = c.left
 	draw_circle(at, size + 3, Color(0.06, 0.02, 0.1))
 	if not sim.clear(u):
 		draw_circle(at, size, Color("6b4a2a"))
 		_middle(at.y + 4, "wait", 12, Color.WHITE, at.x - 30, 60)
 		return
 	draw_circle(at, size + (1.5 * sin(clock * 10) if wait <= 0 else 0.0), MAGIC if wait <= 0 else Color("4b3a63"))
-	_middle(at.y + size * 0.4, keys.of(s.key, true) if wait <= 0 else str(ceili(wait)), int(size * 1.15), Color.WHITE, at.x - 30, 60)
-
-
-func _cleaner() -> Dictionary:
-	for s in sim.healer.SPELLS:
-		if s.has("cleans"):
-			return s
-	return {}
+	_middle(at.y + size * 0.4, (keys.of(sim.spell(c.id).key, true) if c.id else "") if wait <= 0 else str(ceili(wait)), int(size * 1.15), Color.WHITE, at.x - 30, 60)
 
 
 ## What is printed on the key of a spell.
@@ -923,16 +916,16 @@ func alerts() -> Array:
 		if sim.me.pos.distance_to(z.pos) < z.r + 8:
 			rows.append({kind = "zone", text = "Walk out of the circle!", key = "", left = maxf(0, z.warn), part = z.warn / 2.0, soon = false})
 			break
-	var s := _cleaner()
 	for p in sim.party:
-		if p.alive and p.magic and s.get("since", 0) <= sim.learned:
-			var ready: bool = sim.charges[s.id] > 0 and sim.mana >= s.mana
+		if p.alive and p.magic:
 			if not sim.clear(p):
 				rows.append({kind = "zone", text = "You carry the bomb: walk away from everyone!" if p == sim.me else "%s carries a bomb and runs away" % p.name,
 					key = "", left = p.magic.left, part = p.magic.left / 14.0, soon = false, wait = true})
 				continue
-			rows.append({kind = "magic", text = "Remove %s from %s" % [p.magic.name, "yourself" if p == sim.me else p.name],
-				key = _key(s) if ready else "", left = 0.0 if ready else sim.cds[s.id], part = 1.0, soon = false})
+			var c: Dictionary = sim.healer.cure(sim, p)
+			var who: String = "you" if p == sim.me else p.name
+			rows.append({kind = "magic", text = "%s on %s: %s" % [p.magic.name, who, c.say] if c.id == "" else "Remove %s from %s" % [p.magic.name, "yourself" if p == sim.me else who],
+				key = _key(sim.spell(c.id)) if c.id and c.left <= 0 else "", left = c.left, part = 1.0, soon = false})
 	if sim.storm:
 		var c := {kind = "all", target = null}
 		rows.append({kind = "all", text = "%s hurts everyone" % sim.storm.name, key = _answer(c), left = sim.storm.left, part = sim.storm.left / sim.storm.total, soon = false})
@@ -1186,6 +1179,11 @@ func _spell_bar() -> void:
 				continue
 			draw_colored_polygon(Icons._at(d, 0.62, [0, -17, 14, 0, 0, 17, -14, 0]), pips.colors[i] if i < pips.get("colors", []).size() else Color("2b2618"))
 		_text(Vector2(left - 142, 696), pips.name, 13, DIM)
+	var cures := {}       ## Friend -> the spell that helps against the purple effect now.
+	for p in sim.party:
+		if p.alive and p.magic:
+			var c: Dictionary = sim.healer.cure(sim, p)
+			cures[p.id] = c.id if c.left <= 0 else ""
 	for i in n:
 		var s: Dictionary = sim.healer.SPELLS[i]
 		var r := Rect2(left + i * (BUTTON + 8), BAR_Y, BUTTON, BUTTON)
@@ -1203,9 +1201,9 @@ func _spell_bar() -> void:
 			continue
 		if sim.dungeon == 0 and not sim.kit.all and since == sim.pull and since > 0 and sim.phase == "ready":
 			_middle(r.position.y - 4, "New", 14, COACH, r.position.x, BUTTON)
-		if s.has("cleans"):
-			_middle(r.end.y + 15, "Cleanse", 12, MAGIC.lightened(0.35), r.position.x - 6, BUTTON + 12)
-		if s.has("cleans") and sim.phase == "fight" and sim.charges[s.id] > 0 and sim.party.any(func(p): return p.alive and p.magic and sim.clear(p)):
+		if s.has("cleans") or s.has("cures"):
+			_middle(r.end.y + 15, "Magic", 12, MAGIC.lightened(0.35), r.position.x - 6, BUTTON + 12)
+		if sim.phase == "fight" and sim.party.any(func(p): return p.alive and p.magic and sim.clear(p) and cures.get(p.id, "") == s.id):
 			draw_rect(r.grow(5 + 2 * sin(clock * 10)), MAGIC, false, 5)
 		if advice.get("id", "") == s.id:
 			draw_rect(r.grow(4 + sin(clock * 8)), COACH, false, 3)
@@ -1245,7 +1243,9 @@ func _between() -> void:
 			draw_multiline_string(font, Vector2(190, 196), keys.text(fight.brief), HORIZONTAL_ALIGNMENT_CENTER, 900, 17)
 			var tips: Array = fight.get("plan", sim.healer.TIPS[sim.pull])
 			for i in tips.size():
-				_middle(258 + i * 26, keys.text(tips[i]), 16, Color("ffdca0"))
+				_middle(252 + i * 24, keys.text(tips[i]), 16, Color("ffdca0"))
+			if sim.foes.any(func(f): return f.moves.any(func(k): return k.kind == "magic")):
+				_middle(252 + tips.size() * 24 + 4, keys.text("Purple magic:  " + sim.healer.CURE), 16, MAGIC.lightened(0.4))
 			_button(Rect2(520, 360, 240, 50), "Pull  (Space)", _next, true)
 			if sim.pull == 0 and sim.dungeon == 0:
 				var x := 208.0
@@ -1257,7 +1257,7 @@ func _between() -> void:
 				_text(Vector2(x + 30, 486), "Whole party", 15)
 			if sim.pull > 0 or sim.dungeon > 0:
 				var x := 232.0 if sim.dungeon != 1 else 142.0
-				for l in ([[WOUND, "Green: heal it shut"]] if sim.dungeon == 1 else []) + [[MAGIC, "Purple: remove it with " + _key(_cleaner())], [DANGER, "Red: heavy hit on one"], [EVERYONE, "Orange: hits everyone"], [STONES, "Circle: walk out"]]:
+				for l in ([[WOUND, "Green: heal it shut"]] if sim.dungeon == 1 else []) + [[MAGIC, "Purple: harmful magic"], [DANGER, "Red: heavy hit on one"], [EVERYONE, "Orange: hits everyone"], [STONES, "Circle: walk out"]]:
 					draw_rect(Rect2(x, 474, 14, 14), l[0])
 					_text(Vector2(x + 21, 486), l[1], 15)
 					x += 225 if sim.dungeon != 1 else 205
@@ -1451,7 +1451,6 @@ func _film() -> void:
 		sim.start()
 		await _shot(id + "_later", 11.0)
 		sim.party[3].magic = {name = "Grave Mark", left = 12.0, tick = 1.0, damage = 42.0, grow = 6.0}
-		sim.charges[_cleaner().id] = 1
 		sim.party[0].hp = 700.0
 		bot.style = "none"
 		sim.foe.cast = {name = "Crushing Blow", left = 1.6, total = 2.6, target = sim.party[0], damage = 860, kind = "tank"}
@@ -1526,6 +1525,17 @@ func _film_loot() -> void:
 	mouse = Vector2.ZERO
 	await _shot("loot_item", 0.2)
 	gear_open = false
+	for id in ["bloodbinder", "shepherd", "tarot"]:
+		class_id = id
+		_play("Normal")
+		sim.pull = 1
+		sim._prepare()
+		await _shot("magic_%s_ready" % id, 0.2)
+		sim.start()
+		sim.party[3].magic = {name = "Rot", left = 12.0, tick = 1.0, damage = 42.0, grow = 6.0}
+		await _shot("magic_" + id, 0.2)
+	class_id = "disc"
+	sim = null
 	sheet = true
 	await _shot("icons", 0.1)
 	sheet = false

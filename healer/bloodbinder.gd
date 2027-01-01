@@ -3,10 +3,12 @@ extends "res://healer.gd"
 
 const NAME := "Bloodbinder"
 const ABOUT := "No mana. You pay for heals with your own health, and drain it back from enemies. Don't pay too much."
-const STRENGTH := 1.16  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 1.3  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+## How this class deals with purple magic.
+const CURE := "Draw Out (Q) takes it into your own blood. Cast it on yourself to burn it off."
 const TIPS := [
 	["1.  Transfuse (1) gives a friend a big heal and costs you health. Your own health is your mana.", "2.  Drain (E) hurts the enemy and fills you up again.", "3.  Blood Brother (3) takes half a friend's damage onto you. Even Out (4) shares everyone's health equally."],
-	["Cleanse: Draw Out (Q) removes the purple effect, and you drink it: it heals you.", "New: Scab (R) absorbs a heavy hit, for 150 of your health. Use it when a Smash is coming.", "New: Sacrifice (2) gives nearly all your health to a friend, doubled. Drain (E) right after it."],
+	["New: Scab (R) absorbs a heavy hit, for 150 of your health. Use it when a Smash is coming.", "New: Sacrifice (2) gives nearly all your health to a friend, doubled. Drain (E) right after it."],
 	["New: Blood Rain (5) heals everyone else, for a lot of your health.", "New: Last Drop (F): for 8 s everything is free and you can't die. Use it when it gets bad."],
 ]
 const HINTS := {
@@ -24,7 +26,7 @@ const WHY := {
 	brother = "Blood Brother with %s: you take half of their damage",
 	even = "Even Out: everyone's health is shared equally",
 	brain = "Blood Rain: heals everyone but you",
-	draw = "Draw Out from %s: removes the purple effect and heals you",
+	draw = "Draw Out on %s: you can carry the purple effect better",
 	scab = "Scab on %s: a heavy hit is coming",
 	drop = "Last Drop: everything is free for 8 s",
 }
@@ -39,12 +41,12 @@ const SPELLS := [
 		text = "Heals everyone for {100}, then shares health so that everyone has the same part of it."},
 	{id = "brain", name = "Blood Rain", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, blood = 185, cd = 7.0,
 		text = "Heals everyone but you for {260}."},
-	{id = "draw", name = "Draw Out", key = KEY_Q, on = "friend", cast = 0.0, mana = 0, cd = 7.0, cleans = true,
-		text = "Removes a magic effect, shown in purple on the party frame, and heals you for {150}."},
+	{id = "draw", name = "Draw Out", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 0, cd = 5.0,
+		text = "Takes a purple effect into your own blood, where it hurts half as much, and heals you for {150}. On yourself: burns it off for 60 health."},
 	{id = "drain", name = "Drain", key = KEY_E, on = "foe", cast = 1.2, mana = 0, cd = 0.0,
 		text = "110 damage, and heals you for {235}."},
 	{id = "scab", name = "Scab", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, blood = 150, cd = 30.0, off_gcd = true,
-		text = "Your blood hardens around a friend: absorbs {650} damage within 10 s."},
+		text = "Your blood hardens around a friend: absorbs {650} damage within 10 s. What is left of it then flows back to you as health."},
 	{id = "drop", name = "Last Drop", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 0, cd = 75.0, off_gcd = true,
 		text = "For 8 s your spells cost nothing, you can't die, and Drain heals everyone for {110}."},
 ]
@@ -55,7 +57,7 @@ static func my_health() -> float:
 
 
 static func start(sim) -> void:
-	sim.own = {brother = null, left = 0.0, drop = 0.0}
+	sim.own = {brother = null, left = 0.0, drop = 0.0, scab = null, scab_t = 0.0}
 
 
 static func blocked(sim, id: String, u) -> String:
@@ -69,6 +71,15 @@ static func blocked(sim, id: String, u) -> String:
 static func tick(sim, dt: float) -> void:
 	sim.own.left -= dt
 	sim.own.drop -= dt
+	if sim.own.scab:
+		sim.own.scab_t -= dt
+		if sim.own.scab_t <= 0:
+			# What nobody needed flows back.
+			if sim.own.scab.alive and sim.own.scab.shield > 1:
+				sim.events.append({t = "jump", from = sim.own.scab, unit = sim.me, id = "scab"})
+				sim.heal_exact(sim.me, sim.own.scab.shield, "Scab")
+				sim.own.scab.shield = 0.0
+			sim.own.scab = null
 	# So that the sim lets you cast for free.
 	sim.free_blood = sim.own.drop > 0
 
@@ -85,6 +96,17 @@ static func saves(sim, u) -> bool:
 		u.hp = 1.0
 		return true
 	return false
+
+
+static func why(sim, id: String, u) -> String:
+	return "Draw Out on %s: burns the purple effect off" if id == "draw" and u == sim.me else WHY[id]
+
+
+static func cleanse(sim, bot, u) -> bool:
+	# Not when you can't carry it, and your own first.
+	if u != sim.me and (sim.me.hp < sim.me.max_hp * 0.45 or sim.me.magic):
+		return false
+	return super(sim, bot, u)
 
 
 static func effect(sim, id: String, u) -> void:
@@ -123,10 +145,22 @@ static func effect(sim, id: String, u) -> void:
 				if p != sim.me:
 					sim.heal(p, 260.0, "Blood Rain")
 		"draw":
-			sim.clean(u)
-			sim.heal(sim.me, 150.0, "Draw Out")
+			if u == sim.me:
+				sim.clean(u)
+				sim.lose(u, minf(60.0, u.hp - 1), "Draw Out")
+			else:
+				var m: Dictionary = u.magic
+				u.magic = {}
+				m.damage *= 0.5
+				m.grow *= 0.5
+				sim.me.magic = m
+				sim.stats.purified += 1
+				sim.events.append({t = "jump", from = u, unit = sim.me, id = id})
+				sim.heal(sim.me, 150.0, "Draw Out")
 		"scab":
 			sim.absorb(u, 650.0, 10.0)
+			sim.own.scab = u
+			sim.own.scab_t = 9.9
 		"drop":
 			sim.own.drop = 8.0
 

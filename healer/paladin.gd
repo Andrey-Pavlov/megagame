@@ -3,16 +3,18 @@ extends "res://healer.gd"
 
 const NAME := "Holy Paladin"
 const ABOUT := "Fight at the front to earn Holy Power, then spend it on free heals. Your Beacon copies healing to the tank."
-const STRENGTH := 0.97  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 0.94  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const BEACON := 0.4    ## Part of every heal that also reaches the friend with the Beacon.
 const MAX_POWER := 5
+## How this class deals with purple magic.
+const CURE := "Cleanse (Q) removes it and earns 1 Holy Power."
 const TIPS := [
 	["1.  Earn: Hammer Strike (E) next to the enemy and Holy Shock (1) earn Holy Power, the gold diamonds.", "2.  Spend: three diamonds pay for Word of Glory (3), a big free heal.", "The tank also gets 40% of every heal you cast on someone else."],
-	["Cleanse: Cleanse (Q) removes the purple effect.", "New: Blessing (R) halves damage on the tank. Use it when a Smash is coming.", "New: Beacon (4) moves your Beacon, for when someone else needs it more than the tank."],
+	["New: Blessing (R) blocks one heavy hit completely. Use it when a Smash is coming.", "New: Beacon (4) moves your Beacon, for when someone else needs it more than the tank."],
 	["New: Light of Dawn (5) heals everyone for three diamonds. Have them ready when Toll lands.", "New: Lay on Hands (F) fills one friend completely, once in a while.", "New: Avenging Wrath (T) doubles the Holy Power you earn for 10 s."],
 ]
 const HINTS := {
-	heavy = "It shows on the party frame before it lands. Blessing (R) halves it, Lay on Hands (F) undoes it.",
+	heavy = "It shows on the party frame before it lands. Blessing (R) blocks it completely, Lay on Hands (F) undoes it.",
 	all = "Watch the list on the right. Save three Holy Power, and cast Light of Dawn (5) right after it.",
 	last = "It gets worse every ring. Save Light of Dawn (5) and Lay on Hands (F) for the last 30%.",
 	bolt = "Holy Shock (1) is instant and makes up for it.",
@@ -43,12 +45,12 @@ const SPELLS := [
 		text = "Moves your Beacon. Its owner gets 40% of every heal you cast on someone else."},
 	{id = "dawn", since = 2, name = "Light of Dawn", key = KEY_5, on = "self", cast = 0.0, mana = 0, cd = 0.0, power = 3,
 		text = "Costs 3 Holy Power. Heals the whole party for {190}."},
-	{id = "cleanse", name = "Cleanse", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
-		text = "Removes a magic effect, shown in purple on the party frame."},
+	{id = "cleanse", name = "Cleanse", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 12, cd = 7.0,
+		text = "Removes a purple effect and earns 1 Holy Power."},
 	{id = "hammer", name = "Hammer Strike", key = KEY_E, on = "foe", cast = 0.0, mana = 4, cd = 4.0, reach = 110.0,
 		text = "150 damage. Earns 1 Holy Power. You have to stand next to the enemy."},
 	{id = "blessing", since = 1, name = "Blessing", key = KEY_R, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true, guards = true,
-		text = "The friend takes half damage for 8 s, and every hit on them earns you 1 Holy Power."},
+		text = "Waits for 12 s. The next heavy hit on the friend does nothing at all, and earns you 2 Holy Power."},
 	{id = "hands", since = 2, name = "Lay on Hands", key = KEY_F, on = "friend", cast = 0.0, mana = 0, cd = 150.0, off_gcd = true,
 		text = "Heals a friend completely."},
 	{id = "wrath", name = "Avenging Wrath", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 0, cd = 60.0, off_gcd = true,
@@ -76,9 +78,14 @@ static func tick(sim, dt: float) -> void:
 	sim.own.wrath -= dt
 
 
-static func was_hurt(sim, u) -> void:
-	if u == sim.own.blessed and u.guard > 0:
-		sim.holy = mini(MAX_POWER, sim.holy + 1)
+static func incoming(sim, u, amount: float) -> float:
+	if u != sim.own.blessed or u.guard <= 0 or amount < u.max_hp * 0.12:
+		return amount
+	u.guard = 0.0
+	sim.own.blessed = null
+	sim.holy = mini(MAX_POWER, sim.holy + 2)
+	sim.events.append({t = "spell", id = "blessing", unit = u})
+	return 0.0
 
 
 static func blocked(sim, id: String, u) -> String:
@@ -118,8 +125,10 @@ static func effect(sim, id: String, u) -> void:
 				sim.heal(p, 190.0, "Light of Dawn", false)
 		"cleanse":
 			sim.clean(u)
+			_earn(sim)
 		"blessing":
-			sim.guard(u, 8.0, 0.5)
+			# The guard only shows it, incoming() does the work.
+			sim.guard(u, 12.0, 0.0)
 			sim.own.blessed = u
 		"hands":
 			sim.heal(u, u.max_hp, "Lay on Hands", false)

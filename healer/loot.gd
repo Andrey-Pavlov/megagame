@@ -25,7 +25,7 @@ const FX := {
 	last = {slot = "robe", name = "Defiant", text = "While two friends are below 45% health, you heal 25% more."},
 	nimble = {slot = "robe", name = "Nimble", text = "You walk 30% faster."},
 	quick = {slot = "ring", name = "Quick", text = "The pause between your spells is 8% shorter."},
-	pure = {slot = "ring", name = "Pure", text = "Your cleansing spell is back 3 s sooner."},
+	pure = {slot = "ring", name = "Pure", text = "Purple effects hurt your friends half as much."},
 	opener = {slot = "ring", name = "Eager", text = "In the first 20 s of a fight, you heal 25% more."},
 	lucky = {slot = "ring", name = "Lucky", text = "Critical heals bring all your waits 0.5 s closer."},
 }

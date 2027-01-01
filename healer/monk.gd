@@ -4,9 +4,11 @@ extends "res://healer.gd"
 const NAME := "Mistweaver Monk"
 const ABOUT := "Mist wanders between friends. Heal through all of it at once, and fight up close to keep it going."
 const STRENGTH := 1.0  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+## How this class deals with purple magic.
+const CURE := "Detox (Q) removes it from a friend, and from everyone who has your mist."
 const TIPS := [
 	["1.  Renewing Mist (1) whenever it is ready. It moves on by itself to friends who are hurt.", "2.  Vivify (2) heals your target, and everyone who has mist.", "3.  Next to the enemy: Rising Sun Kick (3) makes all mist last longer, Tiger Palm (E) heals whoever is lowest."],
-	["Cleanse: Detox (Q) removes the purple effect.", "New: Life Cocoon (R) absorbs a heavy hit. Use it when a Smash is coming.", "New: Thunder Tea (4), then Vivify (2): instant, free and stronger."],
+	["New: Life Cocoon (R) absorbs a heavy hit. Use it when a Smash is coming.", "New: Thunder Tea (4), then Vivify (2): instant, free and stronger."],
 	["New: Jade Wave (5) gives everyone mist. Cast it before Toll, then Vivify.", "New: Revival (F) heals everyone at once and removes all magic.", "New: Roll (T) gets you out of a red circle, or back to the enemy."],
 ]
 const HINTS := {
@@ -40,8 +42,8 @@ const SPELLS := [
 		text = "Your next Vivify is instant, free and 50% stronger."},
 	{id = "wave", name = "Jade Wave", key = KEY_5, since = 2, on = "self", cast = 1.3, mana = 50, cd = 16.0,
 		text = "Heals the whole party for {110} and gives everyone Renewing Mist for 8 s."},
-	{id = "detox", name = "Detox", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
-		text = "Removes a magic effect, shown in purple on the party frame."},
+	{id = "detox", name = "Detox", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 14, cd = 8.0,
+		text = "Removes a purple effect from the friend, and from everyone who has your mist."},
 	{id = "palm", name = "Tiger Palm", key = KEY_E, on = "foe", cast = 0.0, mana = 3, cd = 0.0, reach = 110.0,
 		text = "80 damage, and heals the friend with the lowest health for {110}. Next to the enemy."},
 	{id = "cocoon", name = "Life Cocoon", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 40.0, off_gcd = true,
@@ -114,6 +116,9 @@ static func effect(sim, id: String, u) -> void:
 					sim.hot(p, "mist", "Renewing Mist", 8.0, 20.0)
 		"detox":
 			sim.clean(u)
+			for p in sim.party:
+				if p.hots.has("mist"):
+					sim.wash(p)
 		"cocoon":
 			sim.absorb(u, 650.0, 10.0)
 		"revival":

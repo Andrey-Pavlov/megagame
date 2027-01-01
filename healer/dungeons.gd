@@ -14,9 +14,9 @@ const DUNGEONS := [
 		{name = "The crypt stairs", foes = ["skeleton", "skeleton", "skeleton", "cultist"],
 			brief = "Skeletons chew on the tank. The cultist shoots at random friends."},
 		{name = "The bone yard", foes = ["warlock", "brute", "brute", "warlock"],
-			brief = "Brutes wind up a Smash on the tank. Warlocks cast Rot, a magic effect: remove it with Q."},
+			brief = "Brutes wind up a Smash on the tank. Warlocks cast Rot, harmful magic, shown in purple."},
 		{name = "The Bell Keeper", foes = ["bell"],
-			brief = "Toll hits everyone, Crushing Blow the tank. Grave Mark grows until you remove it (Q). Walk out of red circles. Help arrives at 60%, and below 30% the bell never stops."},
+			brief = "Toll hits everyone, Crushing Blow the tank. Grave Mark grows until you remove it. Walk out of red circles. Help arrives at 60%, and below 30% the bell never stops."},
 	]},
 	{name = "The Drowned Temple", about = "Wounds that swallow healing. Two bosses.", floor = [Color("1d2f36"), Color("24393f")], fire = Color("58d8e0"), fights = [
 		{name = "The flooded stairs", foes = ["drowned", "leech", "drowned", "leech", "drowned"],
@@ -24,7 +24,7 @@ const DUNGEONS := [
 			plan = ["Your approach: one big heal after another on the same friend.", "Close the green wound before its time runs out, or it bursts.", "The friend's health only rises again once the wound is closed."]},
 		{name = "The Twin Sirens", foes = ["sela", "mira"],
 			brief = "Two bosses at once. Their Duet hurts everyone for 6 s, again and again. When one sister dies, the other sings much faster.",
-			plan = ["Your approach: steady healing for the whole party, never a pause.", "Save your longest spells for the moment when the first sister dies.", "Sorrow can be removed (Q), but leave nobody waiting for it in a Duet."]},
+			plan = ["Your approach: steady healing for the whole party, never a pause.", "Save your longest spells for the moment when the first sister dies.", "Sorrow is purple magic, but leave nobody waiting for it in a Duet."]},
 		{name = "Mother Brine", foes = ["brine"],
 			brief = "High Tide hurts everyone for 8 s, more each second. Geysers leave only one gap. Barnacles grow on two friends. Below half, two witches rise and the tide gets stronger.",
 			plan = ["Your approach: protect before the tide, and heal while it rises, not after it.", "Close Barnacles before the next High Tide starts.", "Look for the gap between the geysers and walk there first."]},
@@ -32,13 +32,13 @@ const DUNGEONS := [
 	{name = "The Ember Forge", about = "Bombs, bleeding and a dragon. Two bosses.", floor = [Color("33241f"), Color("3d2a23")], fire = Color("ff6a30"), fights = [
 		{name = "The coal tunnels", foes = ["slag", "priest", "priest", "slag"],
 			brief = "Fire Priests turn a friend into a Living Bomb. Removing it makes it explode at once, and hurts everyone nearby.",
-			plan = ["Your approach: patience. The friend with the bomb runs away from the others.", "Wait until the warning says Press Q. If you carry it, walk away yourself."]},
+			plan = ["Your approach: patience. The friend with the bomb runs away from the others.", "Wait until the warning says Press. If you carry it, walk away yourself."]},
 		{name = "The Anvil Golem", foes = ["golem"],
 			brief = "Every Hammer Blow melts the tank's armor, so the next one hurts more. Shrapnel makes three friends bleed, and nothing removes that.",
 			plan = ["Your approach: two jobs at once. Look after the tank first, the bleeding second.", "Heals over time and party heals are best against Shrapnel.", "Keep your protection for a tank with melted armor."]},
 		{name = "Vharok, the Ember Drake", foes = ["drake"],
 			brief = "On the ground he bites the tank and breathes lines of fire. At 70% and 35% he takes off: Ashfall hurts everyone for 12 s and fire rains down.",
-			plan = ["Your approach: save. Spend little while he is on the ground.", "When he takes off, use everything you have: shields first, then party heals.", "Living Bomb: wait until its carrier stands alone, then press Q."]},
+			plan = ["Your approach: save. Spend little while he is on the ground.", "When he takes off, use everything you have: shields first, then party heals.", "Living Bomb: wait until its carrier stands alone, then remove it."]},
 	]},
 ]
 
@@ -106,6 +106,6 @@ const HINTS := {
 	"Restless ground": "These circles come every 10 s here. Keep an eye on your feet.",
 	"Jagged wound": "In this depth every heavy hit leaves a wound. Keep healing the tank after the blow.",
 	"Barnacles": "Keep healing the same friend until the green wound is closed.",
-	"Living Bomb": "Remove it (Q) only when its carrier stands alone. Too long is bad too: it explodes by itself.",
+	"Living Bomb": "Remove it only when its carrier stands alone. Too long is bad too: it explodes by itself.",
 	"Shrapnel": "It can't be removed. Heal all three bleeding friends with party heals or heals over time.",
 }

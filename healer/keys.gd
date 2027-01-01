@@ -5,7 +5,7 @@ extends RefCounted
 const Icons := preload("res://icons.gd")
 const SLOTS := {
 	KEY_1: "Your everyday heal", KEY_2: "Your other heal", KEY_3: "What your class is about", KEY_4: "More of your class",
-	KEY_5: "The whole party", KEY_Q: "Remove magic (purple)", KEY_E: "Attack, or help in quiet moments",
+	KEY_5: "The whole party", KEY_Q: "Against purple magic", KEY_E: "Attack, or help in quiet moments",
 	KEY_R: "Protect from a heavy hit", KEY_F: "Your big rescue", KEY_T: "A second big spell",
 }
 const TAKEN := [KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_SPACE, KEY_ENTER, KEY_TAB, KEY_H, KEY_G, KEY_K,
@@ -150,6 +150,8 @@ func screen() -> void:
 		m.draw_rect(box, m.GOLD if on else Color("2b2e38"))
 		m.draw_string(m.font, box.position + Vector2(0, 24), "Press a key" if on else of(s), HORIZONTAL_ALIGNMENT_CENTER, 150, 17, Color("1b1508") if on else m.GOLD if mine.get(s, s) != s else m.INK)
 		m._text(Vector2(266, y + 28), SLOTS[s], 16)
+		if s == KEY_Q and not who.SPELLS.any(func(x): return x.key == KEY_Q):
+			m._text(Vector2(530, y + 28), text(who.CURE), 15, m.MAGIC.lightened(0.4))
 		for sp in who.SPELLS:
 			if sp.key == s:
 				Icons.draw(m, who.DECK[[0, 3, 5][s - KEY_1]] if sp.id.begins_with("card") else sp.id, Rect2(530, y + 6, 32, 32))

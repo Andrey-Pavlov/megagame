@@ -4,9 +4,11 @@ extends "res://healer.gd"
 const NAME := "Tinker"
 const ABOUT := "No mana, but heat. The hotter your tools, the stronger you heal. At 100 they blow up in your face."
 const STRENGTH := 1.14  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+## How this class deals with purple magic.
+const CURE := "No cleanse. Vent (3) with 50 heat or more blows it off everyone."
 const TIPS := [
 	["1.  Weld (1) and Big Patch (2) heal and make your tools hotter. Hot tools heal up to 60% more.", "2.  Vent (3) lets all heat out as healing for the whole party. The hotter, the more.", "3.  Never reach 100: everyone is hurt and you can't act for 3 s. Rivet Gun (E) cools you down."],
-	["Cleanse: Flush (Q) removes the purple effect. Coolant (4) takes away 45 heat at once.", "New: Plating (R) protects the tank, better with hot tools. Use it when a Smash is coming."],
+	["New: Coolant (4) takes away 45 heat at once.", "New: Plating (R) protects the tank, better with hot tools. Use it when a Smash is coming."],
 	["New: Repair Drone (T) heals by itself. Shield Generator (5) protects everyone before Toll.", "New: Overdrive (F): for 8 s your tools are as hot as can be and can't blow up.", "Arrive at Toll hot, then Vent."],
 ]
 const HINTS := {
@@ -17,13 +19,13 @@ const HINTS := {
 	other = "Work between 50 and 90 heat: that is where your heals are strongest.",
 }
 const ANSWER := {heavy = ["plating", "weld"], all = ["generator", "vent"]}
+const HOT := 50.0     ## From here on, Vent removes magic.
 const WHY := {
 	weld = "Weld %s: quick heal",
 	patch = "Big Patch for %s: big heal",
 	vent = "Vent: lets the heat out as healing for everyone",
 	rivet = "Rivet Gun: hurts the enemy and cools you down",
 	drone = "Repair Drone: heals by itself",
-	flush = "Flush %s: removes the purple effect",
 	coolant = "Coolant: you are about to blow up",
 	plating = "Plating for %s: a heavy hit is coming",
 	overdrive = "Overdrive: full power for 8 s",
@@ -35,13 +37,11 @@ const SPELLS := [
 	{id = "patch", name = "Big Patch", key = KEY_2, on = "friend", cast = 1.3, mana = 0, cd = 0.0,
 		text = "Heals {300}. 19 more heat."},
 	{id = "vent", name = "Vent", key = KEY_3, on = "self", cast = 0.0, mana = 0, cd = 7.0,
-		text = "Needs 30 heat. Lets everything out: heals the whole party for up to {260} at full heat."},
+		text = "Needs 30 heat. Lets everything out: heals the whole party for up to {260} at full heat. From 50 heat on, the steam also blows off purple effects."},
 	{id = "coolant", name = "Coolant", key = KEY_4, since = 1, on = "self", cast = 0.0, mana = 0, cd = 20.0, off_gcd = true,
 		text = "45 less heat, at once."},
 	{id = "generator", name = "Shield Generator", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, cd = 30.0,
 		text = "Absorbs {170} on everyone for 10 s. 20 more heat."},
-	{id = "flush", name = "Flush", key = KEY_Q, on = "friend", cast = 0.0, mana = 0, cd = 7.0, cleans = true,
-		text = "Removes a magic effect, shown in purple on the party frame."},
 	{id = "rivet", name = "Rivet Gun", key = KEY_E, on = "foe", cast = 0.0, mana = 0, cd = 0.0,
 		text = "80 damage. 9 less heat."},
 	{id = "plating", name = "Plating", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true, guards = true,
@@ -106,6 +106,22 @@ static func tick(sim, dt: float) -> void:
 	sim.own.totems = sim.own.totems.filter(func(t): return t.left > 0)
 
 
+static func cure(sim, _u) -> Dictionary:
+	if sim.own.heat >= HOT or sim.cds.vent > 0:
+		return {id = "vent", left = sim.cds.vent}
+	return {id = "weld", left = 0.0}
+
+
+static func cleanse(sim, bot, u) -> bool:
+	if sim.cds.vent > 4:
+		return false
+	var c := cure(sim, u)
+	if not bot.ok(sim, c.id, sim.lowest()):
+		return false
+	bot.do(sim, c.id, sim.lowest())
+	return true
+
+
 static func effect(sim, id: String, u) -> void:
 	match id:
 		"weld":
@@ -116,6 +132,9 @@ static func effect(sim, id: String, u) -> void:
 			_warm(sim, 19.0)
 		"vent":
 			sim.heal_all(2.6 * sim.own.heat, "Vent")
+			if sim.own.heat >= HOT:
+				for p in sim.party:
+					sim.wash(p)
 			if sim.own.drive <= 0:
 				sim.own.heat = 0.0
 		"rivet":
@@ -124,8 +143,6 @@ static func effect(sim, id: String, u) -> void:
 		"drone":
 			sim.own.totems = [{id = id, pos = sim.me.pos, left = 14.0, total = 14.0, tick = 1.0, every = 1.5, r = 0.0}]
 			_warm(sim, 10.0)
-		"flush":
-			sim.clean(u)
 		"coolant":
 			_warm(sim, -45.0)
 		"plating":

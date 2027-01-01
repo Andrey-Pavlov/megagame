@@ -6,9 +6,11 @@ const NAME := "Discipline Priest"
 const ABOUT := "Mark friends with Atonement, then attack. Your damage heals everyone who is marked."
 const STRENGTH := 1.06  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const ATONEMENT := 0.55  ## Part of your damage that heals everyone with Atonement.
+## How this class deals with purple magic.
+const CURE := "Purify (Q) removes it at once. Two charges."
 const TIPS := [
 	["1.  Mark: Shield (1) or Flash Heal (2) gives a friend Atonement, the gold bar.", "2.  Attack: Penance (3) when it is ready, otherwise Smite (E). Everyone with a gold bar is healed by it.", "That is the whole idea. Renew a gold bar when it runs out."],
-	["Cleanse: Purify (Q) removes the purple effect.", "New: Pain Suppression (R) halves damage on the tank. Use it when a Smash is coming.", "New: Mind Blast (4) is a hard hit. Best while many friends have a gold bar."],
+	["New: Pain Suppression (R) halves damage on the tank. Use it when a Smash is coming.", "New: Mind Blast (4) is a hard hit. Best while many friends have a gold bar."],
 	["New: Radiance (5) marks the whole party at once. Cast it while Toll is coming, then attack to heal everyone.", "New: Evangelism (F) makes the marks last longer and heal more. Use it right after Radiance.", "New: Barrier (T) softens everything for 8 s. Good for a Toll when Radiance is not ready."],
 ]
 const HINTS := {
@@ -43,8 +45,8 @@ const SPELLS := [
 		text = "250 damage. Your hardest hit: best when many friends have Atonement."},
 	{id = "radiance", since = 2, name = "Radiance", key = KEY_5, on = "friend", cast = 1.6, mana = 60, cd = 16.0, charges = 2,
 		text = "Heals the whole party for {120} and gives everyone Atonement for 9 s. Two charges."},
-	{id = "purify", name = "Purify", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
-		text = "Removes a magic effect, shown in purple on the party frame."},
+	{id = "purify", name = "Purify", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 12, cd = 9.0, charges = 2,
+		text = "Removes a purple effect at once. Two charges."},
 	{id = "smite", name = "Smite", key = KEY_E, on = "foe", cast = 1.3, mana = 5, cd = 0.0,
 		text = "115 damage, nearly free. Cast it whenever nothing else is needed: more than half of it heals every friend with Atonement."},
 	{id = "suppress", since = 1, name = "Pain Suppression", key = KEY_R, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true, guards = true,

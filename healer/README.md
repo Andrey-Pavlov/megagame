@@ -14,7 +14,7 @@ It is a Godot project of its own and does not need the Rust simulation. Open thi
 | Space | Start a fight, or stop a cast |
 | Esc | Pause |
 
-Colours mean one thing everywhere: purple can be removed (Q), red is a heavy hit on one friend, orange hits everyone, green is a wound that swallows healing, brown circles are for walking out of. Each class lists its answers to big hits in `ANSWER`.
+Colours mean one thing everywhere: purple is harmful magic, which every class handles in its own way (`CURE` and `cure()` in the class file; five classes have no cleanse at all), red is a heavy hit on one friend, orange hits everyone, green is a wound that swallows healing, brown circles are for walking out of. Each class lists its answers to big hits in `ANSWER`.
 
 - `keys.gd` what every key is for, and the screen to change them; `icons.gd` draws the spells: green heals, blue protects, red attacks, purple removes magic, gold makes you stronger, three heads mean the whole party. New spells go in `KIND` and `PARTY` there
 - `dungeons.gd` every dungeon, fight and enemy spell; a new boss is mostly a new entry there

@@ -6,9 +6,11 @@ const NAME := "Hourkeeper"
 const ABOUT := "You take hits back. Rewind right after a blow, or save a good moment before it and return to it."
 const STRENGTH := 0.92  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const WINDOW := 4.0
+## How this class deals with purple magic.
+const CURE := "Hurry (Q) makes all its time pass at once: it hurts, then it is over. Rewind (1) the wound."
 const TIPS := [
 	["1.  Rewind (1) gives back most of the damage a friend took in the last 4 s. Cast it right after a hit, not before.", "2.  Anchor (3) saves a friend's health. 6 s later, or when they would die, they return to it.", "So: Anchor when they are healthy and a hit is coming. Repeat (4) gives your last heal to everyone, a bit weaker."],
-	["Cleanse: Undo (Q) removes the purple effect.", "New: Stasis (R): nothing can hurt the friend for 3 s. Use it in the last second of a Smash.", "New: Hasten (E): your friends attack faster for 10 s. Use it in quiet moments."],
+	["New: Stasis (R): nothing can hurt the friend for 3 s. Use it in the last second of a Smash.", "New: Hasten (E): your friends attack faster for 10 s. Use it in quiet moments."],
 	["New: Slow Time (T): enemies act at half speed for 6 s.", "New: Shared Hour (5) rewinds a blow for everyone at once. Use it right after Toll.", "New: Turn Back (F): everyone returns to the health of 5 s ago. Your second answer to Toll."],
 ]
 const HINTS := {
@@ -27,7 +29,7 @@ const WHY := {
 	repeat = "Repeat: your last heal, for everyone",
 	hour = "Shared Hour: everyone was just hit, take it back",
 	slow = "Slow Time: enemies act at half speed",
-	undo = "Undo on %s: removes the purple effect",
+	undo = "Hurry on %s: ends the purple effect now, then rewind the wound",
 	stasis = "Stasis on %s: nothing can hurt them for 3 s",
 	back = "Turn Back: everyone returns to the health of 5 s ago",
 }
@@ -35,15 +37,15 @@ const SPELLS := [
 	{id = "hrewind", name = "Rewind", key = KEY_1, on = "friend", cast = 0.0, mana = 17, cd = 0.0,
 		text = "Gives back 85% of the damage the friend took in the last 4 s. The sand on their frame shows how much."},
 	{id = "mend", name = "Mend", key = KEY_2, on = "friend", cast = 1.3, mana = 29, cd = 0.0,
-		text = "Heals {345}. For wounds that are too old to rewind."},
+		text = "Heals {185} now, and {185} again 3 s from now. For wounds that are too old to rewind."},
 	{id = "anchor", name = "Anchor", key = KEY_3, on = "friend", cast = 0.0, mana = 22, cd = 13.0,
 		text = "Remembers the friend's health. After 6 s, or when they would die, they return to it."},
 	{id = "repeat", name = "Repeat", key = KEY_4, on = "self", cast = 0.0, mana = 18, cd = 8.0,
 		text = "Your last Rewind or Mend happens again for the whole party, at 60% strength."},
 	{id = "hour", name = "Shared Hour", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 34, cd = 20.0,
 		text = "Gives everyone back 45% of the damage they took in the last 4 s."},
-	{id = "undo", name = "Undo", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
-		text = "Removes a magic effect, shown in purple on the party frame."},
+	{id = "undo", name = "Hurry", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 8, cd = 5.0,
+		text = "All the time of a purple effect passes at once: the friend takes 30% of what was left of it, and it is over. It can not kill. Rewind takes that back."},
 	{id = "hasten", name = "Hasten", key = KEY_E, since = 1, on = "self", cast = 0.0, mana = 20, cd = 32.0,
 		text = "Your friends attack 60% faster for 10 s. For moments when nobody needs you."},
 	{id = "stasis", name = "Stasis", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 40.0, off_gcd = true,
@@ -56,7 +58,7 @@ const SPELLS := [
 
 
 static func start(sim) -> void:
-	sim.own = {anchor = null, left = 0.0, health = 0.0, last = 0.0, still = null, still_t = 0.0}
+	sim.own = {anchor = null, left = 0.0, health = 0.0, last = 0.0, still = null, still_t = 0.0, ahead = []}
 
 
 static func blocked(sim, id: String, u) -> String:
@@ -69,6 +71,11 @@ static func blocked(sim, id: String, u) -> String:
 
 static func tick(sim, dt: float) -> void:
 	sim.own.still_t -= dt
+	for a in sim.own.ahead:
+		a.left -= dt
+		if a.left <= 0:
+			sim.heal(a.unit, 185.0, "Mend")
+	sim.own.ahead = sim.own.ahead.filter(func(a): return a.left > 0)
 	if sim.own.anchor:
 		sim.own.left -= dt
 		if sim.own.left <= 0 or not sim.own.anchor.alive:
@@ -114,7 +121,9 @@ static func effect(sim, id: String, u) -> void:
 					most.took.clear()
 		"mend":
 			sim.own.last = 345.0
-			sim.heal(u, 345.0, "Mend")
+			sim.heal(u, 185.0, "Mend")
+			# The other half is sent a moment ahead.
+			sim.own.ahead.append({unit = u, left = 3.0})
 		"anchor":
 			sim.own.anchor = u
 			sim.own.left = 6.0
@@ -130,7 +139,14 @@ static func effect(sim, id: String, u) -> void:
 					p.took.clear()
 					sim.heal(p, lost, "Shared Hour")
 		"undo":
+			var rest: float = 0.0
+			for i in ceili(u.magic.left):
+				rest += u.magic.damage + u.magic.grow * i
+			rest = minf(u.hp - 1, rest * 0.3 * sim.level)
 			sim.clean(u)
+			if u.alive and rest > 0:
+				sim.lose(u, rest, "Hurry")
+				u.took.append([sim.fight_time, rest])
 		"stasis":
 			sim.own.still = u
 			sim.own.still_t = 3.0
@@ -141,7 +157,7 @@ static func effect(sim, id: String, u) -> void:
 
 
 static func marks(sim, u) -> Array:
-	var list := []
+	var list: Array = sim.own.ahead.filter(func(a): return a.unit == u).slice(0, 1).map(func(a): return {id = "mend", part = a.left / 3.0})
 	if sim.own.anchor == u:
 		list.append({id = "anchor", part = sim.own.left / 6.0})
 	if sim.own.still == u and sim.own.still_t > 0:

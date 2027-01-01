@@ -555,15 +555,17 @@ func clean(u: Unit) -> void:
 	stats.purified += 1
 	var m := u.magic
 	u.magic = {}
-	if "pure" in kit.fx:
-		for s in healer.SPELLS:
-			if s.has("cleans"):
-				sooner(s.id, 3.0)
 	if relic == "mirror":
 		for p in party:
 			heal_exact(p, 110.0 * (1.0 + kit.heal), "Mirror Shard")
 	if m.has("bomb"):
 		_explode(u, m, 1.0)
+
+
+## For spells that remove magic along the way: a bomb stays until its carrier stands alone.
+func wash(u: Unit) -> void:
+	if u.alive and u.magic and clear(u):
+		clean(u)
 
 
 ## A bomb hurts everyone near its carrier, and the carrier a bit.
@@ -798,7 +800,7 @@ func _friend_turn(u: Unit, dt: float) -> void:
 		m.tick -= dt
 		if m.tick <= 0:
 			m.tick += 1.0
-			_hurt(u, m.damage, m.name)
+			_hurt(u, m.damage * (0.5 if "pure" in kit.fx else 1.0), m.name)
 			m.damage += m.grow
 		if m.left <= 0 and u.magic:
 			u.magic = {}

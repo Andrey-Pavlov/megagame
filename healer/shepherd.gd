@@ -4,9 +4,11 @@ extends "res://healer.gd"
 const NAME := "Spirit Shepherd"
 const ABOUT := "Your animals grow strong while they stay with a friend. Move one, and it starts small again: is it worth it?"
 const STRENGTH := 0.8  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+## How this class deals with purple magic.
+const CURE := "No cleanse. Send the Hare (1) there: it eats the effect in 2 s, but starts small again."
 const TIPS := [
 	["1.  Hare (1) heals its friend, Tortoise (2) takes part of their damage, Owl (3) saves them below half health.", "2.  They grow for 16 s while they stay, up to four times as strong. Sending one away makes it small again.", "3.  So move them rarely. Stroke (4) heals, and feeds the animals with that friend: they grow 4 s."],
-	["Cleanse: Lick Clean (Q) removes the purple effect. The Fox (E) bites the enemy and brings back mana.", "New: Into the Shell (R) halves damage. The Tortoise runs there and stays as big as it is."],
+	["New: The Fox (E) bites the enemy and brings back mana.", "New: Into the Shell (R) halves damage. The Tortoise runs there and stays as big as it is."],
 	["New: Herd Call (5): every animal heals the whole party, big ones far more. Use it right after Toll.", "New: The Great Bear (F) heals part of every hit for 10 s. Call it just before Toll."],
 ]
 const HINTS := {
@@ -18,20 +20,20 @@ const HINTS := {
 }
 const ANSWER := {heavy = ["shell", "tortoise"], all = ["bear", "herd"]}
 const GROWN := 16.0   ## Seconds until an animal is fully grown.
+const MEAL := 2.0     ## Seconds the Hare needs to eat a purple effect.
 const WHY := {
 	hare = "Send the Hare to %s: heals them all the time",
 	tortoise = "Send the Tortoise to %s: takes part of their damage",
 	owl = "Send the Owl to %s: saves them when it gets bad",
 	stroke = "Stroke %s: heals, and feeds the animals with them",
 	herd = "Herd Call: everyone is hurt",
-	lick = "Lick Clean %s: removes the purple effect",
 	fox = "Send the Fox: bites the enemy and brings back mana",
 	shell = "Into the Shell with %s: a heavy hit is coming",
 	bear = "The Great Bear: everyone needs protection",
 }
 const SPELLS := [
 	{id = "hare", name = "Hare", key = KEY_1, on = "friend", cast = 0.0, mana = 8, cd = 0.0,
-		text = "Heals its friend every second: {18} when it is small, {72} when it is fully grown."},
+		text = "Heals its friend every second: {18} when it is small, {72} when it is fully grown. Eats a purple effect in 2 s."},
 	{id = "tortoise", name = "Tortoise", key = KEY_2, on = "friend", cast = 0.0, mana = 8, cd = 0.0,
 		text = "Takes part of its friend's damage: 10% when it is small, 35% when it is fully grown."},
 	{id = "owl", name = "Owl", key = KEY_3, on = "friend", cast = 0.0, mana = 8, cd = 0.0,
@@ -40,8 +42,6 @@ const SPELLS := [
 		text = "Heals {300}. Every animal with that friend grows as if 4 s had passed."},
 	{id = "herd", name = "Herd Call", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 45, cd = 14.0,
 		text = "Heals the whole party for {100}, and up to {190} more when all three animals are fully grown."},
-	{id = "lick", name = "Lick Clean", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
-		text = "Removes a magic effect, shown in purple on the party frame."},
 	{id = "fox", name = "Fox", key = KEY_E, since = 1, on = "foe", cast = 0.0, mana = 0, cd = 16.0,
 		text = "The Fox bites the enemy for 12 s, 45 damage a second. Every bite brings back 4 mana."},
 	{id = "shell", name = "Into the Shell", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true, guards = true,
@@ -56,7 +56,7 @@ static func pause() -> float:
 
 
 static func start(sim) -> void:
-	sim.own = {hare = sim.party[0], tortoise = sim.party[0], owl = sim.party[3], age = {hare = 4.0, tortoise = 4.0, owl = 4.0}, tick = 1.0, fox = 0.0, bear = 0.0}
+	sim.own = {hare = sim.party[0], tortoise = sim.party[0], owl = sim.party[3], age = {hare = 4.0, tortoise = 4.0, owl = 4.0}, tick = 1.0, fox = 0.0, bear = 0.0, meal = 0.0}
 
 
 static func blocked(sim, id: String, u) -> String:
@@ -83,6 +83,12 @@ static func tick(sim, dt: float) -> void:
 		own.age.owl = 0.0
 		sim.events.append({t = "spell", id = "owl", unit = own.owl})
 		sim.heal(own.owl, much, "Owl")
+	# The Hare eats purple effects, once it sat there for a moment.
+	own.meal = own.meal + dt if own.hare.alive and own.hare.magic else 0.0
+	if own.meal >= MEAL and sim.clear(own.hare):
+		sim.events.append({t = "spell", id = "hare", unit = own.hare})
+		sim.clean(own.hare)
+		own.meal = 0.0
 	if own.tick > 0:
 		return
 	own.tick += 1.0
@@ -103,6 +109,16 @@ static func incoming(sim, u, amount: float) -> float:
 	return amount * (1.0 - lerpf(0.10, 0.35, size(sim, "tortoise"))) if sim.own.tortoise == u else amount
 
 
+static func cure(sim, u) -> Dictionary:
+	if sim.own.hare == u:
+		return {id = "", left = maxf(0, MEAL - sim.own.meal), say = "the Hare is eating it"}
+	return {id = "hare", left = 0.0}
+
+
+static func why(_sim, id: String, u) -> String:
+	return "Send the Hare to %s: it eats the purple effect" if id == "hare" and u.magic else WHY[id]
+
+
 static func effect(sim, id: String, u) -> void:
 	if id in ["hare", "tortoise", "owl", "shell"]:
 		var who := "tortoise" if id == "shell" else id
@@ -118,8 +134,6 @@ static func effect(sim, id: String, u) -> void:
 				sim.own.age[a] = minf(GROWN, sim.own.age[a] + 4.0)
 		"herd":
 			sim.heal_all(100.0 + 190.0 * (size(sim, "hare") + size(sim, "tortoise") + size(sim, "owl")) / 3.0, "Herd Call")
-		"lick":
-			sim.clean(u)
 		"fox":
 			sim.own.fox = 12.0
 		"shell":
@@ -144,7 +158,7 @@ static func plan(sim, bot, low, tank) -> void:
 		bot.do(sim, "stroke", low)
 	elif tank.alive and sim.own.tortoise != tank and tank.guard <= 0:
 		bot.do(sim, "tortoise", tank)
-	elif tank.alive and sim.own.hare != tank and (not good or not sim.own.hare.alive or sim.own.hare.hp >= sim.own.hare.max_hp):
+	elif tank.alive and sim.own.hare != tank and sim.own.hare.magic.is_empty() and (not good or not sim.own.hare.alive or sim.own.hare.hp >= sim.own.hare.max_hp):
 		bot.do(sim, "hare", tank)
 	elif good and low != tank and health < 0.75 and sim.own.owl != low and (not sim.own.owl.alive or size(sim, "owl") < 0.4):
 		bot.do(sim, "owl", low)

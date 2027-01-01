@@ -5,9 +5,11 @@ const NAME := "Restoration Shaman"
 const ABOUT := "Chain Heal jumps from friend to friend. Totems heal by themselves while you do the rest."
 const STRENGTH := 0.91  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const REACH := 240.0
+## How this class deals with purple magic.
+const CURE := "Cleansing Totem (Q) removes one effect every 2.5 s by itself. Put it down early."
 const TIPS := [
 	["1.  Put down a Healing Stream Totem (3) whenever it is ready.", "2.  Riptide (1) on someone hurt, then Chain Heal (4) on the same friend: it is stronger there.", "Chain Heal jumps to the nearest friends, so start with one who stands close to others."],
-	["Cleanse: Purify Spirit (Q) removes the purple effect.", "New: Stone Totem (R) takes half of every hit. Put it down when a Smash is coming.", "New: Lightning Bolt (E) in quiet moments brings back mana."],
+	["New: Stone Totem (R) takes half of every hit. Put it down when a Smash is coming.", "New: Lightning Bolt (E) in quiet moments brings back mana."],
 	["New: Healing Rain (5) heals everyone who stands in it. Good on the tank and Sable.", "New: Healing Tide (F) is a totem that heals everyone. Put it down right after Toll.", "New: Ancestral Winds (T), then Chain Heal (4): instant, and for everyone."],
 ]
 const HINTS := {
@@ -26,7 +28,7 @@ const WHY := {
 	stream = "Healing Stream Totem: heals by itself",
 	chain = "Chain Heal on %s: several friends are hurt",
 	rain = "Healing Rain under %s: heals everyone who stands in it",
-	spirit = "Purify Spirit on %s: removes the purple effect",
+	spirit = "Cleansing Totem: removes purple effects by itself",
 	stone = "Stone Totem: a heavy hit is coming",
 	tide = "Healing Tide: everyone is hurt",
 }
@@ -34,15 +36,15 @@ const SPELLS := [
 	{id = "riptide", name = "Riptide", key = KEY_1, on = "friend", cast = 0.0, mana = 20, cd = 5.0,
 		text = "Heals {170}, and {264} more over 12 s. Chain Heal on this friend is 30% stronger."},
 	{id = "surge", name = "Healing Surge", key = KEY_2, on = "friend", cast = 1.3, mana = 38, cd = 0.0,
-		text = "Heals {340}. Quick but expensive."},
+		text = "Heals {310}. While one of your totems stands, it also heals the next weakest friend for {110}."},
 	{id = "stream", name = "Healing Stream Totem", key = KEY_3, on = "self", cast = 0.0, mana = 18, cd = 16.0,
 		text = "A totem for 12 s. Every 1.5 s it heals the friend with the lowest health for {80}."},
 	{id = "chain", name = "Chain Heal", key = KEY_4, on = "friend", cast = 1.6, mana = 42, cd = 0.0,
 		text = "Heals {250} and jumps to the three nearest friends, 15% weaker each time."},
 	{id = "rain", name = "Healing Rain", key = KEY_5, since = 2, on = "friend", cast = 1.3, mana = 40, cd = 12.0,
 		text = "Rain for 10 s where the friend stands now. Heals everyone inside for {42} a second."},
-	{id = "spirit", name = "Purify Spirit", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
-		text = "Removes a magic effect, shown in purple on the party frame."},
+	{id = "spirit", name = "Cleansing Totem", key = KEY_Q, on = "self", cast = 0.0, cures = true, mana = 22, cd = 12.0,
+		text = "A totem for 10 s. Every 2.5 s it removes one purple effect from the party, the worst first."},
 	{id = "bolt", name = "Lightning Bolt", key = KEY_E, since = 1, on = "foe", cast = 1.2, mana = 0, cd = 0.0,
 		text = "100 damage, and brings back 12 mana."},
 	{id = "stone", name = "Stone Totem", key = KEY_R, since = 1, on = "self", cast = 0.0, mana = 10, cd = 45.0, off_gcd = true,
@@ -71,11 +73,28 @@ static func tick(sim, dt: float) -> void:
 				sim.heal(sim.lowest(), 80.0, "Healing Stream")
 			"tide":
 				sim.heal_all(120.0, "Healing Tide")
+			"spirit":
+				var worst = null
+				for p in sim.party:
+					if p.alive and p.magic and sim.clear(p) and (worst == null or p.magic.damage > worst.magic.damage):
+						worst = p
+				if worst:
+					sim.events.append({t = "jump", from = t, unit = worst, id = "spirit"})
+					sim.clean(worst)
+				else:
+					t.tick = 0.3   # Ready for the next one.
 			"rain":
 				for p in sim.party:
 					if p.pos.distance_to(t.pos) < t.r:
 						sim.heal(p, 42.0, "Healing Rain")
 	sim.own.totems = sim.own.totems.filter(func(t): return t.left > 0)
+
+
+static func cure(sim, _u) -> Dictionary:
+	for t in sim.own.totems:
+		if t.id == "spirit":
+			return {id = "", left = maxf(0, t.tick), say = "your totem removes it"}
+	return {id = "spirit", left = sim.cds.spirit}
 
 
 static func effect(sim, id: String, u) -> void:
@@ -84,7 +103,11 @@ static func effect(sim, id: String, u) -> void:
 			sim.heal(u, 170.0, "Riptide")
 			sim.hot(u, id, "Riptide", 12.0, 22.0)
 		"surge":
-			sim.heal(u, 340.0, "Healing Surge")
+			sim.heal(u, 310.0, "Healing Surge")
+			var next = sim.lowest(u)
+			if sim.own.totems and next:
+				sim.heal(next, 110.0, "Healing Surge")
+				sim.events.append({t = "jump", from = sim.own.totems[0], unit = next, id = id})
 		"stream":
 			_put(sim, id, sim.me.pos + Vector2(-34, 20), 12.0, 1.5)
 		"tide":
@@ -110,10 +133,11 @@ static func effect(sim, id: String, u) -> void:
 			sim.own.swift = false
 			if sim.relic == "stormcaller":
 				for t in sim.own.totems:
-					if t.id != "stone":
+					if t.id not in ["stone", "spirit"]:
 						t.tick = 0.0
 		"spirit":
-			sim.clean(u)
+			_put(sim, id, sim.me.pos + Vector2(0, 34), 10.0, 2.5)
+			sim.own.totems[-1].tick = 0.3
 		"stone":
 			_put(sim, id, sim.me.pos + Vector2(70, -10), 12.0, 1.0)
 			sim.own.totems[-1].wall = 750.0 * sim.strength

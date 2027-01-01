@@ -346,6 +346,7 @@ func _healed(id: String, relic: String) -> float:
 	s.pull = 2
 	s._prepare()
 	s.start()
+	s.level = 1.15
 	var b = main.Bot.new()
 	for i in 1500:
 		b.play(s, 1.0 / 30)
@@ -404,12 +405,20 @@ func _keys() -> void:
 	var Sim = main.Sim
 	for id in Sim.HEALERS:
 		var h: GDScript = Sim.HEALERS[id]
-		_ok("%s: Q cleans, and every key has a slot" % id, h.SPELLS.all(func(s): return K.SLOTS.has(s.key) and s.has("cleans") == (s.key == KEY_Q)))
+		_ok("%s: Q is only for magic, and every key has a slot" % id, h.SPELLS.all(func(s): return K.SLOTS.has(s.key) and (s.has("cleans") or s.has("cures")) == (s.key == KEY_Q)))
 		var first = Sim.new(1, "Relaxed", id, 0)
 		first.start()
 		first.party[3].magic = {name = "Rot", left = 9.0, tick = 1.0, damage = 1.0, grow = 0.0}
-		first.press(h.SPELLS.filter(func(s): return s.key == KEY_Q)[0].id, first.party[3])
-		_ok("%s: can cleanse in the very first fight" % id, first.party[3].magic.is_empty())
+		# Presses what the game tells it to, like a beginner would.
+		var took := 0.0
+		while first.party[3].magic and took < 9.0:
+			took += 0.1
+			first.party[3].magic.left = 9.0
+			var c: Dictionary = h.cure(first, first.party[3])
+			if c.id and c.left <= 0 and first.gcd <= 0 and not first.casting:
+				first.press(c.id, first.foe if first.spell(c.id).on == "foe" else first.party[3])
+			first.step(0.1)
+		_ok("%s: gets rid of magic in the very first fight, in %.1f s" % [id, took], first.party[3].magic.is_empty() and took < 7)
 		_ok("%s: has all spells at once after a whole dungeon" % id, Sim.new(1, "Relaxed", id, 0, {all = true}).learned == 2)
 		# Every key named in a text belongs to the spell before it.
 		var all: Array = h.SPELLS.map(func(s): return OS.get_keycode_string(s.key))
@@ -422,7 +431,7 @@ func _keys() -> void:
 	var Icons = main.Icons
 	for id in Sim.HEALERS:
 		for s in Sim.HEALERS[id].SPELLS:
-			if s.has("cleans") != (Icons.kind(s.id) == "magic") or s.has("guards") and Icons.kind(s.id) != "protect" or s.on == "foe" and Icons.kind(s.id) != "attack":
+			if (s.has("cleans") or s.has("cures")) != (Icons.kind(s.id) == "magic") or s.has("guards") and Icons.kind(s.id) != "protect" or s.on == "foe" and Icons.kind(s.id) != "attack":
 				_ok("%s: the icon of %s says what it does" % [id, s.name], false)
 	var k = K.new(main)
 	_ok("Texts stay as they are with normal keys", k.text("Shield (1)") == "Shield (1)")

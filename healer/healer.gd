@@ -1,7 +1,8 @@
 extends RefCounted
 ## What every healer class can do. A class extends this and has to offer:
 ## NAME, ABOUT, TIPS (per fight), HINTS (after a death), ANSWER (to big hits), WHY (the coach) and SPELLS.
-## SPELLS hold what makes sense for the class, no more. Q always removes magic, and is known from the first fight.
+## SPELLS hold what makes sense for the class, no more.
+## CURE tells how the class deals with purple magic. Not every class has a spell for it, but every class has an answer: see cure().
 ## STRENGTH scales all healing; numbers in {braces} in texts are scaled along.
 ## A spell's `on` is friend, foe, self or both (friend when you point at one, otherwise foe).
 ## `sim.own` holds whatever a class has to remember during one fight.
@@ -56,6 +57,24 @@ static func spot(_sim) -> Vector2:
 ## What the coach says about where you stand, or nothing.
 static func stand(_sim) -> String:
 	return ""
+
+## The next step to get rid of the purple effect on this friend: {id} is a spell to cast, or "" when it is on its way,
+## then `say` tells how. `left` is the time until it works.
+static func cure(sim, _u) -> Dictionary:
+	for s in sim.healer.SPELLS:
+		if s.has("cleans") or s.has("cures"):
+			return {id = s.id, left = sim.cds[s.id] if sim.charges[s.id] < 1 else 0.0}
+	return {id = "", left = 0.0, say = ""}
+
+
+## What an automatic healer does about it. True when it did something.
+static func cleanse(sim, bot, u) -> bool:
+	var c: Dictionary = sim.healer.cure(sim, u)
+	if c.id == "" or not bot.ok(sim, c.id, u) or sim.healer.cast_time(sim, sim.spell(c.id)) > 0 and not bot.still(sim):
+		return false
+	bot.do(sim, c.id, u)
+	return true
+
 
 ## Spells that help against a hit on one friend ("heavy") or on everyone ("all"), best first.
 static func answers(sim, kind: String) -> Array:

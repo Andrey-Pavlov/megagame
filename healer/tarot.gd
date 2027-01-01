@@ -7,16 +7,18 @@ const STRENGTH := 0.96  ## All healing and absorbing, set by balance.gd. {Number
 const DECK := ["sun", "sun", "sun", "star", "star", "tower", "tower", "cups", "cups", "cups", "swords", "swords", "wheel", "hanged", "hanged"]
 const CARDS := {
 	sun = ["The Sun", "Heals {380}."],
-	star = ["The Star", "Heals {480} over 12 s."],
+	star = ["The Star", "Heals {480} over 12 s and takes a purple effect away."],
 	tower = ["The Tower", "Absorbs {310} damage."],
 	cups = ["Three of Cups", "Heals the whole party for {145}."],
 	swords = ["Ace of Swords", "180 damage, and heals the whole party for {50}."],
-	hanged = ["The Hanged Man", "For 7 s the friend takes 60% less damage."],
+	hanged = ["The Hanged Man", "For 7 s the friend takes 60% less damage. Takes a purple effect away."],
 	wheel = ["Wheel of Fortune", "Heals {240}, and you draw a whole new hand."],
 }
+## How this class deals with purple magic.
+const CURE := "No cleanse. The Star and the Hanged Man take it away. None in your hand? Shuffle (4)."
 const TIPS := [
 	["1.  Keys 1, 2 and 3 play the cards you hold. The played card is replaced by a new one.", "2.  Sun: big heal.   Star: over time.   Tower: absorbs.   Cups: everyone.   Swords: damage.   Hanged Man: protects.", "3.  Bad hand? Shuffle (4) draws three new ones. Keep a Cups for when many are hurt."],
-	["Cleanse: Cleansing Rite (Q) removes the purple effect. Omen (E) hurts the enemy and brings back mana.", "Keep a Hanged Man or a Tower for the tank when a Smash is coming."],
+	["New: Omen (E) hurts the enemy and brings back mana.", "Keep a Hanged Man or a Tower for the tank when a Smash is coming."],
 	["New: Fortune (5) always finds a Three of Cups. Double Fate (R): your next card works twice. Both for Toll.", "New: The World (F) plays your whole hand for everyone at once."],
 ]
 const HINTS := {
@@ -29,9 +31,8 @@ const HINTS := {
 const ANSWER := {heavy = [], all = []}
 const WHY := {
 	card1 = "", card2 = "", card3 = "",
-	shuffle = "Shuffle: nothing in your hand helps now",
+	shuffle = "Shuffle: you need better cards now",
 	twice = "Double Fate: the next card works twice",
-	rite = "Cleansing Rite for %s: removes the purple effect",
 	fortune = "Fortune: several friends are hurt, find a Three of Cups",
 	omen = "Omen: nobody needs a card, so hurt the enemy",
 	world = "The World: your whole hand, for everyone",
@@ -44,8 +45,6 @@ const SPELLS := [
 		text = "Puts your hand back and draws three new cards."},
 	{id = "fortune", name = "Fortune", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, cd = 16.0, off_gcd = true,
 		text = "Your most useless card becomes a Three of Cups, which heals the whole party."},
-	{id = "rite", name = "Cleansing Rite", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
-		text = "Removes a magic effect, shown in purple on the party frame."},
 	{id = "omen", name = "Omen", key = KEY_E, since = 1, on = "foe", cast = 1.2, mana = 0, cd = 0.0,
 		text = "100 damage, and brings back 20 mana."},
 	{id = "twice", name = "Double Fate", key = KEY_R, since = 2, on = "self", cast = 0.0, mana = 0, cd = 15.0, off_gcd = true,
@@ -94,6 +93,21 @@ static func why(sim, id: String, _u) -> String:
 	return WHY[id]
 
 
+static func cure(sim, _u) -> Dictionary:
+	for c in ["star", "hanged"]:
+		if c in sim.own.hand:
+			return {id = "card%d" % (sim.own.hand.find(c) + 1), left = 0.0}
+	return {id = "shuffle", left = sim.cds.shuffle}
+
+
+static func cleanse(sim, bot, u) -> bool:
+	var c := cure(sim, u)
+	if not bot.ok(sim, c.id, u) or c.id == "shuffle" and (sim.lowest().hp < sim.lowest().max_hp * 0.6 or "cups" in sim.own.hand and bot.hurt(sim, 0.8) >= 3):
+		return false
+	bot.do(sim, c.id, u)
+	return true
+
+
 static func effect(sim, id: String, u) -> void:
 	if id.begins_with("card"):
 		var n := int(id[4]) - 1
@@ -124,8 +138,6 @@ static func effect(sim, id: String, u) -> void:
 			sim.own.hand[worst] = "cups"
 		"twice":
 			sim.own.twice = true
-		"rite":
-			sim.clean(u)
 		"omen":
 			sim.my_damage(u, 100.0)
 			sim.mana = minf(sim.MANA, sim.mana + 20)
@@ -152,10 +164,12 @@ static func _play(sim, card: String, u) -> void:
 			# Played twice, it lasts twice as long.
 			var more: float = u.hots.star.left if u.hots.has("star") and sim.own.twice else 0.0
 			sim.hot(u, "star", "The Star", 12.0 + more, 40.0)
+			sim.wash(u)
 		"tower":
 			sim.absorb_more(u, 310.0, 620.0, 15.0)
 		"hanged":
 			sim.guard(u, 14.0 if sim.own.twice else 7.0, 0.6)
+			sim.wash(u)
 		"cups":
 			sim.heal_all(145.0, "Three of Cups")
 		"swords":

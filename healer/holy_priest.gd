@@ -4,9 +4,11 @@ extends "res://healer.gd"
 const NAME := "Holy Priest"
 const ABOUT := "Two huge Holy Words with long waits. Every normal heal you cast brings one back sooner."
 const STRENGTH := 0.94  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+## How this class deals with purple magic.
+const CURE := "Mass Dispel (Q) removes it from everyone at once, but takes a second to cast."
 const TIPS := [
 	["1.  Prayer of Mending (3) waits on a friend, heals when they are hit, and jumps on. Keep it going.", "2.  Serenity (1) is your huge heal. Every Flash Heal (2) brings it back 5 s sooner.", "Prayer of Healing (4) heals everyone a little."],
-	["Cleanse: Purify (Q) removes the purple effect.", "New: Guardian Spirit (R) halves damage, and saves a friend who would die.", "New: Lightwell (E). Put it down early, friends use it by themselves."],
+	["New: Guardian Spirit (R) halves damage, and saves a friend who would die.", "New: Lightwell (E). Put it down early, friends use it by themselves."],
 	["New: Sanctify (5) is the huge heal for everyone. Prayer of Healing (4) brings it back sooner.", "New: Divine Hymn (F) heals everyone for 4 s. Stand still for it.", "New: Apotheosis (T) brings your Holy Words back again and again for 10 s."],
 ]
 const HINTS := {
@@ -25,7 +27,7 @@ const WHY := {
 	mending = "Prayer of Mending on %s: heals when they are hit, then jumps",
 	prayer = "Prayer of Healing: several friends are hurt",
 	sanctify = "Sanctify: a huge heal for everyone",
-	hpurify = "Purify %s: removes the purple effect",
+	hpurify = "Mass Dispel: removes purple effects from everyone",
 	guardian = "Guardian Spirit on %s: a heavy hit is coming",
 	hymn = "Divine Hymn: everyone is low, stand still",
 }
@@ -40,14 +42,14 @@ const SPELLS := [
 		text = "Heals the whole party for {150}. Sanctify is back 6 s sooner."},
 	{id = "sanctify", name = "Holy Word: Sanctify", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 30, cd = 30.0,
 		text = "Heals the whole party for {300} at once. Every Prayer of Healing brings it back 6 s sooner."},
-	{id = "hpurify", name = "Purify", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
-		text = "Removes a magic effect, shown in purple on the party frame."},
+	{id = "hpurify", name = "Mass Dispel", key = KEY_Q, on = "self", cast = 1.0, cures = true, mana = 24, cd = 9.0,
+		text = "Removes purple effects from the whole party at once."},
 	{id = "well", name = "Lightwell", key = KEY_E, since = 1, on = "self", cast = 0.0, mana = 34, cd = 30.0,
 		text = "A well with 8 portions. Friends below 75% health drink from it by themselves, one each second, and get {130}."},
 	{id = "guardian", name = "Guardian Spirit", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 50.0, off_gcd = true, guards = true,
 		text = "For 8 s the friend takes half damage. If they would die, they get 40% health instead."},
 	{id = "hymn", name = "Divine Hymn", key = KEY_F, since = 2, on = "self", cast = 4.0, mana = 40, cd = 75.0, channel = 5,
-		text = "Five waves that heal the whole party for {140} each. Stand still for 4 s."},
+		text = "Five waves for the whole party that swell from {60} to {260}. Stand still for 4 s: the last ones are worth the most."},
 	{id = "apotheosis", name = "Apotheosis", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 0, cd = 80.0, off_gcd = true,
 		text = "For 10 s both Holy Words come back four times as fast, and Serenity is ready at once."},
 ]
@@ -55,6 +57,12 @@ const SPELLS := [
 
 static func start(sim) -> void:
 	sim.own = {on = null, jumps = 0, angel = null, totems = [], divine = 0.0}
+
+
+static func blocked(sim, id: String, _u) -> String:
+	if id == "hpurify" and not sim.party.any(func(p): return p.alive and p.magic and sim.clear(p)):
+		return "Nothing to remove"
+	return ""
 
 
 static func effect(sim, id: String, u) -> void:
@@ -84,12 +92,16 @@ static func effect(sim, id: String, u) -> void:
 		"sanctify":
 			sim.heal_all(300.0, "Sanctify")
 		"hpurify":
-			sim.clean(u)
+			for p in sim.party:
+				sim.wash(p)
 		"guardian":
 			sim.guard(u, 8.0, 0.5)
 			sim.own.angel = u
 		"hymn":
-			sim.heal_all(140.0, "Divine Hymn")
+			# Starts softly and swells.
+			sim.own.verse = 0 if sim.fight_time - sim.own.get("sung", -9.0) > 1.5 else sim.own.verse + 1
+			sim.own.sung = sim.fight_time
+			sim.heal_all([60.0, 95.0, 135.0, 185.0, 260.0][mini(4, sim.own.verse)], "Divine Hymn")
 
 
 static func tick(sim, dt: float) -> void:

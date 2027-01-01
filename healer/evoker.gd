@@ -3,11 +3,13 @@ extends "res://healer.gd"
 
 const NAME := "Preservation Evoker"
 const ABOUT := "Put Echoes on friends, and your next heal reaches them too. Hold your breath longer for a bigger heal."
-const STRENGTH := 1.08  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 1.13  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const ECHO := 0.7
+## How this class deals with purple magic.
+const CURE := "Cauterize (Q) burns it away and heals. The stronger it has grown, the bigger the heal."
 const TIPS := [
 	["1.  Echo (4) on a friend or two. Your next Living Flame (2) or Reversion (1) on someone else also heals them.", "2.  Dream Breath (3): press once to breathe in, press again to let go. Three stages, the longer the stronger.", "Living Flame (2) hurts an enemy when you don't point at a friend."],
-	["Cleanse: Naturalize (Q) removes the purple effect.", "New: Time Dilation (R) spreads the damage of a heavy hit over 10 s. Use it when a Smash is coming.", "New: Verdant Embrace (E): fly to a friend and heal them."],
+	["New: Time Dilation (R) spreads the damage of a heavy hit over 10 s. Use it when a Smash is coming.", "New: Verdant Embrace (E): fly to a friend and heal them."],
 	["New: Emerald Blossom (5) opens after 2 s and heals everyone. Plant it while Toll is coming.", "New: Dream Flight (F) heals everyone and puts an Echo on all. Follow it with Living Flame (2)."],
 ]
 const HINTS := {
@@ -24,7 +26,7 @@ const WHY := {
 	breath = "Dream Breath: hold it, and press again in the third stage",
 	echo = "Echo on %s: your next heal on someone else reaches them too",
 	blossom = "Emerald Blossom: opens after 2 s, for everyone",
-	natural = "Naturalize %s: removes the purple effect",
+	natural = "Cauterize %s: burns the purple effect away and heals",
 	dilation = "Time Dilation on %s: a heavy hit is coming",
 	embrace = "Verdant Embrace: fly to %s and heal them",
 	flight = "Dream Flight: heals everyone and puts Echoes on all",
@@ -40,8 +42,8 @@ const SPELLS := [
 		text = "Your next Living Flame or Reversion on someone else also works here, at 70%."},
 	{id = "blossom", name = "Emerald Blossom", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 28, cd = 11.0,
 		text = "A flower that opens after 2 s and heals the whole party for {230}."},
-	{id = "natural", name = "Naturalize", key = KEY_Q, on = "friend", cast = 0.0, mana = 12, cd = 7.0, cleans = true,
-		text = "Removes a magic effect, shown in purple on the party frame."},
+	{id = "natural", name = "Cauterize", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 16, cd = 7.0,
+		text = "Burns a purple effect away and heals for six times what it hurt per second. It grows, so waiting pays, if the friend can take it."},
 	{id = "embrace", name = "Verdant Embrace", key = KEY_E, since = 1, on = "friend", cast = 0.0, mana = 20, cd = 14.0,
 		text = "You fly to the friend and heal them for {420}. Also gets you out of a red circle."},
 	{id = "dilation", name = "Time Dilation", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true,
@@ -103,7 +105,9 @@ static func effect(sim, id: String, u) -> void:
 		"blossom":
 			sim.own.flowers.append(2.0)
 		"natural":
+			var burn: float = u.magic.damage * 6.0
 			sim.clean(u)
+			sim.heal(u, burn, "Cauterize")
 		"dilation":
 			sim.own.later = u
 			sim.own.later_t = 8.0
