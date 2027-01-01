@@ -597,6 +597,7 @@ impl Scene for StreetSession {
             ("cover", []) => Command::Cover,
             ("reload", []) => Command::Reload,
             ("swap", &[n]) => Command::Swap(n.max(0.0) as usize),
+            ("mend", []) => Command::Mend,
             ("aid", &[on]) => Command::Aid(on != 0.0),
             ("take", []) => Command::Take,
             ("sense", &[on]) => Command::Sense(on != 0.0),

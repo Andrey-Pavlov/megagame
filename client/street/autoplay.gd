@@ -106,9 +106,15 @@ func _check_battle() -> void:
 	s.link.send("cover")
 	if not await _until(func(): return s.senses.sides.cover):
 		return _end("no cover", 1)
+	# Somebody may have been hit by now.
+	s.link.send("mend")
+	if not await _until(func(): return s.senses.health.state == 0 and s.senses.health.blood > 0.99):
+		return _end("not healed", 1)
+	# The danger sense slows time near a burning grenade, and this waits in real seconds.
+	s.link.send("sense 0")
 	s.link.send("throw")
-	if not await _until(func(): return s.ground._bowls.size() > 0, 15.0):
-		return _end("no crater drawn", 1)
+	if not await _until(func(): return s.ground._bowls.size() > 0, 30.0):
+		return _end("no crater drawn; awake %d, arms %s, hand %d, %d grenades, me at %s, busy %s, time %.2f, slower %.1f" % [s.senses.health.state, s.senses.health.arms, s.senses.arc.state, s.senses.gear.grenades, s._me.feet, s.senses.gear.busy, s._now.time, s._now.slower], 1)
 	if not await _until(func(): return c.all.any(func(f): return not f.wounds.is_empty()) and c._next_splat > 0, 20.0):
 		return _end("nobody bleeds", 1)
 	# Something bad for the player.

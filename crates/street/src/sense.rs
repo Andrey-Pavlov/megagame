@@ -164,6 +164,9 @@ impl World {
         let feet = p.body.feet;
         let here = [feet.x, feet.z];
         let keys = p.ahead.abs() + p.side.abs() > 0.1;
+        let b = &mut self.folk.all.first_mut()?.blind;
+        (b.to, b.leans) = (None, 0.0);
+        let p = &self.player;
         let to = |at: [f64; 2], most: f64| {
             let wish = v3(at[0] - feet.x, 0.0, at[1] - feet.z);
             (wish.unit() * (wish.length() * 9.0).min(most), wish.length())
@@ -185,7 +188,14 @@ impl World {
         }
         let (sy, cy) = sin_cos(p.yaw);
         let threat = |at: [f64; 2]| [at[0] - sy * 6.0, at[1] - cy * 6.0];
-        let out = p.aim || p.trigger;
+        // Shooting without aiming is done blindly: only hands and weapon come out.
+        let fires = p.trigger || p.fresh;
+        let me = &mut self.folk.all[0];
+        if fires {
+            me.blind.until = self.time + crate::blind::LINGERS;
+        }
+        let blind = !p.aim && self.time < me.blind.until && me.armed;
+        let out = p.aim || blind;
         if keys {
             self.player.home = None;
         }
@@ -199,7 +209,7 @@ impl World {
             p.home.unwrap_or(here)
         };
         let slow = p.slow + dt;
-        let wall = self.folk.map.at(next[0], next[1]).map_or(0.0, |i| self.folk.map.around(i).map(|(j, _)| self.folk.tall[j]).fold(0.0, f32::max)) as f64;
+        let wall = self.wall_at(next);
         let spot = if wall > 0.7 { self.hides(next, threat(next)) } else { None };
         let was = p.cover.is_some();
         let Some(spot) = spot else {
@@ -215,14 +225,34 @@ impl World {
         // How low the head must be to hide, and the shoulder to shoot over it.
         let hidden = ((1.0 - (wall - 0.10) / 1.78) / 0.32).clamp(0.0, 1.7);
         let over = ((1.0 - (wall + 0.16) / 1.43) / 0.32).clamp(0.0, 1.7);
+        let low = if wall > 1.72 { 0.0 } else { hidden };
+        if blind && !(keys && !spot.over) {
+            if let Some(body) = self.hold_blind(0, feet, self.player.yaw, self.player.low, &spot) {
+                // Arms too short: the body moves a little, and back again afterwards.
+                self.player.home.get_or_insert(here);
+                return Some((if keys { None } else { Some(to([here[0] + body.x, here[1] + body.z], 1.5).0) }, low));
+            }
+        }
         if out {
             if keys || spot.over {
                 return Some((None, if spot.over { over } else { 0.0 }));
             }
-            self.player.home.get_or_insert(here);
-            return Some((Some(to(spot.out, 3.2).0), 0.0));
+            let home = *self.player.home.get_or_insert(here);
+            // Only as far as it needs for the barrel to get past the edge.
+            let yaw = self.player.yaw;
+            let right = v3(cy, 0.0, -sy);
+            let at = match self.edge_beside(v3(home[0], feet.y, home[1]), yaw, &spot, 1.40) {
+                Some((way, far)) => {
+                    // Bending over to that side does a part of it, and the legs stay behind.
+                    let aside = right.dot(way);
+                    self.folk.all[0].blind.leans = aside.signum();
+                    let far = (far + 0.09 - 0.17 * aside - crate::blind::LEAN).max(0.0);
+                    [home[0] + way.x * far, home[1] + way.z * far]
+                }
+                None => spot.out,
+            };
+            return Some((Some(to(at, 3.2).0), 0.0));
         }
-        let low = if wall > 1.72 { 0.0 } else { hidden };
         let Some(home) = self.player.home else { return Some((None, low)) };
         let (wish, far) = to(home, 3.2);
         if far < 0.05 {

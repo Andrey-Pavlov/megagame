@@ -106,7 +106,9 @@ impl World {
         }
         // One hand takes three times as long, and pain slows everything.
         let hands = 1.0 + 2.0 * (1.0 - f.vitals.arms[0].min(f.vitals.arms[1]));
-        let slow = f.heavy() * hands;
+        // New magazines go in crooked or fall when the hands shake.
+        let fumbles = who > 0 && Chance::new(self.time ^ (who as u64) << 23).next() < 0.3 * f.clumsy().min(2.0);
+        let slow = f.heavy() * hands * if fumbles { 1.6 } else { 1.0 };
         if a.jammed {
             f.busy = Some((Busy::Clear, CLEAR * slow));
         } else if a.rounds < full && a.spares > 0 {

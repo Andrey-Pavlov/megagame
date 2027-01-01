@@ -322,3 +322,37 @@ func _nade() -> void:
 	await _go(25)
 	s.link.send("grenade 0")
 	await _go(75)
+
+
+## Blind fire over a barrier, then aiming; down on the belly, and C up to the knees.
+func _blind() -> void:
+	s.turn(-PI / 2.0 - s._yaw, -0.02 - s._pitch)
+	s.link.send("cover")
+	await _skip(1.6)
+	var eye := _feet() + Vector3(1.2, 1.5, -2.6)
+	_look(eye, _feet() + Vector3(0.3, 0.8, 0.0))
+	await _begin("Fire without aiming: only hands and weapon come out")
+	s.trigger(true)
+	await _go(60)
+	s.trigger(false)
+	await _go(30)
+	s._script = {stance = [0, 0, 1]}
+	await _go(50)
+	s._script = {ahead = -1}
+	await _go(20)
+	s._script = {}
+	s.lie_down(true)
+	await _go(50, func(_t, _s): _look(_feet() + Vector3(1.2, 1.3, -2.8), _feet() + Vector3(0.0, 0.5, 0.0)))
+	s._prone = false
+	s._script = {stance = [0, 1, 0]}
+	await _go(60, func(_t, _s): _look(_feet() + Vector3(1.2, 1.3, -2.8), _feet() + Vector3(0.0, 0.6, 0.0), {stance = [0, 1, 0]}))
+
+
+## A wounded friend walks to cover while the player binds the wound.
+func _help() -> void:
+	s.turn(-PI / 2.0 - s._yaw, -0.02 - s._pitch)
+	await _skip(float(OS.get_environment("AT")))
+	await _begin("Z: stop the bleeding while your friend walks to cover")
+	s.link.send("aid 1")
+	await _go(150, func(_t, _s): _look(_feet() + Vector3(-2.6, 1.7, -2.6), _feet() + Vector3(0.0, 0.9, 0.0)))
+	s.link.send("aid 0")

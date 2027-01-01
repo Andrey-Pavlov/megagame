@@ -511,7 +511,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_E when battle: link.send("cover")
 			KEY_U when battle: link.send("take")
 			KEY_Z when battle: link.send("aid 1")
+			KEY_P when battle: link.send("mend")
 			KEY_CTRL when battle: lie_down(not _prone)
+			# Up to the knees; the simulation knows that from the key itself.
+			KEY_C when battle: _prone = false
 			KEY_M when battle:
 				_senses_on = not _senses_on
 				link.send("sense %d" % int(_senses_on))
