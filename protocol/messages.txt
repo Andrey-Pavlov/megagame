@@ -225,6 +225,8 @@ up abandon
 up adviser on
 up tick seconds
 
+# What a kind of room, an item, a system or an attack is for, in words for the player (content/ships_words.txt).
+down words what name text
 # what: ships, can or game
 down begin what ships seconds_per_step
 # x y z and size count squares and decks, not metres
@@ -271,6 +273,8 @@ down ship ship air fuel water reactor_kelvin reactor_on engine_on pieces speed o
 # escaped: left in pods. aboard: sit in pods, gone or not. computers: per computer its room, works, seconds of battery.
 # bulkheads: per bulkhead square from the stern, shut (0.5 while moving), obeys.
 down controls ship waiting seconds_left with_air lost people valve_shut escaped aboard alarm outside lockers computers rooms bulkheads fans_off
+# What the built-in computer would order now, numbered as in "order"; what is -1 when it has nothing to say.
+down advice what which
 # What the sensors of the player's ship say, right or wrong. Per room: pressure, kelvin, megawatt of fire,
 # people with air, people without, 1 if there is no signal.
 down sensed values

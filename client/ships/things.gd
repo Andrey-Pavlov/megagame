@@ -6,6 +6,8 @@ var _material := ShaderMaterial.new()
 var _now: ImageTexture
 var _old: ImageTexture
 var _count := 0
+## As the simulation sent it: 32 bytes per object.
+var raw := PackedByteArray()
 
 
 func _init() -> void:
@@ -36,7 +38,8 @@ func setup(table: PackedFloat32Array, homes: PackedByteArray) -> void:
 	_material.set_shader_parameter("home_count", homes.size() / 12)
 
 
-func move(raw: PackedByteArray) -> void:
+func move(list: PackedByteArray) -> void:
+	raw = list
 	var count := raw.size() / 32
 	if count == 0:
 		return

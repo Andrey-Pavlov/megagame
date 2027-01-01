@@ -4,11 +4,14 @@ extends VBoxContainer
 
 signal answer(call: int, which: int)
 
-const SHOWN := 3
+const SHOWN := 1
 
 ## What the sensors say, right or wrong. Six numbers per room.
 var sensed := PackedFloat32Array()
 var _calls := {}
+var _names := {}
+## The call the player asked to see.
+var _front := -1
 
 
 func _init() -> void:
@@ -18,6 +21,7 @@ func _init() -> void:
 
 func forget() -> void:
 	_calls.clear()
+	_front = -1
 	visible = true
 	for c in get_children():
 		c.queue_free()
@@ -88,17 +92,34 @@ func _sensed(r: int) -> String:
 func heard(w: PackedStringArray, names: Dictionary, _time: float) -> void:
 	var raw := PackedByteArray() if w[8] == "-" else Marshalls.base64_to_raw(w[8])
 	_calls[int(w[1])] = {ask = w[2], room = int(w[3]), other = int(w[4]), says = int(w[5]), open = w[6] == "1", answered = w[7] == "1", answers = raw.to_float32_array()}
+	_names = names
+	_show()
+
+
+## Shows the call from this room, if there is one.
+func bring(room: int) -> void:
+	for n in _calls:
+		if _calls[n].room == room and _calls[n].open and not _calls[n].answered:
+			_front = n
+			_show()
+
+
+func _show() -> void:
+	var names := _names
 	for c in get_children():
 		remove_child(c)
 		c.queue_free()
 	var waiting := _calls.keys().filter(func(n): return _calls[n].open and not _calls[n].answered)
 	# The newest on top.
 	waiting.reverse()
+	if _front in waiting:
+		waiting.erase(_front)
+		waiting.push_front(_front)
 	for n in waiting.slice(0, SHOWN):
 		_line(n, _calls[n], names)
 	if waiting.size() > SHOWN:
 		var more := Label.new()
-		more.text = "%d more calls: see ! on the map" % (waiting.size() - SHOWN)
+		more.text = "%d more: click a ! on the ship" % (waiting.size() - SHOWN)
 		add_child(more)
 
 
@@ -121,8 +142,10 @@ func _line(n: int, c: Dictionary, names: Dictionary) -> void:
 	else:
 		text.text += "\nSensors there: %s" % _sensed(c.room)
 	text.add_theme_font_size_override("font_size", 14)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size.x = 274
 	rows.add_child(text)
-	var row := HBoxContainer.new()
+	var row := VBoxContainer.new()
 	rows.add_child(row)
 	for k in c.answers.size() / 3:
 		var b := Button.new()
