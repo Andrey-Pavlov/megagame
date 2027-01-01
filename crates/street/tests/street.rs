@@ -453,7 +453,7 @@ fn the_vector_climbs_less() {
 fn a_grenade_wrecks_what_is_near() {
     let run = || {
         let mut w = world();
-        w.command(Command::Look { yaw: 0.0, pitch: 0.05 });
+        w.command(Command::Look { yaw: 0.0, pitch: -0.1 });
         w.command(Command::Throw);
         wait(&mut w, 6.0);
         w
