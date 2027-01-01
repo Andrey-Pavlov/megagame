@@ -60,15 +60,15 @@ Works in the city battle, 10 against 10. Everything here also happens to the oth
 | Climb | Jumps at a window, barrier or wall and pulls up. Arms, legs, weight of gear and tiredness decide whether it works, and that shows only when you try | New ways in and out, and a bad surprise when wounded | AK, battle | `jump` |
 | Get tired | Running and climbing with heavy gear costs strength; rest brings it back, slower after losing blood | Choosing when to run | AK, battle | |
 | Run into people and things | Knocks somebody down at a sprint, pushes chairs and boxes aside | Speed is a weapon | AK, battle | |
-| Slide into cover | One key goes to the nearest cover; aiming leans out, letting go pulls back | Feels safe and dangerous at once | battle | `cover` |
+| Cover without sticking | Walks up to a wall or barrier and is in cover: the head goes down by itself, aiming leans out or over the top, walking away just walks away. One key runs to the best cover nearby | Feels safe and dangerous at once, and never holds you back | battle | `cover` |
 | Lie down | Crouching and lying take real time | Choosing the moment | battle | `prone` |
 | Magazines, heat and jams | Reloads, clears a jam, lets the barrel cool | Counting rounds, tension | battle | `reload` |
 | Second weapon, and weapons of others | Changes to the pistol, or takes what lies on the ground | Never quite without a chance | battle | `swap`, `take` |
 | Damaged weapons | A hit can jam or break the weapon in the hands | Surprise, improvising | battle | |
-| Fight on while wounded | Arms, legs, eyes, ears, breath and blood each fail in their own way | Every wound tells another story | battle | |
+| Fight on while wounded | Arms, legs, eyes, ears, breath and blood each fail in their own way. Broken arms hang, knees give way, a close blast tears limbs off | Every wound tells another story | battle | |
 | First aid | Holds a key to stop bleeding, for oneself or a friend. Not for bones or bleeding inside | Risking yourself for somebody | battle | `aid` |
 | Bodies as cover | Hides behind whoever fell | War is hell | battle | |
-| Craters | Explosions leave holes to look at and walk through | The place remembers the fight | AK, battle | |
+| Craters | Explosions dig holes in soil, leave a flat dish in asphalt and only chip concrete | The place remembers the fight | AK, battle | |
 
 ## Save the ship
 

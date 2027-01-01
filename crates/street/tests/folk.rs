@@ -121,5 +121,59 @@ fn a_torn_nerve_makes_somebody_scream() {
     let mut w = world("soldier 0 20 180");
     shoot(&mut w, 1, "left upper arm", v3(-0.20, 1.28, 0.0), AK);
     wait(&mut w, 0.2);
-    assert_eq!(w.folk.all[1].voice, Voice::Scream, "{:?}", w.folk.all[1].vitals.torn);
+    assert!(matches!(w.folk.all[1].voice, Voice::Scream | Voice::Shriek), "{:?}", w.folk.all[1].vitals.torn);
+}
+
+/// A grenade at somebody's feet tears limbs off and breaks the bones it does not
+/// tear; at three metres everything stays on.
+#[test]
+fn a_close_blast_tears_limbs_off() {
+    let after = |far: f64| {
+        let mut w = world("soldier 0 30 0, soldier 6 30 0");
+        let foot = w.on_body(1, 9, v3(-0.09, 0.2, 0.0));
+        w.explode(foot + v3(0.0, 0.0, far), ZERO);
+        wait(&mut w, 0.15);
+        let v = &w.folk.all[1].vitals;
+        (v.there.iter().filter(|t| !**t).count(), v.bones(&w.folk.plan, 9).min(v.bones(&w.folk.plan, 10)))
+    };
+    let (near, apart) = (after(0.35), after(3.0));
+    assert!(near.0 >= 1 && near.1 < 0.5 && apart.0 == 0, "{near:?} {apart:?}");
+}
+
+/// Hits move people by their weight: the arm that is hit is flung aside more than
+/// the other one, and it is back on the weapon half a second later. An arm whose
+/// bone is broken hangs down.
+#[test]
+fn hits_and_wounds_move_the_body() {
+    let mut w = world("soldier 0 30 0, soldier 6 30 0");
+    wait(&mut w, 0.5);
+    let hand = |w: &World, k: usize| w.on_body(1, 5 + k, v3(if k == 0 { -0.225 } else { 0.225 }, 0.80, 0.0));
+    let (l, r) = (hand(&w, 0), hand(&w, 1));
+    let id = w.folk.all[1].mains[5];
+    let b = w.scene.solids[id.0].body.unwrap();
+    let at = hand(&w, 0);
+    w.loose.bodies[b].push(at, v3(4.0, 0.0, 0.0));
+    let (mut left, mut right) = (0.0f64, 0.0f64);
+    for _ in 0..40 {
+        wait(&mut w, 0.004);
+        left = left.max((hand(&w, 0) - l).length());
+        right = right.max((hand(&w, 1) - r).length());
+    }
+    assert!(left > 0.06 && left > 1.5 * right, "{left} {right}");
+    let plan = w.folk.plan.clone();
+    w.folk.all[1].vitals.snap(&plan, 3);
+    wait(&mut w, 1.5);
+    assert!(hand(&w, 0).y < w.folk.all[1].shoulder.y - 0.4, "{:?} {:?}", hand(&w, 0), w.folk.all[1].shoulder);
+}
+
+/// A rifle bullet through the head bursts the skull: more is gone than the bullet
+/// is wide.
+#[test]
+fn a_rifle_bullet_bursts_a_skull() {
+    let mut w = world("soldier 0 30 0, soldier 6 30 0");
+    let whole = |w: &World| w.scene.pieces(w.folk.all[1].mains[2]).iter().map(|p| p.volume).sum::<f64>();
+    let before = whole(&w);
+    shoot(&mut w, 1, "head", v3(0.0, 1.69, 0.0), "7.62x39 hollow point");
+    wait(&mut w, 0.3);
+    assert!(!w.folk.all[1].vitals.alive && whole(&w) < before * 0.97, "{} of {before}", whole(&w));
 }

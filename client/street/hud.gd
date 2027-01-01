@@ -14,7 +14,7 @@ R  repair everything      L  picture quality      H  hide this help      Esc  fr
 const BATTLE_HELP := """W A S D  walk      Shift  run      C  crouch      Ctrl  lie down
 Left mouse  fire      Right mouse  aim      X  automatic / single shots
 R  reload, clear a jam      1  rifle      2  pistol      U  take a weapon      G  grenade
-E  into cover: aim to lean out, S or E to leave
+Cover works by itself near walls: aim to lean out.      E  run to the best cover
 Space  jump, climb over what is ahead, or with A, S or D: dodge
 Z  hold: stop bleeding, yours or a friend's at your feet
 Q  slow motion      Mouse wheel  how slow      M  danger sense on / off

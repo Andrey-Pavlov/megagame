@@ -22,7 +22,14 @@ const CALLS := {
 	pinned = ["I'm pinned!", "Can't move!", "Too much fire!"],
 	advance = ["Moving up!", "Push forward!"],
 	helping = ["Hold on, I've got you!", "I'm coming!"],
-	hit = ["I'm hit!", "Agh!", "They got me!"],
+	hit = ["I'm hit!", "Agh!", "They got me!", "Damn it!"],
+	arm = ["My arm!", "Argh, my hand!", "I can't hold it!"],
+	leg = ["My leg!", "Aah, my knee!", "I can't walk!"],
+	belly = ["My guts!", "I'm gut shot!", "Oh God, my stomach!"],
+	eyes = ["My eyes!", "I can't see!", "I'm blind!"],
+	limb = ["AAAAH! MY... IT'S GONE!", "WHERE IS IT?! WHERE IS IT?!", "NO! NO! NOOO!"],
+	dying = ["I'm cold...", "Tell them...", "Mama...", "Don't leave me..."],
+	agony = ["Make it stop!", "AAAAH!", "Please! Somebody!", "Oh God, oh God!"],
 	man_down = ["Man down!", "We lost one!"],
 	medic = ["Medic!", "I'm bleeding!", "Help me!"],
 }
@@ -400,8 +407,12 @@ func spray(at: Vector3, way: Vector3, ml: float) -> void:
 	var p := _sprays[_next_spray]
 	p.position = at
 	p.direction = way if way.length() > 0.1 else Vector3.UP
-	p.initial_velocity_min = 0.6
-	p.initial_velocity_max = 2.0 + minf(ml * 0.35, 5.0)
+	# Filmed drops leave a wound at up to 24 m/s backwards and 47 m/s forwards, and
+	# the air stops the small ones within a metre or two.
+	p.initial_velocity_min = 0.8
+	p.initial_velocity_max = clampf(2.0 + ml * 1.1, 2.0, 22.0)
+	p.damping_min = p.initial_velocity_max * 2.0
+	p.damping_max = p.initial_velocity_max * 4.0
 	p.scale_amount_max = clampf(0.6 + ml * 0.09, 0.7, 2.4)
 	p.speed_scale = 1.0 / slower
 	p.restart()

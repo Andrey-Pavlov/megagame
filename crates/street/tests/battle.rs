@@ -163,7 +163,7 @@ fn cover_hides_and_aiming_leans_out() {
         let from = v3(6.0, 1.3, to.z);
         w.look_past(from, (to - from).unit(), (to - from).length() - 0.2, 1).is_none()
     };
-    assert!(w.player.cover.is_some() && !seen(&w) && w.player.low > 0.8, "{:?} {:?}", w.player.cover, w.player.body.feet);
+    assert!(w.player.cover.is_some() && !seen(&w) && w.player.low > 0.8, "{:?} {:?} {} {}", w.player.cover, w.on_body(0, 2, v3(0.0, 1.78, 0.0)), w.player.low, seen(&w));
     w.command(Command::Stance { sprint: false, crouch: false, aim: true });
     wait(&mut w, 1.2);
     assert!(seen(&w));
@@ -172,15 +172,64 @@ fn cover_hides_and_aiming_leans_out() {
     assert!(!seen(&w));
 }
 
-/// A grenade on the road leaves a hole that people walk down into.
+/// Nothing sticks: whoever walks past something low does not duck, whoever stops
+/// behind it does, and the first step away from it stands up and goes at full
+/// speed.
+#[test]
+fn cover_does_not_stick() {
+    let mut w = city("player -3.5 9.5 -90", "soldier 30 -15 0");
+    w.command(Command::Look { yaw: -std::f64::consts::FRAC_PI_2, pitch: 0.0 });
+    // Past the barrier, along it.
+    w.command(Command::Move { ahead: 0.0, side: -1.0 });
+    let mut lowest = 0.0f64;
+    for _ in 0..12 {
+        wait(&mut w, 0.1);
+        lowest = lowest.max(w.player.low);
+    }
+    assert!(lowest < 0.1 && w.player.body.speed.length() > 2.5, "{lowest} {:?}", w.player.body.feet);
+    w.command(Command::Move { ahead: 0.0, side: 0.0 });
+    wait(&mut w, 1.5);
+    assert!(w.player.low > 0.8 && w.player.cover.is_some(), "{} {:?}", w.player.low, w.player.body.feet);
+    let from = w.player.body.feet;
+    w.command(Command::Move { ahead: -1.0, side: 0.0 });
+    wait(&mut w, 0.7);
+    assert!((w.player.body.feet - from).length() > 1.2 && w.player.low < 0.6, "{} {}", (w.player.body.feet - from).length(), w.player.low);
+}
+
+/// A weapon never sticks in a wall: it is held closer when there is no room, and
+/// somebody lying down keeps his head and legs out of walls as well.
+#[test]
+fn nothing_sticks_in_walls() {
+    let mut w = city("player -5 9 0", "soldier 30 -15 0");
+    // A pillar of a house that has no window there.
+    let wall = (-240..-100).map(|x| x as f64 * 0.1).find(|&x| [-0.5, 0.0, 0.5].iter().all(|a| [0.3, 1.0, 1.5].iter().all(|y|
+        w.scene.look(v3(x + a, *y, -3.0), v3(0.0, 0.0, -1.0), 2.0).is_some_and(|l| l.0 < 1.6)))).unwrap();
+    w.player.body.feet = v3(wall, 0.0, -3.6);
+    w.command(Command::Look { yaw: 0.0, pitch: 0.0 });
+    w.command(Command::Move { ahead: 1.0, side: 0.0 });
+    wait(&mut w, 1.0);
+    let v = w.view();
+    assert!(w.player.tuck.0 > 0.1 && v.muzzle.z > -4.5, "{:?} {:?} {:?}", w.player.tuck, v.muzzle, w.player.body.feet);
+    w.command(Command::Prone(true));
+    w.command(Command::Move { ahead: 0.0, side: 0.0 });
+    wait(&mut w, 2.5);
+    let head = w.on_body(0, 2, v3(0.0, 1.70, -0.05));
+    assert!(head.z > -4.45, "{head:?}");
+}
+
+/// A grenade digs a hole in the garden that people walk down into, leaves a flat
+/// dish in the asphalt, and only chips the concrete pavement.
 #[test]
 fn explosions_dig_the_ground() {
-    let mut w = city("player -5 5 0", "soldier 30 -15 0");
-    w.explode(v3(-12.0, 0.03, 3.0), ZERO);
-    wait(&mut w, 0.02);
-    let c = w.scene.craters.all[0];
-    assert!((0.2..0.6).contains(&c.radius) && c.deep > 0.08, "{c:?}");
-    w.player.body.feet = v3(-12.0, 0.0, 3.0);
+    let mut w = city("player -5 9 0", "soldier 30 -15 0");
+    for (x, z) in [(-6.5, -6.0), (-12.0, 3.0), (-7.0, 7.5)] {
+        w.explode(v3(x, 0.03, z), ZERO);
+        wait(&mut w, 0.02);
+    }
+    let [soil, road, slab] = [0, 1, 2].map(|i| w.scene.craters.all[i]);
+    assert!((0.25..0.6).contains(&soil.radius) && soil.deep > 0.10, "{soil:?}");
+    assert!((0.02..0.07).contains(&road.deep) && slab.deep < 0.015, "{road:?} {slab:?}");
+    w.player.body.feet = v3(-6.5, 0.0, -6.0);
     wait(&mut w, 0.1);
     assert!(w.player.body.feet.y < -0.05);
 }

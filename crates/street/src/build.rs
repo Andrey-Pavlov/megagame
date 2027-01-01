@@ -1,6 +1,6 @@
 //! Reads the car and the house from the content files and builds their solids.
 
-use crate::scene::{read_stuff, FormId, Link, Scene, SolidId, StuffId, TankId, Vessel};
+use crate::scene::{read_stuff, FormId, Land, Link, Scene, SolidId, StuffId, TankId, Vessel};
 use mechanics::{
     carve::{beam, cuboid, Shape}, datafile::{read, Entry}, leak::Tank, pierce::{cut, plate, Piece, DUST},
     space::{v3, V3, ZERO},
@@ -442,6 +442,17 @@ pub fn street(materials: &str, car: &str, house: &str, city: &str) -> Result<Sce
         let Some([x, z]) = p.first().map(|p| &p[..]) else { return Err(format!("[{}] cannot read 'place'", e.name)) };
         let paint = s.stuff_id(e.text("paint")?)?;
         copy_car(&mut s, one, v3(*x, 0.0, *z), paint);
+    }
+    let paved = if city.iter().any(|e| e.name.starts_with("ground ")) { &city } else { &house };
+    for e in paved.iter().filter(|e| e.name.starts_with("ground ")) {
+        let corners = list(e, "area")?;
+        let [a, b] = &corners[..] else { return Err(format!("[{}] 'area' needs two corners", e.name)) };
+        let colour: Vec<f64> = e.text("colour")?.split_whitespace().filter_map(|w| w.parse().ok()).collect();
+        let (Ok(colour), 2, 2) = (colour.try_into(), a.len(), b.len()) else { return Err(format!("[{}] cannot read 'area' or 'colour'", e.name)) };
+        s.lands.push(Land {
+            low: [a[0], a[1]], high: [b[0], b[1]], stuff: s.stuff_id(e.text("made_of")?)?, colour,
+            slabs: if e.text("slabs").is_ok() { e.above_zero("slabs")? } else { 0.0 },
+        });
     }
     if !city.is_empty() {
         s.sort_into_grid();

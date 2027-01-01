@@ -76,6 +76,10 @@ pub struct Body {
     /// pushes it aside. The pushes it gets are kept here instead.
     pub led: bool,
     pub nudge: V3,
+    /// How those pushes would turn it around its middle (newton metre seconds).
+    pub twist: V3,
+    /// The hardest of them that came from something that fell on it.
+    pub knock: V3,
     /// Bodies of the same group (not 0) pass through each other.
     pub group: u32,
     /// Distance from the middle to the furthest point.
@@ -108,6 +112,10 @@ pub struct Tie {
     pub at: V3,
     /// How far it can turn away from how it was built, as the cosine.
     pub bend: f64,
+    /// A muscle that wants to turn b to here, compared to a, and how strong it is
+    /// (newton metres). Zero: the joint only rubs a little.
+    pub want: Turn,
+    pub strength: f64,
 }
 
 #[derive(Default)]
@@ -119,6 +127,10 @@ pub struct Loose {
     pub bodies: Vec<Body>,
     pub thuds: Vec<Thud>,
     pub ties: Vec<Tie>,
+    /// Parts of one group hit each other as well, except neighbours on a joint.
+    pub selves: bool,
+    /// Those neighbours, in order.
+    kin: Vec<(u32, u32)>,
     /// Boxes where the scenery changed since the last step.
     fresh: Vec<(V3, V3)>,
 }
@@ -268,7 +280,7 @@ impl Body {
         let r = crate::space::v3(reach, reach, reach);
         Body {
             parts, mass: w.mass, middle: w.middle, at: w.middle, turn: Turn::NONE, table: M3::ONE,
-            speed: ZERO, spin: ZERO, asleep: false, alive: true, keep: false, led: false, nudge: ZERO, group: 0, reach,
+            speed: ZERO, spin: ZERO, asleep: false, alive: true, keep: false, led: false, nudge: ZERO, twist: ZERO, knock: ZERO, group: 0, reach,
             low: w.middle - r, high: w.middle + r,
             light: w.turning.unwrap_or(M3::ONE).undo(), feelers, still: 0.0,
             near: vec![], around: (ZERO, ZERO), seen: false,
@@ -319,6 +331,7 @@ impl Body {
     pub fn push(&mut self, at: V3, push: V3) {
         if self.led {
             self.nudge += push;
+            self.twist += (at - self.at).cross(push);
             return;
         }
         self.speed += push * (1.0 / self.mass);
@@ -453,6 +466,16 @@ impl Loose {
         }
         let mut contacts: Vec<Contact> = vec![];
         let map = Map::of(&self.bodies);
+        self.kin.clear();
+        if self.selves {
+            for (n, t) in self.ties.iter().enumerate() {
+                let mut add = |a: usize, b: usize| self.kin.push((a.min(b) as u32, a.max(b) as u32));
+                add(t.a, t.b);
+                // Two arms on one chest touch it and each other near the joint.
+                self.ties[..n].iter().filter(|o| o.a == t.a).for_each(|o| add(o.b, t.b));
+            }
+            self.kin.sort_unstable();
+        }
         // Where the scenery is new, what stood near has to be looked up again.
         for (l, h) in std::mem::take(&mut self.fresh) {
             for &i in &awake {
@@ -482,6 +505,8 @@ impl Loose {
         // Which bodies can move, and how easily they turn.
         let yields: Vec<Option<M3>> = self.bodies.iter()
             .map(|b| (b.alive && !b.asleep).then(|| b.yields())).collect();
+        // What muscles hold can't be pushed aside here, but it feels the push.
+        let felt: Vec<(usize, usize)> = contacts.iter().enumerate().filter_map(|(n, c)| c.b.filter(|&b| self.bodies[b].led).map(|b| (n, b))).collect();
         for c in &mut contacts {
             c.b = c.b.filter(|&b| {
                 // Something asleep stands still like scenery.
@@ -508,6 +533,15 @@ impl Loose {
             }
         }
         self.ties = ties;
+        for (n, b) in felt {
+            let c = &contacts[n];
+            let push = (c.normal * c.push + c.sides[0] * c.rub[0] + c.sides[1] * c.rub[1]) * -1.0;
+            let b = &mut self.bodies[b];
+            b.push(c.at, push);
+            if push.length() > b.knock.length() {
+                b.knock = push;
+            }
+        }
         for c in &contacts {
             if c.wanted > 0.0 {
                 self.thuds.push(Thud { body: c.a, at: c.at, speed: c.wanted / BOUNCE });
@@ -561,7 +595,7 @@ impl Loose {
         let near = around.as_ref().map_or(&me.near, |a| &a.2);
         let others: Vec<usize> = map.around(low, high).into_iter().filter(|&j| {
             let o = &self.bodies[j];
-            j != i && (o.group == 0 || o.group != me.group) && o.mass.max(me.mass) > LIGHT && !apart(low, high, o.low, o.high)
+            j != i && (o.group == 0 || o.group != me.group || self.selves && !o.led && self.kin.binary_search(&(i.min(j) as u32, i.max(j) as u32)).is_err()) && o.mass.max(me.mass) > LIGHT && !apart(low, high, o.low, o.high)
         }).collect();
         // Rims are low: only near the ground is it worth looking closer.
         let ground = if low.y < 0.0 { 0.0 } else { place.floor(me.at.x, me.at.z).max(0.0) };
@@ -662,6 +696,8 @@ struct Held {
     close: V3,
     /// Turning back where it is bent too far, and rubbing in the joint.
     back: V3,
+    /// What the muscle may still do in this step, and the spin it wants.
+    firm: Option<(V3, M3, f64)>,
 }
 
 impl Held {
@@ -688,7 +724,11 @@ impl Held {
         let (ua, ub) = (a.table.of(V3::axis(1)), b.table.of(V3::axis(1)));
         let bent = t.bend - ua.dot(ub);
         let back = if bent > 0.0 { ub.cross(ua).unit() * (bent * 12.0).min(6.0) } else { ZERO };
-        Some(Held { a: t.a, b: t.b, ra, rb, ya, yb, give: M3(rows).undo(), close, back })
+        let firm = (t.strength > 0.0).then(|| {
+            let way = crate::muscle::apart(b.turn, t.want.then(a.turn)) * 11.0;
+            (if way.length() > 9.0 { way.unit() * 9.0 } else { way }, ya.plus(yb).undo(), t.strength * dt / ROUNDS as f64)
+        });
+        Some(Held { a: t.a, b: t.b, ra, rb, ya, yb, give: M3(rows).undo(), close, back, firm })
     }
 
     fn pull(&self, bodies: &mut [Body]) {
@@ -704,6 +744,12 @@ impl Held {
                 b.speed += push * (s / b.mass);
                 b.spin += y.of(r.cross(push)) * s - stop * (s * 0.5);
             }
+        }
+        if let Some((way, heavy, most)) = self.firm {
+            let twist = heavy.of(way - (bodies[self.b].spin - bodies[self.a].spin));
+            let twist = if twist.length() > most { twist.unit() * most } else { twist };
+            bodies[self.b].spin += self.yb.of(twist);
+            bodies[self.a].spin -= self.ya.of(twist);
         }
     }
 }
@@ -807,13 +853,38 @@ mod tests {
         }
         l.bodies[1].spin = v3(4.0, 0.0, 1.0);
         let at = v3(0.0, 1.4, 0.0);
-        l.ties.push(Tie { a: 0, b: 1, at, bend: -0.5 });
+        l.ties.push(Tie { a: 0, b: 1, at, bend: -0.5, want: Turn::NONE, strength: 0.0 });
         let mut worst = 0.0f64;
         for _ in 0..1000 {
             l.step(&y, 9.81, 0.004);
             worst = worst.max((l.bodies[0].to_world(at) - l.bodies[1].to_world(at)).length());
         }
         assert!(worst < 0.03 && l.moving() == 0 && l.bodies.iter().all(|b| b.at.y < 0.3), "{worst} {} {:?}", l.moving(), l.bodies[1].at);
+    }
+
+    /// A joint with a muscle holds a rod up that would fall over without it, and
+    /// parts of one body do not pass through each other.
+    #[test]
+    fn a_muscle_holds_a_rod_up() {
+        let y = Yard(vec![block(v3(-0.25, 0.0, -0.25), v3(0.25, 0.3, 0.25)), block(v3(-0.05, 0.31, -0.05), v3(0.05, 0.9, 0.05)), block(v3(-0.05, 0.92, -0.05), v3(0.05, 1.4, 0.05))], 0);
+        let ends = |strength: f64| {
+            let mut l = Loose { selves: true, ..Default::default() };
+            for p in 0..3 {
+                let mut b = Body::new(vec![p], Weight::of(&y.0[p as usize], ZERO, 1000.0), &y);
+                b.group = 1;
+                l.add(b);
+            }
+            l.bodies[2].spin = v3(2.5, 0.0, 0.0);
+            for _ in 0..500 {
+                let tie = |a, b, high| Tie { a, b, at: v3(0.0, high, 0.0), bend: -0.9, want: Turn::NONE, strength };
+                l.ties = vec![tie(0, 1, 0.305), tie(1, 2, 0.91)];
+                l.step(&y, 9.81, 0.004);
+            }
+            let free = l.bodies[2].low.y > 0.28 || l.bodies[2].high.z < -0.2 || l.bodies[2].low.z > 0.2;
+            (l.bodies[2].at.y, free)
+        };
+        let (held, fell) = (ends(120.0), ends(0.0));
+        assert!(held.0 > 1.1 && fell.0 < 0.8 && fell.1, "{held:?} {fell:?}");
     }
 
     /// A push off centre moves and turns a body by exactly the school formulas.

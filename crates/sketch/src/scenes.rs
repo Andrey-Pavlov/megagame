@@ -263,6 +263,8 @@ struct Solid {
 #[derive(Default)]
 struct Street {
     battle: bool,
+    /// Corners of a piece of ground and its colour.
+    lands: Vec<([f32; 4], [f32; 3])>,
     stuffs: BTreeMap<usize, [f32; 4]>,
     forms: BTreeMap<usize, (usize, Shape)>,
     solids: BTreeMap<usize, Solid>,
@@ -310,6 +312,7 @@ impl Screen for Street {
     fn take(&mut self, w: &[&str]) {
         match w[0] {
             "stuff" => drop(self.stuffs.insert(id(w[1]), [n(w[3]), n(w[4]), n(w[5]), n(w[6])])),
+            "land" => self.lands.push(([n(w[1]), n(w[2]), n(w[3]), n(w[4])], [n(w[5]), n(w[6]), n(w[7])])),
             "form" => drop(self.forms.insert(id(w[1]), (id(w[2]), Street::shape(&w[3..])))),
             "solid" => {
                 let s = Solid { form: id(w[2]), at: words3(&w[4..]), own: None, body: None, person: w[7] == "2" };
@@ -361,7 +364,9 @@ impl Screen for Street {
     }
     fn draw(&self, c: &mut Canvas) {
         let [feet, _, shoulder, barrel, muzzle] = self.me.unwrap_or_default();
-        c.ground(feet, if self.battle { [0.5, 0.49, 0.46] } else { [0.42, 0.48, 0.34] });
+        c.grounds(feet, 2.5, |x, z| {
+            self.lands.iter().find(|(l, _)| x >= l[0] && z >= l[1] && x < l[2] && z < l[3]).map_or([0.42, 0.48, 0.34], |l| l.1)
+        });
         for clear in [false, true] {
             for s in self.solids.values() {
                 let Some((stuff, form)) = self.forms.get(&s.form) else { continue };

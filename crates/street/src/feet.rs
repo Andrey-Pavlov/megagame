@@ -134,11 +134,27 @@ impl World {
     }
 
     /// Walls are in the way. Loose things are pushed, and push back.
-    pub(crate) fn keep_feet(&mut self, body: &mut Walker, top: f64, g: &Going) {
+    pub(crate) fn keep_feet(&mut self, body: &mut Walker, top: f64, g: &Going, lies: Option<V3>) {
         let climbs = g.climb.is_some();
         let (radius, stair) = if climbs { (0.2, 0.06) } else { (RADIUS, 0.3) };
         let feet = body.feet;
         let mut near = vec![];
+        // Who lies down is long: head and legs must not end up in a wall either.
+        if let Some(ahead) = lies {
+            for along in [0.8, 0.4, -0.72] {
+                let off = ahead * along;
+                let c = body.feet + off + UP * 0.25;
+                self.scene.near(c, c, 0.2, &mut near);
+                body.feet += off;
+                for id in near.iter().filter(|id| self.scene.solids[id.0].liquid_of.is_none()) {
+                    let (l, h) = self.scene.bounds(*id);
+                    if h.y > feet.y + 0.1 && l.y < feet.y + 0.35 {
+                        body.keep_out(l, h, 0.17);
+                    }
+                }
+                body.feet = body.feet - off;
+            }
+        }
         let mut kicked = None;
         for y in [0.35, 0.8, 1.3, 1.7] {
             if y > top {

@@ -296,7 +296,28 @@ density = 1700
 toughness = 20000000
 spring = 0
 bounce = 0
+# How an explosion digs it: how wide (1 kg of TNT, metres), how deep against
+# that, and how thick the layer is before soil comes (0: no end).
+crater = 0.58 0.42 0
 look = 0.42 0.40 0.36 1
+
+# Roads and pavements. Measured pictures of grenade marks on them: a shallow
+# dish in asphalt, and only a chipped scar of a centimetre in concrete.
+[asphalt]
+density = 2300
+toughness = 90000000
+spring = 0
+bounce = 0
+crater = 0.40 0.17 0.16
+look = 0.30 0.30 0.31 1
+
+[paving]
+density = 2350
+toughness = 400000000
+spring = 0
+bounce = 0
+crater = 0.28 0.075 0.10
+look = 0.62 0.61 0.58 1
 
 [petrol]
 density = 745

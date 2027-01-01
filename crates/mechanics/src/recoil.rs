@@ -59,6 +59,12 @@ impl Recoil {
     }
 
     /// `firm`: 1 standing, more when crouched or braced.
+    /// Something turns the tool in the hands (newton metre seconds).
+    pub fn shove(&mut self, h: &Hold, up: f64, side: f64) {
+        self.up.tool_rate += up / h.inertia;
+        self.side.tool_rate += side / h.inertia;
+    }
+
     pub fn step(&mut self, h: &Hold, firm: f64, dt: f64) {
         self.up.step(h, firm, dt);
         self.side.step(h, firm, dt);

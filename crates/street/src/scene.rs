@@ -1,7 +1,7 @@
 //! Everything solid in the street, in lists, and a grid to find it quickly.
 
 use std::{collections::HashMap, sync::Mutex};
-use mechanics::{datafile::read, flame::Fuel, leak::Tank, loose::{Place, Weight}, pierce::{Piece, Rows}, space::{v3, V3, ZERO}};
+use mechanics::{craters::Soil, datafile::read, flame::Fuel, leak::Tank, loose::{Place, Weight}, pierce::{Piece, Rows}, space::{v3, V3, ZERO}};
 
 macro_rules! ids {
     ($($n:ident)*) => {$(
@@ -42,6 +42,8 @@ pub struct Stuff {
     pub closes: f64,
     /// Pressure that tears it open around a path, in pascal. Zero: it does not.
     pub bursts: f64,
+    /// How an explosion digs it: width for 1 kg, depth against width, thickness.
+    pub crater: Option<Soil>,
     /// How it burns, if it does.
     pub fuel: Option<Fuel>,
     pub look: [f64; 4],
@@ -74,6 +76,13 @@ pub fn read_stuff(text: &str) -> Result<Vec<Stuff>, String> {
                 lands: or_zero("lands")?,
                 closes: if e.text("closes").is_ok() { e.above_zero("closes")? } else { 1.0 },
                 bursts: or_zero("bursts")?,
+                crater: match e.text("crater") {
+                    Err(_) => None,
+                    Ok(t) => match t.split_whitespace().map(|w| w.parse().unwrap_or(-1.0)).collect::<Vec<f64>>()[..] {
+                        [wide, deep, thick] if wide > 0.0 && deep > 0.0 && thick >= 0.0 => Some(Soil { wide, deep, thick }),
+                        _ => return Err(format!("[{}] 'crater' needs three numbers: wide deep thick", e.name)),
+                    },
+                },
                 fuel: if e.text("lights").is_ok() {
                     let density = e.above_zero("density")?;
                     Some(Fuel {
@@ -180,8 +189,21 @@ impl Grid {
     }
 }
 
+/// A piece of ground from one corner (x, z) to the other.
+#[derive(Clone, Debug)]
+pub struct Land {
+    pub low: [f64; 2],
+    pub high: [f64; 2],
+    pub stuff: StuffId,
+    pub colour: [f64; 3],
+    /// Side of one paving stone; 0 without.
+    pub slabs: f64,
+}
+
 #[derive(Default)]
 pub struct Scene {
+    /// What the ground is made of in which place.
+    pub lands: Vec<Land>,
     pub stuff: Vec<Stuff>,
     pub forms: Vec<Form>,
     pub solids: Vec<Solid>,
@@ -197,6 +219,11 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// What the ground is made of here.
+    pub fn land(&self, x: f64, z: f64) -> Option<StuffId> {
+        self.lands.iter().find(|l| x >= l.low[0] && x < l.high[0] && z >= l.low[1] && z < l.high[1]).map(|l| l.stuff)
+    }
+
     pub fn stuff_id(&self, name: &str) -> Result<StuffId, String> {
         let found = self.stuff.iter().position(|s| s.name == name);
         found.map(StuffId).ok_or(format!("unknown material '{name}'"))

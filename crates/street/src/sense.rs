@@ -1,7 +1,7 @@
 //! What makes the player quicker than the others: a sense for danger just ahead,
 //! a dodge, and a body that slides into cover and leans out of it.
 
-use crate::{brain::Spot, folk::UP, scene::BulletId, world::{Fate, World, TICK}};
+use crate::{folk::UP, scene::BulletId, world::{Fate, World, TICK}};
 use mechanics::{math::sin_cos, space::{v3, V3}, tactics::passes};
 
 /// Joules that go through skin.
@@ -120,12 +120,13 @@ impl World {
         p.low_rate += 5.0;
         p.dodge_at = self.time + 900 * TICK;
         p.dodging = self.time + 300 * TICK;
-        p.cover = None;
+        (p.cover, p.run_to, p.home) = (None, None, None);
     }
 
-    /// Into the nearest place that hides from where the player looks; again: out.
+    /// Runs to the nearest place that hides from where the player looks. Any key
+    /// for walking ends that, and after arriving the player is free again.
     pub(crate) fn take_cover(&mut self) {
-        if self.player.cover.take().is_some() || self.folk.map.walls.is_empty() {
+        if self.player.run_to.take().is_some() || self.folk.map.walls.is_empty() {
             return;
         }
         let p = &self.player;
@@ -145,38 +146,91 @@ impl World {
             }
         }
         list.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        self.player.cover = list.into_iter().take(400).filter(|&(_, i)| map.open(me, map.middle(i)))
+        self.player.run_to = list.into_iter().take(400).filter(|&(_, i)| map.open(me, map.middle(i)))
             .find_map(|(_, i)| self.hides(map.middle(i), threat).filter(|_| map.around(i).any(|(j, _)| self.folk.tall[j] > 0.7)));
     }
 
-    /// In cover: where the body goes and how low it is. Aiming leans out just as
-    /// far as it must, and moving sideways slides along.
-    pub(crate) fn covered(&mut self, dt: f64) -> Option<(V3, f64)> {
-        let spot = self.player.cover?;
+    /// Cover without a mode. Next to something low or beside an edge, whoever goes
+    /// slowly makes himself as small as it needs. Aiming brings the weapon over or
+    /// around it, just far enough, and letting go brings it back. Walking keys
+    /// always win. Gives where the body goes, if not where the keys say, and how
+    /// low it is.
+    pub(crate) fn covered(&mut self, dt: f64) -> Option<(Option<V3>, f64)> {
         let p = &self.player;
-        let (sy, cy) = sin_cos(p.yaw);
-        let threat = [spot.at[0] - sy * 6.0, spot.at[1] - cy * 6.0];
-        if p.ahead < -0.5 && !p.aim {
-            self.player.cover = None;
+        let feet = p.body.feet;
+        let here = [feet.x, feet.z];
+        let keys = p.ahead.abs() + p.side.abs() > 0.1;
+        let to = |at: [f64; 2], most: f64| {
+            let wish = v3(at[0] - feet.x, 0.0, at[1] - feet.z);
+            (wish.unit() * (wish.length() * 9.0).min(most), wish.length())
+        };
+        if let Some(s) = p.run_to {
+            let (wish, far) = to(s.at, 5.5);
+            if !keys && far > 0.12 && p.down < 0.3 && p.going.climb.is_none() {
+                return Some((Some(wish), 0.0));
+            }
+            self.player.run_to = None;
+        }
+        let p = &self.player;
+        let busy = p.sprint && keys || p.down > 0.3 || p.prone || p.going.climb.is_some() || !p.body.grounded || self.time < p.dodging;
+        let side = self.folk.all.first()?.side;
+        let danger = self.folk.all.iter().any(|f| f.side != side && f.vitals.awake && (f.body.feet - feet).length() < 70.0);
+        if busy || !danger {
+            (self.player.cover, self.player.home, self.player.slow) = (None, None, 0.0);
             return None;
         }
-        let mut at = spot.at;
-        if p.side.abs() > 0.3 && !p.aim {
-            let next = [at[0] + cy * p.side * 2.0 * dt, at[1] - sy * p.side * 2.0 * dt];
-            if self.folk.map.at(next[0], next[1]).is_some_and(|i| self.folk.map.free(i)) && !self.over_map(threat, 1.55, next, 0.75) {
-                at = next;
-            }
+        let (sy, cy) = sin_cos(p.yaw);
+        let threat = |at: [f64; 2]| [at[0] - sy * 6.0, at[1] - cy * 6.0];
+        let out = p.aim || p.trigger;
+        if keys {
+            self.player.home = None;
         }
-        let now = self.hides(at, threat).unwrap_or(Spot { at, over: true, out: at });
-        let now = Spot { at, ..now };
-        self.player.cover = Some(now);
-        let out = self.player.aim || self.player.trigger;
-        let to = if out { now.out } else { now.at };
-        let feet = self.player.body.feet;
-        let wish = v3(to[0] - feet.x, 0.0, to[1] - feet.z);
-        let far = wish.length();
-        let wall = self.folk.map.around(self.folk.map.at(at[0], at[1])?).map(|(j, _)| self.folk.tall[j]).fold(0.0, f32::max);
-        let low = if out && now.over || wall > 1.5 { 0.0 } else { 1.7 };
-        Some((wish.unit() * (far * 9.0).min(5.0), low))
+        // Along a wall it stays low; anywhere else it stands up and goes.
+        let p = &self.player;
+        let next = if keys {
+            let l = (p.ahead * p.ahead + p.side * p.side).sqrt().max(1.0);
+            let (a, s) = (p.ahead / l, p.side / l);
+            [here[0] + (-sy * a + cy * s) * 0.4, here[1] + (-cy * a - sy * s) * 0.4]
+        } else {
+            p.home.unwrap_or(here)
+        };
+        let slow = p.slow + dt;
+        let wall = self.folk.map.at(next[0], next[1]).map_or(0.0, |i| self.folk.map.around(i).map(|(j, _)| self.folk.tall[j]).fold(0.0, f32::max)) as f64;
+        let spot = if wall > 0.7 { self.hides(next, threat(next)) } else { None };
+        let was = p.cover.is_some();
+        let Some(spot) = spot else {
+            (self.player.cover, self.player.home, self.player.slow) = (None, None, 0.0);
+            return None;
+        };
+        self.player.slow = slow;
+        // Who walks past something does not duck: only who stops, or was hidden.
+        if keys && !was || slow < 0.2 && !out {
+            return None;
+        }
+        self.player.cover = Some(spot);
+        // How low the head must be to hide, and the shoulder to shoot over it.
+        let hidden = ((1.0 - (wall - 0.10) / 1.78) / 0.32).clamp(0.0, 1.7);
+        let over = ((1.0 - (wall + 0.16) / 1.43) / 0.32).clamp(0.0, 1.7);
+        if out {
+            if keys || spot.over {
+                return Some((None, if spot.over { over } else { 0.0 }));
+            }
+            self.player.home.get_or_insert(here);
+            return Some((Some(to(spot.out, 3.2).0), 0.0));
+        }
+        let low = if wall > 1.72 { 0.0 } else { hidden };
+        let Some(home) = self.player.home else { return Some((None, low)) };
+        let (wish, far) = to(home, 3.2);
+        if far < 0.05 {
+            self.player.home = None;
+        }
+        Some((Some(wish), low))
+    }
+
+    /// The side on which the player would lean out of cover: true is left.
+    pub(crate) fn open_side(&self) -> Option<bool> {
+        let s = self.player.cover.filter(|s| !s.over)?;
+        let (sy, cy) = sin_cos(self.player.yaw);
+        Some((s.out[0] - s.at[0]) * cy - (s.out[1] - s.at[1]) * sy < 0.0)
     }
 }

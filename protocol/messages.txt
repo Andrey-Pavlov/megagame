@@ -96,6 +96,9 @@ up sense on
 # clear: forget everything. Then: what all is made of and where it stands.
 down clear
 down stuff id name red green blue solidness
+# What the ground looks like from one corner to the other. slabs: side of one
+# paving stone, 0 without.
+down land x0 z0 x1 z1 red green blue slabs
 # Triangles travel as packed numbers: how many corners belong to the old surface
 # and how many a hole has laid bare, then all points, then all directions.
 down form id stuff old fresh points directions
@@ -175,9 +178,10 @@ down parts packed
 down people packed
 # A place that bleeds, where the body was built; litres per minute; artery; bound up.
 down wound fighter number part x y z flow artery dressed
-# How somebody sounds: calm grunt moan scream gurgle silent; clear: 1, or less with a broken jaw or throat.
+# How somebody sounds: calm grunt moan scream shriek cough gasp whimper gurgle rattle silent; clear: 1, or less with a broken jaw or throat.
 down voice fighter sound clear
-# contact flank grenade throwing reload covering pinned advance helping hit man_down medic
+# contact flank grenade throwing reload covering pinned advance helping hit man_down medic,
+# and where it hurts: arm leg belly eyes limb (one is gone) dying agony
 down shout fighter what
 # What is about to hurt the player, ten numbers each: x y z, 0 bullet 1 somebody aims 2 fuse, seconds left,
 # metres it will miss by, joules, and which way it goes. "-": nothing.
@@ -189,8 +193,8 @@ down gear weapon rounds magazine spares degrees jammed broken busy grenades othe
 # How many of each side are still awake, the weapon at one's feet, 1 in cover,
 # and how much of the slowed time for danger is left (0 to 1).
 down sides west east near cover focus
-# from: how low the ground already was
-down crater x z radius deep from
+# from: how low the ground already was. stuff: what the hole shows
+down crater x z radius deep from stuff
 down flood x0 z0 nx nz packed
 down tank id name full pressure
 
