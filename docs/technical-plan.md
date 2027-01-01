@@ -111,6 +111,7 @@ Clients slide objects between the last two known positions, so movement looks sm
 - The computer sees rooms only through sensors. Heat, blasts and holes break them. A broken one goes silent, sticks at an old value or drifts off. The built-in AI reads the same sensors as the player.
 - Air ducts join all rooms, so one hole can empty them all. The water main feeds the sprinklers; water takes heat out of a fire and carries current. Radiators cool the reactor. Steering jets brake a spin, and one whose cable is cut fires until its tank is empty.
 - Solar wings (brittle), radiators (metal) and covers (cloth) are plates of the same kind as the hull with other numbers in the content file. No separate rules for soft and fragile things.
+- Leaking fuel mostly forms a puddle; only strong pressure sprays it into mist. Thin mist feeds flames, thick mist explodes. A puddle burns only as wide as the fuel can wet the floor. Hot gas loses heat to the steel walls, faster the hotter it is.
 - A fire starts on 2 percent of the spilled fuel and grows. In the first seconds one or two people can put it out.
 - Crew: job, training per kind of work, experience and courage decide who dares what. Whether foam, a balloon or a plate holds follows from the size of the hole, the pressure, the heat and the care.
 - A whole ship must be still: no spin and nobody falls over (test).

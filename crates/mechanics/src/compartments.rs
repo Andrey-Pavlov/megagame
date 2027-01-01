@@ -26,6 +26,17 @@ const SELF_LIGHTS: f64 = 520.0;
 const SMALL: f64 = 0.02;
 const SPREADS: f64 = 1.0;
 const BEATS: f64 = 0.7;
+/// Kilograms of fuel that wet a square metre of floor: a layer of a millimetre.
+const LAYER: f64 = 0.8;
+/// Kilograms of mist per cubic metre from which a cloud explodes. Thinner mist only feeds the flames.
+const EXPLODES: f64 = 0.04;
+/// Heat that gas gives to a square metre of steel wall, W/(m2 K), and how well sooty gas glows.
+const TOUCH: f64 = 15.0;
+const GLOW: f64 = 0.5 * 5.67e-8;
+/// Share of leaking fuel that becomes mist: what drips and splashes, and most from a pressure like this.
+const SPLASH: f64 = 0.04;
+const SPRAY: f64 = 0.5;
+const SPRAYS_AT: f64 = 6e5;
 /// Thinner than this and nothing burns, kg per cubic metre of oxygen.
 const TOO_THIN: f64 = 0.04;
 
@@ -186,7 +197,7 @@ impl Rooms {
                 let other = &self.rooms[to as usize];
                 wetness = wetness.min(0.3 * other.free() * thick);
             }
-            self.carry(from, to, gas, wetness);
+            self.carry_as(from, to, gas, wetness, SPLASH + (SPRAY - SPLASH) * ((high - low) / SPRAYS_AT).min(1.0));
             o.gas = sign * gas / dt;
             o.liquid = sign * wetness / dt;
             o.kick = gas / dt * speed.max(root) + wetness / dt * rush;
@@ -196,6 +207,11 @@ impl Rooms {
 
     /// Moves gas with all that floats in it, and liquid.
     pub fn carry(&mut self, from: u32, to: u32, gas: f64, liquid: f64) {
+        self.carry_as(from, to, gas, liquid, 2.0 * SPLASH);
+    }
+
+    /// The same, where this share of the fuel becomes mist.
+    fn carry_as(&mut self, from: u32, to: u32, gas: f64, liquid: f64, mists: f64) {
         let r = &mut self.rooms[from as usize];
         let part = if r.gas > 1e-12 { (gas / r.gas).min(1.0) } else { 0.0 };
         let (oxygen, smoke, mist) = (r.oxygen * part, r.smoke * part, r.mist * part);
@@ -221,9 +237,8 @@ impl Rooms {
         r.gas += gas;
         r.oxygen += oxygen;
         r.smoke += smoke;
-        // Fuel that sprays into a room mostly hangs in the air at first.
-        r.mist += mist + 0.5 * fuel;
-        r.fuel += 0.5 * fuel;
+        r.mist += mist + mists * fuel;
+        r.fuel += (1.0 - mists) * fuel;
         r.water += water;
     }
 
@@ -282,7 +297,11 @@ fn burn(r: &mut Room, dt: f64) {
     let settles = r.mist * dt / 6.0;
     r.mist -= settles;
     r.fuel += settles;
-    r.heat += (293.0 - r.heat) * dt / 12.0;
+    // By touch, and by glowing, which counts most when it is very hot.
+    let cold = 293.0;
+    let walls = 6.0 * power(r.built, 2.0 / 3.0);
+    let loses = walls * (TOUCH + GLOW * (r.heat * r.heat + cold * cold) * (r.heat + cold)) / (WARMS * r.gas.max(0.01));
+    r.heat += (cold - r.heat) * (loses * dt).min(0.5);
     r.fire = 0.0;
     r.burning = (r.burning || r.heat > SELF_LIGHTS) && can_burn(r);
     if !r.burning {
@@ -291,9 +310,10 @@ fn burn(r: &mut Room, dt: f64) {
     }
     // Flames run over the pool; where everything is hot it burns all over.
     r.flames = if r.heat > SELF_LIGHTS { 1.0 } else { (r.flames.max(SMALL) * (1.0 + dt / SPREADS)).min(1.0) };
-    // Half a square metre of pool per cubic metre of fuel-wet room is on fire.
-    let pool = (0.05 * r.flames * dt * r.built.min(400.0) / 6.0).min(r.fuel);
-    let cloud = r.mist * dt / 0.15;
+    // The floor of the room, or as much of it as this fuel can wet.
+    let wet = (r.built.min(400.0) / 6.0).min(r.fuel / LAYER);
+    let pool = (0.05 * r.flames * dt * wet).min(r.fuel);
+    let cloud = r.mist * if r.mist > EXPLODES * r.free() { dt / 0.15 } else { r.flames * dt / 2.0 };
     let most = 0.3 * r.oxygen / OXYGEN_PER_FUEL;
     let shrink = (most / (pool + cloud).max(1e-12)).min(1.0);
     let (pool, cloud) = (pool * shrink, cloud * shrink);

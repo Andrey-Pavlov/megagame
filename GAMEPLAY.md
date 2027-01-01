@@ -73,7 +73,7 @@ The player is the computer that runs a damaged ship.
 
 | Mechanic | What the player does | Why it is fun, where else it fits | Works in | Command |
 |---|---|---|---|---|
-| Orders on a map | Clicks a bulkhead, a room or a hatch; doors need time to move | Command games, stations, submarines | ships | `save_ship`, `order` |
+| Orders on a simple 3D ship | Turns a model of blocks, picks a system (doors, hatches, air, water, power, fuel, cooling) to see its pipes, and clicks rooms and bulkheads; doors need time to move | Command games, stations, submarines | ships | `save_ship`, `order` |
 | Seal or let out the air | Shuts doors to keep air in, or opens a hatch so that a fire dies, with everyone in that room | Hard choices | ships | `order` |
 | Cut off the fuel | Shuts the valve: less fire, but no engine | Hard choices | ships | `order`, `orders` |
 | Sprinklers | Puts out a fire with water, which then carries current from cut cables | Hard choices; fire fighting in any building | ships | `order` |
