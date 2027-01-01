@@ -84,6 +84,9 @@ var _shown_once := false
 var _frames := 0
 var _work := 0.0
 var _tried_step := -1
+var _lessons_done := 0
+var _lesson_seen := -1
+var _solve_wait := 0
 var _wanted_room := -1
 var _wanted_wall := -1
 var _panel := PanelContainer.new()
@@ -163,7 +166,11 @@ func _ready() -> void:
 			_buttons[option.trim_prefix("--cut=")].button_pressed = true
 	_choose_view(_view)
 	link.connected.connect(func():
-		if "--game" in _options:
+		if _lesson_wanted() >= 0:
+			if _test:
+				link.send("hurry 1")
+			_train(_lesson_wanted())
+		elif "--game" in _options:
 			if _test:
 				link.send("hurry 1")
 			if "--adviser" in _options:
@@ -183,7 +190,7 @@ func _ready() -> void:
 	link.line_received.connect(_on_line)
 	link.failed.connect(_on_failed)
 	if _test:
-		get_tree().create_timer(300 if "--game" in _options else 60).timeout.connect(func(): _finish_test("too slow", 1))
+		get_tree().create_timer(300 if "--game" in _options or _lesson_wanted() >= 0 else 60).timeout.connect(func(): _finish_test("too slow", 1))
 
 
 func _start(can: bool) -> void:
@@ -256,7 +263,21 @@ func _on_line(w: PackedStringArray) -> void:
 			_marks.words[w[1] + " " + w[2].replace("_", " ")] = w[3].replace("_", " ")
 			_bridge.explain()
 		"begin":
-			_begin(w[1] == "can", int(w[2]), w[1] == "game")
+			_begin(w[1] == "can", int(w[2]), w[1] in ["game", "lesson"])
+			if w[1] == "lesson":
+				_bridge.training.begin()
+				_look_in(true)
+				_open = 1.0
+				_cut()
+			elif not _menu_up:
+				_bridge.training.stop()
+		"lesson":
+			_bridge.training.know(w)
+		"drill":
+			var fresh: bool = _bridge.training.now != int(w[1])
+			_bridge.training.hear(w)
+			if fresh:
+				_bridge.show_lesson()
 		"room":
 			var s := _ships[int(w[1])]
 			var r := int(w[2])
@@ -345,7 +366,9 @@ func _on_line(w: PackedStringArray) -> void:
 		"tips":
 			_bridge.set_tips(_floats(w[1]), _reasons)
 			var advice: Array = _bridge.advice
-			_inside[-1].advised = PackedInt32Array([advice[1]] if advice[0] in [1, 2, 7, 8] else [])
+			_inside[-1].advised = PackedInt32Array([advice[1]] if advice[0] in [-2, 1, 2, 6, 7, 8] else [])
+			if _bridge.training.now >= 0 and _bridge.training.here >= 0:
+				_inside[-1].advised.append(_bridge.training.here)
 			_marks.advised_wall = advice[1] if advice[0] == 0 else -1
 		"cameras":
 			_inside[-1].cameras = _floats(w[1])
@@ -449,6 +472,8 @@ func _begin(can: bool, count: int, game := false) -> void:
 			_bridge.chosen = int(option.trim_prefix("--room="))
 	if _menu_up:
 		_bridge.show_start(true)
+		if "--lessons" in _options:
+			_bridge.training.show_list(true)
 
 
 func _show_menu() -> void:
@@ -457,6 +482,71 @@ func _show_menu() -> void:
 	link.send("adviser 0")
 	link.send("captain -1")
 	link.send("attack 1 0 15 %.4f 0 0 1 1" % (PI * 0.5))
+
+
+## The lesson to begin with, from the option "--train=3" (the first one is 1).
+func _lesson_wanted() -> int:
+	for option in _options:
+		if option.begins_with("--train="):
+			return int(option.trim_prefix("--train=")) - 1
+	return -1
+
+
+## Plays a lesson like a person who knows the answer: presses the real buttons.
+func _play_lesson() -> void:
+	var t: Control = _bridge.training
+	if t.now < 0 or not _ready_to_draw:
+		return
+	if t.state() == 1:
+		if _test and t.now != _lesson_seen:
+			_lesson_seen = t.now
+			_lessons_done += 1
+			if _lessons_done == int(_option("--lessons=", "1")) or t.now == t.lessons.size() - 1:
+				_finish_test("%d lessons solved, the last one was \"%s\"" % [_lessons_done, t.task().title], 0)
+			else:
+				_press(t.go_button())
+		return
+	if t.state() == 2:
+		if _test:
+			_finish_test("lesson \"%s\" failed" % t.task().title, 1)
+		return
+	if t.reading():
+		if _test or "--go" in _options:
+			_press(t.go_button())
+		return
+	if not (_test or "--solve" in _options) or _control.waiting > 0:
+		return
+	_solve_wait -= 1
+	if _solve_wait > 0:
+		return
+	_solve_wait = 20
+	var which: int = t.next[1]
+	var button: String = {0: "", 1: "doors", 2: "hatch", 6: "pods", 7: "air", 8: "water", 3: "valve", 4: "abandon", 9: "fans"}.get(t.next[0], "")
+	match int(t.next[0]):
+		0: _mouse(_marks.handle(which))
+		-2: _bridge.choose(which)
+		5: _bridge.calls.press_order(5, which)
+		-1: pass
+		_:
+			if t.next[0] in [1, 2, 6, 7, 8] and _bridge.chosen != which:
+				_bridge.choose(which)
+			else:
+				_press(_bridge.room_button(button))
+
+
+func _option(name_of: String, usual: String) -> String:
+	for option in _options:
+		if option.begins_with(name_of):
+			return option.trim_prefix(name_of)
+	return usual
+
+
+func _train(lesson: int) -> void:
+	_menu_up = false
+	_hit = 2
+	link.send("adviser 0")
+	link.send("pace 1")
+	link.send("train %d" % lesson)
 
 
 func _look_in(on: bool) -> void:
@@ -572,7 +662,7 @@ func _explode(list: PackedFloat32Array) -> void:
 
 func _process(delta: float) -> void:
 	_work += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
-	if _step and _bridge.ending():
+	if _step and (_bridge.ending() or _bridge.training.state() > 0):
 		# Nothing moves any more, but the report still comes in.
 		OS.delay_msec(150)
 	elif _step and _ready_to_draw:
@@ -599,7 +689,9 @@ func _process(delta: float) -> void:
 		var c := _control
 		_bridge.run(delta, _shown_time - _first_hit if _first_hit >= 0.0 else -1.0, float(c.with_air + c.escaped) / maxf(c.people, 1.0))
 		_point()
-	if _test and _game and not _bridge.adviser:
+	if _lesson_wanted() >= 0:
+		_play_lesson()
+	elif _test and _game and not _bridge.adviser:
 		_try_clicking()
 	if _test:
 		_frame_times.append(delta)
@@ -867,7 +959,7 @@ func _key(key: int) -> void:
 		KEY_N: _bridge.next_tip()
 		KEY_H: _bridge.hint()
 		KEY_ENTER, KEY_KP_ENTER: _bridge.take_advice()
-		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5: _bridge.do(["doors", "section", "water", "air", "hatch"][key - KEY_1])
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6: _bridge.do(["doors", "section", "water", "air", "hatch", "pods"][key - KEY_1])
 
 
 func _cut() -> void:
@@ -1021,6 +1113,10 @@ func _build_game(layer: CanvasLayer) -> void:
 			_aim = "Fuel"
 		link.send("adviser %d" % int(watch))
 		_save_ship())
+	_bridge.looked.connect(func(r: int):
+		if _bridge.training.now >= 0:
+			link.send("look %d" % r))
+	_bridge.train.connect(_train)
 	_bridge.free_play.connect(func():
 		_menu_up = false
 		link.send("adviser 0")

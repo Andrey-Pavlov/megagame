@@ -92,10 +92,12 @@ fn armour_stops_what_would_have_killed() {
 }
 
 /// Expanding bullets across the forearm cut it off: the rest of the arm and the body
-/// stay, the hand lies on the ground, and the weapon is held with the other one.
+/// stay, the hand lies on the ground, and somebody well trained goes on holding the
+/// weapon with the other one.
 #[test]
 fn bullets_can_cut_off_a_forearm() {
     let mut w = world("soldier 0 20 180");
+    w.folk.all[1].skill.training = 1.0;
     let left = w.folk.plan.part("left forearm").unwrap();
     let whole = low(&w, left);
     let mut shots = 0;

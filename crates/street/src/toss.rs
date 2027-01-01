@@ -354,9 +354,14 @@ impl World {
         true
     }
 
-    /// The pin goes back in, as long as the lever was never let go.
+    /// The pin goes back in, as long as the lever was never let go, also when the arm
+    /// already swings. Who still reaches for a burning one leaves it where it is.
     pub(crate) fn put_away(&mut self, who: usize) {
-        let Some(t) = self.folk.all[who].toss.filter(|t| t.held && t.safe && t.waits) else { return };
+        let Some(t) = self.folk.all[who].toss.filter(|t| t.safe || !t.held) else { return };
+        if !t.held {
+            self.folk.all[who].toss = None;
+            return;
+        }
         let b = &mut self.loose.bodies[t.body];
         b.alive = false;
         for p in b.parts.clone() {
@@ -365,6 +370,9 @@ impl World {
         let f = &mut self.folk.all[who];
         f.toss = None;
         f.mind.grenades += 1;
+        if who == 0 {
+            self.arc.clear();
+        }
     }
 
     /// The grenade key: 1 pressed, 0 let go, 2 lets the lever go, 3 puts it away.

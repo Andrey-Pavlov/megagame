@@ -161,7 +161,9 @@ down hit bullet solid ex ey ez lx ly lz nx ny nz before after stuck
 # what: shot chips broke ground, size in cubic centimetres; struck (a bullet came
 # back and hit the player), size in joules; landed, size in kilograms; burned (a
 # beam cuts here); blast, size in grams of explosive. In a battle also blood (it sprays, millilitres),
-# splat (it lands), dropped, jammed, handled, clang (a weapon was hit) and crater.
+# splat (it lands), pool (drops ran together here: millilitres in all so far, a later one in the same place is the same
+# pool grown), smear (a bleeding body was pulled over the ground; w is from end to end), print (a bloody footprint, w is where
+# the foot points, size is how wet it is, 0 to 1), dropped, jammed, handled, clang (a weapon was hit) and crater.
 down spot what stuff solid x y z wx wy wz size
 down leak id stuff x y z wx wy wz speed flow free
 # Liquid on the ground: a block of squares from x0 z0 on, four bytes each:
@@ -185,25 +187,29 @@ down limb body fighter part
 # Per person, per part, eight 4-byte numbers: a place, 1 when it exists, and a turn x y z w.
 # A point goes to place + turn of where it was built.
 down parts packed
-# Per person twelve: muzzle x y z, weapon (-1: none in the hands), barrel x y z, 0 awake 1 out 2 dead,
-# feet x y z, glow of the barrel.
+# Per person thirteen: muzzle x y z, weapon (-1: none in the hands), barrel x y z, 0 awake 1 out 2 dead,
+# feet x y z, glow of the barrel, how pale from lost blood (0 to 1).
 down people packed
 # A place that bleeds, where the body was built; litres per minute; artery; bound up.
 down wound fighter number part x y z flow artery dressed
-# How somebody sounds: calm grunt moan scream shriek cough gasp whimper gurgle rattle silent; clear: 1, or less with a broken jaw or throat.
+# How somebody sounds: calm grunt moan strain (through the teeth) scream shriek cough wheeze (half a lung) gasp sob whimper gurgle rattle silent; clear: 1, or less with a broken jaw or throat.
 down voice fighter sound clear
 # contact flank grenade throwing reload covering pinned advance helping hit man_down medic,
-# and where it hurts: arm leg belly eyes limb (one is gone) dying agony
-down shout fighter what
+# and where it hurts: arm leg belly chest neck back (no legs any more) eyes limb (one is gone) dying agony; notice (a wound
+# that was not felt before), fine (bound up and back in the fight). how: calm (a report) or raw (a scream).
+down shout fighter what how
 # What is about to hurt the player, ten numbers each: x y z, 0 bullet 1 somebody aims 2 fuse, seconds left,
 # metres it will miss by, joules (for a fuse: 1 when a hand can reach it), and which way it goes. "-": nothing.
 down danger packed
-# The grenade in the player's hand: 0 none, 1 the lever is held, 2 it burns; for how many seconds already; and the way it
-# would fly, three numbers per point. Nobody knows when it goes off.
-down arc state seconds packed
+# The grenade of the player: 0 none, 1 in the hand with the lever held, 2 it burns in the hand, 3 the hand reaches for a
+# live one; and for how many whole seconds it burns already. Nobody knows when it goes off, or where a throw will land.
+down arc state seconds
 # state: 0 awake 1 out 2 dead. All others: 1 is well, except pain, smeared (1 is blind), ringing and stunned (seconds),
 # outside and inside (litres per minute lost). aids: who gets first aid now, or -1.
 down health state blood oxygen pain sight smeared hearing ringing stunned left_arm right_arm left_leg right_leg outside inside aids
+# What the wounds of the player do: torn belly, air that gets in (1 is all), open throat, 1 when the spine is cut, how clear
+# the head is, how much it reels, a fifth of the heartbeats per minute, 1 when a wound was not noticed yet.
+down ails guts breath throat back clear reels beats numb
 down gear weapon rounds magazine spares degrees jammed broken busy grenades other
 # How many of each side are still awake, the weapon at one's feet, 1 in cover,
 # and how much of the slowed time for danger is left (0 to 1).
@@ -243,6 +249,9 @@ up captain number
 # 4 sounds the alarm: everybody to the escape pods. 5 one door, 6 the pods of this bay wait until they
 # are full, 7 gas from the oxygen store into this room, 8 sprinklers in a room, 9 stops the ventilation.
 up order what which
+# Training: starts lesson number. look: the player reads what is known about a room, which counts in some lessons.
+up train number
+up look room
 # An answer to a radio call: number of the call and of the answer.
 up answer call which
 # Less slow motion in the game.
@@ -255,7 +264,12 @@ up tick seconds
 
 # What a kind of room, an item, a system or an attack is for, in words for the player (content/ships_words.txt).
 down words what name text
-# what: ships, can or game
+# The training (content/training.txt). net: number of the pipes or cables worth a look, as in "system", or -1. wrong: what to say when it failed.
+down lesson number net title learn task hint done wrong
+# A lesson that runs. state: 0 busy, 1 solved, 2 failed. held: 0 to 1, how long its goals have been true. here: the room it is about, or -1.
+# what, which, on: the next order on one way to solve it, numbered as in "order"; -2 is looking at a room, -1 nothing.
+down drill number state held seconds_left here what which on
+# what: ships, can, game or lesson
 down begin what ships seconds_per_step
 # x y z and size count squares and decks, not metres
 down room ship id name kind tank x y z size_x size_y size_z
@@ -306,7 +320,7 @@ down danger values
 # After the game: an order of a captain, seconds since the start, and the best order by the computer's estimate. harm: 0 a wide miss, 1 and more a hit.
 down helm_choice time given harm best best_harm
 # The game. rooms: per room people with air, people without (as the camera says, or else the sensors), and 1 sealed + 2 hatch open + 4 doors obey + 8 hatch obeys
-# + 16 a computer reaches it + 32 its doors are moving + 64 oxygen flows in + 128 sprinklers run. waiting: orders the computer is still working on.
+# + 16 a computer reaches it + 32 its doors are moving + 64 oxygen flows in + 128 sprinklers run + 256 its pods wait until they are full. waiting: orders the computer is still working on.
 # outside: people in spacesuits outside. lockers: per suit locker its room and the suits left.
 # escaped: left in pods. aboard: sit in pods, gone or not. computers: per computer its room, works, seconds of battery.
 # bulkheads: per bulkhead square from the stern, shut (0.5 while moving), obeys.

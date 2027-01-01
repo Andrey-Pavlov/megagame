@@ -4,6 +4,7 @@
 
 pub mod resolve;
 pub mod steps;
+pub mod ails;
 pub mod axle;
 pub mod balance;
 pub mod bend;
@@ -70,6 +71,7 @@ pub mod tactics;
 pub mod timber;
 pub mod touch;
 pub mod trained;
+pub mod trial;
 pub mod tumble;
 pub mod tumble_simple;
 pub mod vitals;

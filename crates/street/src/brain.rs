@@ -35,6 +35,9 @@ pub struct Skill {
     pub fear: f64,
     /// Goes around, throws grenades and helps others: how often it is thought of.
     pub cunning: f64,
+    /// What a body does by itself after a wound: 1 takes cover, answers, binds the
+    /// wound and keeps quiet; 0 drops everything, screams and holds it.
+    pub training: f64,
     /// How strong and how enduring people with this training are, against the average.
     pub strength: f64,
     pub stamina: f64,
@@ -62,7 +65,7 @@ impl Skill {
         let mut vary = |much: f64| exp(much * luck.bell().clamp(-2.0, 2.0));
         Skill {
             aim: self.aim * t.aim * vary(0.18), react: self.react * t.react * vary(0.12), fear: self.fear * t.fear * vary(0.15),
-            cunning: (self.cunning * vary(0.15)).min(1.0), rush: t.rush * vary(0.1), help: t.help, burst: t.burst, ..self.clone()
+            cunning: (self.cunning * vary(0.15)).min(1.0), training: (self.training * vary(0.15)).min(1.0), rush: t.rush * vary(0.1), help: t.help, burst: t.burst, ..self.clone()
         }
     }
 }
@@ -358,7 +361,7 @@ impl World {
     pub(crate) fn say(&mut self, who: usize, what: Shout) {
         let f = &mut self.folk.all[who];
         // Pain does not wait for its turn.
-        let pain = matches!(what, Shout::Hit | Shout::Arm | Shout::Leg | Shout::Belly | Shout::Eyes | Shout::Limb);
+        let pain = matches!(what, Shout::Hit | Shout::Arm | Shout::Leg | Shout::Belly | Shout::Eyes | Shout::Chest | Shout::Neck | Shout::Back | Shout::Limb);
         if self.time < f.mind.said + if what == Shout::Limb { 0 } else if pain { 700_000 } else { 1_800_000 } || !f.vitals.awake {
             return;
         }
@@ -599,6 +602,8 @@ impl World {
         let moving = self.folk.all.iter().enumerate().filter(|(i, o)| *i != who && o.side as usize == side && !o.limp && o.mind.act == Act::Go && !o.mind.path.is_empty()).count();
         let crowded = if moving > 2 { 6.0 } else { 0.0 };
         let wounded = f.vitals.felt() + 2.0 * (1.0 - f.vitals.oxygen);
+        // Training is to go on with a wound that does not stop anybody.
+        let wounded = wounded * (1.4 - 0.7 * skill.training);
         let risk = 2.0 / skill.rush + 4.0 * wounded + if pinned { 9.0 } else { 0.0 };
         let a = |name, needs, forbids, gives, ends, cost| Action { name, needs, forbids, gives, ends, cost };
         let actions = [
@@ -673,9 +678,13 @@ impl World {
         let f = &self.folk.all[who];
         let skill = f.skill.clone();
         let mut m = f.mind.clone();
+        let f_crawl = f.vitals.crawl();
         let (feet, pace, slow) = (f.body.feet, f.vitals.pace(), f.vitals.slowness());
         let crawls = f.down > 0.5;
         let frozen = f.resolve.broken.is_some();
+        let fading = f.vitals.ails.clear < 0.35;
+        // Nerves that give way pull the trigger as well: long, wild bursts.
+        let panic = (f.resolve.strain / f.resolve.nerve - 0.55).max(0.0) * (1.0 - skill.training);
         let (mut wish, mut low, mut fires) = (ZERO, 0.0f64, false);
         let mut goes_to = None;
         if f.busy.is_none() && f.arms.get(f.held).is_some_and(|a| a.rounds == 0 || a.jammed) {
@@ -702,7 +711,7 @@ impl World {
                             low = 1.0;
                             if aids.is_none() {
                                 if self.folk.all[o].vitals.worst().is_some() && self.folk.all[o].vitals.alive {
-                                    aids = Some((o, 4.0 * slow * self.folk.all[who].weary()));
+                                    aids = Some((o, 4.0 * slow * self.folk.all[who].weary() * (1.5 - 0.5 * skill.training)));
                                 } else {
                                     m.act = Act::Wait;
                                 }
@@ -740,7 +749,7 @@ impl World {
                 low = 1.0;
                 if aids.is_none() {
                     if self.folk.all[who].vitals.worst().is_some() {
-                        aids = Some((who, 4.5 * slow * self.folk.all[who].weary()));
+                        aids = Some((who, 4.5 * slow * self.folk.all[who].weary() * (1.5 - 0.5 * skill.training)));
                     } else {
                         m.act = Act::Wait;
                     }
@@ -787,6 +796,8 @@ impl World {
                 }
             }
             Act::Wait if frozen => low = 1.25,
+            // Hardly there any more: slides down where they stand.
+            Act::Wait if fading => low = 1.5,
             Act::Wait => low = if m.spot.is_some_and(|s| s.over) { 1.7 } else if pinned || busy { 1.0 } else { 0.0 },
         }
         if aids.is_some() && !matches!(m.act, Act::Dress | Act::Help(_)) {
@@ -823,7 +834,7 @@ impl World {
         if let Some((p, speed)) = goes_to {
             let to = v3(p[0] - feet.x, 0.0, p[1] - feet.z);
             let far = to.length();
-            wish = to.unit() * (speed * if crawls { 0.12 } else { pace }).min(far * 6.0);
+            wish = to.unit() * (speed * if crawls { 0.18 * f_crawl } else { pace }).min(far * 6.0);
             // Not getting anywhere: think again.
             let f = &self.folk.all[who];
             m.stuck = if !climbs && f.body.speed.length() < 0.25 * wish.length() { m.stuck + dt } else { 0.0 };
@@ -834,6 +845,9 @@ impl World {
                 m.act = Act::Wait;
             }
         }
+        // An open belly does not let anybody stand up straight.
+        low = low.max(0.55 * self.folk.all[who].vitals.ails.guts);
+        wish = self.reel(who, wish);
         // A hand or a foot that has to get somewhere takes the body along.
         if let Some((w, l)) = self.lunge(who) {
             (wish, low) = (w, low.max(l));
@@ -855,7 +869,7 @@ impl World {
         f.yaw += dy * (quick * 0.9).min(1.0);
         f.pitch += (pitch - f.pitch) * quick.min(1.0);
         // The aim settles while the target is in sight, and never quite.
-        let settled = skill.aim * f.unsettled() * f.vitals.shaking() * (1.0 + 0.8 * (1.0 - f.going.effort.fresh())) * (1.0 + 0.7 * f.body.speed.length()) * if f.down > 0.5 { 0.8 } else { 1.0 - 0.2 * f.low };
+        let settled = skill.aim * (1.0 + 2.5 * panic) * f.unsettled() * f.vitals.shaking() * (1.0 + 0.8 * (1.0 - f.going.effort.fresh())) * (1.0 + 0.7 * f.body.speed.length()) * if f.down > 0.5 { 0.8 } else { 1.0 - 0.2 * f.low };
         let k = (dt / (0.45 * slow)).min(1.0);
         m.error += (if m.sees { settled } else { settled * 3.0 } - m.error) * k;
         let reacted = now > m.since + (skill.react * slow * 1e6) as u64;
@@ -878,7 +892,7 @@ impl World {
             if m.burst == 0 {
                 let far = (m.aim_at - feet).length();
                 // With one hand the second round goes into the sky.
-                m.burst = if grasp < 0.5 { 1 } else if far > 35.0 { 2 } else { 3 } + (luck.next() * if grasp < 0.5 { 1.5 } else { 4.0 * skill.burst }) as u32;
+                m.burst = if grasp < 0.5 { 1 } else if far > 35.0 { 2 } else { 3 } + (luck.next() * if grasp < 0.5 { 1.5 } else { 4.0 * skill.burst + 22.0 * panic }) as u32;
             }
             m.burst -= 1;
             m.shoot_at = now + self.guns[f.gun].cycle + if m.burst == 0 { ((180.0 + 350.0 * luck.next()) * slow) as u64 * TICK } else { 0 };

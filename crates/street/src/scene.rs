@@ -285,13 +285,14 @@ impl Scene {
     }
 
     /// New pieces for a solid: everything worked out from them starts afresh.
-    pub fn reshape(&mut self, id: SolidId, pieces: Vec<Piece>) {
+    pub fn reshape(&mut self, id: SolidId, mut pieces: Vec<Piece>) {
         let far = v3(1e9, 1e9, 1e9);
         let (low, high) = pieces.iter().fold((far, -far), |(l, h), p| (l.min(p.low), h.max(p.high)));
         let s = &mut self.solids[id.0];
         (s.low, s.high, s.weight) = (low + s.at, high + s.at, None);
         s.dry = OnceLock::new();
         s.grounded = s.low.y < 0.008;
+        mechanics::pierce::in_rows(&mut pieces, low, high);
         s.rows = Rows::of(&pieces);
         s.own = Some(pieces);
         s.changes += 1;
@@ -548,6 +549,9 @@ impl Place for Scene {
     fn shape(&self, part: u32) -> (&[Piece], V3) {
         let id = SolidId(part as usize);
         (if self.solids[id.0].liquid_of.is_some() { &[] } else { self.pieces(id) }, self.solids[id.0].at)
+    }
+    fn rows(&self, part: u32) -> Option<&Rows> {
+        Some(self.rows(SolidId(part as usize)))
     }
     fn floor(&self, x: f64, z: f64) -> f64 {
         if self.craters.all.is_empty() { 0.0 } else { self.craters.floor(x, z) }

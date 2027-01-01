@@ -480,3 +480,114 @@ fn nobody_is_the_same() {
     let (low, high) = all.iter().fold((9.0f64, 0.0f64), |m, a| (m.0.min(a.0), m.1.max(a.0)));
     assert!(tempers.len() >= 4 && high / low > 1.1, "{tempers:?} {low:.2} to {high:.2}");
 }
+
+/// Eight of a kind, all hit in the same place by the same rifle bullet. Nobody does
+/// anything by themselves but react.
+fn same_wound(kind: &str, part: usize, place: V3) -> World {
+    let east: Vec<String> = (0..8).map(|i| format!("{kind} {} {} 180", -14.0 + 4.0 * i as f64, 8.0)).collect();
+    let mut w = city("soldier 30 20 0", &east.join(", "));
+    w.folk.calm = true;
+    wait(&mut w, 0.1);
+    for who in 1..9 {
+        let at = w.on_body(who, part, place);
+        bullet(&mut w, at + v3(0.0, 0.0, -1.5), at);
+    }
+    w
+}
+
+/// The same bullet breaks the arm of eight untrained and eight highly trained people:
+/// most of the untrained drop the weapon, hold the arm and scream; most of the trained
+/// have a hand back on the weapon within a second and keep their teeth together.
+#[test]
+fn training_shows_when_somebody_is_hit() {
+    let run = |kind: &str| {
+        let mut w = same_wound(kind, 3, v3(-0.215, 1.25, 0.0));
+        let (mut lost, mut loud, mut free) = (0, 0, 0);
+        let mut screamed = [false; 9];
+        for s in 0..30 {
+            wait(&mut w, 0.1);
+            for who in 1..9 {
+                let f = &w.folk.all[who];
+                screamed[who] |= matches!(f.voice, mechanics::vitals::Voice::Scream | mechanics::vitals::Voice::Shriek);
+                if s == 12 {
+                    lost += usize::from(!f.armed);
+                    free += usize::from(f.armed && f.clutch <= 0.0);
+                }
+            }
+        }
+        loud += screamed.iter().filter(|s| **s).count();
+        (lost, free, loud)
+    };
+    let (green, elite) = (run("conscript"), run("elite"));
+    println!("dropped, hands free after a second, screamed: untrained {green:?}, trained {elite:?}");
+    assert!(elite.0 <= 1 && elite.1 >= 5 && green.1 <= 3 && green.0 >= 4 && green.2 >= 4 && elite.2 <= 3, "{green:?} {elite:?}");
+}
+
+/// A bullet through the muscle of a thigh makes that leg give way for a moment and
+/// then it carries again; a broken thigh bone brings most of them down.
+#[test]
+fn a_hit_leg_gives_way() {
+    let dips = |x: f64| {
+        let mut w = same_wound("soldier", 7, v3(x, 0.72, 0.0));
+        let (mut deep, mut fell) = (0.0f64, 0);
+        for _ in 0..100 {
+            wait(&mut w, 0.02);
+            (1..9).for_each(|i| deep = deep.min(w.folk.all[i].sag.0));
+        }
+        fell += (1..9).filter(|&i| w.folk.all[i].limp || w.folk.all[i].down > 0.3).count();
+        (deep, fell)
+    };
+    let (flesh, bone) = (dips(-0.14), dips(-0.09));
+    println!("knees give way {:.2} m, {} of 8 fall; broken bone: {} of 8", -flesh.0, flesh.1, bone.1);
+    assert!(flesh.0 < -0.04 && flesh.1 <= 3 && bone.1 >= 6, "{flesh:?} {bone:?}");
+}
+
+/// Blood tells what happened: a torn neck artery spurts once per heartbeat, blood
+/// runs together to a pool that grows, a crawling person draws a smear, and whoever
+/// walks through the pool leaves prints that get fainter.
+#[test]
+fn blood_leaves_traces() {
+    let mut w = city("soldier 0 8 0", "soldier 4 8 180");
+    w.folk.calm = true;
+    wait(&mut w, 0.1);
+    let at = w.on_body(1, 2, v3(-0.033, 1.55, -0.01));
+    bullet(&mut w, at + v3(0.0, 0.0, -1.5), at);
+    wait(&mut w, 0.3);
+    let count = |w: &World, from: usize, what: Happening| w.events[from..].iter().filter(|e| std::mem::discriminant(&e.what) == std::mem::discriminant(&what)).count();
+    let from = w.events.len();
+    let mut beats = 0.0;
+    for _ in 0..40 {
+        wait(&mut w, 0.1);
+        beats += w.folk.all[1].vitals.ails.pulse / 600.0;
+    }
+    let spurts = w.events[from..].iter().filter(|e| matches!(e.what, Happening::Blood) && e.size > 4.0).count() as f64;
+    println!("{beats:.1} heartbeats, {spurts} spurts");
+    assert!((spurts - beats).abs() <= 2.5 && beats > 4.0, "{beats} {spurts}");
+    wait(&mut w, 8.0);
+    let pools: Vec<f64> = w.events[from..].iter().filter(|e| matches!(e.what, Happening::Pool)).map(|e| e.size).collect();
+    assert!(pools.len() > 3 && pools.iter().fold(0.0f64, |a, b| a.max(*b)) > 50.0, "{pools:?}");
+    // Through a pool, and on.
+    let feet = w.player.body.feet;
+    for k in 0..25 {
+        let p = feet + v3(0.3 * ((k % 5) as f64 - 2.0), 0.0, -1.0 - 0.3 * (k / 5) as f64);
+        let i = w.folk.map.at(p.x, p.z).unwrap();
+        w.folk.stains.wet.insert(i, (200.0, p, 200.0));
+    }
+    let from = w.events.len();
+    w.command(Command::Move { ahead: 1.0, side: 0.0 });
+    wait(&mut w, 2.5);
+    w.command(Command::Move { ahead: 0.0, side: 0.0 });
+    let prints: Vec<f64> = w.events[from..].iter().filter(|e| matches!(e.what, Happening::Print)).map(|e| e.size).collect();
+    assert!(prints.len() >= 3 && prints.last().unwrap() < &prints[0], "{prints:?}");
+    // And back on the belly, with a broken leg.
+    let at = w.on_body(0, 7, v3(-0.09, 0.72, 0.0));
+    bullet(&mut w, at + v3(0.0, 0.0, -1.5), at);
+    wait(&mut w, 4.0);
+    let (from, feet) = (w.events.len(), w.player.body.feet);
+    w.command(Command::Move { ahead: -1.0, side: 0.0 });
+    wait(&mut w, 6.0);
+    let far = (w.player.body.feet - feet).length();
+    let smears = count(&w, from, Happening::Smear);
+    println!("crawled {far:.1} m, {smears} smears");
+    assert!(far > 0.8 && smears >= 3, "{far} {smears}");
+}

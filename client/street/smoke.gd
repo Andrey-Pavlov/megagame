@@ -74,7 +74,8 @@ func unpack(w: PackedStringArray) -> Array[Image]:
 	var a := Vector3i(int(w[1]), int(w[2]), int(w[3]))
 	var n := Vector3i(int(w[4]), int(w[5]), int(w[6]))
 	var layers: Array[Image] = []
-	if n.x <= 0:
+	# The first air can be here before its space is known: `fill` does it then.
+	if n.x <= 0 or _blank == null:
 		return layers
 	var bytes := Marshalls.base64_to_raw(w[7])
 	var layer := n.x * n.z * 3

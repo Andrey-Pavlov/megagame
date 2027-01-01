@@ -2,13 +2,17 @@
 //! rest. Made for many small ones among a lot of scenery that stands still.
 //! What stands still, and the shapes, come from the game through `Place`.
 
-use crate::{gang::in_order, pierce::{entry, Piece}, space::{Turn, M3, V3, ZERO}};
+use crate::{gang::in_order, pierce::{entry, Piece, Rows}, space::{Turn, M3, V3, ZERO}};
 
 pub trait Place {
     /// Everything that stands still near this box.
     fn standing(&self, low: V3, high: V3, out: &mut Vec<u32>);
     /// The pieces of a part, and how far they are shifted.
     fn shape(&self, part: u32) -> (&[Piece], V3);
+    /// Helps to find the few pieces of a part that count, when it is full of holes.
+    fn rows(&self, _part: u32) -> Option<&Rows> {
+        None
+    }
     /// Parts of a big body near a box, where it was built. False: look at all.
     fn parts_near(&self, _body: usize, _low: V3, _high: V3, _out: &mut Vec<u32>) -> bool {
         false
@@ -646,8 +650,7 @@ impl Loose {
                 if apart(l, h, bl, bh) {
                     continue;
                 }
-                let (pieces, shift) = place.shape(p);
-                if let Some((_, n, d)) = entry(pieces, from - shift, to - shift) {
+                if let Some((_, n, d)) = enter(place, p, from, to) {
                     if best.map_or(true, |b| d > b.1) {
                         best = Some((n, d, None));
                     }
@@ -667,8 +670,7 @@ impl Loose {
                     if apart(al, ah, bl, bh) {
                         continue;
                     }
-                    let (pieces, shift) = place.shape(p);
-                    if let Some((_, n, d)) = entry(pieces, a - shift, b - shift) {
+                    if let Some((_, n, d)) = enter(place, p, a, b) {
                         best = Some((o.table.of(n), d, Some(j)));
                         break;
                     }
@@ -703,6 +705,15 @@ impl Loose {
             }
         }
         Touch { around, clear, contacts: out }
+    }
+}
+
+fn enter(place: &impl Place, part: u32, a: V3, b: V3) -> Option<(f64, V3, f64)> {
+    let (pieces, shift) = place.shape(part);
+    let (a, b) = (a - shift, b - shift);
+    match place.rows(part) {
+        Some(r) => entry(r.near(pieces, a.min(b), a.max(b)), a, b),
+        None => entry(pieces, a, b),
     }
 }
 

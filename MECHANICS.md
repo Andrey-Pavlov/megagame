@@ -42,6 +42,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `roads` | Finds the way for people around walls, and prefers ways where nobody can see them | crews, crowds, animals, robots | yes |
 | `tactics` | Makes a plan from actions with needs and results (the idea behind F.E.A.R.), and works out how to throw something so that it lands on a spot | enemies, crews, helpers | yes |
 | `vitals` | A body with organs, bones, nerves and blood: bleeding, pain, shock, breath, fainting, seizures, weakness after losing blood, first aid, blast injury, blows that break bones, hearing, sight and a voice that fits the wounds. The body itself is a text file | crews, soldiers, animals, accidents | yes |
+| `ails` | How wounds show from outside: doubled over, short of breath, pale, reeling, confused, with pulse and breathing by the classes of blood loss that hospitals teach | crews, patients, animals, medics' instruments | yes |
 | `resolve` | How much somebody can bear: pain, fear and sights add up until they freeze, run or give up, and some come round | soldiers, crews in danger, passengers, animals | yes |
 | `makeup` | What a body is made of: strength, staying power and weight differ per person, and strong ones are mostly heavier | crews, soldiers, athletes, animals | yes |
 | `steps` | Feet that stay planted and only step when the body would fall or moves on; weak legs limp | people, animals, walking machines | yes |
@@ -61,6 +62,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `ducts` | Ventilation that joins many rooms: air, smoke and heat go through it, and one hole can empty them all | ships, mines, tower blocks, submarines | yes |
 | `plug` | Plates, hardening foam and balloons in a hole; size, pressure, heat and care decide whether they hold | ships, submarines, pipes, dykes, tyres | yes |
 | `trained` | Jobs, training, experience and courage: who dares what, how fast and how well | crews, rescue teams, soldiers, workers | yes |
+| `trial` | A task to solve: goals that must all stay true for a while, a time limit, and mistakes that end it | lessons, missions, driving tests, checks of machines | yes |
 | `steady` | Measures the spin of a body and picks the steering jets that brake it | space ships, satellites, drones | yes |
 | `strike` | Shells, rail shots, splinters and rocks that hit thin metal: they go through or stay, leave holes, explode behind a wall, and rocks break up | battles, meteorites, accidents, blasting | yes |
 | `stowed` | Solid objects that do not bend: stand on a floor, break loose from a knock, are dragged along and out by escaping air, bump into walls, and burst if they are sealed and the air around them is gone | cargo, furniture, machines, supply crates | yes |

@@ -72,7 +72,7 @@ var _slow := false
 var _pace := 2
 var _automatic := true
 var _ride := false
-var _ride_pace := 3
+var _ride_pace := 2
 var _mine := -1
 var _ride_hold := 0.0
 var _online := false
@@ -136,7 +136,7 @@ func _ready() -> void:
 		$Layer.move_child(senses, 0)
 		hud.help = hud.BATTLE_HELP
 		sounds.prepare_battle()
-		crowd.called.connect(func(who: int, what: String, clear: float): sounds.voice({hit = "yelp", arm = "yelp", leg = "yelp", belly = "yelp", eyes = "scream", limb = "shriek", dying = "whimper", agony = "scream"}.get(what, "shout"), crowd.all[who].feet + Vector3.UP * 1.6, clear, crowd.all[who].pitch, _now.slower))
+		crowd.called.connect(func(who: int, what: String, clear: float, calm: bool): sounds.voice("shout" if calm else {hit = "yelp", arm = "yelp", leg = "yelp", belly = "yelp", chest = "gasp", neck = "gurgle", back = "scream", eyes = "scream", limb = "shriek", dying = "whimper", agony = "scream"}.get(what, "shout"), crowd.all[who].feet + Vector3.UP * 1.6, clear, crowd.all[who].pitch, _now.slower))
 		person.queue_free()
 		person = null
 	link.most_time = 2.5
@@ -402,6 +402,9 @@ func _on_spot(w: PackedStringArray, at: Vector3, way: Vector3) -> void:
 				sounds.shot_at(at, _now.slower)
 		"blood": crowd.spray(at, way, size)
 		"splat": crowd.splat(at, way, size, int(w[3]))
+		"pool": crowd.pool(at, size)
+		"smear": crowd.smear(at, way, size)
+		"print": crowd.footprint(at, way, size)
 		"clang":
 			sounds.clang_at(at, _now.slower)
 			effects.burst(at, way, 0.5, Color("ffcf70"))
@@ -747,7 +750,7 @@ func _people(delta: float) -> void:
 			continue
 		f.moan_at -= delta / _now.slower
 		if f.moan_at <= 0.0:
-			f.moan_at = {scream = 2.1, shriek = 2.6, moan = 2.6, grunt = 5.0, gurgle = 1.7, cough = 2.4, gasp = 1.3, whimper = 2.2, rattle = 3.4}[f.voice] * randf_range(0.7, 1.5)
+			f.moan_at = {scream = 2.1, shriek = 2.6, moan = 2.6, grunt = 5.0, strain = 2.0, wheeze = 1.5, sob = 2.3, gurgle = 1.7, cough = 2.4, gasp = 1.3, whimper = 2.2, rattle = 3.4}[f.voice] * randf_range(0.7, 1.5)
 			sounds.voice(f.voice, f.feet + Vector3.UP * 1.3, f.clear, f.pitch, _now.slower)
 
 
@@ -767,7 +770,7 @@ func _new_state() -> void:
 
 func _place_camera(delta: float) -> void:
 	var b: Dictionary = _bullets.get(_mine, {})
-	var riding: bool = _ride and not b.is_empty() and (b.fate == "flying" or _ride_hold > 0.0)
+	var riding: bool = _ride and not b.is_empty() and (b.fate == "flying" or _ride_hold > 0.0) and not (battle and senses.arc.state)
 	# With the camera right behind the head there would be nothing to see but hair.
 	var head: Vector3 = _shown.feet + Vector3.UP * lerpf(1.62, 1.1, minf(_me.low, 1.0))
 	var close: bool = not riding and not _prone and _shown.camera.distance_to(head) < 0.62 and not (battle and senses.health.state)
