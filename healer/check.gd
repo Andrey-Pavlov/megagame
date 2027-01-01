@@ -113,6 +113,8 @@ func _run() -> void:
 		await _wait(3)
 		_ok("Fight %d can be won" % (i + 1), s.phase == "won" and s.pull == i)
 		await _key(KEY_SPACE)
+		if s.phase == "won" and main.sim:
+			await _key(KEY_SPACE)   # The first one only turned the loot.
 	_ok("After the last fight comes the menu", main.sim == null)
 	for id in main.Sim.HEALERS:
 		main.class_id = id
@@ -186,6 +188,8 @@ func _run() -> void:
 			await _wait(3)
 			_ok("%s can be won" % s.fight().name, s.phase == "won" and s.pull == i)
 			await _key(KEY_SPACE)
+			if s.phase == "won" and main.sim:
+				await _key(KEY_SPACE)
 	main.dungeon = 1
 	main._play("Relaxed")
 	s = main.sim
@@ -244,5 +248,150 @@ func _run() -> void:
 			var key: int = sp.key
 			if main.Sim.HEALERS[id].SPELLS.filter(func(x): return x.key == key).size() != 1:
 				_ok("%s: every spell has its own key" % id, false)
+	_progress()
+	await _screens()
 	print("All fine" if bad == 0 else "%d wrong" % bad)
 	quit(bad)
+
+
+## Loot without a screen.
+func _progress() -> void:
+	var Loot = main.Loot
+	var l = Loot.new()
+	l.rng.seed = 4
+	_ok("Without gear you start on Relaxed", l.score() == 0 and l.fitting() == 0)
+	var longest := 0
+	var since := 0
+	for i in 400:
+		var got: Dictionary = l.reward("bard", 1, i % 3, true, true)
+		since += 1
+		if got.drops.any(func(d): return d.has("relic")):
+			longest = maxi(longest, since)
+			since = 0
+	_ok("400 bosses give every relic once", l.relics.size() == 20 and Loot.RELICS.keys().all(func(r): return l.relics.count(r) == 1))
+	_ok("Never more than 15 bosses without a relic (it was %d)" % longest, longest <= 15)
+	_ok("The bag never overflows", l.bag.size() <= Loot.BAG)
+	_ok("Your own relic is carried at once", l.relic_of("bard") != "")
+	l.use_relic("valve", "bard")
+	_ok("The relic of another class can't be used", l.relic_of("bard") != "valve")
+	l.worn = {}
+	for s in Loot.SLOTS:
+		l.worn[s] = {slot = s, level = 2, rarity = 1, fx = "", name = "Test"}
+	_ok("Gear score adds up, and gear chooses the difficulty", l.score() == 72 and l.fitting() == 1)
+	l.worn.staff.level = 3
+	_ok("Better gear moves it up", l.fitting() == 2)
+	for s in Loot.SLOTS:
+		l.worn[s].level = 9
+	_ok("Never beyond what you opened", l.fitting() == 2)
+	l.clear_dungeon(1, 2, "Bard")
+	_ok("Clearing Brutal opens Depth 1", l.highest() == 3 and l.fitting() == 3)
+	l.worn.staff.level = 2
+	l.dust = 30
+	_ok("Dust makes an item stronger", l.upgrade(l.worn.staff) and l.worn.staff.level == 3 and l.dust == 0 and not l.upgrade(l.worn.staff))
+	_ok("Level 2 at 100 experience, never above 20", _level(l, 99) == 1 and _level(l, 100) == 2 and _level(l, 300) == 3 and _level(l, 9999999) == 20)
+	for n in range(1, 20):
+		if _level(l, Loot.xp_at(n)) != n:
+			_ok("Level %d starts where the bar says" % n, false)
+	l.bounty = {who = "bard", dungeon = 2}
+	var paid: Dictionary = l.reward("bard", 1, 2, true, true, true)
+	_ok("A bounty gives an epic item", paid.bounty and paid.drops[0].item.rarity == 2)
+	_ok("No bounty in the middle of a dungeon", not l.reward("bard", 1, 2, true, true).bounty)
+
+	# Saving, and a save that broke.
+	var path := "user://test_progress.json"
+	_ok("Saves", l.save(path) and l.save(path))
+	var b = Loot.new()
+	_ok("Loads the same again", b.load_from(path) and b.score() == l.score() and b.bag == l.bag and b.relics == l.relics and b.xp == l.xp and b.cleared == l.cleared and b.dust == l.dust and b.bounty == l.bounty and b.active == l.active)
+	FileAccess.open(path, FileAccess.WRITE).store_string("{\"dust\": 3, \"ba")
+	var c = Loot.new()
+	_ok("A broken save falls back to the copy", c.load_from(path) and c.score() == l.score())
+	FileAccess.open(path, FileAccess.WRITE).store_string(JSON.stringify({dust = "x", bag = [3, {slot = "hat"}, {slot = "ring", level = -4, rarity = 99, fx = "nope"}], worn = [], relics = ["valve", "junk", 7], xp = 5, cleared = {"0": 1}, bounty = {who = 3}, active = {bard = 4}}))
+	var e = Loot.new()
+	_ok("Nonsense in a save is left out", e.load_from(path) and e.dust == 0 and e.bag.size() == 1 and e.bag[0].level == 1 and e.bag[0].rarity == 2 and e.relics == ["valve"] and e.highest() == 2)
+	for p in [path, path + ".old"]:
+		DirAccess.remove_absolute(p)
+
+	# What gear does in a fight.
+	var Sim = main.Sim
+	for k in Loot.TWISTS:
+		if not range(3, 20).any(func(r): return k in Loot.twists(r, 0)):
+			_ok("Twist %s is somewhere" % k, false)
+	var s = Sim.new(1, "Depth 1", "holy", 0, {hp = 0.1, fx = ["ward"], relic = "phoenix"})
+	_ok("Robes give health", is_equal_approx(s.party[0].max_hp, 2310))
+	s.start()
+	s._hurt(s.party[3], 5000.0, "Test")
+	s._hurt(s.party[3], 5000.0, "Test")
+	_ok("The Phoenix Feather saves one friend, once", s.phoenix and not s.party[3].alive)
+	# Every relic has to make a difference for its class.
+	for id in Loot.RELICS:
+		if Loot.RELICS[id].who and id != "endless_echo":
+			_ok("%s changes a fight" % Loot.RELICS[id].name, _healed(id, "") != _healed(id, id))
+
+	s = Sim.new(1, "Normal", "evoker", 0, {relic = "endless_echo"})
+	s.start()
+	s.own.echo = [s.party[0], s.party[2]]
+	var first: int = s.healer._echoes(s, s.party[3]).size()
+	_ok("Echoes work twice with the relic", first == 2 and s.healer._echoes(s, s.party[3]).size() == 2 and s.own.echo.is_empty())
+
+
+func _level(l, xp: int) -> int:
+	l.xp.test = xp
+	return l.level_of("test")
+
+
+## All healing of half a minute with fixed luck.
+func _healed(id: String, relic: String) -> float:
+	var who: String = main.Loot.RELICS[id].who
+	var s = main.Sim.new(5, "Normal", who, 0, {relic = relic})
+	s.pull = 2
+	s._prepare()
+	s.start()
+	var b = main.Bot.new()
+	for i in 1500:
+		b.play(s, 1.0 / 30)
+		if who == "tinker" and i == 900:
+			s.own.heat = 99.0
+			s.healer._warm(s, 5.0)
+		s.step(1.0 / 30)
+		s.events.clear()
+	return s.stats.healing + s.stats.absorbed + s.stats.damage
+
+
+## Menu, gear screen and the reveal, with the mouse.
+func _screens() -> void:
+	main._home()
+	main.loot = main.Loot.new()
+	main.treasure = main.Treasure.new(main, main.loot)
+	main.loot.next_bounty(main.Sim.HEALERS.keys())
+	main._fit(true)
+	await _wait(2)
+	_ok("The menu starts on Relaxed", main.rung == 0)
+	await _mouse(Vector2(503, 575), true)
+	_ok("The arrow goes one step up", main.rung == 1)
+	await _mouse(Vector2(600, 686), true)
+	_ok("A click on the bounty chooses it", main.class_id == main.loot.bounty.who and main.dungeon == main.loot.bounty.dungeon)
+	await _mouse(Vector2(750, 575), true)
+	_ok("Play starts on that step", main.sim != null and main.sim.rung == 1)
+	var s = main.sim
+	s.pull = 2
+	s._prepare()
+	await _key(KEY_SPACE)
+	for f in s.foes:
+		f.alive = false
+	s._check_end()
+	await _wait(3)
+	_ok("A boss drops something, and you wear it", main.treasure.got.drops.size() >= 1 and main.loot.score() > 0)
+	_ok("The dungeon counts as cleared", main.loot.cleared.size() == 1)
+	_ok("A new bounty is waiting", main.treasure.got.bounty and main.loot.bounty.who != s.class_id)
+	await _key(KEY_SPACE)
+	_ok("Space first turns all cards", main.sim != null and main.treasure.done())
+	await _key(KEY_G)
+	_ok("G opens the gear", main.gear_open)
+	var item: Dictionary = main.loot.roll_item(4, 0, true, true)
+	main.loot.bag = [item]
+	await _mouse(Vector2(448, 142), true)
+	await _mouse(Vector2(900, 336), true)
+	_ok("Wearing an item with the mouse", is_same(main.loot.worn[item.slot], item))
+	await _key(KEY_ESCAPE)
+	await _key(KEY_SPACE)
+	_ok("Back in the menu", main.sim == null and not main.gear_open)

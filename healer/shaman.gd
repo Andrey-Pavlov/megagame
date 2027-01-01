@@ -108,6 +108,10 @@ static func effect(sim, id: String, u) -> void:
 					sim.events.append({t = "jump", from = at, unit = next, id = id})
 				at = next
 			sim.own.swift = false
+			if sim.relic == "stormcaller":
+				for t in sim.own.totems:
+					if t.id != "stone":
+						t.tick = 0.0
 		"spirit":
 			sim.clean(u)
 		"stone":

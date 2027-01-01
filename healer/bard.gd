@@ -133,6 +133,8 @@ static func effect(sim, id: String, u) -> void:
 			sim.mana = minf(sim.MANA, sim.mana + 11.0 * strong)
 		"chorus":
 			var notes: Array = sim.own.notes
+			if sim.relic == "golden_lute" and notes.count(notes[0]) == 3:
+				notes = notes + notes
 			if sim.own.twice:
 				notes = notes + notes
 				sim.own.twice = false

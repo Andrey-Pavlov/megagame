@@ -31,6 +31,10 @@ static func power(_sim, _u, _from: String) -> float:
 static func healed(_sim, _u, _amount: float, _from: String) -> void:
 	pass
 
+## A heal over time ended with its bloom.
+static func bloomed(_sim, _u) -> void:
+	pass
+
 static func damaged(_sim, _amount: float) -> void:
 	pass
 

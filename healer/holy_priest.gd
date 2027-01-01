@@ -66,6 +66,12 @@ static func effect(sim, id: String, u) -> void:
 			sim.sooner("serenity", 99.0)
 		"serenity":
 			sim.heal(u, 620.0, "Serenity")
+			if sim.relic == "echoing_word":
+				var others: Array = sim.party.filter(func(p): return p.alive and p != u)
+				others.sort_custom(func(a, b): return a.hp / a.max_hp < b.hp / b.max_hp)
+				for p in others.slice(0, 2):
+					sim.heal(p, 250.0, "Echoing Word")
+					sim.events.append({t = "jump", from = u, unit = p, id = id})
 		"hflash":
 			sim.heal(u, 340.0, "Flash Heal")
 			sim.sooner("serenity", 5.0)

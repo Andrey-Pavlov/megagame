@@ -77,6 +77,10 @@ static func _warm(sim, heat: float) -> void:
 		sim.queued = {}
 		sim.events.append({t = "stones", pos = sim.me.pos, r = 60.0})
 		sim.events.append({t = "no", text = "Overheated!"})
+		if sim.relic == "valve":
+			sim.gcd = 1.2
+			sim.heal_all(230.0, "Vent")
+			return
 		for p in sim.party:
 			if p.alive:
 				sim.lose(p, 90.0, "Your tools")

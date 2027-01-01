@@ -72,7 +72,7 @@ const ENEMIES := {
 		{name = "Duet", next = 18.5, every = 21.0, cast = 2.2, damage = 70, kind = "all", storm = 6},
 		{name = "Sorrow", next = 6.0, every = 16.0, cast = 1.4, damage = 34, kind = "magic", grow = 3.0},
 		{name = "Brine Bolt", next = 4.0, every = 7.0, cast = 1.6, damage = 170, kind = "random"}]},
-	brine = {name = "Mother Brine", hp = 30000, hit = 92, every = 1.6, radius = 46, boss = true, helpers = "spawn", helpers_at = 0.5, moves = [
+	brine = {name = "Mother Brine", hp = 26000, hit = 92, every = 1.6, radius = 46, boss = true, helpers = "spawn", helpers_at = 0.5, moves = [
 		{name = "High Tide", next = 15.0, every = 30.0, cast = 3.0, damage = 42, kind = "all", storm = 8, grow = 7.0},
 		{name = "Claw", next = 10.0, every = 19.0, cast = 2.6, damage = 800, kind = "tank"},
 		{name = "Barnacles", next = 5.0, every = 24.0, cast = 1.8, damage = 240, kind = "swallow", eats = 360, count = 2},
@@ -103,6 +103,8 @@ const HINTS := {
 	"Geysers": "There is one gap in the wall of circles. Walk there as soon as they show.",
 	"Fire Breath": "The line goes through one friend. Step to the side of it.",
 	"Burning rain": "Keep walking while the drake is in the air.",
+	"Restless ground": "These circles come every 10 s here. Keep an eye on your feet.",
+	"Jagged wound": "In this depth every heavy hit leaves a wound. Keep healing the tank after the blow.",
 	"Barnacles": "Keep healing the same friend until the green wound is closed.",
 	"Living Bomb": "Remove it (Q) only when its carrier stands alone. Too long is bad too: it explodes by itself.",
 	"Shrapnel": "It can't be removed. Heal all three bleeding friends with party heals or heals over time.",

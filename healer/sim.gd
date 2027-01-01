@@ -23,7 +23,7 @@ const HEALERS := {
 const QUEUE := 0.35  ## A key pressed this long before you are free still counts.
 const ARENA := Rect2(70, 90, 1140, 350)
 const MANA := 1000.0
-const DIFFICULTY := {"Relaxed": 0.56, "Normal": 1.0, "Brutal": 1.2}
+const Loot := preload("res://loot.gd")
 
 const Dungeons := preload("res://dungeons.gd")
 const DUNGEONS := Dungeons.DUNGEONS
@@ -55,6 +55,7 @@ class Unit:
 	var hit := 0.0
 	var cast := {}        ## {name, left, total, target, damage, kind}
 	var boss := false
+	var base_hp := 1.0   ## Health without gear.
 	var info := {}        ## Its entry in dungeons.gd.
 	var moves := []       ## Spells of an enemy, see dungeons.gd.
 	var flying := 0.0     ## Seconds it stays in the air.
@@ -71,6 +72,15 @@ class Unit:
 
 var rng := RandomNumberGenerator.new()
 var level := 1.0
+var rung := 1             ## Step on the ladder of difficulties, see loot.gd.
+var twists := []          ## What makes this depth different.
+var kit := {heal = 0.0, hp = 0.0, crit = 0.0, fx = [], relic = ""}   ## Your gear.
+var relic := ""
+var phoenix := false      ## The feather was used in this fight.
+var warded := []          ## Friends whose first heavy hit was halved.
+var cast_count := 0
+var echo := {}            ## A hit on everyone that comes back: {left, damage, name}
+var restless := 9.0
 var time := 0.0
 var fight_time := 0.0
 var dungeon := 0
@@ -91,6 +101,7 @@ var casting := {}         ## {spell, left, total, target, bolts}
 var queued := {}
 var walk := Vector2.ZERO
 var healer: GDScript
+var class_id := ""
 var evangelism := 0.0     ## Priest.
 var holy := 0             ## Paladin: Holy Power.
 var beacon: Unit
@@ -113,12 +124,17 @@ var stats := {}
 var next_id := 0
 
 
-func _init(seed_number: int, difficulty := "Normal", class_id := "disc", which := 0) -> void:
+func _init(seed_number: int, difficulty := "Normal", of_class := "disc", which := 0, gear := {}) -> void:
+	class_id = of_class
+	kit.merge(gear, true)
+	relic = kit.relic
+	rung = Loot.rung_of(difficulty)
+	twists = Loot.twists(rung, which)
 	dungeon = which
-	healer = HEALERS[class_id]
+	healer = HEALERS[of_class]
 	strength = healer.STRENGTH
 	rng.seed = seed_number
-	level = DIFFICULTY[difficulty]
+	level = Loot.damage(rung) * pow(0.92, twists.size())
 	stats = {healing = 0.0, over = 0.0, absorbed = 0.0, by = {}, damage = 0.0, deaths = 0, purified = 0, wipes = 0, time = 0.0}
 	party = [
 		_friend("Bram", "tank", 2100, Vector2(590, 260), 1.5, 40),
@@ -132,6 +148,23 @@ func _init(seed_number: int, difficulty := "Normal", class_id := "disc", which :
 	_prepare()
 
 
+## Another step on the ladder, for the fights from here on.
+func climb(to: int) -> void:
+	rung = to
+	twists = Loot.twists(to, dungeon)
+	# Every twist is paid for with a little less damage.
+	level = Loot.damage(to) * pow(0.92, twists.size())
+	_prepare()
+
+
+## Other gear, before a fight.
+func equip(gear: Dictionary) -> void:
+	kit.merge(gear, true)
+	relic = kit.relic
+	if phase == "ready":
+		_prepare()
+
+
 func _friend(n: String, role: String, hp: float, home: Vector2, every: float, hit: float) -> Unit:
 	var u := Unit.new()
 	u.id = next_id
@@ -140,6 +173,7 @@ func _friend(n: String, role: String, hp: float, home: Vector2, every: float, hi
 	u.role = role
 	u.hp = hp
 	u.max_hp = hp
+	u.base_hp = hp
 	u.home = home
 	u.pos = home
 	u.every = every
@@ -159,8 +193,8 @@ func _enemy(kind: String, pos: Vector2) -> Unit:
 	u.home = pos
 	u.pos = pos
 	u.name = e.name
-	u.hp = e.hp
-	u.max_hp = e.hp
+	u.hp = e.hp * Loot.toughness(rung)
+	u.max_hp = u.hp
 	u.hit = e.get("hit", 0)
 	u.every = e.get("every", 1.5)
 	u.radius = e.get("radius", 18)
@@ -168,6 +202,8 @@ func _enemy(kind: String, pos: Vector2) -> Unit:
 		m = m.duplicate()
 		if m.next is Array:
 			m.next = rng.randf_range(m.next[0], m.next[1])
+		if "hurried" in twists:
+			m.every *= 0.8
 		u.moves.append(m)
 	u.swing = rng.randf_range(0.5, 1.5)
 	return u
@@ -182,6 +218,11 @@ func _prepare() -> void:
 	phase = "ready"
 	learned = pull if dungeon == 0 else 2
 	storm = {}
+	echo = {}
+	restless = 9.0
+	phoenix = false
+	warded = []
+	cast_count = 0
 	fight_time = 0.0
 	mana = MANA
 	gcd = 0.0
@@ -207,6 +248,7 @@ func _prepare() -> void:
 	bell_hits = 0
 	for u in party:
 		u.alive = true
+		u.max_hp = u.base_hp * (1.0 + kit.hp) * (0.88 if "frail" in twists else 1.0) * (0.7 if relic == "glass" and u == me else 1.0)
 		u.hp = u.max_hp
 		u.pos = u.home
 		u.shield = 0.0
@@ -307,7 +349,7 @@ func can_cast(s: Dictionary, target: Unit) -> String:
 	var no: String = healer.blocked(self, s.id, target)
 	if no:
 		return no
-	if healer.cast_time(self, s) > 0 and walk != Vector2.ZERO and not s.get("mobile", false):
+	if healer.cast_time(self, s) > 0 and walk != Vector2.ZERO and relic != "boots" and not s.get("mobile", false):
 		return "Stand still to cast"
 	return ""
 
@@ -318,7 +360,7 @@ func _begin(s: Dictionary, target: Unit) -> void:
 		events.append({t = "no", text = no})
 		return
 	if not s.get("off_gcd", false):
-		gcd = healer.pause()
+		gcd = healer.pause() * (0.92 if "quick" in kit.fx else 1.0)
 	var seconds: float = healer.cast_time(self, s)
 	if seconds > 0:
 		casting = {spell = s, left = seconds, total = seconds, target = target, bolts = 0}
@@ -360,6 +402,12 @@ func _let_go() -> void:
 func _effect(s: Dictionary, u: Unit) -> void:
 	events.append({t = "spell", id = s.id, unit = u})
 	healer.effect(self, s.id, u)
+	if relic == "grimoire" and not s.has("channel") and not s.get("off_gcd", false):
+		cast_count += 1
+		if cast_count >= 8 and u.alive and healer.blocked(self, s.id, u) == "" and holy >= s.get("power", 0):
+			cast_count = 0
+			events.append({t = "twice", unit = me})
+			healer.effect(self, s.id, u)
 
 
 func lowest(but: Unit = null) -> Unit:
@@ -387,13 +435,13 @@ func heal_exact(u: Unit, amount: float, from: String) -> void:
 
 func absorb(u: Unit, amount: float, seconds: float) -> void:
 	if u.alive:
-		u.shield = maxf(u.shield, amount * strength)
+		u.shield = maxf(u.shield, amount * strength * (1.0 + kit.heal) * (1.3 if relic == "glass" else 1.0))
 	u.shield_t = seconds
 
 
 ## Adds to what is there, up to `most`.
 func absorb_more(u: Unit, amount: float, most: float, seconds: float) -> void:
-	absorb(u, minf(most, u.shield / strength + amount), seconds)
+	absorb(u, minf(most, u.shield / strength / (1.0 + kit.heal) / (1.3 if relic == "glass" else 1.0) + amount), seconds)
 
 
 ## Less damage for a while: part 0.5 is half.
@@ -431,7 +479,7 @@ func lose(u: Unit, amount: float, from: String) -> void:
 	u.hits.append({time = fight_time, from = from, amount = amount, soaked = 0.0, left = maxf(0, u.hp)})
 	if u.hits.size() > 5:
 		u.hits.pop_front()
-	if u.hp <= 0 and not healer.saves(self, u):
+	if u.hp <= 0 and not _saved(u):
 		_die(u, from)
 
 
@@ -441,10 +489,10 @@ func heal(u: Unit, amount: float, from: String, boosted := true) -> void:
 	amount *= rng.randf_range(0.95, 1.05)
 	if from != "Beacon":
 		# That is a copy of a heal that was already scaled.
-		amount *= strength
+		amount *= strength * _gear_power(u)
 	if boosted:
 		amount *= healer.power(self, u, from)
-	var big := rng.randf() < 0.15 and from not in ["Beacon", "Threads", "Hare"]
+	var big: bool = rng.randf() < 0.15 + kit.crit and from not in ["Beacon", "Threads", "Hare"]
 	if big:
 		amount *= 1.5
 	var left := _eat(u, amount)
@@ -455,8 +503,32 @@ func heal(u: Unit, amount: float, from: String, boosted := true) -> void:
 	stats.by[from] = stats.by.get(from, 0.0) + real
 	if real >= 1:
 		events.append({t = "heal", unit = u, amount = real, big = big, from = from})
+	if "overflow" in kit.fx and left > real:
+		u.shield = maxf(u.shield, minf(u.max_hp * 0.15, u.shield + (left - real) * 0.3))
+		u.shield_t = maxf(u.shield_t, 8.0)
+	if big and "ripple" in kit.fx:
+		var low := lowest(u)
+		if low:
+			heal_exact(low, amount * 0.35, "Ripple")
+	if big and "lucky" in kit.fx:
+		for s in healer.SPELLS:
+			sooner(s.id, 0.5)
 	if boosted:
 		healer.healed(self, u, amount, from)
+
+
+## What gear adds to a heal on this friend.
+func _gear_power(u: Unit) -> float:
+	var k: float = 1.0 + kit.heal
+	if relic == "glass":
+		k *= 1.3
+	if "kindle" in kit.fx and u.hp < u.max_hp * 0.35:
+		k *= 1.3
+	if "opener" in kit.fx and fight_time < 20:
+		k *= 1.25
+	if "last" in kit.fx and party.filter(func(p): return p.alive and p.hp < p.max_hp * 0.45).size() >= 2:
+		k *= 1.25
+	return k
 
 
 ## A wound such as Barnacles takes its part of a heal first.
@@ -483,6 +555,13 @@ func clean(u: Unit) -> void:
 	stats.purified += 1
 	var m := u.magic
 	u.magic = {}
+	if "pure" in kit.fx:
+		for s in healer.SPELLS:
+			if s.has("cleans"):
+				sooner(s.id, 3.0)
+	if relic == "mirror":
+		for p in party:
+			heal_exact(p, 110.0 * (1.0 + kit.heal), "Mirror Shard")
 	if m.has("bomb"):
 		_explode(u, m, 1.0)
 
@@ -506,6 +585,8 @@ func clear(u: Unit) -> bool:
 func my_damage(u: Unit, amount: float) -> void:
 	if not u.alive:
 		return
+	if "zeal" in kit.fx:
+		amount *= 1.5
 	stats.damage += amount
 	_hurt(u, amount, "You")
 	healer.damaged(self, amount)
@@ -517,6 +598,11 @@ func _hurt(u: Unit, amount: float, from: String) -> void:
 	if u.friend:
 		amount *= level * rng.randf_range(0.94, 1.06)
 		amount *= 1.0 + u.melt
+		if "thick" in kit.fx and u.role == "tank":
+			amount *= 0.92
+		if "ward" in kit.fx and u not in warded and amount > u.max_hp * 0.22:
+			warded.append(u)
+			amount *= 0.5
 		if u.guard > 0:
 			amount *= 1.0 - u.guard_part
 		if cover > 0:
@@ -539,10 +625,21 @@ func _hurt(u: Unit, amount: float, from: String) -> void:
 	u.hp -= amount
 	if amount >= 1:
 		events.append({t = "hurt", unit = u, amount = amount, from = from})
-	if u.hp <= 0 and not (u.friend and healer.saves(self, u)):
+	if u.hp <= 0 and not (u.friend and _saved(u)):
 		_die(u, from)
 	elif u.friend:
 		healer.was_hurt(self, u)
+
+
+func _saved(u: Unit) -> bool:
+	if healer.saves(self, u):
+		return true
+	if relic == "phoenix" and not phoenix:
+		phoenix = true
+		u.hp = u.max_hp * 0.4
+		events.append({t = "phoenix", unit = u})
+		return true
+	return false
 
 
 func _die(u: Unit, from: String) -> void:
@@ -612,6 +709,7 @@ func step(dt: float) -> void:
 		_friend_turn(u, dt)
 	for u in foes.duplicate():
 		_foe_turn(u, dt * (0.5 if slowed > 0 else 1.0))
+	_twist(dt)
 	_storm(dt)
 	_zones(dt)
 	_check_end()
@@ -633,8 +731,8 @@ func _my_turn(dt: float) -> void:
 	if foe == null or not foe.alive:
 		foe = _first(foes)
 	if walk != Vector2.ZERO:
-		me.pos = _inside(me.pos + walk.normalized() * 185 * dt)
-		if casting and not casting.spell.get("mobile", false):
+		me.pos = _inside(me.pos + walk.normalized() * 185 * (1.3 if "nimble" in kit.fx else 1.0) * dt)
+		if casting and relic != "boots" and not casting.spell.get("mobile", false):
 			stop_cast()
 			events.append({t = "no", text = "Moving stopped your cast"})
 	if casting:
@@ -742,6 +840,7 @@ func _friend_turn(u: Unit, dt: float) -> void:
 			u.hots.erase(id)
 			if h.bloom > 0:
 				heal(u, h.bloom, h.name)
+				healer.bloomed(self, u)
 	if u == me:
 		return
 	# Walking: out of circles after a moment to react, otherwise to the own place.
@@ -844,12 +943,16 @@ func _land(u: Unit, c: Dictionary) -> void:
 				var more: float = 1.25 if summoned else 1.0
 				storm = {name = c.name, left = float(c.storm), total = float(c.storm), tick = 0.3, damage = c.damage * more, grow = c.get("grow", 0.0) * more}
 				return
+			if "echoing" in twists:
+				echo = {left = 2.5, damage = c.damage * 0.4, name = c.name}
 			for p in party:
 				_hurt(p, c.damage, c.name)
 		"tank", "random":
 			if c.target:
 				events.append({t = "bolt" if c.kind == "random" else "smash", unit = u, target = c.target})
 				_hurt(c.target, c.damage, c.name)
+				if "jagged" in twists and c.kind == "tank" and c.target.alive:
+					c.target.bleed = {name = "Jagged wound", left = 8.0, total = 8.0, tick = 1.0, damage = 75.0}
 				if c.has("melt") and c.target.alive:
 					c.target.melt = minf(1.0, c.target.melt + c.melt)
 					c.target.melt_t = 16.0
@@ -963,6 +1066,25 @@ func _zone(at: Vector2, r: float, damage: float, from: String) -> void:
 				away = Vector2(-1, rng.randf_range(-0.6, 0.6))
 			p.dodge_at = fight_time + rng.randf_range(0.4, 1.7)
 			p.dodge_to = _inside(at + away.normalized() * (r + 35))
+
+
+## What the depths add to every fight.
+func _twist(dt: float) -> void:
+	if echo:
+		echo.left -= dt
+		if echo.left <= 0:
+			events.append({t = "wave"})
+			for p in party:
+				_hurt(p, echo.damage, echo.name)
+			echo = {}
+	if "restless" in twists:
+		restless -= dt
+		if restless <= 0:
+			restless = 10.0
+			for p in [me, _random_friend()]:
+				_zone(p.pos, 62.0, 200.0, "Restless ground")
+				zones[-1].left = 3.0
+			_scatter()
 
 
 func _storm(dt: float) -> void:

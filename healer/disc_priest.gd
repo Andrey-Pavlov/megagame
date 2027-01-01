@@ -93,6 +93,11 @@ static func effect(sim, id: String, u) -> void:
 			else:
 				sim.my_damage(u, 145.0)
 		"smite":
+			if sim.relic == "twin_flame":
+				var bare: Array = sim.party.filter(func(p): return p.alive and p.atonement <= 0)
+				bare.sort_custom(func(a, b): return a.hp / a.max_hp < b.hp / b.max_hp)
+				if bare:
+					_atone(bare[0], 10.0)
 			sim.my_damage(u, 115.0)
 		"radiance":
 			for p in sim.party:

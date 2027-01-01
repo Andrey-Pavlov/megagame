@@ -4,6 +4,9 @@ extends Control
 
 const Sim := preload("res://sim.gd")
 const Icons := preload("res://icons.gd")
+const Loot := preload("res://loot.gd")
+const Treasure := preload("res://treasure.gd")
+const SAVE := "user://progress.json"
 const Bot := preload("res://bot.gd")
 const GOLD := Color("f0c35a")
 const INK := Color("e9e4d8")
@@ -28,9 +31,12 @@ const BAR_Y := 638.0
 var sim: Sim
 var sounds: Node
 var font: Font
-var level := "Relaxed"
+var loot := Loot.new()
+var treasure := Treasure.new(self, loot)
+var rung := 0         ## Step on the ladder of difficulties. Your gear chooses it, until you do.
+var fitted := 0       ## What your gear chose last.
+var gear_open := false
 var dungeon := 0
-var cleared := ConfigFile.new()   ## Which dungeons you cleared, on which level, with whom.
 var class_id := "disc"
 var coach := true     ## Shows what a good healer would do now. H switches it.
 var coach_bot := Bot.new()
@@ -64,7 +70,11 @@ func _ready() -> void:
 	add_child(sounds)
 	RenderingServer.set_default_clear_color(Color("0d0e12"))
 	if _keeps():
-		cleared.load("user://cleared.cfg")
+		if not loot.load_from(SAVE):
+			_old_record()
+	if loot.bounty.is_empty() or not Sim.HEALERS.has(loot.bounty.who):
+		loot.next_bounty(Sim.HEALERS.keys())
+	_fit(true)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shots="):
 			shots = a.trim_prefix("--shots=")
@@ -76,9 +86,65 @@ func _keeps() -> bool:
 	return DisplayServer.get_name() != "headless" and "--shots=" not in " ".join(OS.get_cmdline_user_args())
 
 
+## Cleared dungeons from before there was loot.
+func _old_record() -> void:
+	var old := ConfigFile.new()
+	if old.load("user://cleared.cfg") == OK:
+		for d in old.get_sections():
+			for l in old.get_section_keys(d):
+				if l in Loot.LADDER:
+					loot.clear_dungeon(int(d), Loot.rung_of(l), str(old.get_value(d, l)))
+
+
+func _save() -> void:
+	if _keeps() and not loot.save(SAVE):
+		notice = "Your progress could not be saved"
+		notice_t = 4.0
+
+
+## Better gear moves the difficulty along. What you choose yourself stays until then.
+func _fit(now := false) -> void:
+	if now or loot.fitting() != fitted:
+		fitted = loot.fitting()
+		rung = fitted
+
+
+func changed_gear() -> void:
+	if sim and sim.phase != "fight":
+		sim.equip(loot.kit(sim.class_id))
+	_fit()
+	_save()
+
+
+func close_gear() -> void:
+	gear_open = false
+
+
+func _home() -> void:
+	sim = null
+	treasure.got = {}
+	_fit()
+
+
+func _won() -> void:
+	var boss: bool = sim.foes.any(func(f): return f.boss)
+	var clean: bool = sim.party.all(func(p): return p.alive)
+	var got := loot.reward(sim.class_id, sim.rung, sim.dungeon, boss, clean, sim.finished())
+	treasure.show(got)
+	if sim.finished():
+		loot.clear_dungeon(sim.dungeon, sim.rung, sim.healer.NAME)
+		if got.bounty:
+			loot.next_bounty(Sim.HEALERS.keys())
+	if loot.level_of(sim.class_id) > got.level:
+		sounds.play("level")
+	changed_gear()
+
+
 func _play(l: String) -> void:
-	level = l
-	sim = Sim.new(int(Time.get_unix_time_from_system()) if shots == "" else 3, l, class_id, dungeon)
+	rung = Loot.rung_of(l)
+	treasure.got = {}
+	gear_open = false
+	sim = Sim.new(int(Time.get_unix_time_from_system()) if shots == "" else 3, l, class_id, dungeon, loot.kit(class_id))
 	_clear()
 
 
@@ -124,6 +190,7 @@ func _physics_process(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	clock += dt
+	treasure.tick(dt)
 	if not paused:
 		notice_t -= dt
 		banner_t -= dt
@@ -185,13 +252,27 @@ func _input(e: InputEvent) -> void:
 		var k: int = e.physical_keycode if e.physical_keycode else e.keycode
 		if sim == null:
 			if k in [KEY_SPACE, KEY_ENTER]:
-				_play(level)
+				if not gear_open:
+					_play(Loot.rung_name(rung))
+			if k in [KEY_G, KEY_ESCAPE]:
+				gear_open = not gear_open and k == KEY_G
+			if k == KEY_LEFT:
+				_step(-1)
+			if k == KEY_RIGHT:
+				_step(1)
+			return
+		if gear_open:
+			if k in [KEY_G, KEY_ESCAPE]:
+				gear_open = false
+			return
+		if k == KEY_G and sim.phase != "fight":
+			gear_open = true
 			return
 		if k == KEY_ESCAPE:
 			if sim.phase == "fight":
 				paused = not paused
 			else:
-				sim = null
+				_home()
 			return
 		if paused:
 			return
@@ -223,12 +304,20 @@ func _cast(id: String) -> void:
 	sim.press(id, hover)
 
 
+func _step(by: int) -> void:
+	rung = clampi(rung + by, 0, loot.highest())
+
+
 func _next() -> void:
-	if sim.finished():
-		sim = null
+	if sim.phase == "won" and not treasure.done():
+		treasure.hurry()
+	elif sim.finished():
+		_home()
 	elif sim.phase == "ready":
 		sim.start()
 	else:
+		treasure.got = {}
+		sim.equip(loot.kit(sim.class_id))
 		sim.go_on()
 		_clear()
 
@@ -353,9 +442,14 @@ func _read_events() -> void:
 					sounds.play("death")
 			"won", "lost":
 				sounds.play(e.t)
-				if e.t == "won" and sim.finished() and _keeps():
-					cleared.set_value(str(sim.dungeon), level, sim.healer.NAME)
-					cleared.save("user://cleared.cfg")
+				if e.t == "won":
+					_won()
+			"phoenix":
+				_say("The Phoenix Feather saved %s" % e.unit.name)
+				_burst(e.unit.pos, Loot.RELIC_COLOR, 50, 240)
+				sounds.play("legend")
+			"twice":
+				_float(e.unit.pos - Vector2(0, 40), "Twice!", Loot.RELIC_COLOR, 18)
 			"spell":
 				_spell_look(e)
 	sim.events.clear()
@@ -427,6 +521,9 @@ func _button(r: Rect2, text: String, action: Callable, strong := false) -> void:
 
 func _draw() -> void:
 	clicks.clear()
+	if gear_open:
+		treasure.screen()
+		return
 	if sim == null:
 		_menu()
 		return
@@ -463,7 +560,7 @@ func _draw() -> void:
 		draw_rect(Rect2(0, 0, 1280, 720), Color(0, 0, 0, 0.65))
 		_middle(280, "Paused", 40)
 		_button(Rect2(540, 320, 200, 46), "Keep healing", func(): paused = false, true)
-		_button(Rect2(540, 378, 200, 46), "Leave dungeon", func(): sim = null)
+		_button(Rect2(540, 378, 200, 46), "Leave dungeon", _home)
 
 
 func _ground() -> void:
@@ -744,7 +841,7 @@ func _effects() -> void:
 
 
 func _boss_bar() -> void:
-	_text(Vector2(24, 34), "%s   %s" % [sim.fight().name, level], 15, DIM)
+	_text(Vector2(24, 34), "%s   %s" % [sim.fight().name, Loot.rung_name(sim.rung)], 15, DIM)
 	if sim.phase == "fight":
 		_text(Vector2(24, 54), "%d:%02d" % [int(sim.fight_time) / 60, int(sim.fight_time) % 60], 15, DIM)
 	var bosses: Array = sim.foes.filter(func(f): return f.boss)
@@ -1034,7 +1131,7 @@ func _numbers(text: String) -> String:
 	var parts := text.split("{")
 	for i in range(1, parts.size()):
 		var two := parts[i].split("}")
-		parts[i] = str(roundi(two[0].to_float() * sim.strength / 5) * 5) + two[1]
+		parts[i] = str(roundi(two[0].to_float() * sim.strength * (1.0 + sim.kit.heal) * (1.3 if sim.relic == "glass" else 1.0) / 5) * 5) + two[1]
 	return "".join(parts)
 
 
@@ -1109,7 +1206,8 @@ func _between() -> void:
 	match sim.phase:
 		"ready":
 			_middle(130, "%s" % fight.name, 38, GOLD)
-			_middle(160, "%s, fight %d of 3" % [Sim.DUNGEONS[sim.dungeon].name, sim.pull + 1], 16, DIM)
+			_middle(160, "%s, fight %d of 3" % [Sim.DUNGEONS[sim.dungeon].name, sim.pull + 1] + ("" if sim.rung == 1 else ", " + Loot.rung_name(sim.rung)) + ("" if sim.twists.is_empty() else ": " + ", ".join(sim.twists.map(func(t): return Loot.TWISTS[t].text))), 16, DIM)
+			_gear_button(Rect2(1060, 24, 190, 40))
 			draw_multiline_string_outline(font, Vector2(190, 196), fight.brief, HORIZONTAL_ALIGNMENT_CENTER, 900, 17, -1, 4, Color.BLACK)
 			draw_multiline_string(font, Vector2(190, 196), fight.brief, HORIZONTAL_ALIGNMENT_CENTER, 900, 17)
 			var tips: Array = fight.get("plan", sim.healer.TIPS[sim.pull])
@@ -1128,10 +1226,12 @@ func _between() -> void:
 			if sim.finished():
 				_summary()
 				return
-			_middle(190, "Cleared", 42, GOLD)
+			_middle(66, "Cleared", 42, GOLD)
 			var dead: int = sim.party.filter(func(p): return not p.alive).size()
-			_middle(232, "Everyone made it. Mana and health are back for the next fight." if dead == 0 else "%d died, and you bring them back for the next fight." % dead, 18)
-			_button(Rect2(520, 290, 240, 50), "Next fight  (Space)", _next, true)
+			_middle(100, "Everyone made it: more luck with loot." if dead == 0 else "%d died, and you bring them back for the next fight." % dead, 17)
+			treasure.reveal(0, 1280, 134)
+			_gear_button(Rect2(1060, 24, 190, 40))
+			_button(Rect2(520, 414, 240, 50), "Next fight  (Space)", _next, true)
 		"lost":
 			_middle(120, sim.why, 42, DANGER)
 			var list: Array = sim.deaths.filter(func(d): return d.pull == sim.pull).slice(-sim.party.filter(func(p): return not p.alive).size())
@@ -1148,15 +1248,25 @@ func _between() -> void:
 					_text(Vector2(x + 310, y), "%d absorbed" % h.soaked if h.soaked >= 1 else "", 15, GOLD)
 					_text(Vector2(x + 420, y), "%d left" % h.left, 15, DIM)
 				_middle(346, d.hint, 17, Color("ffdca0"))
-			_button(Rect2(520, 376, 240, 50), "Try again  (Space)", _next, true)
+			var stuck: bool = sim.stats.wipes >= 2 and sim.rung > 0
+			_button(Rect2(385 if stuck else 520, 376, 240, 50), "Try again  (Space)", _next, true)
+			if stuck:
+				_button(Rect2(655, 376, 240, 50), "Go on as " + Loot.rung_name(sim.rung - 1), func():
+					sim.climb(sim.rung - 1)
+					_clear())
+			_gear_button(Rect2(1060, 24, 190, 40))
 
 
 func _summary() -> void:
 	var s: Dictionary = sim.stats
 	var made: float = s.healing + s.absorbed
-	_middle(100, "Dungeon cleared", 42, GOLD)
+	_middle(56, "Dungeon cleared", 38, GOLD)
 	var rank := "Flawless: nobody died" if s.deaths == 0 else ("Solid: deaths along the way: %d" % s.deaths if s.wipes == 0 else "Persistent: it took %d tries" % (s.wipes + 1))
-	_middle(138, rank, 20)
+	if treasure.got.get("bounty", false):
+		rank += ".  Bounty done: an epic item and four times the dust!"
+	_middle(88, rank, 18)
+	_gear_button(Rect2(1060, 24, 190, 40))
+	treasure.reveal(500, 750, 116)
 	var rows := [
 		["Healing done", "%d" % s.healing], ["Damage absorbed", "%d" % s.absorbed],
 		["Healing wasted on full health", "%d%%" % (100 * s.over / maxf(1, s.healing + s.over))],
@@ -1170,15 +1280,21 @@ func _summary() -> void:
 	if s.absorbed < 1:
 		rows.remove_at(1)
 	for i in rows.size():
-		_text(Vector2(430, 176 + i * 25), rows[i][0], 17, DIM)
-		_text(Vector2(730, 176 + i * 25), rows[i][1], 17, INK, 120, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(Vector2(60, 140 + i * 25), rows[i][0], 16, DIM)
+		_text(Vector2(340, 140 + i * 25), rows[i][1], 16, INK, 110, HORIZONTAL_ALIGNMENT_RIGHT)
+	var best: int = loot.fitting()
+	if best > sim.rung and treasure.done():
+		_middle(452, "Your gear is ready for %s." % Loot.rung_name(best), 16, COACH)
+	elif sim.rung == loot.highest() - 1 and sim.rung > 1 and treasure.done():
+		_middle(452, "%s is open." % Loot.rung_name(loot.highest()), 16, COACH)
 	if sim.dungeon < Sim.DUNGEONS.size() - 1:
-		_button(Rect2(385, 396, 240, 50), "Back to the menu", func(): sim = null)
+		_button(Rect2(385, 396, 240, 50), "Back to the menu", _home)
 		_button(Rect2(655, 396, 240, 50), "Next dungeon", func():
 			dungeon = sim.dungeon + 1
-			_play(level), true)
+			_fit()
+			_play(Loot.rung_name(rung)), true)
 	else:
-		_button(Rect2(520, 396, 240, 50), "Back to the menu", func(): sim = null, true)
+		_button(Rect2(520, 396, 240, 50), "Back to the menu", _home, true)
 
 
 func _menu() -> void:
@@ -1197,6 +1313,9 @@ func _menu() -> void:
 		draw_rect(r.grow(3), GOLD if on else Color("2b2e38"))
 		draw_rect(r, PANEL.lightened(0.05 if on or r.has_point(mouse) else 0.0))
 		_text(r.position + Vector2(10, 26), h.NAME, 17, GOLD if on else INK if n < 7 else COACH)
+		_text(r.position + Vector2(176, 26), str(loot.level_of(id)), 14, DIM, 26, HORIZONTAL_ALIGNMENT_RIGHT)
+		if loot.xp.get(id, 0) > 0:
+			treasure.xp_bar(Rect2(r.position + Vector2(0, 67), Vector2(210, 3)), id)
 		for i in h.SPELLS.size():
 			var icon: String = h.DECK[[0, 3, 5][i]] if h.SPELLS[i].id.begins_with("card") else h.SPELLS[i].id
 			Icons.draw(self, icon, Rect2(r.position + Vector2(10 + i * 19.3, 42), Vector2(18, 18)))
@@ -1214,19 +1333,50 @@ func _menu() -> void:
 		_text(r.position + Vector2(14, 28), d.name, 20, GOLD if on else INK)
 		_text(r.position + Vector2(14, 52), d.about, 15, DIM)
 		var best := ""
-		for l in Sim.DIFFICULTY:
-			if cleared.has_section_key(str(i), l):
-				best = "Cleared on %s as %s" % [l, cleared.get_value(str(i), l)]
+		var far := -1
+		for l in loot.cleared.get(str(i), {}):
+			if int(l) > far:
+				far = int(l)
+				best = "Cleared on %s as %s" % [Loot.rung_name(far), loot.cleared[str(i)][l]]
 		_text(r.position + Vector2(14, 78), best if best else "Not cleared yet", 14, COACH if best else Color(DIM, 0.6))
 		clicks.append([r, func(): dungeon = i])
 		x += 373
-	x = 92.0
-	var texts := {"Relaxed": "Half the damage. Start here", "Normal": "The bosses ask for a plan", "Brutal": "For people who miss raiding"}
-	for l in texts:
-		_button(Rect2(x, 546, 350, 54), l, _play.bind(l), l == level)
-		_middle(626, texts[l], 16, DIM, x, 350)
-		x += 373
-	_text(Vector2(92, 690), "Classes in green are our own.", 14, COACH)
+	_ladder()
+	if notice_t > 0:
+		_text(Vector2(640, 72), notice, 17, DANGER, 550, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+func _gear_button(r: Rect2) -> void:
+	_button(r, "Gear  (G)", func(): gear_open = true)
+
+
+## How hard, and what it gives.
+func _ladder() -> void:
+	var score := loot.score()
+	var asks := Loot.asks(rung)
+	_button(Rect2(92, 546, 46, 58), "<", _step.bind(-1))
+	_button(Rect2(480, 546, 46, 58), ">", _step.bind(1))
+	draw_rect(Rect2(142, 546, 334, 58), PANEL)
+	_middle(572, Loot.rung_name(rung), 24, GOLD, 142, 334)
+	var c := COACH if score >= asks else Color("ffb35c") if score >= asks * 0.75 else DANGER
+	_middle(594, "No gear needed" if asks == 0 else "Gear score %d or more, you have %d" % [asks, score], 14, c, 142, 334)
+	_button(Rect2(556, 546, 400, 58), "Play  (Space)", func(): _play(Loot.rung_name(rung)), true)
+	_button(Rect2(976, 546, 214, 58), "Gear  %d" % score, func(): gear_open = true)
+	var tell: String = ["Half the damage. Start here.", "The bosses ask for a plan.", "For people who miss raiding."][rung] if rung < 3 else "Hits %d%% harder than Normal." % roundi(Loot.damage(rung) * pow(0.92, Loot.twists(rung, dungeon).size()) * 100 - 100)
+	var twists := Loot.twists(rung, dungeon)
+	if twists:
+		tell += " Here, " + ", and ".join(twists.map(func(t): return Loot.TWISTS[t].text)) + "."
+	_text(Vector2(92, 632), tell, 16)
+	_text(Vector2(92, 656), "Drops level %d gear. Relic chance per boss: %d%%." % [rung + 1, roundi(loot.relic_chance(rung) * 100)] + ("  Your gear fits %s." % Loot.rung_name(fitted) if rung != fitted else "  This fits your gear."), 15, DIM)
+	var open: bool = class_id == loot.bounty.who and dungeon == loot.bounty.dungeon
+	var line := "Bounty: clear %s as %s for a sure epic item and four times the dust." % [Sim.DUNGEONS[loot.bounty.dungeon].name, Sim.HEALERS[loot.bounty.who].NAME]
+	var b := Rect2(92, 670, 1098, 32)
+	draw_rect(b, Color(Loot.RARITY_COLORS[2], 0.28 if open or b.has_point(mouse) else 0.14))
+	_text(Vector2(106, 692), line, 16, Color("e3c8ff"))
+	_text(Vector2(1000, 692), "Chosen" if open else "Click to choose", 14, COACH if open else DIM, 176, HORIZONTAL_ALIGNMENT_RIGHT)
+	clicks.append([b, func():
+		class_id = loot.bounty.who
+		dungeon = loot.bounty.dungeon])
 
 
 # --- Pictures for checking ---
@@ -1234,6 +1384,9 @@ func _menu() -> void:
 func _film() -> void:
 	DirAccess.make_dir_recursive_absolute(shots)
 	await _shot("menu", 0.3)
+	if "--loot" in OS.get_cmdline_user_args():
+		await _film_loot()
+		return
 	# With --dungeons only the later dungeons.
 	for id in [] if "--dungeons" in OS.get_cmdline_user_args() else Sim.HEALERS.keys():
 		class_id = id
@@ -1305,6 +1458,42 @@ func _film() -> void:
 	sim.pull = 2
 	sim.phase = "won"
 	await _shot("summary", 0.2)
+	get_tree().quit()
+
+
+## The menu, the gear screen and the reveal, with a made-up collection.
+func _film_loot() -> void:
+	loot.rng.seed = 12
+	for i in 9:
+		loot.reward("disc", 2, i % 3, true, true)
+	for id in ["twin_flame", "phoenix", "golden_lute", "grimoire"]:
+		if id not in loot.relics:
+			loot.relics.append(id)
+	loot.active.disc = "twin_flame"
+	for i in loot.bag.duplicate():
+		if Loot.item_score(i) > Loot.item_score(loot.worn[i.slot]):
+			loot.wear(i)
+	loot.clear_dungeon(0, 2, "Discipline Priest")
+	_fit(true)
+	await _shot("loot_menu", 0.3)
+	rung = 3
+	gear_open = true
+	mouse = Vector2(140, 440)
+	await _shot("loot_gear", 0.2)
+	treasure.picked = loot.bag[0]
+	mouse = Vector2.ZERO
+	await _shot("loot_item", 0.2)
+	gear_open = false
+	_play("Depth 1")
+	await _shot("loot_ready", 0.2)
+	sim.phase = "won"
+	var got := loot.reward("disc", 3, 0, true, true)
+	got.drops = [{item = loot.bag[-1]}, {item = loot.bag[-2]}, {relic = "phoenix"}]
+	treasure.show(got)
+	await _shot("loot_won_a", 1.5)
+	await _shot("loot_won_b", 1.3)
+	sim.pull = 2
+	await _shot("loot_summary", 1.5)
 	get_tree().quit()
 
 

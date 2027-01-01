@@ -117,7 +117,7 @@ static func effect(sim, id: String, u) -> void:
 		"knot":
 			sim.own.tied.erase(u)
 			sim.own.tied.append(u)
-			if sim.own.tied.size() > MOST:
+			if sim.own.tied.size() > (4 if sim.relic == "spider_heart" else MOST):
 				sim.own.tied.pop_front()
 			sim.heal(u, 110.0, "Knot")
 		"stitch":
@@ -194,6 +194,7 @@ static func stand(sim) -> String:
 static func plan(sim, bot, low, tank) -> void:
 	var good: bool = bot.style == "good"
 	var health: float = low.hp / low.max_hp
+	var most := 4 if sim.relic == "spider_heart" else 3
 	guard_tank(sim, bot, tank, "lifeline")
 	var all := tied(sim)
 	if all.size() >= 2 and bot.hurt(sim, 0.7) >= 2 and bot.ok(sim, "silk", sim.me):
@@ -213,11 +214,11 @@ static func plan(sim, bot, low, tank) -> void:
 		bot.do(sim, "stitch", low)
 	elif tank.alive and tank not in all:
 		bot.do(sim, "knot", tank)
-	elif low not in all and low != sim.me and health < 0.9 and (all.size() < 3 or health < 0.6):
+	elif low not in all and low != sim.me and health < 0.9 and (all.size() < most or health < 0.6):
 		bot.do(sim, "knot", low)
 	elif health < (0.78 if good else 0.6) and bot.still(sim):
 		bot.do(sim, "stitch", low)
-	elif good and all.size() < 3:
+	elif good and all.size() < most:
 		for p in sim.party:
 			if p.alive and p != sim.me and p not in all:
 				bot.do(sim, "knot", p)

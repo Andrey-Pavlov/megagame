@@ -100,6 +100,8 @@ static func effect(sim, id: String, u) -> void:
 			sim.my_damage(u, 170.0)
 			for p in sim.party:
 				if p.hots.has("mist"):
+					if sim.relic == "jade_serpent":
+						sim.heal(p, 60.0, "Renewing Mist")
 					p.hots.mist.left += 5.0
 					p.hots.mist.total = maxf(p.hots.mist.total, p.hots.mist.left)
 		"palm":

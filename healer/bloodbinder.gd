@@ -98,6 +98,9 @@ static func effect(sim, id: String, u) -> void:
 		"drain":
 			sim.my_damage(u, 110.0)
 			sim.heal(sim.me, 235.0, "Drain")
+			var weak = sim.lowest(sim.me)
+			if sim.relic == "chalice" and weak:
+				sim.heal(weak, 110.0, "Crimson Chalice")
 			if sim.own.drop > 0:
 				sim.heal_all(110.0, "Last Drop")
 		"brother":

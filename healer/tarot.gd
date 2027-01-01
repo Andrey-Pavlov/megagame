@@ -102,6 +102,15 @@ static func effect(sim, id: String, u) -> void:
 		for i in 2 if sim.own.twice else 1:
 			_play(sim, card, u)
 		sim.own.twice = false
+		sim.own.played = sim.own.get("played", 0) + 1
+		if sim.relic == "fool" and sim.own.played % 5 == 0:
+			# It already worked on one friend, now on the others.
+			if card in ["cups", "swords"]:
+				_play(sim, card, sim.me)
+			elif card != "wheel":
+				for p in sim.party:
+					if p.alive and p != u:
+						_play(sim, card, p)
 		return
 	match id:
 		"shuffle":

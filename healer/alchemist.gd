@@ -85,7 +85,11 @@ static func effect(sim, id: String, u) -> void:
 				sim.own.belt.append(RECIPES["+".join(two)])
 				sim.own.mix = ""
 		"throw":
-			_use(sim, sim.own.belt.pop_front(), u, 1.0)
+			var bottle: String = sim.own.belt.pop_front()
+			_use(sim, bottle, u, 1.0)
+			sim.own.thrown = sim.own.get("thrown", 0) + 1
+			if sim.relic == "bottomless" and sim.own.thrown % 3 == 0:
+				sim.own.belt.append(bottle)
 		"turn":
 			sim.own.belt.append(sim.own.belt.pop_front())
 		"uncork":

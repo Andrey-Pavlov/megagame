@@ -65,6 +65,16 @@ static func power(_sim, u, _from: String) -> float:
 	return 1.0 + MASTERY * u.hots.size()
 
 
+static func bloomed(sim, u) -> void:
+	if sim.relic != "everbloom":
+		return
+	var list: Array = sim.party.filter(func(p): return p.alive and not p.hots.has("rejuv"))
+	list.sort_custom(func(a, b): return a.hp / a.max_hp < b.hp / b.max_hp)
+	for p in list.slice(0, 2):
+		sim.hot(p, "rejuv", "Rejuvenation", 12.0, 34.0)
+		sim.events.append({t = "jump", from = u, unit = p, id = "rejuv"})
+
+
 static func effect(sim, id: String, u) -> void:
 	match id:
 		"dwrath":
@@ -87,6 +97,7 @@ static func effect(sim, id: String, u) -> void:
 					p.hots.erase(id)
 			if u.hots.has(id) and u.hots[id].left <= 4.0:
 				sim.heal(u, 260.0, "Lifebloom")
+				bloomed(sim, u)
 			sim.hot(u, id, "Lifebloom", 12.0, 45.0, 260.0)
 		"growth":
 			for p in sim.party:

@@ -117,7 +117,12 @@ static func effect(sim, id: String, u) -> void:
 
 static func _echoes(sim, u) -> Array:
 	var list: Array = sim.own.echo.filter(func(p): return p != u and p.alive)
-	sim.own.echo = sim.own.echo.filter(func(p): return p == u)
+	var stay := []
+	if sim.relic == "endless_echo":
+		# The first use only wears it out.
+		stay = list.filter(func(p): return p not in sim.own.get("worn", []))
+		sim.own.worn = stay
+	sim.own.echo = sim.own.echo.filter(func(p): return p == u) + stay
 	for p in list:
 		sim.events.append({t = "jump", from = u, unit = p, id = "echo"})
 	return list

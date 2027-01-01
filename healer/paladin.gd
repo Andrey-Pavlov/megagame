@@ -110,6 +110,8 @@ static func effect(sim, id: String, u) -> void:
 		"hammer":
 			_earn(sim)
 			sim.my_damage(u, 150.0)
+			if sim.relic == "sun_hammer":
+				sim.heal(sim.lowest(), 130.0, "Sunforged Hammer")
 		"dawn":
 			for p in sim.party:
 				# The Beacon gets its own share once, not a copy of every ray.

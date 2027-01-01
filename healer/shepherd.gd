@@ -77,7 +77,7 @@ static func tick(sim, dt: float) -> void:
 	own.tick -= dt
 	own.bear -= dt
 	for a in own.age:
-		own.age[a] = minf(GROWN, own.age[a] + dt) if own[a].alive else 0.0
+		own.age[a] = minf(GROWN, own.age[a] + dt * (1.4 if sim.relic == "old_collar" else 1.0)) if own[a].alive else 0.0
 	if own.owl.alive and own.age.owl > 2 and own.owl.hp < own.owl.max_hp * 0.5:
 		var much := lerpf(220.0, 650.0, size(sim, "owl"))
 		own.age.owl = 0.0
@@ -109,7 +109,7 @@ static func effect(sim, id: String, u) -> void:
 		if sim.own[who] != u:
 			sim.events.append({t = "jump", from = sim.own[who], unit = u, id = who})
 			if id != "shell":
-				sim.own.age[who] = 0.0
+				sim.own.age[who] *= 0.5 if sim.relic == "old_collar" else 0.0
 		sim.own[who] = u
 	match id:
 		"stroke":

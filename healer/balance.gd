@@ -7,6 +7,8 @@ extends SceneTree
 const Sim := preload("res://sim.gd")
 const Bot := preload("res://bot.gd")
 const TRIES := 12
+const Loot := preload("res://loot.gd")
+var kit := {}
 
 
 func _init() -> void:
@@ -21,6 +23,14 @@ func _init() -> void:
 	for id in words:
 		if not Sim.HEALERS.has(id):
 			continue
+		# "relic" wears the relic of the class, or name one: phoenix.
+		kit = {}
+		for r in Loot.RELICS:
+			if r in words or "relic" in words and Loot.RELICS[r].who == id:
+				kit = {relic = r}
+		for x in Loot.FX:
+			if x in words:
+				kit = {fx = [x]}
 		var strength: float = Sim.HEALERS[id].STRENGTH
 		for w in words:
 			if w.is_valid_float():
@@ -43,7 +53,7 @@ func _init() -> void:
 func _wins(id: String, style: String, level: float, strength: float, f: Array) -> int:
 	var won := 0
 	for i in TRIES:
-		var s := Sim.new(i + 1, "Normal", id, f[0])
+		var s := Sim.new(i + 1, "Normal", id, f[0], kit)
 		s.level = level
 		s.strength = strength
 		s.pull = f[1]

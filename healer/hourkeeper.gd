@@ -103,6 +103,15 @@ static func effect(sim, id: String, u) -> void:
 			sim.own.last = sim.recent(u, WINDOW) * 0.85
 			u.took.clear()
 			sim.heal(u, sim.own.last, "Rewind")
+			if sim.relic == "broken_glass":
+				var most = null
+				for p in sim.party:
+					if p.alive and p != u and sim.recent(p, WINDOW) > (sim.recent(most, WINDOW) if most else 20.0):
+						most = p
+				if most:
+					sim.heal(most, sim.recent(most, WINDOW) * 0.85 * 0.6, "Rewind")
+					sim.events.append({t = "jump", from = u, unit = most, id = id})
+					most.took.clear()
 		"mend":
 			sim.own.last = 345.0
 			sim.heal(u, 345.0, "Mend")
