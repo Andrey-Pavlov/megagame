@@ -1,4 +1,4 @@
-//! Packs shapes as text that Godot unpacks in one go (base64 of plain numbers).
+//! Packs shapes as text that a screen can unpack in one go (base64 of plain numbers).
 
 use mechanics::{skin::Patch, space::V3};
 

@@ -1,0 +1,5 @@
+# The second screen. It must never depend on anything: it only knows the messages.
+[package]
+name = "sketch"
+version = "0.1.0"
+edition = "2021"
