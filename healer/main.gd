@@ -1,0 +1,771 @@
+extends Control
+## Draws the fight of sim.gd and passes on what the player does.
+## For checks: --fixed-fps 60 -- --shots=<folder> plays by itself and saves pictures.
+
+const Sim := preload("res://sim.gd")
+const Icons := preload("res://icons.gd")
+const Healer := Sim.Healer
+const GOLD := Color("f0c35a")
+const INK := Color("e9e4d8")
+const DIM := Color("9a978f")
+const PANEL := Color("17191f")
+const MAGIC := Color("b06cff")
+const DANGER := Color("ff5340")
+const ROLES := {tank = Color("5d83c4"), healer = Color("e6e0cf"), melee = Color("c9a23f"), ranged = Color("52a37c")}
+const FRAME := Vector2(176, 84)
+const FRAMES_Y := 510.0
+const BUTTON := 54.0
+const BAR_Y := 638.0
+
+var sim: Sim
+var sounds: Node
+var font: Font
+var level := "Normal"
+var paused := false
+var hover: Sim.Unit
+var mouse := Vector2.ZERO
+var floats := []      ## Numbers that rise: {pos, text, color, size, age}
+var beams := []       ## {a, b, color, age, width}
+var rings := []       ## {pos, r, color, age}
+var sparks := []      ## {pos, speed, color, age}
+var shown := {}       ## Health as drawn, follows the real one.
+var flash := {}       ## Unit id: brightness after a hit.
+var lunge := {}
+var shake := 0.0
+var notice := ""
+var notice_t := 0.0
+var banner := ""
+var banner_t := 0.0
+var clicks := []      ## Buttons of this picture: [Rect2, Callable]
+var bot = null
+var shots := ""
+var shot_times := []
+var clock := 0.0
+
+
+func _ready() -> void:
+	font = ThemeDB.fallback_font
+	sounds = preload("res://sounds.gd").new()
+	add_child(sounds)
+	RenderingServer.set_default_clear_color(Color("0d0e12"))
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			shots = a.trim_prefix("--shots=")
+			_film()
+
+
+func _play(l: String) -> void:
+	level = l
+	sim = Sim.new(int(Time.get_unix_time_from_system()) if shots == "" else 3, l)
+	_clear()
+
+
+func _clear() -> void:
+	floats.clear()
+	beams.clear()
+	rings.clear()
+	sparks.clear()
+	shown.clear()
+	flash.clear()
+	lunge.clear()
+	paused = false
+	banner_t = 0.0
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and shots == "" and sim and sim.phase == "fight":
+		paused = true
+
+
+func _physics_process(dt: float) -> void:
+	if sim and not paused:
+		if bot:
+			bot.play(sim, dt)
+		else:
+			var w := Vector2.ZERO
+			if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): w.x -= 1
+			if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): w.x += 1
+			if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): w.y -= 1
+			if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): w.y += 1
+			sim.walk = w
+		sim.step(dt)
+		_read_events()
+
+
+func _process(dt: float) -> void:
+	clock += dt
+	if not paused:
+		notice_t -= dt
+		banner_t -= dt
+		shake = maxf(0, shake - dt * 22)
+		for list in [floats, beams, rings, sparks]:
+			for f in list:
+				f.age += dt
+		for s in sparks:
+			s.pos += s.speed * dt
+			s.speed *= 1 - 3 * dt
+		floats = floats.filter(func(f): return f.age < 1.1)
+		beams = beams.filter(func(f): return f.age < 0.28)
+		rings = rings.filter(func(f): return f.age < 0.5)
+		sparks = sparks.filter(func(f): return f.age < 0.6)
+		for k in flash:
+			flash[k] = maxf(0, flash[k] - dt * 5)
+		for k in lunge:
+			lunge[k] = maxf(0, lunge[k] - dt * 6)
+		if sim:
+			for u in sim.party + sim.foes:
+				shown[u.id] = lerpf(shown.get(u.id, u.hp), u.hp, minf(1, dt * 12))
+	_find_hover()
+	queue_redraw()
+
+
+func _find_hover() -> void:
+	hover = null
+	if sim == null or bot:
+		return
+	for i in 5:
+		if _frame(i).has_point(mouse):
+			hover = sim.party[i]
+			return
+	if mouse.y < FRAMES_Y - 20:
+		for u in sim.party:
+			if u.alive and u.pos.distance_to(mouse) < u.radius + 8:
+				hover = u
+
+
+func _input(e: InputEvent) -> void:
+	if e is InputEventMouse:
+		mouse = e.position
+	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		for i in range(clicks.size() - 1, -1, -1):
+			if clicks[i][0].has_point(mouse):
+				clicks[i][1].call()
+				return
+		if sim == null or paused:
+			return
+		for f in sim.foes:
+			if f.alive and f.pos.distance_to(mouse) < f.radius + 12:
+				sim.foe = f
+				return
+		_find_hover()
+		if hover:
+			sim.selected = hover
+	if e is InputEventKey and e.pressed and not e.echo:
+		# Where the key is, not what is printed on it, so AZERTY works too.
+		var k: int = e.physical_keycode if e.physical_keycode else e.keycode
+		if sim == null:
+			if k in [KEY_SPACE, KEY_ENTER]:
+				_play(level)
+			return
+		if k == KEY_ESCAPE:
+			if sim.phase == "fight":
+				paused = not paused
+			else:
+				sim = null
+			return
+		if paused:
+			return
+		if k == KEY_SPACE:
+			if sim.phase == "fight":
+				sim.stop_cast()
+			else:
+				_next()
+			return
+		if k >= KEY_F1 and k <= KEY_F5:
+			sim.selected = sim.party[k - KEY_F1]
+		if k == KEY_TAB:
+			var i := sim.foes.find(sim.foe)
+			for n in range(1, sim.foes.size() + 1):
+				var f = sim.foes[(i + n) % sim.foes.size()]
+				if f.alive:
+					sim.foe = f
+					break
+		for s in Healer.SPELLS:
+			if k == s.key:
+				_cast(s.id)
+
+
+func _cast(id: String) -> void:
+	# On the spell bar the mouse points at a button, so the selected friend is used.
+	sim.press(id, hover)
+
+
+func _next() -> void:
+	if sim.finished():
+		sim = null
+	elif sim.phase == "ready":
+		sim.start()
+	else:
+		sim.go_on()
+		_clear()
+
+
+func _say(text: String, seconds := 2.2) -> void:
+	banner = text
+	banner_t = seconds
+
+
+func _float(pos: Vector2, text: String, color: Color, size := 16) -> void:
+	floats.append({pos = pos + Vector2(randf_range(-14, 14), 0), text = text, color = color, size = size, age = 0.0})
+
+
+func _burst(pos: Vector2, color: Color, n: int, speed := 120.0) -> void:
+	for i in n:
+		sparks.append({pos = pos, speed = Vector2.from_angle(randf() * TAU) * randf_range(0.3, 1.0) * speed, color = color, age = randf() * 0.2})
+
+
+func _read_events() -> void:
+	var me := sim.me
+	for e in sim.events:
+		match e.t:
+			"no":
+				notice = e.text
+				notice_t = 1.2
+				sounds.play("no")
+			"heal":
+				var atone: bool = e.from == "Atonement"
+				if atone:
+					rings.append({pos = e.unit.pos, r = 22.0, color = GOLD, age = 0.1})
+					sounds.play("atone", randf_range(0.95, 1.1))
+				else:
+					sounds.play("heal", 1.2 if e.big else 1.0)
+				if e.amount >= 12:
+					var i := sim.party.find(e.unit)
+					_float(_frame(i).position + Vector2(FRAME.x - 34, 20), "+%d" % e.amount, GOLD if atone else Color("8ff08a"), 22 if e.big else 16)
+			"hurt":
+				flash[e.unit.id] = 1.0
+				if e.unit.friend:
+					var big: bool = e.amount > e.unit.max_hp * 0.25
+					if e.amount > 25:
+						_float(_frame(sim.party.find(e.unit)).position + Vector2(34, 20), "-%d" % e.amount, DANGER, 22 if big else 15)
+					if big:
+						shake = maxf(shake, 7)
+						sounds.play("heavy")
+					elif e.unit == me or e.unit.role == "tank":
+						sounds.play("hit", randf_range(0.9, 1.2))
+				elif e.from == "You":
+					_float(e.unit.pos + Vector2(0, -e.unit.radius - 24), "%d" % e.amount, Color("ffd9a0"), 17)
+			"soak":
+				rings.append({pos = e.unit.pos, r = 24.0, color = Color("fff0b0"), age = 0.0})
+			"attack":
+				lunge[e.unit.id] = 1.0
+				if e.unit.friend and e.unit.role == "ranged":
+					_beam(e.unit.pos, e.target.pos, ROLES.ranged, 2.0)
+			"bolt":
+				_beam(e.unit.pos, e.target.pos, MAGIC, 5.0)
+				_burst(e.target.pos, MAGIC, 10)
+				sounds.play("hit", 0.7)
+			"smash":
+				_burst(e.target.pos, DANGER, 24, 220)
+				rings.append({pos = e.target.pos, r = 60.0, color = DANGER, age = 0.0})
+				shake = 10
+			"toll":
+				for r in [90.0, 190.0, 320.0]:
+					rings.append({pos = e.unit.pos, r = r, color = Color("ffcf8a"), age = 0.0})
+				shake = 12
+				sounds.play("toll")
+			"stones":
+				_burst(e.pos, Color("c98a6a"), 26, 200)
+				sounds.play("heavy", 1.2)
+				shake = maxf(shake, 5)
+			"magic":
+				_burst(e.unit.pos, MAGIC, 16)
+				sounds.play("no", 1.6)
+			"bite":
+				_burst(e.unit.pos, MAGIC, 6)
+			"help":
+				_say("Mourners join the fight")
+				sounds.play("warn")
+			"last":
+				_say("The bell will not stop!", 3.0)
+				sounds.play("toll", 0.8)
+			"foe_cast":
+				if e.boss:
+					_say(e.name, 1.6)
+				if e.kind in ["tank", "all"]:
+					sounds.play("warn", 1.0 if e.kind == "tank" else 0.75)
+			"death":
+				_burst(e.unit.pos, Color("cfd3dc") if e.unit.friend else Color("7a8a8a"), 24, 160)
+				if e.unit.friend:
+					_say("%s died" % e.unit.name if e.unit != me else "You died")
+					sounds.play("death")
+			"won", "lost":
+				sounds.play(e.t)
+			"spell":
+				_spell_look(e)
+	sim.events.clear()
+
+
+func _spell_look(e: Dictionary) -> void:
+	var c: Color = Icons.COLORS[e.id]
+	var at: Vector2 = e.unit.pos
+	match e.id:
+		"shield":
+			rings.append({pos = at, r = 30.0, color = c, age = 0.0})
+			sounds.play("shield")
+		"flash", "purify":
+			_beam(sim.me.pos, at, c, 3.0)
+			_burst(at, c, 12)
+			if e.id == "purify":
+				sounds.play("purify")
+		"penance", "smite", "pain":
+			_beam(sim.me.pos, at, c, 5.0)
+			_burst(at, c, 8)
+			sounds.play("holy", 1.25 if e.id == "penance" else 1.0)
+		"radiance":
+			for p in sim.party:
+				if p.alive:
+					_beam(sim.me.pos, p.pos, c, 2.0)
+			sounds.play("power", 1.3)
+		_:
+			rings.append({pos = at, r = 54.0, color = c, age = 0.0})
+			_burst(at, c, 20)
+			sounds.play("power", 0.7 if e.id == "fiend" else 1.0)
+
+
+func _beam(a: Vector2, b: Vector2, color: Color, width: float) -> void:
+	beams.append({a = a, b = b, color = color, width = width, age = 0.0})
+
+
+func _frame(i: int) -> Rect2:
+	var gap := 8.0
+	var left := (1280 - 5 * FRAME.x - 4 * gap) / 2
+	return Rect2(Vector2(left + i * (FRAME.x + gap), FRAMES_Y), FRAME)
+
+
+# --- Drawing ---
+
+func _text(at: Vector2, text: String, size := 16, color := INK, width := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	draw_string_outline(font, at, text, align, width, size, 4, Color(0, 0, 0, 0.75))
+	draw_string(font, at, text, align, width, size, color)
+
+
+func _middle(y: float, text: String, size: int, color := INK, x := 0.0, w := 1280.0) -> void:
+	_text(Vector2(x, y), text, size, color, w, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _button(r: Rect2, text: String, action: Callable, strong := false) -> void:
+	var over := r.has_point(mouse)
+	draw_rect(r, (GOLD if strong else Color("2b2e38")).lightened(0.12 if over else 0.0))
+	var c := Color("1b1508") if strong else INK
+	draw_string(font, r.position + Vector2(0, r.size.y / 2 + 7), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 20, c)
+	clicks.append([r, action])
+
+
+func _draw() -> void:
+	clicks.clear()
+	if sim == null:
+		_menu()
+		return
+	draw_set_transform(Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake * 0.6)
+	_ground()
+	for u in sim.foes:
+		_enemy(u)
+	for u in sim.party:
+		_friend(u)
+	_effects()
+	draw_set_transform(Vector2.ZERO)
+	draw_rect(Rect2(0, 500, 1280, 220), Color("0d0e12"))
+	_boss_bar()
+	_timeline()
+	_cast_bar()
+	for i in 5:
+		_party_frame(i)
+	_spell_bar()
+	for f in floats:
+		var c: Color = f.color
+		c.a = clampf((1.1 - f.age) * 2, 0, 1)
+		_text(f.pos - Vector2(0, f.age * 42), f.text, f.size, c)
+	if banner_t > 0 and sim.phase == "fight":
+		var c := Color("ffdca0")
+		c.a = minf(1, banner_t * 2)
+		_middle(152, banner, 30, c)
+	if sim.phase != "fight":
+		_between()
+	elif paused:
+		draw_rect(Rect2(0, 0, 1280, 720), Color(0, 0, 0, 0.65))
+		_middle(280, "Paused", 40)
+		_button(Rect2(540, 320, 200, 46), "Keep healing", func(): paused = false, true)
+		_button(Rect2(540, 378, 200, 46), "Leave dungeon", func(): sim = null)
+
+
+func _ground() -> void:
+	# Floor stones, a bit different each, with two braziers that flicker.
+	draw_rect(Rect2(-20, -20, 1320, 520), Color("1c2126"))
+	for y in 8:
+		for x in 17:
+			var n := fposmod(sin(x * 12.99 + y * 78.23) * 43758.5, 1.0)
+			var r := Rect2(x * 80 - 40 * (y % 2) - 20, 24 + y * 58, 77, 55)
+			draw_rect(r, Color("262c32").lerp(Color("2e3439"), n))
+	for p: Vector2 in [Vector2(205, 78), Vector2(1075, 78), Vector2(205, 450), Vector2(1075, 450)]:
+		var f := 1 + 0.07 * sin(clock * 9 + p.x) + 0.05 * sin(clock * 23 + p.y)
+		for i in 6:
+			draw_circle(p, (165 - i * 26) * f, Color(1.0, 0.55, 0.2, 0.025))
+		draw_circle(p, 11, Color("3b2c22"))
+		draw_circle(p, 7 * f, Color("ffb050"))
+	for z in sim.zones:
+		if z.warn > 0:
+			draw_circle(z.pos, z.r, Color(1, 0.25, 0.15, 0.16))
+			draw_circle(z.pos, z.r * (1 - z.warn / 2.0), Color(1, 0.25, 0.15, 0.25))
+			draw_arc(z.pos, z.r, 0, TAU, 48, DANGER, 3, true)
+		else:
+			draw_circle(z.pos, z.r, Color(0.75, 0.2, 0.1, 0.38))
+			draw_arc(z.pos, z.r, 0, TAU, 48, Color(DANGER, 0.7), 2, true)
+
+
+func _body(u: Sim.Unit, color: Color) -> Vector2:
+	var dir := Vector2(1, 0) if u.friend else Vector2(-1, 0)
+	var p: Vector2 = u.pos + dir * 9 * lunge.get(u.id, 0.0)
+	var c := color.lerp(Color.WHITE, (0.7 if u.friend else 0.3) * flash.get(u.id, 0.0))
+	draw_set_transform(p + Vector2(0, u.radius * 0.75), 0, Vector2(1, 0.4))
+	draw_circle(Vector2.ZERO, u.radius * 1.15, Color(0, 0, 0, 0.35))
+	draw_set_transform(Vector2.ZERO)
+	draw_circle(p, u.radius, c.darkened(0.45))
+	draw_circle(p - Vector2(0, 2), u.radius - 3, c)
+	return p
+
+
+func _friend(u: Sim.Unit) -> void:
+	if not u.alive:
+		draw_circle(u.pos, u.radius * 0.8, Color(0.4, 0.42, 0.45, 0.5))
+		_cross_mark(u.pos, 8, Color("15171b"))
+		return
+	if u == hover or u == sim.selected:
+		draw_arc(u.pos, u.radius + 9, 0, TAU, 32, Color(INK, 0.9 if u == hover else 0.45), 2, true)
+	var p := _body(u, ROLES[u.role])
+	var dark := Color("1b1d22")
+	match u.role:
+		"tank":
+			draw_colored_polygon(Icons._at(p, 0.62, [-13, -13, 0, -17, 13, -13, 11, 5, 0, 17, -11, 5]), dark)
+		"healer":
+			Icons._cross(self, p - Vector2(0, 2), 9, 3, Color("b98a1e"))
+		"melee":
+			draw_line(p + Vector2(-7, 7), p + Vector2(8, -9), dark, 4)
+			draw_line(p + Vector2(-7, 0), p + Vector2(0, 7), dark, 3)
+		"ranged":
+			draw_arc(p, 9, -PI / 2, PI / 2, 14, dark, 3)
+			draw_line(p + Vector2(-8, 0), p + Vector2(9, 0), dark, 2)
+	if u.atonement > 0:
+		draw_arc(p, u.radius + 4, -PI / 2, -PI / 2 + TAU * u.atonement / u.atonement_max, 32, GOLD, 3, true)
+	if u.shield > 0:
+		draw_circle(p, u.radius + 7, Color(1, 0.95, 0.7, 0.16))
+	if u.guard > 0:
+		draw_arc(p, u.radius + 11, 0, TAU, 32, Icons.COLORS.suppress, 3, true)
+	if u.magic:
+		draw_circle(p + Vector2(14, -16), 6, MAGIC)
+	_text(p + Vector2(-50, u.radius + 18), u.name, 13, INK, 100, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _cross_mark(p: Vector2, r: float, c: Color) -> void:
+	draw_line(p - Vector2(r, r), p + Vector2(r, r), c, 3)
+	draw_line(p + Vector2(-r, r), p + Vector2(r, -r), c, 3)
+
+
+func _enemy(u: Sim.Unit) -> void:
+	if not u.alive:
+		draw_circle(u.pos, u.radius * 0.7, Color(0.1, 0.11, 0.12, 0.5))
+		return
+	if u == sim.foe:
+		draw_arc(u.pos, u.radius + 8, clock, clock + TAU * 0.9, 40, DANGER, 2.5, true)
+	var bone := Color("c8c2ae")
+	var p: Vector2
+	match u.kind:
+		"skeleton", "brute":
+			p = _body(u, bone if u.kind == "skeleton" else Color("a08c74"))
+			var s := u.radius / 18
+			draw_circle(p + Vector2(-6, -2) * s, 3.5 * s, Color("201a16"))
+			draw_circle(p + Vector2(5, -2) * s, 3.5 * s, Color("201a16"))
+			draw_line(p + Vector2(-6, 8) * s, p + Vector2(5, 8) * s, Color("201a16"), 2 * s)
+		"boss":
+			p = _body(u, Color("6d5a3c"))
+			# A bell with one eye.
+			draw_colored_polygon(Icons._at(p, 1.55, [-5, -18, 5, -18, 11, -8, 13, 8, 18, 15, -18, 15, -13, 8, -11, -8]), Color("d09a45"))
+			draw_circle(p + Vector2(sin(clock * 3) * 6, 27), 7, Color("7a5320"))
+			draw_circle(p + Vector2(0, -2), 9, Color("1c130a"))
+			draw_circle(p + Vector2(-3, -2), 4, DANGER)
+		_:
+			p = _body(u, Color("5a3d78"))
+			draw_colored_polygon(Icons._at(p, 0.7, [0, -18, 13, 2, 9, 14, -9, 14, -13, 2]), Color("2a1b3b"))
+			draw_circle(p + Vector2(-4, 0), 2.5, MAGIC.lightened(0.4))
+			draw_circle(p + Vector2(4, 0), 2.5, MAGIC.lightened(0.4))
+	if u.burn > 0:
+		draw_circle(p + Vector2(u.radius * 0.7, -u.radius * 0.7), 5, Icons.COLORS.pain)
+	if u == sim.fiend_foe and sim.fiend > 0:
+		var q := p + Vector2.from_angle(clock * 5) * (u.radius + 14)
+		draw_circle(q, 9, Color("3a1f66"))
+		draw_circle(q, 4, MAGIC)
+	if u.kind != "boss":
+		var r := Rect2(p.x - 32, p.y - u.radius - 15, 64, 7)
+		_bar(r, shown.get(u.id, u.hp) / u.max_hp, Color("c2473c"))
+		if u.cast:
+			_bar(Rect2(r.position + Vector2(0, 9), Vector2(64, 5)), 1 - u.cast.left / u.cast.total, MAGIC)
+	# Who the spell is for.
+	if u.cast and u.cast.target:
+		var c := DANGER if u.cast.kind == "tank" else MAGIC
+		draw_dashed_line(p, u.cast.target.pos, Color(c, 0.6), 2, 8)
+
+
+func _bar(r: Rect2, part: float, c: Color) -> void:
+	draw_rect(r.grow(1.5), Color(0, 0, 0, 0.8))
+	draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(part, 0, 1), r.size.y)), c)
+
+
+func _effects() -> void:
+	for b in beams:
+		var a: float = 1 - b.age / 0.28
+		draw_line(b.a, b.b, Color(b.color, a * 0.35), b.width * 3, true)
+		draw_line(b.a, b.b, Color(b.color.lightened(0.4), a), b.width * a, true)
+	for r in rings:
+		var k: float = r.age / 0.5
+		draw_arc(r.pos, r.r * (0.6 + 0.6 * k), 0, TAU, 40, Color(r.color, 1 - k), 3, true)
+	for s in sparks:
+		draw_circle(s.pos, 3 * (1 - s.age / 0.8), Color(s.color, 1 - s.age / 0.6))
+
+
+func _boss_bar() -> void:
+	_text(Vector2(24, 34), "%s   %s" % [Sim.PULLS[sim.pull].name, level], 15, DIM)
+	if sim.phase == "fight":
+		_text(Vector2(24, 54), "%d:%02d" % [int(sim.fight_time) / 60, int(sim.fight_time) % 60], 15, DIM)
+	for u in sim.foes:
+		if u.kind == "boss" and u.alive:
+			var r := Rect2(390, 20, 500, 24)
+			_bar(r, shown.get(u.id, u.hp) / u.max_hp, Color("b03a30"))
+			for at in [0.3, 0.6]:
+				draw_line(r.position + Vector2(500 * at, 0), r.position + Vector2(500 * at, 24), Color(0, 0, 0, 0.6), 2)
+			_middle(38, "%s  %d%%" % [u.name, ceili(u.hp / u.max_hp * 100)], 16)
+			if u.cast:
+				var c := Rect2(440, 52, 400, 22)
+				_bar(c, 1 - u.cast.left / u.cast.total, DANGER.darkened(0.15) if u.cast.kind in ["all", "tank"] else MAGIC.darkened(0.2))
+				_middle(69, "%s  %.1f" % [u.cast.name, u.cast.left], 15)
+
+
+func _timeline() -> void:
+	if sim.phase != "fight":
+		return
+	var y := 30.0
+	for m in sim.upcoming().slice(0, 4):
+		if m.left > 15:
+			continue
+		var c := {all = Color("e08a3c"), tank = DANGER, magic = MAGIC, zone = Color("b8745a")}[m.kind] as Color
+		var r := Rect2(1030, y - 15, 226, 20)
+		_bar(r, m.left / 15.0, c.darkened(0.25))
+		_text(Vector2(1036, y), m.name, 14)
+		_text(Vector2(1156, y), "%.0f" % m.left, 14, INK, 94, HORIZONTAL_ALIGNMENT_RIGHT)
+		y += 26
+
+
+func _cast_bar() -> void:
+	var r := Rect2(480, 458, 320, 20)
+	if sim.casting:
+		var s: Dictionary = sim.casting.spell
+		var part: float = sim.casting.left / sim.casting.total
+		_bar(r, part if s.has("channel") else 1 - part, Icons.COLORS[s.id].darkened(0.3))
+		_middle(473, s.name + ("" if sim.casting.target == null else "  >  " + sim.casting.target.name), 14)
+	elif notice_t > 0:
+		_middle(473, notice, 16, Color(1, 0.55, 0.45, minf(1, notice_t * 3)))
+
+
+func _party_frame(i: int) -> void:
+	var u: Sim.Unit = sim.party[i]
+	var r := _frame(i)
+	# Anything aimed at this friend right now.
+	var threat := {}
+	for f in sim.foes:
+		if f.alive and f.cast and (f.cast.target == u or f.cast.kind == "all"):
+			if threat.is_empty() or f.cast.damage > threat.damage:
+				threat = f.cast
+	var edge := Color("363a45")
+	if u == sim.selected: edge = Color(INK, 0.75)
+	if u == hover: edge = Color.WHITE
+	if u.magic: edge = MAGIC
+	draw_rect(r.grow(3), edge)
+	draw_rect(r, PANEL)
+	var h := Rect2(r.position + Vector2(4, 4), Vector2(r.size.x - 8, 56))
+	draw_rect(h, Color("2a1517") if u.alive else Color("1b1c20"))
+	if not u.alive:
+		_middle(h.position.y + 35, "You are dead" if u == sim.me else u.name + " is dead", 16, DIM, h.position.x, h.size.x)
+		return
+	var part: float = clampf(shown.get(u.id, u.hp) / u.max_hp, 0, 1)
+	var c: Color = ROLES[u.role].darkened(0.38 if u.role == "healer" else 0.22)
+	if part < 0.35:
+		c = c.lerp(DANGER, 0.55 + 0.35 * sin(clock * 9))
+	draw_rect(Rect2(h.position, Vector2(h.size.x * part, h.size.y)), c)
+	# What the coming hit will take away.
+	if threat and threat.kind != "magic":
+		var loss: float = threat.damage * sim.level * (0.5 if u.guard > 0 else 1.0)
+		loss = maxf(0, loss - u.shield) / u.max_hp
+		var from := maxf(0, part - loss)
+		draw_rect(Rect2(h.position + Vector2(h.size.x * from, 0), Vector2(h.size.x * (part - from), h.size.y)), Color(1, 0.2, 0.1, 0.4 + 0.2 * sin(clock * 12)))
+	if u.shield > 0:
+		var w: float = minf(1, u.shield / u.max_hp) * h.size.x
+		draw_rect(Rect2(h.position + Vector2(h.size.x - w, 0), Vector2(w, 9)), Color("fff0b0"))
+	draw_rect(h, Color(1, 1, 1, 0.45 * flash.get(u.id, 0.0)), false, 3)
+	_text(h.position + Vector2(8, 28), u.name, 17)
+	_text(h.position + Vector2(8, 48), "%d%%" % ceili(u.hp / u.max_hp * 100), 15, Color(INK, 0.85))
+	if u.guard > 0:
+		Icons.draw(self, "suppress", Rect2(h.end - Vector2(26, 26), Vector2(22, 22)))
+	if u.magic:
+		var m := h.end - Vector2(42, 20)
+		draw_circle(m, 15 + 1.5 * sin(clock * 10), MAGIC)
+		_middle(m.y + 6, "Q", 16, Color.WHITE, m.x - 15, 30)
+	if threat:
+		_text(Vector2(r.position.x, r.position.y - 8), "%s %.1f" % [threat.name, threat.left], 13, Color("ff9a88"), r.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	# Atonement, and below it how long until the next Shield.
+	var a := Rect2(r.position + Vector2(4, 65), Vector2(r.size.x - 8, 8))
+	draw_rect(a, Color("24262d"))
+	if u.atonement > 0:
+		var left: float = u.atonement / u.atonement_max
+		draw_rect(Rect2(a.position, Vector2(a.size.x * left, 8)), GOLD if u.atonement > 3 else Color("d9773a"))
+	if u.weak > 0:
+		draw_rect(Rect2(a.position + Vector2(0, 10), Vector2(a.size.x * u.weak / 6.0, 3)), Color("77808f"))
+
+
+func _spell_bar() -> void:
+	var n := Healer.SPELLS.size()
+	var left := (1280 - n * (BUTTON + 8) + 8) / 2
+	var mana := Rect2(left, 606, n * (BUTTON + 8) - 8, 16)
+	_bar(mana, sim.mana / Sim.MANA, Color("3f74d6"))
+	_middle(619, "%d mana" % sim.mana, 13)
+	var tip := {}
+	for i in n:
+		var s: Dictionary = Healer.SPELLS[i]
+		var r := Rect2(left + i * (BUTTON + 8), BAR_Y, BUTTON, BUTTON)
+		var armed: bool = sim.casting and sim.casting.spell.id == s.id or sim.queued and sim.queued.id == s.id
+		draw_rect(r.grow(2), GOLD if armed else Color("3a3e4a"))
+		Icons.draw(self, s.id, r)
+		var wait: float = sim.cds[s.id] if sim.charges[s.id] < 1 else 0.0
+		if sim.mana < s.mana:
+			draw_rect(r, Color(0.1, 0.15, 0.5, 0.6))
+		if wait > 0:
+			draw_rect(r, Color(0, 0, 0, 0.68))
+			_middle(r.position.y + 35, str(ceili(wait)), 22, INK, r.position.x, BUTTON)
+		elif sim.gcd > 0 and not s.get("off_gcd", false):
+			draw_rect(Rect2(r.position, Vector2(BUTTON, BUTTON * sim.gcd / Sim.GCD)), Color(0, 0, 0, 0.5))
+		if s.has("charges"):
+			_text(r.position + Vector2(4, 50), str(sim.charges[s.id]), 15)
+		_text(r.position + Vector2(0, 15), OS.get_keycode_string(DisplayServer.keyboard_get_keycode_from_physical(s.key)) if DisplayServer.get_name() != "headless" else OS.get_keycode_string(s.key), 14, INK, BUTTON - 4, HORIZONTAL_ALIGNMENT_RIGHT)
+		if r.has_point(mouse):
+			tip = s
+		if sim.phase == "fight" and not paused:
+			clicks.append([r, _cast.bind(s.id)])
+	if tip:
+		var b := Rect2(390, 508, 500, 92)
+		draw_rect(b.grow(2), GOLD)
+		draw_rect(b, PANEL)
+		_text(b.position + Vector2(14, 25), "%s   %d mana%s" % [tip.name, tip.mana, "   every %d s" % tip.cd if tip.cd else ""], 17, GOLD)
+		draw_multiline_string(font, b.position + Vector2(14, 48), tip.text, HORIZONTAL_ALIGNMENT_LEFT, 472, 15, -1, INK)
+
+
+func _between() -> void:
+	# The party and the spell bar stay visible, so you can look spells up.
+	draw_rect(Rect2(0, 0, 1280, 500), Color(0.03, 0.03, 0.05, 0.87))
+	var fight: Dictionary = Sim.PULLS[sim.pull]
+	match sim.phase:
+		"ready":
+			_middle(130, "%s" % fight.name, 38, GOLD)
+			_middle(160, "Fight %d of %d" % [sim.pull + 1, Sim.PULLS.size()], 16, DIM)
+			for i in fight.brief.size():
+				_middle(212 + i * 30, fight.brief[i], 18)
+			_button(Rect2(520, 360, 240, 50), "Pull  (Space)", _next, true)
+			_middle(442, "Point at a friend and press a key. Without pointing, the spell goes to the friend you clicked.", 15, DIM)
+			_middle(464, "W A S D walk    Tab or click changes enemy    Esc pauses", 15, DIM)
+		"won":
+			if sim.finished():
+				_summary()
+				return
+			_middle(190, "Cleared", 42, GOLD)
+			var dead: int = sim.party.filter(func(p): return not p.alive).size()
+			_middle(232, "Everyone made it. Mana and health are back for the next fight." if dead == 0 else "%d died, and you bring them back for the next fight." % dead, 18)
+			_button(Rect2(520, 290, 240, 50), "Next fight  (Space)", _next, true)
+		"lost":
+			_middle(120, sim.why, 42, DANGER)
+			var list: Array = sim.deaths.filter(func(d): return d.pull == sim.pull).slice(-sim.party.filter(func(p): return not p.alive).size())
+			if list:
+				var d: Dictionary = list[0]
+				_middle(160, "It started with %s, killed by %s after %d s" % [d.unit, d.from, d.time], 18)
+				for i in d.hits.size():
+					var h: Dictionary = d.hits[i]
+					var x := 400.0
+					var y: float = 198.0 + i * 24
+					_text(Vector2(x, y), "%.1f s before" % (d.time - h.time), 15, DIM)
+					_text(Vector2(x + 110, y), h.from, 15)
+					_text(Vector2(x + 250, y), "-%d" % h.amount, 15, DANGER)
+					_text(Vector2(x + 310, y), "%d absorbed" % h.soaked if h.soaked >= 1 else "", 15, GOLD)
+					_text(Vector2(x + 420, y), "%d left" % h.left, 15, DIM)
+				_middle(346, d.hint, 17, Color("ffdca0"))
+			_button(Rect2(520, 376, 240, 50), "Try again  (Space)", _next, true)
+
+
+func _summary() -> void:
+	var s: Dictionary = sim.stats
+	var made: float = s.healing + s.absorbed
+	_middle(100, "Dungeon cleared", 42, GOLD)
+	var rank := "Flawless: nobody died" if s.deaths == 0 else ("Solid: deaths along the way: %d" % s.deaths if s.wipes == 0 else "Persistent: it took %d tries" % (s.wipes + 1))
+	_middle(138, rank, 20)
+	var rows := [
+		["Healing done", "%d" % s.healing], ["Damage absorbed by Shield", "%d" % s.absorbed],
+		["Healing that came from Atonement", "%d%%" % (100 * s.atonement / maxf(1, s.healing))],
+		["Healing wasted on full health", "%d%%" % (100 * s.over / maxf(1, s.healing + s.over))],
+		["Healing and absorbs per second", "%d" % (made / maxf(1, s.time))],
+		["Damage you dealt", "%d" % s.damage], ["Magic effects purified", "%d" % s.purified],
+	]
+	for i in rows.size():
+		_text(Vector2(430, 184 + i * 27), rows[i][0], 17, DIM)
+		_text(Vector2(730, 184 + i * 27), rows[i][1], 17, INK, 120, HORIZONTAL_ALIGNMENT_RIGHT)
+	_button(Rect2(520, 396, 240, 50), "Back to the menu", func(): sim = null, true)
+
+
+func _menu() -> void:
+	for i in 40:
+		draw_circle(Vector2(900, 330), 420 - i * 10, Color(1, 0.72, 0.3, 0.006))
+	Icons.draw(self, "evangelism", Rect2(790, 220, 220, 220))
+	_text(Vector2(110, 180), "Keep them alive", 58, INK)
+	_text(Vector2(112, 222), "A dungeon for one healer and four friends who stand in the wrong place.", 18, DIM)
+	_text(Vector2(112, 290), "Discipline Priest", 24, GOLD)
+	_text(Vector2(112, 320), "Shield first, then attack. Your damage heals everyone with Atonement.", 17)
+	var texts := {"Relaxed": "Half the damage, for learning the spells", "Normal": "The boss asks for a plan", "Brutal": "For people who miss raiding"}
+	var y := 372.0
+	for l in texts:
+		_button(Rect2(112, y, 190, 50), l, _play.bind(l), l == "Normal")
+		_text(Vector2(322, y + 31), texts[l], 17, DIM)
+		y += 64
+
+
+# --- Pictures for checking ---
+
+func _film() -> void:
+	DirAccess.make_dir_recursive_absolute(shots)
+	await _shot("menu", 0.3)
+	_play("Normal")
+	await _shot("ready", 0.3)
+	bot = preload("res://bot.gd").new()
+	sim.pull = 1
+	sim._prepare()
+	sim.start()
+	await _shot("yard", 11.0)
+	sim.pull = 2
+	sim._prepare()
+	_clear()
+	sim.start()
+	for i in 4:
+		await _shot("boss%d" % i, [14.6, 3.5, 8.0, 7.0][i])
+	sim.press("smite")
+	bot.style = "none"
+	RenderingServer.render_loop_enabled = false
+	while sim.phase == "fight":
+		await get_tree().process_frame
+	await _shot("lost", 0.4)
+	sim.pull = 2
+	sim.phase = "won"
+	await _shot("summary", 0.2)
+	get_tree().quit()
+
+
+func _shot(what: String, seconds: float) -> void:
+	# Nothing is drawn while waiting, which is much quicker. Needs --fixed-fps 60.
+	RenderingServer.render_loop_enabled = false
+	await get_tree().create_timer(seconds).timeout
+	RenderingServer.render_loop_enabled = true
+	for i in 3:
+		await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [shots, what])

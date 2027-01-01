@@ -1,0 +1,43 @@
+extends SceneTree
+## Lets automatic healers play every fight many times:
+## godot --headless --path healer -s res://tune.gd -- Normal
+## Without a level it plays all of them; one process per level is quicker.
+
+const Sim := preload("res://sim.gd")
+const Bot := preload("res://bot.gd")
+
+
+func _init() -> void:
+	var rounds := 30
+	var levels := OS.get_cmdline_user_args()
+	for level in levels if levels else PackedStringArray(Sim.DIFFICULTY.keys()):
+		for style in ["none", "flash", "new", "good"]:
+			var line := "%-8s %-6s" % [level, style]
+			for pull in Sim.PULLS.size():
+				var won := 0
+				var time := 0.0
+				var mana := 0.0
+				var dead := 0
+				var killers := {}
+				for i in rounds:
+					var s := Sim.new(i + 1, level)
+					s.pull = pull
+					s._prepare()
+					s.start()
+					var bot := Bot.new()
+					bot.style = style
+					while s.phase == "fight" and s.fight_time < 600:
+						bot.play(s, 1.0 / 30)
+						s.step(1.0 / 30)
+						s.events.clear()
+					won += int(s.phase == "won")
+					time += s.fight_time / rounds
+					mana += s.mana / rounds
+					dead += s.stats.deaths
+					for d in s.deaths:
+						killers[d.from] = killers.get(d.from, 0) + 1
+				line += " | %3d%% %3ds mana %4d dead %.1f" % [won * 100 / rounds, time, mana, float(dead) / rounds]
+				if pull == 2 and style in ["new", "good"]:
+					line += " " + str(killers)
+			print(line)
+	quit()

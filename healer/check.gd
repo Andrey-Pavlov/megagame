@@ -1,0 +1,112 @@
+extends SceneTree
+## Plays with real key presses and mouse clicks and checks what happens:
+## godot --headless --path healer -s res://check.gd
+
+var main
+var bad := 0
+
+
+func _init() -> void:
+	_run.call_deferred()
+
+
+func _ok(what: String, good: bool) -> void:
+	print("ok    " if good else "WRONG ", what)
+	bad += int(not good)
+
+
+func _key(k: int, down := true) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = k
+	e.keycode = k
+	e.pressed = down
+	Input.parse_input_event(e)
+	await _wait(3)
+	if down and k not in [KEY_A, KEY_D]:
+		await _key(k, false)
+
+
+func _mouse(at: Vector2, click := false) -> void:
+	var m := InputEventMouseMotion.new()
+	m.position = at
+	m.global_position = at
+	root.push_input(m, true)
+	await _wait(2)
+	if click:
+		for down in [true, false]:
+			var b := InputEventMouseButton.new()
+			b.button_index = MOUSE_BUTTON_LEFT
+			b.pressed = down
+			b.position = at
+			b.global_position = at
+			root.push_input(b, true)
+		await _wait(2)
+
+
+func _wait(n: int) -> void:
+	for i in n:
+		await physics_frame
+		await process_frame
+
+
+func _run() -> void:
+	main = load("res://main.tscn").instantiate()
+	root.add_child(main)
+	await _wait(3)
+	await _mouse(Vector2(200, 397), false)
+	main._play("Normal")
+	await _wait(2)
+	var s = main.sim
+	await _key(KEY_SPACE)
+	_ok("Space starts the fight", s.phase == "fight")
+	await _mouse(main._frame(2).get_center())
+	await _key(KEY_1)
+	_ok("Shield goes to the friend under the mouse", s.party[2].shield > 0 and s.party[0].shield == 0)
+	_ok("Shield gives Atonement and costs mana", s.party[2].atonement > 14 and s.mana < 1000)
+	await _mouse(main._frame(3).get_center(), true)
+	_ok("A click selects a friend", s.selected == s.party[3])
+	await _mouse(Vector2(640, 300))
+	await _wait(80)
+	await _key(KEY_1)
+	_ok("Without pointing, the selected friend is used", s.party[3].atonement > 14)
+	await _key(KEY_F1)
+	_ok("F1 selects the tank", s.selected == s.party[0])
+	var old = s.foe
+	await _key(KEY_TAB)
+	_ok("Tab changes the enemy", s.foe != old)
+	await _wait(80)
+	await _key(KEY_4)
+	_ok("Smite starts a cast", not s.casting.is_empty() and s.casting.spell.id == "smite")
+	await _key(KEY_D)
+	_ok("Walking stops the cast", s.casting.is_empty() and s.me.pos.x > s.me.home.x)
+	await _key(KEY_D, false)
+	s.party[2].hp = 500.0
+	s.party[2].atonement = 10.0
+	s._my_damage(s.foe, 100.0)
+	_ok("Damage heals through Atonement", s.party[2].hp > 540)
+	await _wait(80)
+	var button := Vector2(640 - 306 + 27 + 62 * 3, 665)
+	await _mouse(button, true)
+	_ok("Clicking a spell casts it", not s.casting.is_empty() and s.casting.spell.id == "smite")
+	await _key(KEY_ESCAPE)
+	var t: float = s.fight_time
+	await _wait(10)
+	_ok("Esc pauses", main.paused and s.fight_time == t)
+	await _key(KEY_ESCAPE)
+	s.me.hp = 1.0
+	s._hurt(s.me, 50.0, "Toll")
+	await _wait(3)
+	_ok("Dying loses the fight, with a report", s.phase == "lost" and s.deaths[-1].hits.size() > 0)
+	await _key(KEY_SPACE)
+	_ok("Space tries again with everyone alive", s.phase == "ready" and s.me.alive and s.mana == 1000)
+	for i in 3:
+		await _key(KEY_SPACE)
+		for f in s.foes:
+			f.hp = 0
+			f.alive = false
+		await _wait(3)
+		_ok("Fight %d can be won" % (i + 1), s.phase == "won" and s.pull == i)
+		await _key(KEY_SPACE)
+	_ok("After the last fight comes the menu", main.sim == null)
+	print("All fine" if bad == 0 else "%d wrong" % bad)
+	quit(bad)
