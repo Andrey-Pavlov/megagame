@@ -156,8 +156,13 @@ impl World {
             }
         }
         let mut kicked = None;
-        let (side, over) = (v3(radius, 0.0, radius), top.min(1.7).max(0.35));
-        self.scene.near(feet - side + UP * 0.35, feet + side + UP * over, 0.05, &mut near);
+        // The head bends out of the way of what is just above it.
+        let over = [0.35, 0.8, 1.3, 1.7].into_iter().rev().find(|y| *y <= top).unwrap_or(0.35);
+        let side = v3(radius, 0.0, radius);
+        near.clear();
+        if top >= 0.35 {
+            self.scene.around(feet - side + UP * 0.30, feet + side + UP * (over + 0.05), &mut near);
+        }
         // Twice: out of one wall can be into the next.
         for _ in 0..2 {
             for id in &near {

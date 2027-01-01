@@ -473,6 +473,29 @@ impl Scene {
         }
     }
 
+    /// Every fixed solid that touches a box, however many cells it covers.
+    pub fn around(&self, low: V3, high: V3, out: &mut Vec<SolidId>) {
+        out.clear();
+        if !self.covers(low) && !self.covers(high) {
+            return;
+        }
+        let (a, b) = (self.grid.place(low), self.grid.place(high));
+        for x in a[0]..=b[0] {
+            for y in a[1]..=b[1] {
+                for z in a[2]..=b[2] {
+                    for &i in &self.grid.cells[(x * self.grid.size[1] + y) * self.grid.size[2] + z] {
+                        let (id, s) = (SolidId(i as usize), &self.solids[i as usize]);
+                        let (l, h) = self.bounds(id);
+                        let apart = l.x > high.x || l.y > high.y || l.z > high.z || h.x < low.x || h.y < low.y || h.z < low.z;
+                        if !apart && !s.gone && s.body.is_none() && !out.contains(&id) {
+                            out.push(id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// The first solid on a line, and how far away it is.
     pub fn look(&self, from: V3, way: V3, most: f64) -> Option<(f64, SolidId)> {
         if self.grid.cells.is_empty() {
