@@ -345,7 +345,7 @@ impl World {
     pub(crate) fn tire(&self, who: Option<usize>, body: &Walker, g: &mut Going, low: f64, dt: f64) {
         let supply = who.map_or(1.0, |w| {
             let v = &self.folk.all[w].vitals;
-            (v.pressure(&self.folk.plan) * v.oxygen).clamp(0.0, 1.0)
+            (v.pressure(&self.folk.plan) * v.oxygen * v.ails.breath).clamp(0.0, 1.0)
         });
         let pace = v3(body.speed.x, 0.0, body.speed.z).length();
         let moves = if body.grounded { g.mass * pace * STRIDE } else { 0.0 };
@@ -356,7 +356,8 @@ impl World {
     /// Too hard a push for the legs to catch.
     pub(crate) fn topples(&self, who: usize) -> bool {
         let f = &self.folk.all[who];
-        let able = f.vitals.legs[0].min(f.vitals.legs[1]) * if f.vitals.stunned > 0.3 { 0.6 } else { 1.0 };
+        let legs = f.vitals.carry();
+        let able = legs[0].min(legs[1]) * (1.0 - 0.4 * f.vitals.ails.reels) * if f.vitals.stunned > 0.3 { 0.6 } else { 1.0 };
         f.down < 0.5 && f.body.grounded && f.body.unsteady(0.92 - 0.42 * f.low.min(1.3)) > REACH * (0.4 + 0.6 * able)
     }
 

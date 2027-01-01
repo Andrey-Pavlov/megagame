@@ -115,10 +115,19 @@ def main():
         # The wind knocked out: pulling for air.
         gasp=[voice(30, .8, [230, 290, 330], "uia", [.1, .5, 1, .8], .88, .2, .4), voice(31, 1.1, [180, 260, 210, 290], "uaue", [.1, .8, .2, .9], .9, .2, .4)],
         whimper=[voice(32, 1.1, [290, 330, 260, 280, 210], "miemu", [.3, .8, .4, .7, .2], .35, .1, .2, 1., gulps=2.6), voice(33, .9, [250, 300, 220], "mem", [.3, .9, .2], .4, .1, .2, 1., gulps=2.4), voice(34, 1.5, [230, 270, 240, 280, 200, 170], "uiemum", [.3, .7, .4, .8, .3, .1], .35, .15, .2, 1., gulps=2.1)],
+        # Teeth together: pressed through the nose, and let go.
+        strain=[voice(37, .8, [150, 190, 210, 160], "mimu", [.4, 1, .9, .2], .3, .5, .8, .6), voice(38, .6, [170, 220, 180], "mem", [.5, 1, .2], .35, .55, .85, .5), voice(39, 1.1, [140, 175, 200, 190, 130], "miimu", [.3, .9, 1, .7, .1], .35, .45, .8, .8, gulps=1.8)],
+        # Half a lung: quick, flat, whistling.
+        wheeze=[voice(40, .9, [420, 520, 380, 470], "iuiu", [.3, .9, .2, .8], .93, .1, .5, gulps=2.2), voice(41, 1.2, [380, 480, 360, 500, 350], "iuiui", [.2, .8, .15, .9, .2], .92, .15, .5, wet=.25, gulps=2.4)],
+        # Crying: a broken voice in sobs, with air pulled in between.
+        sob=[voice(42, 1.6, [260, 330, 240, 310, 220, 180], "ueaeua", [.3, 1, .5, .9, .4, .1], .3, .2, .35, 1., gulps=2.7), voice(43, 1.3, [300, 350, 260, 290, 210], "eaeum", [.5, 1, .6, .7, .2], .32, .25, .4, 1., gulps=3.1), voice(44, 2.1, [240, 300, 280, 340, 260, 230, 170], "uauaeum", [.2, .8, .5, 1, .6, .4, .1], .3, .2, .35, 1., gulps=2.4)],
         # The last breaths of somebody who is out.
         rattle=[voice(35, 1.6, [70, 62, 55], "oou", [.1, .6, .9, .3], .6, .7, .2, wet=.6), voice(36, 1.9, [78, 66, 72, 50], "uoao", [.1, .8, .5, .2], .65, .8, .2, wet=.7)],
     )
-    if len(sys.argv) > 1:
+    if len(sys.argv) > 2 and sys.argv[1] == "only":
+        # python3 tools/voices.py only sob,wheeze
+        made = {k: v for k, v in made.items() if k in sys.argv[2].split(",")}
+    elif len(sys.argv) > 1:
         at = pathlib.Path(sys.argv[1])
         made["scream"] += [recorded(at / "dspdiehi.wav", s) for s in (.82, .95)]
         made["yelp"] += [recorded(at / "dsplpain.wav", 1.0), recorded(at / "dspopain.wav", .92), recorded(at / "dsoof.wav", .9)]

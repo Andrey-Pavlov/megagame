@@ -5,6 +5,8 @@ extends Control
 var camera: Camera3D
 var health := {state = 0, blood = 1.0, oxygen = 1.0, pain = 0.0, sight = 1.0, smeared = 0.0, hearing = 1.0, ringing = 0.0, stunned = 0.0,
 	arms = [1.0, 1.0], legs = [1.0, 1.0], outside = 0.0, inside = 0.0, aids = -1}
+## What the wounds do. A wound that is not felt yet is not told either.
+var ails := {guts = 0.0, breath = 1.0, throat = 0.0, back = false, clear = 1.0, reels = 0.0, pulse = 75, numb = false}
 var gear := {weapon = "-", rounds = 0, magazine = 0, spares = 0, heat = 0.0, jammed = false, broken = false, busy = "", grenades = 0, other = "-"}
 var sides := {west = 10, east = 10, near = "-", cover = false, focus = 1.0}
 var dangers: Array[Dictionary] = []
@@ -57,6 +59,7 @@ func receive(w: PackedStringArray) -> bool:
 			health.aids = int(w[16])
 			if health.smeared > old + 0.1:
 				_paint.set_shader_parameter("luck", Vector2(randf(), randf()) * 40.0)
+		"ails": ails = {guts = float(w[1]), breath = float(w[2]), throat = float(w[3]), back = w[4] == "1", clear = float(w[5]), reels = float(w[6]), pulse = int(w[7]) * 5, numb = w[8] == "1"}
 		"gear":
 			gear = {weapon = w[1].replace("_", " "), rounds = int(w[2]), magazine = int(w[3]), spares = int(w[4]), heat = float(w[5]), jammed = w[6] == "1", broken = w[7] == "1",
 				busy = w[8] if w[8] != "0" else "", grenades = int(w[9]), other = w[10].replace("_", " ")}
@@ -168,7 +171,10 @@ func body_text() -> String:
 		return "Unconscious"
 	if h.state == 2:
 		return ""
-	if h.outside > 0.02:
+	if ails.numb:
+		# Not noticed yet, so not told either. The blood on the ground says it.
+		pass
+	elif h.outside > 0.02:
 		t += "\nBleeding %.1f litres a minute: hold Z" % h.outside if h.outside >= 0.1 else "\nBleeding a little: hold Z"
 	if h.inside > 0.05:
 		t += "\nBleeding inside: no first aid for that"
@@ -184,6 +190,18 @@ func body_text() -> String:
 		t += "\nBlind" if h.sight < 0.25 else "\nOne eye lost"
 	if h.hearing < 0.8:
 		t += "\nEardrums torn"
+	if ails.back:
+		t += "\nSpine hit: the legs are gone"
+	if ails.guts > 0.15:
+		t += "\nBelly torn: you can't stand straight or run"
+	if ails.throat > 0.3:
+		t += "\nThroat open"
+	if ails.breath < 0.9:
+		t += "\nLung hit: %d%% of your breath" % roundi(ails.breath * 100)
+	if ails.reels > 0.25:
+		t += "\nDizzy" if ails.clear > 0.5 else "\nFading"
+	if ails.pulse > 105 and t != "":
+		t += "\nPulse %d" % ails.pulse
 	if h.oxygen < 0.7:
 		t += "\nFainting"
 	if h.aids >= 0:

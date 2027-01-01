@@ -10,6 +10,8 @@ uniform float near;
 uniform vec3 side_colour : source_color;
 uniform vec3 skin : source_color;
 uniform vec3 hair : source_color;
+// Skin without blood: 0 healthy, 1 white.
+uniform float pale;
 // Wounds: place and size; part (+ 0.5 when bound up).
 uniform vec4 wounds[8];
 uniform float wound_part[8];
@@ -53,7 +55,7 @@ void fragment() {
 		vec3 b = built;
 		if (part == 2) {
 			// A face: hair, eyes, brows, mouth.
-			c = skin;
+			c = mix(skin, vec3(0.62, 0.60, 0.55), 0.75 * pale);
 			float front = step(b.z, -0.045);
 			if (b.y > 1.725 || b.z > 0.015 && b.y > 1.60) {
 				c = hair * (0.8 + 0.4 * rough(b * 160.0));
@@ -67,7 +69,7 @@ void fragment() {
 				c = mix(c, vec3(0.30, 0.10, 0.08), step(abs(b.y - 1.602), 0.0045) * step(abs(b.x), 0.024));
 			}
 		} else if (part == 5 || part == 6) {
-			c = b.y < 0.855 ? skin : c;
+			c = b.y < 0.855 ? mix(skin, vec3(0.62, 0.60, 0.55), 0.75 * pale) : c;
 		} else if (part >= 9) {
 			c = b.y < 0.13 ? vec3(0.018, 0.015, 0.013) : c;
 		} else if (part == 3 || part == 4) {

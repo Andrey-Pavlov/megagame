@@ -32,9 +32,28 @@ const CALLS := {
 	agony = ["Make it stop!", "AAAAH!", "Please! Somebody!", "Oh God, oh God!"],
 	man_down = ["Man down!", "We lost one!"],
 	medic = ["Medic!", "I'm bleeding!", "Help me!"],
+	chest = ["I can't... breathe!", "My chest!", "No air... no air!"],
+	neck = ["Hhhk...!", "My... throat..."],
+	back = ["I CAN'T FEEL MY LEGS!", "My legs won't move!", "My back! Oh God!"],
+	notice = ["Wait... is that my blood?", "I'm... I'm bleeding?!", "Oh no. No, no, no!"],
+	fine = ["Okay... okay... I'm okay."],
+}
+## The same from somebody who keeps it together.
+const REPORTS := {
+	hit = ["I'm hit! Still in it!", "Took one, I'm good!", "Hit! Keep going!"],
+	arm = ["Hit in the arm!", "Arm's hit, I can shoot!", "Took one in the arm!"],
+	leg = ["Leg's hit! I need cover!", "Hit in the leg! Can't run!"],
+	belly = ["Gut shot! I need a medic!", "Hit low! Cover me!"],
+	chest = ["Hit in the chest... short of breath!", "Lung's hit... need a seal!"],
+	back = ["Can't move my legs! Get me out!", "Spine's hit! I'm stuck here!"],
+	notice = ["I've been hit. When was that?", "Blood... it's mine. Dressing it!"],
+	fine = ["Strapped it! Back in the fight!", "Bleeding's stopped, I'm up!", "I'm good! I'm good!"],
+	medic = ["Medic! I'm losing blood!", "Need a strap over here!"],
+	agony = ["Ngh... stay awake...", "Come on... come on!"],
+	dying = ["Getting cold... take my mags.", "I'm done... hold the line."],
 }
 
-signal called(who: int, what: String, clear: float)
+signal called(who: int, what: String, clear: float, calm: bool)
 
 var all: Array[Dictionary] = []
 var limbs := {}            # body -> [who, part]
@@ -47,6 +66,8 @@ var solids: Node3D
 var _weapons := {}
 var _splats: MultiMesh
 var _next_splat := 0
+var _pools := {}           # place -> its stain and how far it grew
+var _is_pool := {}         # stain -> place
 var _on_solid := {}        # solid -> splat numbers
 var _sprays: Array[CPUParticles3D] = []
 var _next_spray := 0
@@ -140,6 +161,8 @@ func clear() -> void:
 	all.clear()
 	limbs.clear()
 	_on_solid.clear()
+	_pools.clear()
+	_is_pool.clear()
 	for i in SPLATS:
 		_splats.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
 
@@ -166,7 +189,7 @@ func receive(w: PackedStringArray) -> bool:
 			all[int(w[1])].voice = w[2]
 			all[int(w[1])].clear = float(w[3])
 			all[int(w[1])].moan_at = minf(all[int(w[1])].moan_at, 0.05)
-		"shout": _call(int(w[1]), w[2])
+		"shout": _call(int(w[1]), w[2], w[3] == "calm")
 		_: return false
 	return true
 
@@ -281,7 +304,7 @@ func _place(list: PackedVector4Array) -> void:
 func _hold(list: PackedFloat32Array) -> void:
 	for i in all.size():
 		var f: Dictionary = all[i]
-		var k := i * 12
+		var k := i * 13
 		f.muzzle = f.to_muzzle
 		f.barrel = f.to_barrel
 		f.to_muzzle = Vector3(list[k], list[k + 1], list[k + 2])
@@ -297,6 +320,7 @@ func _hold(list: PackedFloat32Array) -> void:
 		f.state = int(list[k + 7])
 		f.feet = Vector3(list[k + 8], list[k + 9], list[k + 10])
 		f.glow = list[k + 11]
+		f.paint.set_shader_parameter("pale", list[k + 12])
 
 
 ## Where a point of somebody's body is now.
@@ -374,12 +398,13 @@ func _mark(f: Dictionary, who: int, delta: float) -> void:
 
 # ---- what they call ----
 
-func _call(who: int, what: String) -> void:
+func _call(who: int, what: String, calm: bool) -> void:
 	var f: Dictionary = all[who]
 	var far := eye.distance_to(f.feet)
 	if far > 55.0 * hears:
 		return
-	var text: String = CALLS[what].pick_random()
+	# Trained people report a wound, others scream it.
+	var text: String = (REPORTS[what] if calm and REPORTS.has(what) else CALLS[what]).pick_random()
 	if f.clear < 0.9:
 		# With a broken jaw or an open throat words fall apart.
 		var broken := ""
@@ -388,7 +413,7 @@ func _call(who: int, what: String) -> void:
 		text = broken
 	f.mark.text = text
 	f.said = 1.7
-	called.emit(who, what, f.clear)
+	called.emit(who, what, f.clear, calm)
 
 
 # ---- blood and fire ----
@@ -419,7 +444,7 @@ func spray(at: Vector3, way: Vector3, ml: float) -> void:
 
 
 func splat(at: Vector3, facing: Vector3, ml: float, solid: int) -> void:
-	_next_splat = (_next_splat + 1) % SPLATS
+	_free_splat()
 	var n := facing.normalized() if facing.length() > 0.1 else Vector3.UP
 	var side := n.cross(Vector3.UP if absf(n.y) < 0.9 else Vector3.RIGHT).normalized()
 	var size := clampf(sqrt(ml * 1e-6 / 0.0005 / PI) * 2.1, 0.03, 0.5) * _luck.randf_range(0.8, 1.25)
@@ -428,6 +453,41 @@ func splat(at: Vector3, facing: Vector3, ml: float, solid: int) -> void:
 	_splats.set_instance_color(_next_splat, Color(_luck.randf(), _luck.randf(), 0, 1))
 	if solid >= 0:
 		_on_solid.get_or_add(solid, []).append(_next_splat)
+
+
+## The next free stain. The oldest ones go first, but never a pool.
+func _free_splat() -> int:
+	for i in 40:
+		_next_splat = (_next_splat + 1) % SPLATS
+		if not _is_pool.has(_next_splat):
+			break
+	_is_pool.erase(_next_splat)
+	return _next_splat
+
+
+func _lay(n: int, at: Vector3, along: Vector3, long: float, wide: float, shape: float, strong: float) -> void:
+	var x := Vector3(along.x, 0, along.z).normalized()
+	_splats.set_instance_transform(n, Transform3D(Basis(x * long, Vector3.UP.cross(x) * -wide, Vector3.UP), at + Vector3.UP * (0.004 + 0.003 * _luck.randf())))
+	_splats.set_instance_color(n, Color(_luck.randf(), _luck.randf(), shape, strong))
+
+
+## Drops that ran together: one stain that grows.
+func pool(at: Vector3, ml: float) -> void:
+	var key := at.snapped(Vector3.ONE * 0.01)
+	var p: Dictionary = _pools.get_or_add(key, {n = -1, size = 0.08, turn = _luck.randf() * TAU, luck = Color(_luck.randf(), _luck.randf(), 0, 1)})
+	if p.n < 0:
+		p.n = _free_splat()
+		_is_pool[p.n] = key
+	p.at = at
+	p.most = clampf(sqrt(ml * 1e-6 / 0.0008 / PI) * 1.9, 0.08, 1.3)
+
+
+func smear(at: Vector3, way: Vector3, ml: float) -> void:
+	_lay(_free_splat(), at, way, way.length() * 0.75, clampf(0.05 + ml * 0.0022, 0.06, 0.18), 0.5, clampf(0.35 + ml * 0.012, 0.4, 0.95))
+
+
+func footprint(at: Vector3, way: Vector3, wet: float) -> void:
+	_lay(_free_splat(), at, way, 0.16, 0.062, 1.0, clampf(wet, 0.15, 0.95))
 
 
 ## What carried these stains is gone or moved.
@@ -444,6 +504,13 @@ func _process(delta: float) -> void:
 			_flashes[i].visible = _flash_left[i] > 0.0
 	for p in _sprays:
 		p.speed_scale = 1.0 / slower
+	# A pool creeps outwards.
+	for p in _pools.values():
+		if p.size < p.most - 0.002:
+			p.size = move_toward(p.size, p.most, delta / maxf(slower, 1.0) * (0.02 + 0.25 * (p.most - p.size)))
+			var side := Vector3(cos(p.turn), 0, sin(p.turn))
+			_splats.set_instance_transform(p.n, Transform3D(Basis(side * p.size, Vector3.UP.cross(side) * -p.size, Vector3.UP), p.at + Vector3.UP * 0.006))
+			_splats.set_instance_color(p.n, p.luck)
 
 
 ## One of everything, for the graphics card to get used to.

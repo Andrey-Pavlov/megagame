@@ -316,6 +316,13 @@ pub enum Happening {
     Blood,
     /// Blood landed here; `way` is the way the surface faces. Size: millilitres.
     Splat,
+    /// Blood that ran together here. Size: millilitres in all so far.
+    Pool,
+    /// A bleeding body was pulled over the ground: `at` is the middle, `way` from
+    /// one end to the other. Size: millilitres.
+    Smear,
+    /// A bloody footprint; `way` is where the foot points. Size: how wet, 0 to 1.
+    Print,
     /// Somebody let go of a weapon. Size: which one.
     Dropped,
     /// A weapon that stopped working, and one that was handled.
@@ -941,6 +948,10 @@ impl World {
         if let Some((w, l)) = lunge {
             (wish, low) = (w, low.max(l));
         }
+        if who.is_some() {
+            wish = self.reel(0, wish);
+        }
+        let p = &mut self.player;
         // A dodge: both legs push aside as hard as they can, and then it carries on.
         if self.time < p.dodging {
             wish = body.speed;

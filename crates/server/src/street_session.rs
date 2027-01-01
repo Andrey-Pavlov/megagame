@@ -514,6 +514,9 @@ impl StreetSession {
                 Happening::Blast => "blast",
                 Happening::Blood => "blood",
                 Happening::Splat => "splat",
+                Happening::Pool => "pool",
+                Happening::Smear => "smear",
+                Happening::Print => "print",
                 Happening::Dropped => "dropped",
                 Happening::Jammed => "jammed",
                 Happening::Handled => "handled",
@@ -773,7 +776,7 @@ mod tests {
             times.push(t.elapsed().as_secs_f64() * 1e3);
             sizes.push((out.len() - old) / 1024);
         }
-        check_lines(&out, &["fighter", "limb", "parts", "people", "wound", "voice", "shout", "health", "gear", "sides", "danger", "crater"]);
+        check_lines(&out, &["fighter", "limb", "parts", "people", "wound", "voice", "shout", "health", "ails", "gear", "sides", "danger", "crater"]);
         let lines: Vec<&str> = out.lines().filter(|l| l.starts_with("pose") || l.starts_with("limb")).collect();
         for limb in s.crowd.limbs.iter().flatten() {
             let last = |what: &str| lines.iter().rposition(|l| l.starts_with(&format!("{what} {limb} ")));
