@@ -76,7 +76,7 @@ The player is the computer that runs a damaged ship.
 
 | Mechanic | What the player does | Why it is fun, where else it fits | Works in | Command |
 |---|---|---|---|---|
-| See through the ship | Looks at the real ship as glass, pulls its decks apart with a slider, and picks a system (computers, power, air, water, fuel, cooling) to see its pipes, red where cut | Command games, stations, submarines | ships | `save_ship`, `attack` |
+| See through the ship | Looks at a straight glass plan of the ship (or, with Outside, at the real bent one), pulls its decks apart with a slider, and picks a system (computers, power, air, water, fuel, cooling) to see its pipes, red where cut | Command games, stations, submarines | ships | `save_ship`, `attack` |
 | Choose a room, then an order | Clicks a room or a problem; a card shows its state and every order, with what it does. Handles above the ship shut whole bulkheads | Any game with many rooms or machines | ships | `order` |
 | Worst problems first | A list of fires, rooms without air and silent sensors; a click jumps there | Anything with too much going on at once | ships | |
 | Everything explains itself | Points at rooms, machines, people, signs and pipes to read what they are; the words are content, not code | Every game | ships | |

@@ -14,6 +14,11 @@ uniform float cut_side = 1000.0;
 // Seen through the walls only what is large counts, in calmer colours.
 uniform float least = 0.0;
 uniform float calm = 1.0;
+// The straight plan: per room the way into the real room (3 numbers and a shift),
+// the way out of the drawn one, and a turn.
+uniform sampler2D ways : filter_nearest, repeat_disable;
+uniform sampler2D room_of : filter_nearest, repeat_disable;
+uniform float straight = 0.0;
 varying flat vec3 paint;
 varying vec3 spot;
 
@@ -41,6 +46,28 @@ void vertex() {
 		vec3 home = texelFetch(homes, ivec2(0, INSTANCE_ID), 0).rgb;
 		if (home.y > cut_top || home.z > cut_side) {
 			size = vec3(0.0);
+		}
+	}
+	if (straight > 0.0) {
+		int room = INSTANCE_ID < home_count ? int(round(texelFetch(room_of, ivec2(0, INSTANCE_ID), 0).r)) : -1;
+		if (room < 0) {
+			size *= 1.0 - straight;
+		} else {
+			vec4 m[7];
+			for (int i = 0; i < 7; i++) {
+				m[i] = texelFetch(ways, ivec2(i, room), 0);
+			}
+			vec3 inside = m[0].xyz * place.x + m[1].xyz * place.y + m[2].xyz * place.z + vec3(m[0].w, m[1].w, m[2].w);
+			vec3 far = abs(inside);
+			// Blown out of its room, or the room is gone.
+			if (max(far.x, max(far.y, far.z)) > 0.8 || dot(m[6], m[6]) < 0.5) {
+				size *= 1.0 - straight;
+			} else {
+				inside = clamp(inside, -0.5, 0.5);
+				place.xyz = m[3].xyz * inside.x + m[4].xyz * inside.y + m[5].xyz * inside.z + vec3(m[3].w, m[4].w, m[5].w);
+				vec4 q = m[6];
+				turn = vec4(q.w * turn.xyz + turn.w * q.xyz + cross(q.xyz, turn.xyz), q.w * turn.w - dot(q.xyz, turn.xyz));
+			}
 		}
 	}
 	paint = texelFetch(kinds, ivec2(1, kind), 0).rgb * calm;

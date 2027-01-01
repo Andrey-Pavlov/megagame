@@ -1,7 +1,9 @@
 extends Node3D
 ## The rooms and people of one ship, seen through its walls. Every room is a
-## glass box that follows the corners of the real room, so it bends, tilts and
-## flies off with the metal around it. The simulation decides; this only draws.
+## glass box. Drawn true it follows the corners of the real room, so it bends,
+## tilts and flies off with the metal. Drawn straight it is a tidy plan: every
+## room as it was built, level, and parts that broke off a little aside.
+## The simulation decides; this only draws.
 
 const CHOSEN := 1
 const OVER := 2
@@ -12,6 +14,8 @@ const MOVING := 32
 const ADVISED := 64
 const SILENT := 128
 const MOST_PEOPLE := 400
+## Metres between two rooms that no longer hang together.
+const APART := 4.0
 const WELL := Color("fff3c4")
 const NO_AIR := Color("ff3b3b")
 const TANKS := {"fuel": Color("d8902a"), "water": Color("2f7fe0"), "oxygen": Color("7fe0c8")}
@@ -28,6 +32,13 @@ var up := Vector3.UP
 ## Which way the bow points.
 var ahead := Vector3.ZERO
 
+## 0 draws the rooms where they really are, 1 as a straight plan.
+var straight := 0.0
+## How the ship lies now: along, up, across.
+var frame := Basis.IDENTITY
+## Where the middle of the plan lies.
+var centre := Vector3.ZERO
+
 var _boxes := MultiMeshInstance3D.new()
 var _crowd := MultiMeshInstance3D.new()
 var _material := ShaderMaterial.new()
@@ -38,6 +49,21 @@ var _sides := {}
 var _now := {}
 var _old := {}
 var _shown := {}
+## As built, and as they really are in this picture.
+var _built := {}
+var _real := {}
+## The same rooms as straight boxes.
+var _tidy := {}
+var _built_middle := Vector3.ZERO
+## Rooms side by side: [room, room, place in the first, place in the second].
+var _doors := []
+## Per room how far its part stands aside, and how far it should.
+var _aside := {}
+var _aside_goal := {}
+## Rooms that broke off from the largest part.
+var broken := {}
+## Per object of the ship the room it was built in, or -1.
+var _thing_rooms := PackedInt32Array()
 ## Per person: room, place in the room, how far the picture still is from there, has air.
 var _people := []
 var _seen := false
@@ -121,6 +147,91 @@ func _find_corners() -> void:
 			c.append(homes[out[n]])
 		_now[r] = _fit(c, Vector3.ZERO, Transform3D(Basis.from_scale(high - low), (low + high) * 0.5))
 		_sides[r] = Vector3(_now[r].basis.x.length(), _now[r].basis.y.length(), _now[r].basis.z.length())
+	_built = _now.duplicate()
+	_find_tidy()
+	var low := Vector3.INF
+	var high := -Vector3.INF
+	for r in _built:
+		low = low.min(_built[r].origin - _sides[r] * 0.5)
+		high = high.max(_built[r].origin + _sides[r] * 0.5)
+		_aside[r] = Vector3.ZERO
+		_aside_goal[r] = Vector3.ZERO
+	_built_middle = (low + high) * 0.5
+	var all := _built.keys()
+	for i in all.size():
+		for k in range(i + 1, all.size()):
+			_find_door(all[i], all[k])
+
+
+## The plan is made of straight boxes, also where the real hull narrows. Squares
+## and decks become metres with the line that fits all rooms best.
+func _find_tidy() -> void:
+	var step := Vector3.ZERO
+	var start := Vector3.ZERO
+	for k in 3:
+		var n := 0.0
+		var sum := Vector2.ZERO
+		var both := 0.0
+		var square := 0.0
+		for r in _built:
+			var x: float = ship.boxes[r][0][k]
+			var y: float = _built[r].origin[k]
+			n += 1.0
+			sum += Vector2(x, y)
+			both += x * y
+			square += x * x
+		step[k] = (n * both - sum.x * sum.y) / maxf(n * square - sum.x * sum.x, 1e-6)
+		start[k] = (sum.y - step[k] * sum.x) / n
+	for r in _built:
+		_tidy[r] = Transform3D(Basis.from_scale(ship.boxes[r][1] * step), start + ship.boxes[r][0] * step)
+
+
+## The middle of the wall or floor that two rooms share.
+func _find_door(a: int, b: int) -> void:
+	var half_a: Vector3 = _sides[a] * 0.5
+	var half_b: Vector3 = _sides[b] * 0.5
+	var low: Vector3 = (_built[a].origin - half_a).max(_built[b].origin - half_b)
+	var high: Vector3 = (_built[a].origin + half_a).min(_built[b].origin + half_b)
+	var wide := 0
+	for k in 3:
+		if high[k] - low[k] < -0.6:
+			return
+		wide += 1 if high[k] - low[k] > 1.0 else 0
+	if wide == 2:
+		var at := (low + high) * 0.5
+		_doors.append([a, b, _built[a].affine_inverse() * at, _built[b].affine_inverse() * at])
+
+
+## Which rooms still hang together, and how far aside the others are drawn.
+func _find_parts() -> void:
+	var part := {}
+	for r in _now:
+		part[r] = r
+	var root := func(r: int) -> int:
+		while part[r] != r:
+			r = part[r]
+		return r
+	for d in _doors:
+		if (_now[d[0]] * d[2]).distance_to(_now[d[1]] * d[3]) < APART:
+			part[root.call(d[0])] = root.call(d[1])
+	var sum := {}
+	var room_in := {}
+	for r in _now:
+		var p: int = root.call(r)
+		var v: float = _sides[r].x * _sides[r].y * _sides[r].z
+		sum[p] = sum.get(p, Vector3.ZERO) + _built[r].origin * v
+		room_in[p] = room_in.get(p, 0.0) + v
+	var main := -1
+	for p in room_in:
+		if main < 0 or room_in[p] > room_in[main]:
+			main = p
+	broken.clear()
+	for r in _now:
+		var p: int = root.call(r)
+		_aside_goal[r] = Vector3.ZERO
+		if p != main:
+			broken[r] = true
+			_aside_goal[r] = (sum[p] / room_in[p] - sum[main] / room_in[main]) * Vector3(0.25, 0.12, 0.25)
 
 
 ## The box that lies best through eight corners. Sides that are torn apart do not count.
@@ -169,6 +280,7 @@ func move(raw: PackedByteArray) -> void:
 		up = high.normalized()
 	if long.length() > 0.1:
 		ahead = long.normalized()
+	_find_parts()
 
 
 func flags(r: int) -> int:
@@ -216,17 +328,103 @@ func height(r: int) -> float:
 	return (decks - 1.0 + 0.5) / decks
 
 
-func draw_at(slide: float, eye: Vector3, clock: float, stretch: float) -> void:
+## Works out how the ship lies in this picture. Call it before the rest.
+func lie(slide: float, middle: Vector3) -> void:
+	centre = middle
+	var x := Vector3.ZERO
+	var y := Vector3.ZERO
+	for r in _now:
+		var a: Transform3D = _old.get(r, _now[r])
+		var b: Transform3D = _now[r]
+		_real[r] = Transform3D(Basis(a.basis.x.lerp(b.basis.x, slide), a.basis.y.lerp(b.basis.y, slide), a.basis.z.lerp(b.basis.z, slide)), a.origin.lerp(b.origin, slide))
+		if not broken.has(r):
+			x += _real[r].basis.x
+			y += _real[r].basis.y.normalized()
+	if x.length() > 0.1 and y.length() > 0.1:
+		x = x.normalized()
+		y = (y - x * y.dot(x)).normalized()
+		if y.length() > 0.5:
+			frame = Basis(x, y, x.cross(y))
+
+
+func _plan(r: int) -> Transform3D:
+	return Transform3D(frame, centre) * Transform3D(Basis.IDENTITY, _aside[r] - _built_middle) * _tidy[r]
+
+
+## From a place where something really is to where the picture shows it.
+func moved(r: int, at: Vector3) -> Vector3:
+	if straight <= 0.0 or not _real.has(r) or not _shown.has(r) or absf(_real[r].basis.determinant()) < 0.01:
+		return at
+	return _shown[r] * (_real[r].affine_inverse() * at).clamp(Vector3.ONE * -0.5, Vector3.ONE * 0.5)
+
+
+## The same for something that stands on the floor.
+func stand(r: int, at: Vector3) -> Vector3:
+	var true_at := moved(r, at)
+	if straight <= 0.0 or not _shown.has(r):
+		return true_at
+	var p: Vector3 = _shown[r].affine_inverse() * true_at
+	p.y = lerpf(p.y, -0.5 + 0.14 / ship.boxes[r][1].y, straight)
+	return _shown[r] * p
+
+
+## How far the worst room is from a straight, level box as drawn: 0 is perfect.
+func skewed(world: Transform3D) -> float:
+	var worst := 0.0
+	for r in _shown:
+		var b: Basis = (world * _shown[r]).basis
+		var x := b.x.normalized()
+		var y := b.y.normalized()
+		var z := b.z.normalized()
+		worst = maxf(worst, maxf(maxf(absf(x.dot(y)), absf(y.dot(z))), maxf(absf(x.dot(z)), 1.0 - y.dot(frame.y))))
+	return worst
+
+
+## The real room around a place, or -1.
+func room_around(at: Vector3) -> int:
+	for r in _real:
+		if absf(_real[r].basis.determinant()) > 0.01:
+			var p: Vector3 = (_real[r].affine_inverse() * at).abs()
+			if p.x < 0.55 and p.y < 0.55 and p.z < 0.55:
+				return r
+	return -1
+
+
+## Tells the objects in which room each was built.
+func stow(raw: PackedByteArray) -> void:
+	_thing_rooms.resize(raw.size() / 12)
+	for i in _thing_rooms.size():
+		var at := Vector3(raw.decode_float(i * 12), raw.decode_float(i * 12 + 4), raw.decode_float(i * 12 + 8))
+		_thing_rooms[i] = -1
+		for r in _built:
+			var p: Vector3 = (_built[r].affine_inverse() * at).abs()
+			if p.x < 0.52 and p.y < 0.52 and p.z < 0.52:
+				_thing_rooms[i] = r
+	ship.things.rooms(_thing_rooms)
+
+
+## Where object `i` is drawn; far away when the plan leaves it out.
+func thing(i: int, at: Vector3) -> Vector3:
+	if straight <= 0.0:
+		return at
+	if i >= _thing_rooms.size() or _thing_rooms[i] < 0:
+		return Vector3.INF
+	return moved(_thing_rooms[i], at)
+
+
+func draw_at(eye: Vector3, clock: float, stretch: float) -> void:
 	_material.set_shader_parameter("clock", clock)
 	var far := []
 	for r in _corners:
-		var a: Transform3D = _old.get(r, _now[r])
-		var b: Transform3D = _now[r]
-		var t := Transform3D(Basis(a.basis.x.lerp(b.basis.x, slide), a.basis.y.lerp(b.basis.y, slide), a.basis.z.lerp(b.basis.z, slide)), a.origin.lerp(b.origin, slide))
+		var t: Transform3D = _real[r]
+		if straight > 0.0:
+			_aside[r] = _aside[r].lerp(_aside_goal[r], 0.08)
+			var p := _plan(r)
+			t = Transform3D(Basis(t.basis.x.lerp(p.basis.x, straight), t.basis.y.lerp(p.basis.y, straight), t.basis.z.lerp(p.basis.z, straight)), t.origin.lerp(p.origin, straight))
 		_shown[r] = t
 		# Deck by deck, seen from above the lowest first; on a deck the farthest first.
 		var box: Array = ship.boxes[r]
-		var above := (eye - t.origin).dot(up) > 0.0
+		var above := (eye - t.origin).dot(frame.y) > 0.0
 		far.append([roundf(box[0].y - box[1].y * 0.5) * (1.0 if above else -1.0) * 10000.0 - eye.distance_to(t.origin), r])
 	far.sort_custom(func(a, b): return a[0] < b[0])
 	var many := _boxes.multimesh
@@ -250,6 +448,7 @@ func draw_at(slide: float, eye: Vector3, clock: float, stretch: float) -> void:
 		many.set_instance_transform(i, _shown[r])
 		many.set_instance_color(i, _colour(r, s))
 		many.set_instance_custom_data(i, Color(clampf(s[2] / 15.0, 0.25, 1.0) if s[2] > 0.5 and not s[3] else 0.0, look, height(r), full))
+	ship.things.follow(_real, _shown, straight)
 	_draw_people(stretch)
 
 
@@ -318,13 +517,13 @@ func _draw_people(stretch: float) -> void:
 	var many := _crowd.multimesh
 	var count := mini(_people.size(), MOST_PEOPLE)
 	many.visible_instance_count = count
-	var upright := Basis(Quaternion(Vector3.UP, up)) * Basis.from_scale(Vector3(1.0, 1.0 / stretch, 1.0))
+	var upright := Basis(Quaternion(Vector3.UP, frame.y)) * Basis.from_scale(Vector3(1.0, 1.0 / stretch, 1.0))
 	for i in count:
 		var p: Dictionary = _people[i]
 		# After a while unseen everybody simply stands in place.
 		p.off = p.off * 0.93 if _seen else Vector3.ZERO
 		p.at = place(p.room, p.spot) + p.off
-		many.set_instance_transform(i, Transform3D(upright, p.at + up * 1.4 / stretch))
+		many.set_instance_transform(i, Transform3D(upright, p.at + frame.y * 1.4 / stretch))
 		many.set_instance_color(i, WELL if p.well else NO_AIR)
 	_seen = true
 
@@ -380,8 +579,8 @@ func person_at(screen: Callable, at: Vector2) -> Array:
 	var found := []
 	for i in mini(_people.size(), MOST_PEOPLE):
 		var p: Dictionary = _people[i]
-		var far: float = screen.call(p.at + up * 0.4).distance_to(at)
+		var far: float = screen.call(p.at + frame.y * 0.4).distance_to(at)
 		if far < best:
 			best = far
-			found = [p.room, p.at + up * 0.4, p.well]
+			found = [p.room, p.at + frame.y * 0.4, p.well]
 	return found

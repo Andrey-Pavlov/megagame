@@ -89,7 +89,7 @@ var _quiet := Label.new()
 var _more := Label.new()
 ## The room of the problem under the mouse.
 var pointed := -1
-var _call_title: Control
+var _call_title: Label
 var _card := PanelContainer.new()
 var _card_name := Label.new()
 var _card_state := RichTextLabel.new()
@@ -1184,6 +1184,7 @@ func run(delta: float, since_hit: float, safe: float) -> void:
 	_toast_left -= delta
 	_toast.modulate.a = clampf(_toast_left, 0.0, 1.0)
 	_call_title.visible = calls.get_child_count() > 0
+	_call_title.text = "RADIO" + (", %d more: click a ! on the ship" % calls.others if calls.others > 0 else ", people ask for help")
 	if helm.visible and not _met and _waiting_for == "" and not adviser and not _end.visible and since_hit < 0.0:
 		_met = true
 		_step = GUIDE.size()

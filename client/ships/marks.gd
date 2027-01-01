@@ -76,7 +76,8 @@ func _helm() -> Vector2:
 	var raw: PackedByteArray = inside.ship.things.raw
 	if captain < 0 or captain * 32 + 12 > raw.size():
 		return Vector2(-100, -100)
-	return screen(Vector3(raw.decode_float(captain * 32), raw.decode_float(captain * 32 + 4), raw.decode_float(captain * 32 + 8)))
+	var at: Vector3 = inside.thing(captain, Vector3(raw.decode_float(captain * 32), raw.decode_float(captain * 32 + 4), raw.decode_float(captain * 32 + 8)))
+	return screen(at) if at.is_finite() else Vector2(-100, -100)
 
 
 ## The handle above the ship that shuts a bulkhead.
@@ -172,6 +173,8 @@ func _room_words(r: int) -> Dictionary:
 	var lines := PackedStringArray()
 	if about("room", ship.kinds[r]) != "":
 		lines.append(about("room", ship.kinds[r]))
+	if inside.broken.has(r):
+		lines.append("Broken off from the rest of the ship.")
 	if not ship.tanks[r]:
 		if s[3]:
 			lines.append("No signal from its sensors.")
@@ -194,7 +197,10 @@ func _thing_at(at: Vector2) -> Dictionary:
 		# A strip of something that burst has half a number more.
 		if kind >= items.size() or what - kind > 0.25 or about("item", items[kind]) == "":
 			continue
-		var p := world.transform * Vector3(raw.decode_float(i * 32), raw.decode_float(i * 32 + 4), raw.decode_float(i * 32 + 8))
+		var spot: Vector3 = inside.thing(i, Vector3(raw.decode_float(i * 32), raw.decode_float(i * 32 + 4), raw.decode_float(i * 32 + 8)))
+		if not spot.is_finite():
+			continue
+		var p := world.transform * spot
 		var half: float = maxf(sizes[kind].x, sizes[kind].y) * 0.5
 		var middle := camera.unproject_position(p)
 		var wide := maxf(middle.distance_to(camera.unproject_position(p + side * half)), 5.0)
