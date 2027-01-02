@@ -8,7 +8,7 @@ var health := {state = 0, blood = 1.0, oxygen = 1.0, pain = 0.0, sight = 1.0, sm
 ## What the wounds do. A wound that is not felt yet is not told either.
 var ails := {guts = 0.0, breath = 1.0, throat = 0.0, back = false, clear = 1.0, reels = 0.0, pulse = 75, numb = false}
 var gear := {weapon = "-", rounds = 0, magazine = 0, spares = 0, heat = 0.0, jammed = false, broken = false, busy = "", grenades = 0, other = "-"}
-var sides := {west = 10, east = 10, near = "-", cover = false, focus = 1.0}
+var sides := {west = 10, east = 10, near = "-", cover = false, shelter = 0, focus = 1.0}
 var dangers: Array[Dictionary] = []
 ## The grenade in the hand, and the way it would fly.
 var arc := {state = 0, seconds = 0.0}
@@ -59,7 +59,7 @@ func receive(w: PackedStringArray) -> bool:
 		"gear":
 			gear = {weapon = w[1].replace("_", " "), rounds = int(w[2]), magazine = int(w[3]), spares = int(w[4]), heat = float(w[5]), jammed = w[6] == "1", broken = w[7] == "1",
 				busy = w[8] if w[8] != "0" else "", grenades = int(w[9]), other = w[10].replace("_", " ")}
-		"sides": sides = {west = int(w[1]), east = int(w[2]), near = w[3].replace("_", " "), cover = w[4] == "1", focus = float(w[5])}
+		"sides": sides = {west = int(w[1]), east = int(w[2]), near = w[3].replace("_", " "), cover = w[4] == "1", shelter = int(w[4]), focus = float(w[5])}
 		_: return false
 	return true
 

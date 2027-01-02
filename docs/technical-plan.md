@@ -218,3 +218,6 @@ A fixed test with 1,000 rooms and 10,000 parts, run after every change to the si
 ## Security
 
 Before opening a public server, an experienced developer must review it.
+- Ricochets follow from the shape of the contact: only the part of a bullet that is inside the surface is braked, hard surfaces spring back, and every material has a thin crust and a roughness in the content file. Checked against measured critical angles (rifle on concrete about 11 to 13 degrees).
+- A hand grenade has 470 fragments of about 0.45 g. To save work, all that fly towards people are followed and one in five of the rest. Its pressure does four things by distance: tears organs (under 1 m), knocks out (under 1.5 m), breaks eardrums (some 3 m) and makes ears ring (30 m).
+- What is in front as cover is looked up in the real shapes 40 times a second, not in the walking map, because the squares of the map miss edges that stand at an angle. The map only makes the first choice when looking for cover further away.

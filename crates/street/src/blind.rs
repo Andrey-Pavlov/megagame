@@ -12,6 +12,9 @@ const ARMS: f64 = 0.48;
 const CLOSER: f64 = 0.24;
 /// The barrel needs this much room over or beside an edge (m).
 const ROOM: f64 = 0.15;
+/// Cover is something this near in front, and its edge is at most this far aside (m).
+const NEAR: f64 = 1.1;
+const STEP: f64 = 1.0;
 /// Nobody points the weapon into the cover in front of it by more than this (radians).
 const INWARD: f64 = 0.01;
 /// Leaning aside brings the shoulders this far out while the feet stay (m).
@@ -55,6 +58,37 @@ impl World {
         self.folk.map.at(at[0], at[1]).map_or(0.0, |i| self.folk.map.around(i).map(|(j, _)| self.folk.tall[j]).fold(0.0, f32::max)) as f64
     }
 
+    /// What somebody who stands here and looks that way has in front as cover, by looking
+    /// at the real shapes from breast height: something to shoot over, or an edge within
+    /// a step to the left or right. Gives how high it is as well. The map has squares and
+    /// misses every edge that runs at an angle to them.
+    pub(crate) fn behind(&self, feet: V3, yaw: f64, was: Option<Spot>) -> Option<(Spot, f64)> {
+        let (sy, cy) = sin_cos(yaw);
+        let (ahead, right) = (v3(-sy, 0.0, -cy), v3(cy, 0.0, -sy));
+        let blocked = |from: V3, far: f64| self.scene.look(from, ahead, far).is_some();
+        if !blocked(feet + UP * 0.8, NEAR) {
+            return None;
+        }
+        let at = [feet.x, feet.z];
+        let high = (9..=18).map(|k| 0.1 * k as f64).find(|&h| !blocked(feet + UP * h, NEAR + 0.3)).unwrap_or(2.0);
+        // To two centimetres: the head must not stick out.
+        let high = [0.08, 0.06, 0.04, 0.02].into_iter().map(|d| high - d).find(|&h| !blocked(feet + UP * h, NEAR + 0.3)).unwrap_or(high);
+        if high < 1.45 {
+            return Some((Spot { at, over: true, out: at }, high));
+        }
+        // The side it was before stays, unless the other one is clearly nearer.
+        let held = was.filter(|s| !s.over).map(|s| (s.out[0] - s.at[0]) * right.x + (s.out[1] - s.at[1]) * right.z);
+        let side = |s: f64| {
+            let most = self.scene.look(feet + UP * 1.4, right * s, STEP + 0.3).map_or(STEP, |l| l.0 - 0.25);
+            (1..=(STEP / 0.06) as usize).map(|k| 0.06 * k as f64).take_while(|&d| d < most)
+                .find(|&d| !blocked(feet + UP * 1.4 + right * (s * d), 2.5))
+                .map(|d| (d - if held.is_some_and(|h| h * s > 0.0) { 0.3 } else { 0.0 }, d, s))
+        };
+        let (_, far, s) = [side(1.0), side(-1.0)].into_iter().flatten().min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let out = right * (s * (far + 0.25));
+        Some((Spot { at, over: false, out: [at[0] + out.x, at[1] + out.z] }, high))
+    }
+
     /// The side on which cover ends, and how far beside the feet a barrel at this height
     /// gets past it.
     pub(crate) fn edge_beside(&self, feet: V3, yaw: f64, spot: &Spot, high: f64) -> Option<(V3, f64)> {
@@ -83,8 +117,8 @@ impl World {
 
     /// Brings the weapon out of cover, as far as the arms reach. None: too far. Otherwise
     /// how far the body has to move for it as well.
-    pub(crate) fn hold_blind(&mut self, who: usize, feet: V3, yaw: f64, low: f64, spot: &Spot) -> Option<V3> {
-        let (arms, body) = self.hold_out(feet, yaw, low, spot, self.wall_at([feet.x, feet.z]))?;
+    pub(crate) fn hold_blind(&mut self, who: usize, feet: V3, yaw: f64, low: f64, spot: &Spot, wall: f64) -> Option<V3> {
+        let (arms, body) = self.hold_out(feet, yaw, low, spot, wall)?;
         let (sy, cy) = sin_cos(yaw);
         let b = &mut self.folk.all[who].blind;
         b.side = if spot.over { 0.0 } else { arms.dot(v3(cy, 0.0, -sy)).signum() };

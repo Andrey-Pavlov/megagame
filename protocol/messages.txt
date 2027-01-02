@@ -90,7 +90,7 @@ up film seconds
 up prone on
 # A quick jump aside, the way one walks.
 up dodge
-# Into the nearest cover, and out of it. Aiming leans out.
+# Runs to cover where the player looks, around obstacles; again: stops. Aiming leans out.
 up cover
 # A new magazine, or a jam cleared.
 up reload
@@ -213,7 +213,8 @@ down health state blood oxygen pain sight smeared hearing ringing stunned left_a
 # the head is, how much it reels, a fifth of the heartbeats per minute, 1 when a wound was not noticed yet.
 down ails guts breath throat back clear reels beats numb
 down gear weapon rounds magazine spares degrees jammed broken busy grenades other
-# How many of each side are still awake, the weapon at one's feet, 1 in cover,
+# How many of each side are still awake, the weapon at one's feet, 1 in cover (2 on the
+# way there, 3: none that way),
 # and how much of the slowed time for danger is left (0 to 1).
 down sides west east near cover focus
 # Light bits that broke off, each with its whole flight. Packed numbers per bit:

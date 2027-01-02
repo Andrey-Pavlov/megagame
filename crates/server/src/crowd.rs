@@ -223,7 +223,7 @@ impl Crowd {
         });
         let left = |s: u8| w.folk.all.iter().filter(|f| f.side == s && f.vitals.awake).count();
         let near = w.lying_near(w.player.body.feet, 2.2).map_or("-".into(), |l| w.guns[w.folk.lying[l].arm.gun].name.replace(' ', "_"));
-        let sides = format!("sides {} {} {near} {} {focus:.2}\n", left(0), left(1), w.player.cover.is_some() as u8);
+        let sides = format!("sides {} {} {near} {} {focus:.2}\n", left(0), left(1), w.sheltered());
         let a = &v.ails;
         let ails = format!("ails {:.1} {:.2} {:.1} {} {:.1} {:.1} {:.0} {}\n", a.guts, a.breath, a.throat, a.back as u8, a.clear, a.reels, a.pulse / 5.0, (v.numb > 0.0) as u8);
         for (old, new) in self.lines.iter_mut().zip([me, gear, sides, ails]) {

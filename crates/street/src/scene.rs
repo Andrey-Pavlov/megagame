@@ -40,6 +40,10 @@ pub struct Stuff {
     pub tears: f64,
     /// How much of a hole stays open: rubber and foam spring back.
     pub closes: f64,
+    /// How hard the outermost layer is against the rest: brittle things chip away.
+    pub rind: f64,
+    /// How far the surface leans this way and that where a bullet meets it (radians).
+    pub rough: f64,
     /// Pressure that tears it open around a path, in pascal. Zero: it does not.
     pub bursts: f64,
     /// How an explosion digs it: width for 1 kg, depth against width, thickness.
@@ -75,6 +79,8 @@ pub fn read_stuff(text: &str) -> Result<Vec<Stuff>, String> {
                 tears: or_zero("tears")?,
                 lands: or_zero("lands")?,
                 closes: if e.text("closes").is_ok() { e.above_zero("closes")? } else { 1.0 },
+                rind: if e.text("rind").is_ok() { e.above_zero("rind")? } else { 1.0 },
+                rough: or_zero("rough")?.to_radians(),
                 bursts: or_zero("bursts")?,
                 crater: match e.text("crater") {
                     Err(_) => None,

@@ -876,11 +876,13 @@ mod tests {
         s.receive("sense 0", &mut out);
         let mut all: Vec<(f64, usize, u64, f64, String)> = vec![];
         let seconds: f64 = std::env::var("SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(75.0);
+        // Another number is another battle.
+        let vary: f64 = std::env::var("VARY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
         let mut i = 0;
         while (s.world.time as f64) < seconds * 1e6 {
             i += 1;
             out.clear();
-            s.receive(&format!("look {:.4} -0.02", -1.57 + 0.5 * (i as f64 * 0.01).sin()), &mut out);
+            s.receive(&format!("look {:.4} -0.02", -1.57 + 0.5 * (i as f64 * (0.01 + 0.0007 * vary)).sin()), &mut out);
             if i % 90 == 0 || i % 90 == 20 {
                 s.receive(&format!("trigger {}", u8::from(i % 90 == 0)), &mut out);
             }

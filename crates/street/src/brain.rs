@@ -152,7 +152,7 @@ fn flat(p: V3) -> [f64; 2] {
     [p.x, p.z]
 }
 
-fn gap(a: [f64; 2], b: [f64; 2]) -> f64 {
+pub(crate) fn gap(a: [f64; 2], b: [f64; 2]) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
 }
 
@@ -826,7 +826,7 @@ impl World {
                     goes_to = (gap(to, flat(feet)) > 0.08).then_some((to, 2.2));
                     low = if m.out && s.over || !s.over { 0.0 } else { 1.7 };
                     let (yaw, now_low) = (self.folk.all[who].yaw, self.folk.all[who].low);
-                    let blind = m.blindly && self.hold_blind(who, feet, yaw, now_low, &s).is_some();
+                    let blind = m.blindly && self.hold_blind(who, feet, yaw, now_low, &s, self.wall_at([feet.x, feet.z])).is_some();
                     fires = (m.out || blind) && ready && self.folk.all[who].blind.ready();
                 } else {
                     low = if m.sees && !busy { 0.6 } else { 1.0 };

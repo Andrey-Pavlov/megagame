@@ -460,7 +460,7 @@ fn a_grenade_wrecks_what_is_near() {
     };
     let w = run();
     let hit = w.hits.iter().map(|h| h.solid).collect::<std::collections::BTreeSet<_>>().len();
-    assert!(w.bullets.len() == 90 && hit > 10, "{} fragments, {hit} solids hit", w.bullets.len());
+    assert!((90..480).contains(&w.bullets.len()) && hit > 10, "{} fragments, {hit} solids hit", w.bullets.len());
     let broken = w.scene.solids.iter().filter(|s| s.cracked > 0).count();
     assert!(broken > 10, "{broken}");
     assert!(heaviest(&w).mass < 200.0, "{}", heaviest(&w).mass);

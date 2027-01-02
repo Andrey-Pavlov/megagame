@@ -397,7 +397,7 @@ pub fn exposed(pieces: &[Piece], face: &Face) -> bool {
 pub fn facing<'a>(pieces: impl IntoIterator<Item = &'a Piece>, at: V3, way: V3) -> V3 {
     let mut best = (f64::MAX, -way);
     for p in pieces.into_iter().filter(|p| p.near(at)) {
-        for f in p.shape.faces.iter().filter(|f| f.normal.dot(way) < -0.05) {
+        for f in p.shape.faces.iter().filter(|f| f.normal.dot(way) < -1e-3) {
             let d = (f.normal.dot(at) - f.limit).abs();
             if d < best.0 {
                 best = (d, f.normal);

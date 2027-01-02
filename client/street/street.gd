@@ -836,7 +836,7 @@ func _write_battle() -> void:
 	hud.info = "Your side %d      Enemies %d%s" % [senses.sides.west, senses.sides.east, senses.body_text() + _muscle_text()]
 	if not _film:
 		hud.info += "\n\n%d fps, picture %s%s" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], "" if new_physics else "\nOld physics (O)"]
-	hud.shot = senses.gear_text() + ("\nIn cover" if senses.sides.cover else "") + ("\nLying down" if _prone else "") + ("" if _senses_on else "\nDanger sense OFF")
+	hud.shot = senses.gear_text() + ["", "\nIn cover", "\nRunning to cover", "\nNo cover that way"][senses.sides.shelter] + ("\nLying down" if _prone else "") + ("" if _senses_on else "\nDanger sense OFF")
 	if _over == "" and senses.sides.east == 0:
 		_over = "The other side is beaten.  N  fight again"
 	elif senses.health.state == 2:

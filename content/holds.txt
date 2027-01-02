@@ -114,7 +114,10 @@ sway = 0.0020
 # fuse     seconds it burns at least      spread   how much longer some burn (s)
 #          American M67: 4 to 5.5 s, Russian F-1: 3.2 to 4.2 s
 # throw    m/s of a fresh arm: 35 m far, what the US Army gives for an average soldier
-# fragments  simulated ones; a real one makes more, smaller ones
+# fragments  how many pieces the shell breaks into. Those that fly towards somebody are
+#            all followed, of the others one in five.
+#          Numbers for the American M67: killing radius 5 m, wounds up to 15 m
+#          (man.fas.org/dod-101/sys/land/m67.htm), fragments at 1700 m/s (NDIA 2022)
 [grenade]
 charge = 0.20
 shell = 0.21
@@ -123,4 +126,4 @@ fuse = 4.0
 spread = 1.5
 throw = 17.5
 fragment = grenade fragment
-fragments = 90
+fragments = 470

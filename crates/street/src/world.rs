@@ -51,7 +51,7 @@ const CUT_EVERY: f64 = 0.04;
 const CONE: f64 = 1.25;
 const FLAKE: f64 = 2.2;
 /// Share of the closing speed that is left when a surface throws a bullet back.
-const SPRING_BACK: f64 = 0.35;
+const SPRING_BACK: f64 = 0.45;
 /// Sheets thinner than this dent and tear open like petals.
 const SHEET: f64 = 0.0032;
 /// A solid with more pieces than this only gets plain holes.
@@ -200,6 +200,11 @@ pub struct Player {
     pub cover: Option<crate::brain::Spot>,
     /// On the way to this cover, because the player asked for it.
     pub run_to: Option<crate::brain::Spot>,
+    pub(crate) run_way: Vec<[f64; 2]>,
+    /// Until when it is worth telling that there is no cover that way.
+    pub(crate) none_there: u64,
+    /// What is in front as cover, its height, and until when that is not looked up again.
+    pub(crate) nook: (u64, Option<(crate::brain::Spot, f64)>),
     /// Where the body stood before it leaned out to aim.
     pub home: Option<[f64; 2]>,
     /// Seconds since the player went slowly.
@@ -250,6 +255,8 @@ struct Contact {
     /// Speed straight at the surface when it arrived, and depth of material there.
     closing: f64,
     thick: f64,
+    /// Which way the little bit of surface faces that it met.
+    grain: V3,
     /// The box in which it has lost material so far, where it was built.
     lost: (V3, V3),
 }
@@ -268,12 +275,16 @@ pub struct Bullet {
     /// Where it went into the ground.
     under: Option<V3>,
     struck: bool,
-    /// Speed straight down when it hit the ground.
+    /// Speed straight down when it hit the ground, and which way the ground faces there.
     dug: f64,
+    slope: V3,
     pub fate: Fate,
     /// Who fired it.
     pub by: Option<usize>,
     pub born: u64,
+    /// One of many small ones: it counts for people, and for everything else the others
+    /// of its kind do the damage.
+    pub(crate) spare: bool,
     /// It has touched something, so spin no longer holds it straight.
     pub upset: bool,
     pub start: V3,
@@ -286,6 +297,31 @@ pub struct Bullet {
     pub(crate) cloth_from: V3,
     /// Where it has been, and how fast it was there.
     pub trail: Vec<(V3, f64)>,
+}
+
+impl Bullet {
+    /// It is in something solid or in the ground right now.
+    pub fn touches(&self) -> bool {
+        self.under.is_some() || !self.contacts.is_empty()
+    }
+}
+
+/// No road and no wall is smooth: a bullet always meets the near side of some bump, so the
+/// surface leans towards it a little and sometimes aside. Without this all ricochets would
+/// stay close to the surface.
+fn grainy(facing: V3, way: V3, rough: f64, luck: &mut Chance) -> V3 {
+    let along = way - facing * way.dot(facing);
+    if rough <= 0.0 || along.length() < 1e-6 {
+        return facing;
+    }
+    let along = along.unit();
+    (facing - along * (rough * luck.next()) + facing.cross(along) * (rough * (luck.next() - 0.5))).unit()
+}
+
+/// How fast something leaves a surface that it came at with `closing` metres per second,
+/// when the little bit that it met faces along `grain`.
+fn rebound(facing: V3, grain: V3, closing: f64, speed: V3) -> f64 {
+    SPRING_BACK * closing.max(0.0) + speed.length() * (1.0 - facing.dot(grain).powi(2)).max(0.0).sqrt()
 }
 
 /// One solid that one bullet went into: for the debug lines.
@@ -617,7 +653,7 @@ impl World {
                 yaw: 0.0, pitch: 0.0, ahead: 0.0, side: 0.0,
                 sprint: false, crouch: false, aim: false, low: 0.0, low_rate: 0.0, down: 0.0, down_rate: 0.0, prone: false, kneels: false, jump: false,
                 trigger: false, automatic: true, fresh: false, ready_at: 0,
-                recoil: Recoil::default(), kicks: vec![], dodge_at: 0, dodging: 0, cover: None, run_to: None, home: None, slow: 0.0, tuck: (0.0, 0.0), going: Default::default(), aiding: false,
+                recoil: Recoil::default(), kicks: vec![], dodge_at: 0, dodging: 0, cover: None, run_to: None, run_way: vec![], none_there: 0, nook: (0, None), home: None, slow: 0.0, tuck: (0.0, 0.0), going: Default::default(), aiding: false,
             },
             bullets: vec![],
             live: vec![],
@@ -1133,9 +1169,11 @@ impl World {
             under: None,
             struck: false,
             dug: 0.0,
+            slope: ZERO,
             fate: Fate::Flying,
             by: None,
             born: self.time,
+            spare: false,
             upset,
             free: 0.0,
             rest: 0,
@@ -1395,6 +1433,12 @@ impl World {
                 b.trail.push((lead, 0.0));
                 return;
             }
+            if b.spare && s.owner.is_none() && s.liquid_of.is_none() {
+                self.events.push(Event { what: Happening::Chips, at: lead, way: -way, size: 0.05, stuff: self.scene.forms[s.form.0].stuff, solid: Some(solid) });
+                b.fate = Fate::Gone;
+                b.trail.push((lead, 0.0));
+                return;
+            }
             // A slow bit does not get through the skin. Measured with small shot and steel
             // balls: the more surface for its weight, the faster it has to be.
             if round.muzzle_speed <= 0.0 && s.owner.is_some_and(|o| o.flesh) && b.contacts.is_empty() {
@@ -1420,12 +1464,17 @@ impl World {
                 let inward = loose.map_or(way, |l| l.way_to_built(way));
                 let e = v3(0.003, 0.003, 0.003);
                 let flat = pierce::facing(rows.near(pieces, built(lead) - e, built(lead) + e), built(lead), inward);
-                let deep = 0.03 * rows.share(pieces, built(lead) + flat * 1e-4, built(lead) - flat * 0.03);
+                // Also a little further on: a line exactly along a joint finds nothing.
+                let on = (built(next) - built(lead)).unit() * 0.002;
+                let deep = [ZERO, on, -on].iter().map(|&m| 0.03 * rows.share(pieces, built(lead) + m + flat * 1e-4, built(lead) + m - flat * 0.03)).fold(0.0, f64::max);
                 let facing = loose.map_or(flat, |l| l.table.of(flat));
                 known = Some(b.contacts.len());
+                let mut luck = Chance::new((id.0 as u64) << 20 ^ b.trail.len() as u64);
+                let grain = grainy(facing, way, m.rough, &mut luck);
                 b.contacts.push(Contact {
+                    grain,
                     solid, facing, entry: lead, last: next, cut_to: lead, energy, front_done: false, seen: true, away: 0.0,
-                    push: ZERO, closing: -b.t.speed.dot(facing), thick: deep, lost: (v3(1e9, 1e9, 1e9), v3(-1e9, -1e9, -1e9)),
+                    push: ZERO, closing: -b.t.speed.dot(grain), thick: deep, lost: (v3(1e9, 1e9, 1e9), v3(-1e9, -1e9, -1e9)),
                 });
             }
             touched = true;
@@ -1435,11 +1484,12 @@ impl World {
             // only tears and folds back, which takes far less.
             let sheet = known.filter(|_| m.tension <= 0.0 && m.toughness > 1e9)
                 .map_or(1.0, |k| (b.contacts[k].thick / (2.0 * body.radius)).clamp(THIN, 1.0));
-            stopped |= b.t.push(body, m.density, m.toughness, share * sheet, fine);
+            let sunk = known.map_or(1.0, |k| { let c = &b.contacts[k]; b.t.sunk(body, c.facing, (c.entry - lead).dot(c.facing), c.thick) });
+            stopped |= b.t.push(body, m.density, m.toughness, share * sheet * sunk, fine);
             if let Some(k) = known {
                 if !stopped && m.toughness > 0.0 {
                     let c = &b.contacts[k];
-                    b.t.throw_back(body, m.toughness, c.facing, (c.entry - lead).dot(c.facing), c.thick, SPRING_BACK * c.closing, share, fine);
+                    b.t.throw_back(body, m.toughness * m.rind, c.grain, (c.entry - lead).dot(c.facing), c.thick, SPRING_BACK * c.closing, share, fine);
                 }
                 let k = &mut b.contacts[k];
                 k.push += (before - b.t.speed) * body.mass;
@@ -1463,19 +1513,22 @@ impl World {
                     what: Happening::Ground, at: v3(lead.x, 0.0, lead.z), way: v3(way.x * 0.5, 1.0, way.z * 0.5).unit(),
                     size: energy * -way.y / m.toughness * 1e6, stuff: land, solid: None,
                 });
-                b.dug = -b.t.speed.y;
+                let mut luck = Chance::new((id.0 as u64) << 20 ^ b.trail.len() as u64);
+                b.slope = grainy(v3(0.0, 1.0, 0.0), way, m.rough, &mut luck);
+                b.dug = -b.t.speed.dot(b.slope);
             }
             touched = true;
             b.upset = true;
             squeeze = m.toughness + 0.5 * m.density * b.t.speed.dot(b.t.speed);
             against = pressed(way, v3(0.0, 1.0, 0.0), -lead.y, body.radius);
-            stopped |= b.t.push(body, m.density, m.toughness, 1.0, fine);
+            stopped |= b.t.push(body, m.density, m.toughness, b.t.sunk(body, v3(0.0, 1.0, 0.0), -lead.y, 1.0), fine);
             if !stopped {
-                b.t.throw_back(body, m.toughness, v3(0.0, 1.0, 0.0), -lead.y, 1.0, SPRING_BACK * b.dug, 1.0, fine);
+                b.t.throw_back(body, m.toughness * m.rind, b.slope, -lead.y, 1.0, SPRING_BACK * b.dug, 1.0, fine);
             }
             stopped |= b.t.speed.length() < STUCK;
         } else if b.under.is_some() && next.y > 0.002 {
             b.under = None;
+            b.t.bounce_off(body, v3(0.0, 1.0, 0.0), b.dug, rebound(v3(0.0, 1.0, 0.0), b.slope, b.dug, b.t.speed));
             b.trail.push((lead, b.t.speed.length()));
         }
         if !touched {
@@ -1527,6 +1580,14 @@ impl World {
             k.away = if seen { 0.0 } else { k.away + b.t.speed.length() * fine };
             let left = k.away > LEFT_BEHIND || (stuck && !seen);
             let done = left || stuck;
+            let round = &self.rounds[b.round.0];
+            let body = &round.bodies[b.stage];
+            let c = b.t.straightness().abs();
+            let front = body.length * 0.5 * c + body.radius * (1.0 - c * c).max(0.0).sqrt();
+            // Out on the side where it came in, or through?
+            if left && !stuck && (k.entry - b.t.at - b.t.speed.unit() * front).dot(k.facing) < 0.5 * k.thick.min(2.0 * body.radius) {
+                b.t.bounce_off(body, k.facing, k.closing, rebound(k.facing, k.grain, k.closing, b.t.speed));
+            }
             // In something that is full of holes already, longer straight ones will do.
             let every = if self.scene.pieces(k.solid).len() > FULL { CUT_EVERY * 5.0 } else { CUT_EVERY };
             if done || (k.last - k.cut_to).length() > every {

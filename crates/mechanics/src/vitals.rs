@@ -243,6 +243,8 @@ pub struct Vitals {
     air: [f64; 2],
     /// A blow that takes the breath away, seconds.
     pub stunned: f64,
+    /// Knocked out: seconds until somebody can come round again.
+    pub out: f64,
     pub awake: bool,
     pub alive: bool,
     dark: f64,
@@ -288,7 +290,7 @@ impl Vitals {
         Vitals {
             blood: plan.blood, full: plan.blood, bleeds: vec![], torn: vec![0.0; plan.organs.len()], there: vec![true; plan.parts.len()],
             arms: [1.0; 2], legs: [1.0; 2], sight: 1.0, pain: 0.0, adrenaline: 0.0, agony: 0.0, oxygen: 1.0, air: [1.0; 2],
-            stunned: 0.0, awake: true, alive: true, dark: 0.0, fit: None, luck: 0.5, beat: 0.0, hearing: 1.0, ringing: 0.0, feels: 1.0, smeared: 0.0,
+            stunned: 0.0, out: 0.0, awake: true, alive: true, dark: 0.0, fit: None, luck: 0.5, beat: 0.0, hearing: 1.0, ringing: 0.0, feels: 1.0, smeared: 0.0,
             give: [0.0; 2], dizzy: 0.0, numb: 0.0, noticed: false, trained: 0.5, ails: Ails::default(),
         }
     }
@@ -458,11 +460,17 @@ impl Vitals {
     /// those for short pulses: ears from 34, half of them torn at 103, lungs from
     /// 207 and badly at 552.
     pub fn blast(&mut self, plan: &Plan, pressure: f64) {
+        if pressure < 1.5 {
+            return;
+        }
+        // Louder than any gun: for a while nothing is heard but ringing.
+        self.ringing = self.ringing.max((6.5 * pressure.sqrt()).min(60.0));
         if pressure < 8.0 {
             return;
         }
-        self.stunned = (self.stunned + pressure / 90.0).min(5.0);
-        self.ringing = (self.ringing + pressure / 4.0).min(45.0);
+        self.stunned = (self.stunned + pressure / 70.0).min(6.0);
+        // The shock goes through the skull as well.
+        self.out = self.out.max(((pressure - 200.0) / 12.0).clamp(0.0, 90.0));
         self.dizzy = (self.dizzy + (pressure - 20.0).max(0.0) / 130.0).min(2.5);
         self.adrenaline = 1.0;
         if pressure > 34.0 {
@@ -480,6 +488,17 @@ impl Vitals {
                 self.bleeds.push(Bleed { part: o.part, at: o.a, flow: o.flow * much, inside: 1.0, artery: false, dressed: 0.0, pressed: 0.0 });
             }
             self.pain += 0.4 * much;
+        }
+        // Right beside it the wave goes through the whole trunk: liver and spleen burst,
+        // and air from the torn lungs gets into the blood and stops the heart.
+        let burst = ((pressure - 450.0) / 700.0).clamp(0.0, 1.0);
+        if burst > 0.0 {
+            for (i, o) in plan.organs.iter().enumerate().filter(|(_, o)| matches!(o.kind, Kind::Gut | Kind::Heart)) {
+                let much = if o.kind == Kind::Heart { burst * burst } else { burst };
+                self.torn[i] = (self.torn[i] + much).min(1.0);
+                self.bleeds.push(Bleed { part: o.part, at: o.a, flow: o.flow * much, inside: 1.0, artery: false, dressed: 0.0, pressed: 0.0 });
+            }
+            self.stunned = (self.stunned + 12.0 * burst).min(18.0);
         }
         self.work_out(plan);
     }
@@ -499,6 +518,9 @@ impl Vitals {
         }
         if let Job::Leg(k) = plan.parts[part].job {
             self.give[k] = (self.give[k] + energy / 400.0).min(1.0);
+        }
+        if head {
+            self.out = self.out.max(((energy - 80.0) / 15.0).clamp(0.0, 60.0));
         }
         if head && energy > 60.0 {
             self.storm(0.1, 0.25);
@@ -626,7 +648,8 @@ impl Vitals {
         for (k, (o, t)) in plan.organs.iter().zip(&self.torn).filter(|(o, _)| o.kind == Kind::Lung).enumerate().take(2) {
             // A lung with a hole falls together in minutes.
             let _ = o;
-            self.air[k] = (self.air[k] - t * dt / 150.0).max((1.0 - 1.3 * t).max(0.0) * 0.8 * f64::from(*t > 0.0)).min(self.air[k]);
+            // One that is torn everywhere gives up in half a minute.
+            self.air[k] = (self.air[k] - t * (1.0 + 4.0 * t.powi(6)) * dt / 150.0).max((1.0 - 1.3 * t).max(0.0) * 0.8 * f64::from(*t > 0.0)).min(self.air[k]);
         }
         let choked = plan.organs.iter().zip(&self.torn).any(|(o, t)| o.kind == Kind::Windpipe && *t > 0.5);
         let breath = (self.air[0] + self.air[1]).min(1.0) * if choked { 0.35 } else { 1.0 };
@@ -661,8 +684,9 @@ impl Vitals {
         let was = self.awake;
         // Nobody is there during a seizure, nor for some time after it.
         let away = self.fit.is_some_and(|f| f.together && f.time < f.end + 5.0);
-        self.awake = self.alive && !away && brain < 0.3 && self.oxygen > if self.awake { 0.25 } else { 0.5 };
-        if was && !self.awake && self.alive && self.fit.is_none() && self.luck * 13.0 % 1.0 < 0.9 {
+        self.out = (self.out - dt).max(0.0);
+        self.awake = self.alive && !away && self.out <= 0.0 && brain < 0.3 && self.oxygen > if self.awake { 0.25 } else { 0.5 };
+        if was && !self.awake && self.alive && self.out <= 0.0 && self.fit.is_none() && self.luck * 13.0 % 1.0 < 0.9 {
             // Nine in ten jerk when the brain runs out of air: for some twelve
             // seconds, after a few without any. Every limb for itself.
             self.fit = Some(Fit { time: 0.0, from: 2.0 + 4.0 * self.luck, stiff: 1.0 + 2.0 * (self.luck * 5.0 % 1.0), end: 12.0 + 9.0 * (self.luck * 3.0 % 1.0), together: false });

@@ -422,7 +422,7 @@ fn nothing_sticks_in_walls() {
 /// dish in the asphalt, and only chips the concrete pavement.
 #[test]
 fn explosions_dig_the_ground() {
-    let mut w = city("player -5 9 0", "soldier 30 -15 0");
+    let mut w = city("player -24 20 0", "soldier 30 -15 0");
     for (x, z) in [(-6.5, -6.0), (-12.0, 3.0), (-7.0, 7.5)] {
         w.explode(v3(x, 0.03, z), ZERO);
         wait(&mut w, 0.02);
@@ -791,4 +791,103 @@ fn blood_leaves_traces() {
     let smears = count(&w, from, Happening::Smear);
     println!("crawled {far:.1} m, {smears} smears");
     assert!(far > 0.8 && smears >= 3, "{far} {smears}");
+}
+
+/// Standing next to a grenade puts everybody out of the fight, at three metres some are
+/// hurt badly and some get away with little, and at twenty metres only the ears ring.
+#[test]
+fn a_grenade_is_deadly_up_close() {
+    let around = |far: f64| {
+        let n = 6;
+        let list: Vec<String> = (0..n).map(|i| {
+            let a = i as f64 / n as f64 * std::f64::consts::TAU;
+            format!("conscript {:.2} {:.2} {:.0}", -60.0 + far * a.cos(), 60.0 + far * a.sin(), i * 60)
+        }).collect();
+        let mut w = city("player 40 60 0", &list.join(", "));
+        w.explode(v3(-60.0, 0.03, 60.0), ZERO);
+        wait(&mut w, 2.0);
+        let f = &w.folk.all[1..];
+        let out = f.iter().filter(|f| !f.vitals.awake || !f.vitals.can_stand()).count();
+        let hurt = f.iter().filter(|f| !f.vitals.bleeds.is_empty()).count();
+        (out, hurt, f.iter().filter(|f| f.vitals.ringing > 1.0).count())
+    };
+    let (next, near, away) = (around(0.9), around(3.0), around(20.0));
+    println!("{next:?} {near:?} {away:?}");
+    assert!(next.0 >= 5 && near.1 >= 3 && near.0 < next.0 && away.0 == 0 && away.1 <= 1 && near.2 == 6, "{next:?} {near:?} {away:?}");
+}
+
+/// The cover key runs to cover that lies where the player looks, around what is in the
+/// way, and on arrival the player is hidden from that side.
+#[test]
+fn cover_is_looked_for_where_the_player_looks() {
+    let mut reached = 0;
+    for (x, z, turn) in [(13.35, -5.15, 190.0f64), (4.65, -0.35, 250.0), (10.65, -16.25, 263.0), (1.05, 10.15, 178.0), (-22.05, 7.45, 275.0)] {
+        let mut w = city(&format!("player {x} {z} {turn}"), "soldier 30 -15 0");
+        let yaw = turn.to_radians();
+        w.command(Command::Look { yaw, pitch: -0.03 });
+        wait(&mut w, 0.3);
+        let from = w.player.body.feet;
+        w.command(Command::Cover);
+        let to = w.player.run_to.unwrap_or_else(|| panic!("nothing from {x} {z}"));
+        let way = v3(to.at[0] - from.x, 0.0, to.at[1] - from.z);
+        let (s, c) = yaw.sin_cos();
+        assert!(way.unit().dot(v3(-s, 0.0, -c)) > 0.8, "{x} {z}: runs elsewhere, {way:?}");
+        wait(&mut w, 5.0);
+        reached += usize::from(w.player.run_to.is_none() && w.player.cover.is_some());
+    }
+    assert!(reached >= 4, "{reached} of 5");
+}
+
+/// At edges that stand at an angle too, firing without aiming brings the weapon out at
+/// the side, left and right, and the player is back behind the edge afterwards.
+#[test]
+fn edges_work_from_every_angle() {
+    let mut sides = [0, 0];
+    for (x, z, turn) in [(-13.35, -9.35, 240.0f64), (4.05, 25.45, 0.0), (9.15, -9.95, 270.0), (-10.05, 20.05, 180.0), (-22.35, 16.75, 300.0), (9.75, -9.35, 30.0)] {
+        let mut w = city(&format!("player {x} {z} {turn}"), "soldier 30 -15 0");
+        w.command(Command::Look { yaw: turn.to_radians(), pitch: 0.0 });
+        wait(&mut w, 0.6);
+        let from = w.player.body.feet;
+        w.command(Command::Trigger(true));
+        wait(&mut w, 0.5);
+        let b = &w.folk.all[0].blind;
+        let v = w.view();
+        assert!(b.to.is_some() && b.side != 0.0 && w.scene.look(v.muzzle, v.barrel, 1.0).is_none(), "{x} {z}: {b:?} {:?}", w.player.cover);
+        sides[usize::from(b.side > 0.0)] += 1;
+        w.command(Command::Trigger(false));
+        wait(&mut w, 1.5);
+        assert!((w.player.body.feet - from).length() < 0.3);
+    }
+    assert!(sides[0] > 0 && sides[1] > 0, "{sides:?}");
+}
+
+/// A rifle bullet that meets concrete at four degrees bounces off after a single touch,
+/// clearly away from the wall and with most of its speed. At thirty degrees none do.
+#[test]
+fn flat_shots_bounce_once() {
+    let mut w = city("player -5 5 0", "soldier 30 -15 0");
+    let r = RoundId(w.rounds.iter().position(|r| r.name == "7.62x39 steel core").unwrap());
+    let (out, along) = (v3(-1.0, 0.0, 0.0), v3(0.0, 0.0, 1.0));
+    let mut shot = |degrees: f64, k: usize| {
+        let (s, c) = degrees.to_radians().sin_cos();
+        let way = along * c - out * s;
+        let on = v3(-24.4, 1.0 + 0.09 * k as f64, 0.2);
+        let id = w.bullets.len();
+        w.shoot_from(r, Tumbler { at: on - way * (0.3 / s).min(3.0), speed: way * 700.0, axis: way, turn: ZERO });
+        let (mut touches, mut inside, start) = (0, false, w.time);
+        while w.bullets[id].fate == Fate::Flying && w.time < start + 60_000 && (touches == 0 || (w.bullets[id].t.at - on).dot(out) < 0.05) {
+            w.step();
+            let now = w.bullets[id].touches();
+            touches += usize::from(now && !inside);
+            inside = now;
+        }
+        let b = &w.bullets[id];
+        let v = b.t.speed;
+        (b.fate == Fate::Flying && touches > 0 && v.dot(out) > 0.0, (v.dot(out) / v.length().max(1.0)).asin().to_degrees(), v.length(), touches)
+    };
+    let flat: Vec<_> = (0..6).map(|k| shot(4.0, k)).collect();
+    println!("{flat:?}");
+    assert!(flat.iter().filter(|s| s.0 && s.1 > 1.0 && s.2 > 450.0 && s.3 == 1).count() >= 5, "{flat:?}");
+    let steep: Vec<_> = (6..10).map(|k| shot(30.0, k)).collect();
+    assert!(steep.iter().all(|s| !s.0), "{steep:?}");
 }
