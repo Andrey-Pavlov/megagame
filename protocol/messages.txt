@@ -250,7 +250,8 @@ up attack which level other_speed angle aim height fine game
 up captain number
 # what: 0 bulkhead, 1 doors of a room, 2 hatch to space of a room, 3 fuel valve. The same order again undoes it.
 # 4 sounds the alarm: everybody to the escape pods. 5 one door, 6 the pods of this bay wait until they
-# are full, 7 gas from the oxygen store into this room, 8 sprinklers in a room, 9 stops the ventilation.
+# are full, 7 gas from the oxygen store into this room, 8 sprinklers in a room, 9 stops the ventilation,
+# 10 sends the medics to the wounded in a room.
 up order what which
 # Training: starts lesson number. look: the player reads what is known about a room, which counts in some lessons.
 up train number
@@ -349,23 +350,25 @@ down tips values
 # fainted, dead; of those on their feet out of their mind, closing a hole, fighting a fire; metres of hole to space, megawatt of fire;
 # and what the sources contradict each other about: 1 fire + 2 people + 4 the number a caller says + 8 whether a caller has air.
 down cameras values
+# Per room, as far as a line to it works: people who bleed, others who need a bed, free beds (-1: it has none), 1 if the medics are sent there.
+down wounded values
 # What the sensors of the player's ship say, right or wrong. Per room: pressure, kelvin, megawatt of fire,
 # people with air, people without, 1 if there is no signal.
 down sensed values
 # Somebody calls. says: how many people they say they are. other: the room behind the door. ask: trapped (locked in), cut (air runs out through a bulkhead),
-# vent (fire with people in it), wait (a pod wants to leave). open: it still matters.
+# vent (fire with people in it), wait (a pod wants to leave), hurt (somebody bleeds and no medic is there). open: it still matters.
 # answers: orders, three numbers each: what and which as in "order", and 1 on or 0 off.
 down call number ask room other says open answered answers
 # After the game. How people died, and what the crew did: lost their head, stupid things, holes covered,
 # fires put out, people carried to safety.
-down crew_story no_air blast burnt crushed sucked_out hit drowned shocked shaken crazy patched doused carried plugs_gone doors_by_hand failed brave_lost
+down crew_story no_air blast burnt crushed sucked_out hit drowned shocked shaken crazy patched doused carried plugs_gone doors_by_hand failed brave_lost bled dressed in_bed dressing
 # few, many: how many people it was really about.
 # Every decision: seconds after the hit, the call it answers ("own" is none), what was ordered (nothing: "-").
 down moment number seconds ask room few many given
 # The same game again with other orders in this decision ("-": without), and how it would have ended.
 down tried moment orders with_air escaped lost done total
 # who: 0 the player, 1 the same crash without help, 2 with the built-in computer. score is out of 100.
-down ending who people with_air lost air engine score escaped
+down ending who people with_air lost air engine score escaped wounded dying
 # pace: game seconds per real second. limited: 1 when the PC decides the pace. cost: milliseconds per step.
 down tempo time pace limited cost touching
 

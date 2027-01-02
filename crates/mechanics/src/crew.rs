@@ -6,12 +6,19 @@
 //! The limits are rounded, from general knowledge, with no source checked yet.
 
 use crate::compartments::{Room, NORMAL};
+use crate::wounds::Wound;
 
 /// Seconds of clear thinking without air, and until it is too late.
 const FAINTS: f64 = 12.0;
 const DIES: f64 = 90.0;
 /// Pressure of a blast, in times normal, that nobody survives.
 const BLAST: f64 = 4.0;
+/// And from which it tears lungs.
+const TEARS: f64 = 2.0;
+/// How many times slower somebody crawls than walks.
+const CRAWLS: f64 = 4.0;
+/// Metres per second of a fall that hurts, and of one that hardly anybody survives.
+const FALLS: (f64, f64) = (6.0, 18.0);
 /// Air this hot, in kelvin, burns; and for this many seconds.
 pub const BURNS: f64 = 420.0;
 const BURNS_FOR: f64 = 1.5;
@@ -53,6 +60,8 @@ pub enum Cause {
     Drowned,
     /// Electricity.
     Shocked,
+    /// Lost too much blood.
+    Bled,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -73,6 +82,9 @@ pub struct Body {
     pub suit: bool,
     /// Number of the pod it sits in.
     pub pod: Option<u32>,
+    pub wound: Wound,
+    /// The hardest it was thrown about since it last stood.
+    pub thrown: f64,
 }
 
 /// A room as somebody who wants to live sees it. Higher is better.
@@ -83,7 +95,7 @@ pub fn safety(r: &Room) -> f64 {
 
 impl Body {
     pub fn new(thing: u32) -> Body {
-        Body { thing, state: State::Well, without: 0.0, scorched: 0.0, running: 0.0, stunned: 0.0, dressed: 0.0, called: false, suit: false, pod: None }
+        Body { thing, state: State::Well, without: 0.0, scorched: 0.0, running: 0.0, stunned: 0.0, dressed: 0.0, called: false, suit: false, pod: None, wound: Wound::default(), thrown: 0.0 }
     }
 
     /// Something else ended it, such as being dragged into space.
@@ -102,6 +114,7 @@ impl Body {
         if self.lost() {
             return;
         }
+        self.wound.step(seconds);
         // Recovering goes faster than running out.
         let under = !self.suit && r.filled() > UNDER;
         self.stunned = (self.stunned - seconds).max(0.0);
@@ -115,13 +128,19 @@ impl Body {
             State::Lost(Cause::Crushed)
         } else if self.without > DIES {
             State::Lost(if under { Cause::Drowned } else { Cause::NoAir })
-        } else if self.without > FAINTS || self.stunned > 0.0 {
+        } else if self.wound.dead() {
+            State::Lost(Cause::Bled)
+        } else if self.without > FAINTS || self.stunned > 0.0 || self.wound.fainted() {
             State::Fainted
         } else if self.without > 0.0 {
             State::Gasping
         } else {
             State::Well
         };
+        if !self.lost() {
+            self.wound.harm((r.pressure() / NORMAL - TEARS) / (BLAST - TEARS));
+            self.wound.harm(self.scorched / (BURNS_FOR * if self.suit { SUIT } else { 1.0 }));
+        }
     }
 
     /// The end of a live cable is this many metres away. Water on the floor
@@ -141,13 +160,29 @@ impl Body {
         true
     }
 
+    /// Stands up again after it was thrown about.
+    pub fn lands(&mut self) {
+        let bad = (self.thrown - FALLS.0) / (FALLS.1 - FALLS.0);
+        if bad > 0.0 {
+            // Broken bones more than blood.
+            self.wound.harm(0.7 * bad);
+            self.wound.tear(0.5 * bad);
+        }
+        self.thrown = 0.0;
+    }
+
+    /// Cannot get away without help.
+    pub fn helpless(&self) -> bool {
+        self.state == State::Fainted || (self.wound.lame && matches!(self.state, State::Well | State::Gasping))
+    }
+
     /// Goes on with something that takes some seconds, such as walking to the
     /// next room. True when that is done. Who has fainted does nothing.
     pub fn goes(&mut self, takes: f64, seconds: f64) -> bool {
         if !matches!(self.state, State::Well | State::Gasping) {
             return false;
         }
-        self.running += seconds;
+        self.running += if self.wound.lame { seconds / CRAWLS } else { seconds };
         let there = self.running >= takes;
         if there {
             self.running = 0.0;
@@ -173,7 +208,7 @@ impl Body {
         if best.0 < now + 0.05 {
             return None;
         }
-        self.running += seconds;
+        self.running += if self.wound.lame { seconds / CRAWLS } else { seconds };
         if self.running < RUN {
             return None;
         }
@@ -185,6 +220,30 @@ impl Body {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Heat that does not kill leaves burns, a hard fall breaks bones, and who bleeds too long dies of it.
+    #[test]
+    fn what_does_not_kill_wounds() {
+        let mut hot = Room::with_gas(50.0, NORMAL, 0.23);
+        hot.heat = 500.0;
+        let mut b = Body::new(0);
+        b.feel(&hot, 1.0);
+        hot.heat = 293.0;
+        b.feel(&hot, 1.0);
+        assert!(!b.lost() && b.wound.harm > 0.5 && b.helpless());
+        let mut f = Body::new(0);
+        f.thrown = 5.0;
+        f.lands();
+        assert!(!f.wound.any());
+        f.thrown = 15.0;
+        f.lands();
+        assert!(f.wound.harm > 0.3 && f.thrown == 0.0);
+        let fine = Room::with_gas(50.0, NORMAL, 0.23);
+        let mut c = Body::new(0);
+        c.wound.tear(1.0);
+        (0..400).for_each(|_| c.feel(&fine, 1.0));
+        assert_eq!(c.state, State::Lost(Cause::Bled));
+    }
 
     /// In a vacuum someone faints after 12 seconds and is lost after 90; with
     /// air again in time they come round.

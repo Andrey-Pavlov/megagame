@@ -121,6 +121,8 @@ fn word(kind: Kind) -> &'static str {
         Kind::DoorByHand => "door_by_hand",
         Kind::DoorStuck => "door_stuck",
         Kind::Doused => "fire_put_out",
+        Kind::Dressed => "wound_dressed",
+        Kind::Bedded => "in_bed",
         Kind::Panic => "panic",
         Kind::Shock => "electric_shock",
         Kind::Spotted => "spotted",
@@ -168,7 +170,7 @@ fn game_pace(world: &World, game: &Rescue, adviser: bool, hurry: bool, soonest: 
 
 /// who: 0 is the player, 1 the same crash without anybody helping, 2 with the built-in computer.
 fn tell_ending(who: u8, o: Outcome, out: &mut String) {
-    let _ = writeln!(out, "ending {who} {} {} {} {:.3} {} {:.0} {}", o.people, o.with_air, o.lost, o.air, o.engine as u8, o.score, o.escaped);
+    let _ = writeln!(out, "ending {who} {} {} {} {:.3} {} {:.0} {} {} {}", o.people, o.with_air, o.lost, o.air, o.engine as u8, o.score, o.escaped, o.wounded, o.dying);
 }
 
 /// The number of an order in the messages, as listed in protocol/messages.txt.
@@ -184,6 +186,7 @@ fn code((order, on): &Wish) -> [f64; 3] {
         Order::Air(r) => (7, r),
         Order::Water(r) => (8, r),
         Order::Fans => (9, 0),
+        Order::Medics(r) => (10, r),
     };
     [what as f64, which as f64, *on as u8 as f64]
 }
@@ -194,6 +197,7 @@ fn ask(a: Ask) -> &'static str {
         Ask::Cut => "cut",
         Ask::Vent => "vent",
         Ask::Wait => "wait",
+        Ask::Hurt => "hurt",
     }
 }
 
@@ -367,8 +371,9 @@ impl ShipsSession {
             let s = &world.ships[game.ship];
             let died = |c: Cause| s.crew.iter().filter(|b| b.state == State::Lost(c)).count();
             let d = s.deeds;
-            let _ = writeln!(out, "crew_story {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}", died(Cause::NoAir), died(Cause::Blast), died(Cause::Burnt), died(Cause::Crushed),
-                died(Cause::SuckedOut), died(Cause::Hit), died(Cause::Drowned), died(Cause::Shocked), d.shaken, d.crazy, d.patched, d.doused, d.carried, d.blown, d.cranked, d.failed, d.brave_lost);
+            let _ = writeln!(out, "crew_story {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}", died(Cause::NoAir), died(Cause::Blast), died(Cause::Burnt), died(Cause::Crushed),
+                died(Cause::SuckedOut), died(Cause::Hit), died(Cause::Drowned), died(Cause::Shocked), d.shaken, d.crazy, d.patched, d.doused, d.carried, d.blown, d.cranked, d.failed, d.brave_lost,
+                died(Cause::Bled), d.dressed, d.bedded, s.dressing());
             for c in s.decisions() {
                 let _ = writeln!(out, "helm_choice {:.2} {} {:.2} {} {:.2}", c.time, code_of(&c.given), c.harm, code_of(&c.best), c.best_harm);
             }
@@ -421,6 +426,13 @@ impl ShipsSession {
                 [view, w.up as f64, w.down as f64, w.dead as f64, w.panic as f64, w.patching as f64, w.dousing as f64, w.hole, w.fire, doubt]
             })
         })));
+        // What is heard over the radio and the sensors of the beds. Without a line nobody knows.
+        let _ = writeln!(out, "wounded {}", floats((0..s.kinds.len() as u32).flat_map(|r| {
+            let n = r as usize;
+            let [bleed, lie] = if s.obeys[n] { s.wounded(r) } else { [0, 0] };
+            let beds = if s.kinds[n].beds == 0 { -1.0 } else if s.ward(r) { s.beds[n] as f64 } else { 0.0 };
+            [bleed as f64, lie as f64, beds, s.tending[n] as u8 as f64]
+        })));
         let tips = game.tips(world);
         let _ = writeln!(out, "tips {}", floats(tips.iter().take(MOST_TIPS).flat_map(|t| {
             let c = t.order.map_or([-1.0, 0.0, 0.0], |o| code(&game.wish(world, o)));
@@ -438,7 +450,7 @@ impl ShipsSession {
         let first = tips.first().and_then(|t| t.order).filter(|_| game.waiting.is_empty());
         let (what, which) = first.map_or((-1.0, 0.0), |order| { let c = code(&(order, true)); (c[0], c[1]) });
         let _ = writeln!(out, "advice {what} {which}");
-        let o = game.outcome(world);
+        let o = s.standing();
         let _ = writeln!(out, "controls {} {} {:.2} {} {} {} {} {} {} {} {} {} {} {rooms} {walls} {}", game.ship, game.waiting.len(), game.left(world), o.with_air, o.lost, o.people, s.valves_shut as u8,
             o.escaped, s.crew.iter().filter(|b| b.pod.is_some() && b.state == State::Well).count(), s.alarm as u8,
             s.crew.iter().filter(|b| b.pod.is_none() && !b.lost() && s.things[b.thing as usize].room == mechanics::compartments::OUTSIDE).count(),
@@ -645,7 +657,9 @@ impl crate::Scene for ShipsSession {
                     6 => Order::Hold(which),
                     7 => Order::Air(which),
                     8 => Order::Water(which),
-                    _ => Order::Fans,
+                    9 => Order::Fans,
+                    10 => Order::Medics(which),
+                    _ => return,
                 };
                 self.give(order, out);
             }

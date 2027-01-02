@@ -29,6 +29,8 @@ enum Goal {
     /// Everybody there has air.
     Breathes(String),
     FuelStopped,
+    /// Somebody takes care of everybody who bleeds there, or it has stopped.
+    Tended(String),
     /// What came has gone past.
     Missed,
     /// So many people left in pods.
@@ -89,6 +91,7 @@ impl Training {
                     ["contained", r, "section"] => Goal::Contained(r.into(), true),
                     ["out", r] => Goal::Out(r.into()),
                     ["breathes", r] => Goal::Breathes(r.into()),
+                    ["tended", r] => Goal::Tended(r.into()),
                     ["fuel", "stopped"] => Goal::FuelStopped,
                     ["missed"] => Goal::Missed,
                     ["escaped", n] => Goal::Escaped(n.parse().map_err(|_| format!("[{}] '{line}'", e.name))?),
@@ -120,6 +123,7 @@ fn deed(s: &Vessel, line: &[String]) -> Result<Deed, String> {
         ["hatch", r] => (Order::Hatch(place(s, r)?), true),
         ["air", r] => (Order::Air(place(s, r)?), true),
         ["water", r] => (Order::Water(place(s, r)?), true),
+        ["medics", r] => (Order::Medics(place(s, r)?), true),
         ["hold", r] => (Order::Hold(place(s, r)?), true),
         ["bulkhead", n] => (Order::Bulkhead(n.parse().map_err(|_| format!("no bulkhead '{n}'"))?), true),
         ["valve", "shut"] => (Order::FuelValve, true),
@@ -155,6 +159,8 @@ fn set(s: &mut Vessel, line: &[String]) -> Result<(), String> {
             let (net, r) = (NETS.iter().position(|n| *n == net).ok_or_else(bad)?, place(s, r)?);
             return if s.cut(net, r) { Ok(()) } else { Err(bad()) };
         }
+        // how many people, and how bad: 0 a scratch, 1 just not deadly at once
+        ["hurt", r, people, bad] => { let r = place(s, r)?; s.wound(r, number(people)? as usize, number(bad)?) }
         ["silent", r] => { let r = place(s, r)?; s.spoil(r, true) }
         // the sensor sticks: percent of normal air, degrees, megawatt, people
         ["lie", r, air, heat, fire, people] => {
@@ -203,7 +209,7 @@ impl Drill {
         let here = l.here.as_ref().map(|h| place(s, h)).transpose().map_err(note)?;
         let solve = l.solve.iter().map(|d| deed(s, d)).collect::<Result<_, _>>().map_err(note)?;
         for g in &l.goals {
-            if let Goal::Looked(r) | Goal::Contained(r, _) | Goal::Out(r) | Goal::Breathes(r) = g {
+            if let Goal::Looked(r) | Goal::Contained(r, _) | Goal::Out(r) | Goal::Breathes(r) | Goal::Tended(r) = g {
                 place(s, r).map_err(note)?;
             }
         }
@@ -235,6 +241,7 @@ impl Drill {
                 let here = at(r);
                 s.rooms.rooms[here].breathable() && s.crew.iter().filter(|b| !b.lost() && s.things[b.thing as usize].room as usize == here).all(|b| b.state == State::Well)
             }
+            Goal::Tended(r) => s.tended(at(r) as u32),
             Goal::FuelStopped => s.fuel_stopped(),
             Goal::Missed => world.missed,
             Goal::Escaped(n) => s.crew.iter().filter(|b| b.state == State::Away).count() as f64 >= *n,

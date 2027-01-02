@@ -35,6 +35,7 @@ func said(room: int) -> String:
 				"trapped": return "\"%d of us, we can't breathe!\"" % c.says
 				"cut": return "\"%d of us, the air is going!\"" % c.says
 				"vent": return "\"%d of us, fire!\"" % c.says
+				"hurt": return "\"%s here, we need a medic!\"" % people(c.says).replace("person", "person bleeds").replace("people", "people bleed")
 				"wait": return "\"%d of us are coming, wait!\"" % c.says
 	return ""
 
@@ -58,6 +59,7 @@ static func plea(ask: String, place: String, says: int) -> String:
 		"trapped": return "%s: \"Open the door! We can't breathe in here, there are %d of us!\"" % [place, says]
 		"cut": return "%s: \"The air is going! Don't lock us in, there are %d of us!\"" % [place, says]
 		"vent": return "%s: \"Fire! %d of us are still in here, do something!\"" % [place, says]
+		"hurt": return "%s: \"We need a medic! %s!\"" % [place, people(says).replace("person", "person is bleeding").replace("people", "people are bleeding")]
 		"wait": return "On the way to the %s: \"Don't let the pods go! %d of us are coming!\"" % [place.to_lower(), says]
 	return ""
 
@@ -68,6 +70,7 @@ static func question(ask: String, place: String, few: int, many: int) -> String:
 		"trapped": return "%s: %s locked in, no way to air. Behind the door: %s." % [place, people(few), people(many) if many > 0 else "nobody"]
 		"cut": return "%s: air is running out. %s on this side of the bulkhead, %d on the other." % [place, people(few), many]
 		"vent": return "%s: fire, with %s inside. Open doors lead on to %d others." % [place, people(few), many]
+		"hurt": return "%s: %s bleeding, and nobody there knows first aid well." % [place, people(few)]
 		"wait": return "%s: not safe any more. %s in a pod that wants to leave, %d still run to it." % [place, people(many), few]
 	return ""
 
@@ -89,6 +92,7 @@ static func words(orders: PackedFloat32Array, names: Dictionary) -> String:
 			6: text = "tell the pods to wait" if on else "let the pods go"
 			8: text = "%s the sprinklers in the %s" % ["start" if on else "stop", room]
 			9: text = "stop the ventilation" if on else "start the ventilation"
+			10: text = "send the medics to the %s" % room if on else "call the medics back"
 			7: text = "send oxygen to the %s" % room if on else "stop the oxygen to the %s" % room
 		if not text in out:
 			out.append(text)

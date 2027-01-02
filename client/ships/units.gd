@@ -12,7 +12,7 @@ func _init() -> void:
 	var begun := Time.get_ticks_msec()
 	_build()
 	for name_of in ["moments_arrive_whole", "the_plan_is_steady_while_the_ship_turns", "the_middle_stays_when_a_room_breaks_off", "doors_and_hatches_stand_in_their_walls",
-			"pods_hang_outside", "damage_lies_in_the_wall_it_belongs_to", "torn_walls_side_by_side_are_one_hole", "small_holes_can_be_seen", "the_flow_runs_on"]:
+			"pods_hang_outside", "damage_lies_in_the_wall_it_belongs_to", "torn_walls_side_by_side_are_one_hole", "small_holes_can_be_seen", "the_flow_runs_on", "wounded_are_counted_per_room", "the_report_names_wounds"]:
 		var wrong: String = call(name_of)
 		print("UNIT %s %s%s" % ["ok" if wrong == "" else "FAILED", name_of.replace("_", " "), "" if wrong == "" else ": " + wrong])
 		_bad += int(wrong != "")
@@ -108,7 +108,12 @@ func pods_hang_outside() -> String:
 		var out: float = _share(0, b[0]).z
 		if (out > -0.05 if z == 0.0 else out < 1.05) or b[1].z * (z - 2.0) <= 0.0:
 			return "a pod at %s points to %s" % [_share(0, b[0]), b[1]]
-	return ""
+	# Before the rooms have been drawn for the first time.
+	var drawn: Dictionary = _plan._shown.duplicate()
+	_plan._shown.clear()
+	var early: Array = _plan.berth(0, Vector3(1.5, 0.5, 4))
+	_plan._shown.merge(drawn)
+	return "" if early.size() == 2 and early[1].is_finite() else "no place for a pod in the first picture"
 
 
 func _damage(rows: Array) -> void:
@@ -156,3 +161,21 @@ func the_flow_runs_on() -> String:
 			return "%.2f and then %.2f" % [at, after]
 		seen += int(at >= 0.0)
 	return "" if seen > 50 else "seen only %d times" % seen
+
+
+func wounded_are_counted_per_room() -> String:
+	var none: PackedInt32Array = _plan.hurt(1)
+	_plan.wounded = PackedFloat32Array([0, 0, 4, 0, 2, 1, -1, 1, 0, 0, -1, 0])
+	var got := [none, _plan.hurt(0), _plan.hurt(1), _plan.all_hurt()]
+	return "" if got == [PackedInt32Array([0, 0, -1, 0]), PackedInt32Array([0, 0, 4, 0]), PackedInt32Array([2, 1, -1, 1]), 3] else str(got)
+
+
+func the_report_names_wounds() -> String:
+	var report: Node = preload("res://ships/report.gd").new()
+	report.crew("crew_story 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 3 2 1 4".split(" "))
+	var text: String = report.text()
+	report.free()
+	for want in ["1 hit by shots", "3 bled to death", "2 wounds dressed", "1 wounded brought to a bed", "4 people still pressing"]:
+		if not want in text:
+			return "\"%s\" is not in: %s" % [want, text]
+	return ""

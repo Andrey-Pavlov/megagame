@@ -6,6 +6,7 @@ use mechanics::crew::safety;
 use mechanics::minds::{Nature, Urge};
 use mechanics::plug::{Plug, Stuff};
 use mechanics::trained::Work;
+use mechanics::wounds;
 
 /// Something that somebody does for others or for the ship.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -18,6 +19,8 @@ pub enum Help {
     Carry(u32, f64),
     /// Fights a fire. How much of it reaches the foot of the flames.
     Douse(f64),
+    /// Presses on a wound and dresses it. Whose, and seconds still to go.
+    Aid(u32, f64),
 }
 
 /// What the crew did, for the report.
@@ -35,6 +38,9 @@ pub struct Deeds {
     pub cranked: usize,
     pub failed: usize,
     pub brave_lost: usize,
+    /// Dressings put on, and wounded brought to a bed.
+    pub dressed: usize,
+    pub bedded: usize,
 }
 
 /// Widest hole that anybody tries to close, half its width in metres.
@@ -54,6 +60,10 @@ const EXTINGUISHER: f64 = 2e6;
 const DARES: f64 = 6e6;
 /// Seconds to run to the next room without thinking.
 const DASH: f64 = 1.4;
+/// Seconds after which everybody moves along with the room again.
+const SETTLES: f64 = 0.3;
+/// Training from which somebody counts as a medic.
+pub const MEDIC: f64 = 0.6;
 
 impl Vessel {
     /// The quickest ways to pods and suits as they are now.
@@ -282,13 +292,45 @@ impl Vessel {
             }
             Some(Help::Carry(who, left)) => {
                 let other = self.crew[who as usize];
-                if other.state != State::Fainted || self.things[other.thing as usize].room != here {
+                let at_bed = self.beds[here as usize] > 0 && self.ward(here) && other.wound.serious();
+                if !able || !other.helpless() || self.things[other.thing as usize].room != here {
                     self.helping[n] = None;
+                } else if at_bed && left <= 0.0 {
+                    self.crew[who as usize].wound.treat();
+                    self.beds[here as usize] -= 1;
+                    self.deeds.bedded += 1;
+                    self.helping[n] = None;
+                    self.say(Kind::Bedded, Some(here), 0.0);
+                    return true;
                 } else if left > 0.0 {
                     self.helping[n] = Some(Help::Carry(who, left - seconds));
                     return true;
                 } else {
+                    // Here it is safe. Only who can get a bed is carried on.
+                    let on = other.wound.serious() && self.to_bed.get(here as usize).is_some_and(|w| w.0.is_finite());
+                    if safety(room) > 0.85 && !on {
+                        self.helping[n] = None;
+                    }
                     return false;
+                }
+            }
+            Some(Help::Aid(who, left)) => {
+                let other = self.crew[who as usize];
+                let bad = room.burning || !room.breathable();
+                if !able || bad || other.lost() || !other.wound.open() || self.things[other.thing as usize].room != here {
+                    self.helping[n] = None;
+                } else if left > seconds {
+                    self.crew[who as usize].wound.pressed = true;
+                    self.helping[n] = Some(Help::Aid(who, left - seconds));
+                    return true;
+                } else {
+                    let draw = self.minds[n].any(1000) as f64 / 1000.0;
+                    let well = wounds::dresses_well(skill.skill(Work::Aid), draw);
+                    self.crew[who as usize].wound.dress(well);
+                    self.deeds.dressed += well as usize;
+                    self.helping[n] = None;
+                    self.say(Kind::Dressed, Some(here), well as u8 as f64);
+                    return true;
                 }
             }
             Some(Help::Douse(aim)) => {
@@ -318,7 +360,7 @@ impl Vessel {
         let lies = |r: u32| {
             (0..self.crew.len() as u32).find(|k| {
                 let o = &self.crew[*k as usize];
-                o.state == State::Fainted && self.things[o.thing as usize].room == r && self.things[o.thing as usize].floor.is_some()
+                *k != n as u32 && o.helpless() && o.pod.is_none() && self.things[o.thing as usize].room == r && self.things[o.thing as usize].floor.is_some()
                     && !self.helping.iter().any(|h| matches!(h, Some(Help::Carry(w, _)) if w == k))
             })
         };
@@ -330,6 +372,33 @@ impl Vessel {
             // Into the next room for somebody who lies there, even without air.
             let next = self.doors_of(here).filter(|(d, r)| self.ajar[*d] > 0.3 && !self.rooms.rooms[*r as usize].burning).map(|d| d.1).find(|r| lies(*r).is_some());
             if let (Some(next), true) = (next, room.breathable()) {
+                if body.goes(DASH, seconds) {
+                    self.step_into(body.thing, next);
+                }
+                return true;
+            }
+        }
+        let medic = skill.skill(Work::Aid) > MEDIC;
+        if (medic || skill.dares(Work::Aid, 0.3 + 0.5 * danger, stress)) && room.breathable() && !room.burning && !(body.called && !medic) {
+            // First whoever bleeds worst.
+            let worst = (0..self.crew.len() as u32).filter(|k| {
+                let o = &self.crew[*k as usize];
+                *k != n as u32 && o.wound.open() && !o.lost() && o.pod.is_none() && self.things[o.thing as usize].room == here
+                    && !self.helping.iter().any(|h| matches!(h, Some(Help::Aid(w, _) | Help::Carry(w, _)) if w == k))
+            }).min_by(|a, b| self.crew[*a as usize].wound.minutes().total_cmp(&self.crew[*b as usize].wound.minutes()));
+            if let Some(who) = worst {
+                self.helping[n] = Some(Help::Aid(who, wounds::DRESSES));
+                return true;
+            }
+            // Then whoever needs a bed, if there is a way to one.
+            let way = self.to_bed.get(here as usize).is_some_and(|w| w.0.is_finite());
+            if let Some(who) = lies(here).filter(|w| way && medic && self.crew[*w as usize].wound.serious()) {
+                self.helping[n] = Some(Help::Carry(who, skill.takes(Work::Aid, PICKS_UP, stress)));
+                return true;
+            }
+            // Or to where they have been sent.
+            if let Some((far, next)) = self.to_tend.get(here as usize).copied().filter(|w| medic && w.0.is_finite() && w.1 != here) {
+                let _ = far;
                 if body.goes(DASH, seconds) {
                     self.step_into(body.thing, next);
                 }
@@ -456,7 +525,98 @@ impl Vessel {
         }
     }
 
+    /// Whether beds in this room are of any use now.
+    pub fn ward(&self, r: u32) -> bool {
+        self.kinds[r as usize].beds > 0 && (self.powered[r as usize] || self.battery_power[r as usize]) && self.rooms.rooms[r as usize].breathable() && !self.rooms.rooms[r as usize].burning
+    }
+
+    /// Somebody who knows first aid is there and can help.
+    pub fn medic_in(&self, r: u32) -> bool {
+        self.crew.iter().zip(&self.skills).any(|(b, s)| b.state == State::Well && !b.wound.lame && s.skill(Work::Aid) > MEDIC && self.things[b.thing as usize].room == r)
+    }
+
+    /// People who press on a wound of somebody now.
+    pub fn dressing(&self) -> usize {
+        self.helping.iter().filter(|h| matches!(h, Some(Help::Aid(..)))).count()
+    }
+
+    /// People in a room who still bleed, and others who need a bed.
+    pub fn wounded(&self, r: u32) -> [usize; 2] {
+        let here = || self.crew.iter().filter(|b| !b.lost() && b.pod.is_none() && self.things[b.thing as usize].room == r);
+        [here().filter(|b| b.wound.open()).count(), here().filter(|b| !b.wound.open() && b.wound.serious()).count()]
+    }
+
+    /// Minutes until the first one in this room bleeds to death if nobody helps.
+    pub fn bleeds_out(&self, r: u32) -> f64 {
+        self.crew.iter().filter(|b| !b.lost() && b.pod.is_none() && self.things[b.thing as usize].room == r).map(|b| b.wound.minutes()).fold(f64::INFINITY, f64::min)
+    }
+
+    /// Who of the crew will die of wounds in the hour after this, if the danger ends now.
+    /// Everybody who can stand helps, and the beds count that still work.
+    pub fn dying(&self) -> Vec<bool> {
+        let mut out = vec![false; self.crew.len()];
+        let alive = |n: &usize| !self.crew[*n].lost() && self.things.get(self.crew[*n].thing as usize).is_some();
+        let beds = (0..self.beds.len()).filter(|r| self.ward(*r as u32)).map(|r| self.beds[r]).sum();
+        let place = |n: usize| match self.crew[n].pod { Some(p) => usize::MAX - p as usize, None => self.things[self.crew[n].thing as usize].room as usize };
+        // The walks to every room with wounded people.
+        let passages: Vec<Passage> = self.passages.iter().enumerate().filter(|(d, _)| self.passable(*d)).map(|(_, p)| *p).collect();
+        let rooms: BTreeSet<usize> = (0..self.crew.len()).filter(alive).filter(|n| self.crew[*n].wound.any()).map(place).filter(|r| *r < self.rooms.rooms.len()).collect();
+        let walks: BTreeMap<usize, Vec<(f64, u32)>> = rooms.into_iter().map(|r| (r, ways_out(&self.rooms.rooms, &[(r as u32, 0.0)], &passages, false))).collect();
+        let far = |from: usize, to: usize| walks.get(&to).and_then(|w| w.get(from)).map_or(f64::INFINITY, |w| w.0);
+        // In the pods there are only the others who sit there.
+        for away in [false, true] {
+            let group: Vec<usize> = (0..self.crew.len()).filter(alive).filter(|n| (self.crew[*n].state == State::Away) == away).collect();
+            let hurt: Vec<usize> = group.iter().copied().filter(|n| self.crew[*n].wound.any()).collect();
+            if hurt.is_empty() {
+                continue;
+            }
+            let helpers: Vec<(f64, usize)> = group.iter().filter(|n| !self.crew[**n].wound.lame && matches!(self.crew[**n].state, State::Well | State::Away)).map(|n| (self.skills[*n].skill(Work::Aid), place(*n))).collect();
+            let wounds: Vec<_> = hurt.iter().map(|n| (self.crew[*n].wound, place(*n))).collect();
+            for (n, lives) in hurt.iter().zip(wounds::afterwards(&wounds, &helpers, if away { 0 } else { beds }, &far)) {
+                out[*n] = !lives;
+            }
+        }
+        out
+    }
+
+    /// The ways of those who help the wounded, through doors that are open or can be pushed open.
+    fn find_beds(&mut self) {
+        (self.to_bed, self.to_tend) = (vec![], vec![]);
+        if !self.crew.iter().any(|b| !b.lost() && b.wound.serious()) {
+            return;
+        }
+        for r in 0..self.tending.len() {
+            self.tending[r] &= self.wounded(r as u32) != [0, 0];
+        }
+        let rooms = &self.rooms.rooms;
+        let passages: Vec<Passage> = self.passages.iter().enumerate().filter(|(d, _)| self.ajar[*d] > 0.3 && self.passable(*d)).map(|(_, p)| *p).collect();
+        let goals = |ok: &dyn Fn(u32) -> bool| -> Vec<(u32, f64)> { (0..rooms.len() as u32).filter(|r| ok(*r)).map(|r| (r, 0.0)).collect() };
+        let beds = goals(&|r| self.beds[r as usize] > 0 && self.ward(r));
+        let sent = goals(&|r| self.tending[r as usize]);
+        let (to_bed, to_tend) = (ways_out(rooms, &beds, &passages, false), if sent.is_empty() { vec![] } else { ways_out(rooms, &sent, &passages, false) });
+        (self.to_bed, self.to_tend) = (to_bed, to_tend);
+    }
+
+    /// How hard each room jolts: its speed as a whole against what it was a moment ago, which the
+    /// people in it still have. Single plates do not count, they ring like a bell.
+    fn jolt(&mut self, seconds: f64) -> Vec<f64> {
+        let joints = &self.built.shell.joints;
+        let now: Vec<V3> = self.built.spaces.iter().map(|s| {
+            let corners = || s.boxes.iter().flatten().map(|c| &joints[*c as usize]).filter(|j| j.plates > 0);
+            corners().fold(ZERO, |s, j| s + j.speed) * (1.0 / corners().count().max(1) as f64)
+        }).collect();
+        if self.before.len() != now.len() {
+            self.before.clone_from(&now);
+        }
+        now.iter().zip(&mut self.before).map(|(now, before)| {
+            *before += (*now - *before) * (seconds / SETTLES).min(1.0);
+            (*now - *before).length()
+        }).collect()
+    }
+
     pub(super) fn move_crew(&mut self, seconds: f64) {
+        self.find_beds();
+        let jolts = self.jolt(seconds);
         if self.alarm {
             self.hear();
         }
@@ -476,6 +636,11 @@ impl Vessel {
                 body.lose(Cause::SuckedOut);
             } else {
                 body.feel(&self.rooms.rooms[t.room as usize], seconds);
+                let jolt = jolts[t.room as usize];
+                body.thrown = body.thrown.max(jolt);
+                if jolt < 0.5 * body.thrown {
+                    body.lands();
+                }
                 if !body.lost() {
                     self.live(n, &mut body, &ways, seconds);
                 }
@@ -496,6 +661,7 @@ impl Vessel {
         if t.floor.is_none() && t.half.z >= 0.2 * t.half.x {
             // Knocked over or floating: takes a moment to get hold of something.
             let shell = &mut self.built.shell;
+
             let far = |b: &&[u32; 8]| (shell.joints[b[0] as usize].at - t.at).length();
             let near = self.built.spaces[here].boxes.iter().min_by(|a, b| far(a).total_cmp(&far(b))).copied();
             let near = near.filter(|b| (shell.joints[b[0] as usize].speed - t.speed).length() < GRABS);
@@ -593,7 +759,13 @@ impl Vessel {
         let to = if let Some((_, next)) = way {
             let takes = ways.passages.iter().filter(|p| (p.a, p.b) == (t.room, next) || (p.b, p.a) == (t.room, next)).map(|p| p.seconds).fold(f64::MAX, f64::min);
             body.goes(takes, pace).then_some(next)
+        } else if let Some(next) = load.filter(|w| self.crew[*w as usize].wound.serious()).and_then(|_| self.to_bed.get(here)).filter(|w| w.0.is_finite() && w.1 != t.room && self.rooms.rooms[here].breathable()).map(|w| w.1) {
+            // To a bed. Shaking opens the wounds.
+            body.goes(DASH, pace).then_some(next)
         } else if t.floor.is_some() { body.flee(&self.rooms.rooms, t.room, doors.into_iter(), pace) } else { None };
+        if let Some(who) = load {
+            self.crew[who as usize].wound.moved = true;
+        }
         if let Some(to) = to {
             self.followed[here] = Some(to);
             self.step_into(body.thing, to);

@@ -28,6 +28,8 @@ pub enum Why {
     Sprinkle,
     /// People without air, and no hole.
     Suffocate,
+    /// Somebody bleeds, and no medic is there.
+    Wounded,
     /// No order reaches this room.
     NoLine,
     /// Everything that helps has been ordered.
@@ -36,7 +38,7 @@ pub enum Why {
     Silent,
 }
 
-pub const WHYS: [&str; 14] = ["lost", "engine", "fuel_leak", "brace", "ducts", "spreads", "leaks", "burns", "vent", "sprinkle", "suffocate", "no_line", "done", "silent"];
+pub const WHYS: [&str; 15] = ["lost", "engine", "fuel_leak", "brace", "ducts", "spreads", "leaks", "burns", "vent", "sprinkle", "suffocate", "wounded", "no_line", "done", "silent"];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tip {
@@ -67,7 +69,7 @@ impl Rescue {
         let aboard: f64 = rooms().map(people).sum();
         let mut add = |order, why, room, helps: f64, risks: f64, worth| tips.push(Tip { order: Some(order), why, room, helps: helps as u32, risks: risks as u32, worth });
         let since = world.time() - world.first_hit;
-        if since > 1.0 && s.outcome().air < 0.6 {
+        if since > 1.0 && s.air() < 0.6 {
             add(Order::Abandon, Why::Lost, None, aboard, 0.0, 1e9);
         }
         // The captain needs the engine as long as something comes.
@@ -121,6 +123,10 @@ impl Rescue {
                 }
                 if burning && !s.sprinklers[i] {
                     add(Order::Water(r), Why::Sprinkle, Some(r), crew + beside, 0.0, 700.0);
+                }
+                let [bleed, bed] = s.wounded(r);
+                if s.obeys[i] && !s.tending[i] && !burning && seen(i)[0] > 0.75 && bleed + bed > 0 && !s.medic_in(r) {
+                    add(Order::Medics(r), Why::Wounded, Some(r), (bleed + bed) as f64, 0.0, 200.0 + 50.0 * bleed as f64 + 300.0 / s.bleeds_out(r).max(1.0));
                 }
                 // A store that empties into a hole helps nobody.
                 if hole < 0.01 && !burning && seen(i)[0] < 0.6 && crew > 0.0 && !s.airing[i] && !s.hatches[i] {

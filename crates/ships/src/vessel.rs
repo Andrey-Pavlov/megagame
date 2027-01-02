@@ -68,6 +68,9 @@ pub enum Kind {
     DoorByHand,
     DoorStuck,
     Doused,
+    /// Somebody has dressed a wound (1 it holds, 0 it still bleeds), or brought somebody to a bed.
+    Dressed,
+    Bedded,
     /// Somebody in panic: 1 opens a hatch, 2 leaves in a pod alone, 3 slams a door.
     Panic,
     Shock,
@@ -109,6 +112,8 @@ pub struct RoomType {
     wall: Option<String>,
     /// People in every room of this kind.
     crew: usize,
+    /// Beds for the wounded.
+    pub beds: usize,
 }
 
 /// An object that stands in rooms.
@@ -212,6 +217,7 @@ impl Content {
                     flags: e.text("flags").unwrap_or("").into(),
                     wall: e.text("wall").ok().map(str::to_string),
                     crew: or("crew", 0.0)?.max(0.0) as usize,
+                    beds: or("beds", 0.0)?.max(0.0) as usize,
                 }),
                 Some(("item", name)) => {
                     let three = |key: &str| {
@@ -409,6 +415,14 @@ pub struct Vessel {
     live: Vec<(u32, u32, f64)>,
     pub airing: Vec<bool>,
     pub holding: Vec<bool>,
+    /// Rooms that the medics have been sent to, and free beds per room.
+    pub tending: Vec<bool>,
+    pub beds: Vec<usize>,
+    /// Speed of every room a moment ago.
+    before: Vec<V3>,
+    /// The way to the nearest bed, and to where the medics have been sent.
+    to_bed: Vec<(f64, u32)>,
+    to_tend: Vec<(f64, u32)>,
     /// What is flying at it, and the cables and pipes that a shot has cut.
     pub strike: Strike,
     severed: BTreeSet<u32>,
@@ -428,7 +442,7 @@ pub struct Vessel {
     pub computers: Vec<Computer>,
     /// Cables between the computers and every room.
     data: Option<Line>,
-    battery_power: Vec<bool>,
+    pub battery_power: Vec<bool>,
     batteries: usize,
     /// How far each door, hatch and the fuel valve are open, from 0 to 1.
     ajar: Vec<f64>,
@@ -488,6 +502,9 @@ const BREAKER: f64 = 1.0;
 const AIR_PIPE: f64 = 0.012;
 /// Square metres of a hatch to space.
 const HATCH: f64 = 3.0;
+/// Metres from somebody at which a splinter and a whole shot kill, and up to which they wound.
+/// In wars about three are wounded for each one killed by splinters; the rest is an estimate.
+const DEADLY: ((f64, f64), (f64, f64)) = ((0.2, 0.45), (0.4, 0.9));
 /// Stretch of a wall that one can see as a dent.
 const BENT: f64 = 0.08;
 /// Metres per second that people run inside a ship.
@@ -617,7 +634,7 @@ impl Vessel {
         };
         let kind = RoomType {
             letter: 'c', name: "can".into(), kind: "can".into(), load: 0.0, air: 1.0, oxygen: 0.23,
-            fuel: 0.0, water: 0.0, flags: String::new(), wall: None, crew: 0,
+            fuel: 0.0, water: 0.0, flags: String::new(), wall: None, crew: 0, beds: 0,
         };
         let mut v = Vessel::with(built, vec![kind]);
         // The powder turns into hot gas at once.
@@ -657,7 +674,7 @@ impl Vessel {
             middle: 0.0,
             homes: built.shell.joints.iter().map(|j| j.at).collect(),
             built, kinds, rooms, carries, ways: BTreeMap::new(), gaps: vec![], loads: vec![], kicks: vec![], holds: vec![], jets: vec![],
-            low: ZERO, things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], minds: vec![], helping: vec![], followed: vec![None; n], was_like: vec![(1.0, 0); n], patched: BTreeMap::new(), skills: vec![], futile: BTreeSet::new(), kits: vec![[2, 1]; n], agent: vec![EMPTIES; n], deeds: Deeds::default(), sensors: (0..n as u64).map(Sensor::new).collect(), cameras, live: vec![], airing: vec![false; n], holding: vec![false; n], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, ducts: None, main: None, fans: true, sprinklers: vec![false; n], radiators: vec![], cooled: true, steering: vec![], spin: ZERO, powered: vec![true; n],
+            low: ZERO, things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], minds: vec![], helping: vec![], followed: vec![None; n], was_like: vec![(1.0, 0); n], patched: BTreeMap::new(), skills: vec![], futile: BTreeSet::new(), kits: vec![[2, 1]; n], agent: vec![EMPTIES; n], deeds: Deeds::default(), sensors: (0..n as u64).map(Sensor::new).collect(), cameras, live: vec![], airing: vec![false; n], holding: vec![false; n], tending: vec![false; n], beds: vec![0; n], before: vec![], to_bed: vec![], to_tend: vec![], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, ducts: None, main: None, fans: true, sprinklers: vec![false; n], radiators: vec![], cooled: true, steering: vec![], spin: ZERO, powered: vec![true; n],
             obeys: vec![true; n], computers: vec![], data: None, battery_power: vec![true; n], batteries: usize::MAX, ajar: vec![], hatch_ajar: vec![0.0; n], valve_open: 1.0,
             timing: Timing::default(), alarm: false, pods: vec![], lockers: vec![], suit_kind: 0, flown: 0, recoils: vec![], passages: vec![], doors_shut: false, valves_shut: false,
             engines: true, engine_runs: true, reactor_heat: 600.0, reactor_on: true, engine_push: 0.0, throttle: 1.0, bridge: None,
@@ -727,6 +744,7 @@ impl Vessel {
             Trained::new(n as u64, m.nature, &content.jobs, &self.kinds[self.things[b.thing as usize].room as usize].kind)
         }).collect();
         self.helping = vec![None; self.crew.len()];
+        self.beds = self.kinds.iter().map(|k| k.beds).collect();
         let hull = self.built.parts.iter().zip(&self.built.shell.plates).filter(|p| *p.0 != Part::Wing).flat_map(|p| p.1.corners);
         self.low = hull.map(|c| self.homes[c as usize]).fold(v3(1e9, 1e9, 1e9), |l, p| l.min(p));
         self.spots = self.built.shell.plates.iter().map(|p| {
@@ -1810,11 +1828,20 @@ impl Vessel {
             if self.crew[n].lost() || t.room == OUTSIDE || self.crew[n].pod.is_some() {
                 continue;
             }
-            let hit = self.strike.paths.iter().any(|(a, b, room)| {
+            // How close each one came: a shot kills and sprays splinters, a splinter mostly wounds.
+            let (mut dead, mut bad) = (false, 0.0f64);
+            for (a, b, room, splinter) in self.strike.paths.iter().filter(|p| p.2 == t.room) {
+                debug_assert_eq!(*room, t.room);
                 let (line, from) = (*b - *a, t.at - *a);
-                *room == t.room && (from - line * (from.dot(line) / line.dot(line).max(1e-9)).clamp(0.0, 1.0)).length() < 0.4
-            });
-            if hit {
+                let far = (from - line * (from.dot(line) / line.dot(line).max(1e-9)).clamp(0.0, 1.0)).length();
+                let (kills, wounds) = if *splinter { DEADLY.0 } else { DEADLY.1 };
+                dead |= far < kills;
+                bad = bad.max((wounds - far) / (wounds - kills));
+            }
+            if bad > 0.0 && !dead {
+                self.crew[n].wound.tear(bad);
+            }
+            if dead {
                 self.crew[n].lose(Cause::Hit);
                 self.say(Kind::PersonLost, Some(t.room), 1.0);
             }
@@ -1824,7 +1851,7 @@ impl Vessel {
             let paths = &self.strike.paths;
             c.racks.retain(|n| {
                 let t = things[*n as usize];
-                !paths.iter().any(|(a, b, room)| {
+                !paths.iter().any(|(a, b, room, _)| {
                     let (line, from) = (*b - *a, t.at - *a);
                     *room == t.room && (from - line * (from.dot(line) / line.dot(line).max(1e-9)).clamp(0.0, 1.0)).length() < 0.7
                 })

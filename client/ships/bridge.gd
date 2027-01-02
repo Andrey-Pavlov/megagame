@@ -52,7 +52,7 @@ const LEGEND := [
 		["stripes", "", "does not obey"], ["person", "fff3c4", "person"], ["person", "ff3b3b", "suffocating"]],
 	[["!", "ffd21f", "calls you"], ["?", "7d8894", "no signal"], ["P", "ff9a50", "escape pods"], ["S", "dfe8ee", "spacesuits"],
 		["C", "4dffb0", "you live here"], ["camera", "", "camera"], ["wall", "", "bulkhead"]],
-	[["door", "0", "door open"], ["door", "1", "door shut"], ["hatch", "1", "hatch to space, shut"], ["hatch", "0", "hatch open"], ["torn", "ff291f", "hole"], ["bent", "ccb8ff", "bent"]],
+	[["door", "0", "door open"], ["door", "1", "door shut"], ["hatch", "1", "hatch to space, shut"], ["hatch", "0", "hatch open"], ["torn", "ff291f", "hole"], ["bent", "ccb8ff", "bent"], ["cross", "", "wounded"]],
 ]
 const HARD := ["Light", "Medium", "Heavy"]
 
@@ -510,7 +510,7 @@ func next_tip() -> void:
 
 
 const PAINTS := {"fuel_leak": Marks.FIRE, "burns": Marks.FIRE, "vent": Marks.FIRE, "sprinkle": Marks.FIRE, "lost": BAD, "leaks": BAD, "suffocate": BAD, "ducts": BAD,
-	"spreads": WARN, "engine": WARN, "brace": WARN, "no_line": SOFT, "done": SOFT, "silent": SOFT}
+	"spreads": WARN, "engine": WARN, "brace": WARN, "wounded": WARN, "no_line": SOFT, "done": SOFT, "silent": SOFT}
 
 
 ## The same list on the left: what is wrong, and what to do about it. One line per room.
@@ -586,7 +586,7 @@ func _build_right() -> void:
 	grid.add_theme_constant_override("v_separation", 5)
 	inner.add_child(grid)
 	var keys := 1
-	for what in ["doors", "section", "water", "air", "hatch", "pods"]:
+	for what in ["doors", "section", "water", "air", "hatch", "pods", "medics"]:
 		var a := _act(grid, str(keys), func(): do(what))
 		a.button.custom_minimum_size.y = 34
 		a.about.visible = false
@@ -630,6 +630,7 @@ func do(what: String) -> void:
 		"air": order.emit(7, chosen)
 		"water": order.emit(8, chosen)
 		"pods": order.emit(6, chosen)
+		"medics": order.emit(10, chosen)
 		"section":
 			var walls := _walls_of(chosen)
 			var shut := not _all_shut(walls)
@@ -676,7 +677,7 @@ func write_card() -> void:
 	var people: int = inside.people(r)
 	var dark: bool = inside.dark(r)
 	_card_state.text = _what_we_know(r, dark)
-	var hints := {1: "doors", 2: "hatch", 6: "pods", 7: "air", 8: "water"}
+	var hints := {1: "doors", 2: "hatch", 6: "pods", 7: "air", 8: "water", 10: "medics"}
 	var hint: String = hints.get(advice[0], "") if advice[1] == r and _marks_orders() else ""
 	var shut := f & 1 != 0
 	_say(_card_acts.doors, "Open doors" if shut else "Shut doors", "Lets people through again" if shut else "Keeps the air in, and the people too", f & 5 != 0 and not dark, shut, TEXT, hint == "doors")
@@ -691,6 +692,9 @@ func write_card() -> void:
 		f & 10 != 0 and not dark, f & 2 != 0, BAD if people > 0 and f & 2 == 0 else TEXT, hint == "hatch")
 	_card_acts.pods.button.visible = ship.kinds[r] == "pods"
 	_say(_card_acts.pods, "Let pods go" if f & 256 else "Pods wait", "Pods leave when they like again" if f & 256 else "They only leave when every seat is taken", not dark, f & 256 != 0, TEXT, hint == "pods")
+	var hurt: PackedInt32Array = inside.hurt(r)
+	_card_acts.medics.button.visible = hurt[0] + hurt[1] > 0 or hurt[3] > 0
+	_say(_card_acts.medics, "Medics back" if hurt[3] else "Send medics", "They walk there, dress wounds, and bring the worst to a bed", not dark, hurt[3] > 0, TEXT, hint == "medics")
 	if f & 10 == 0 and not dark:
 		_card_acts.hatch.button.tooltip_text = "This room has no hatch that works"
 
@@ -710,6 +714,16 @@ func _what_we_know(r: int, dark: bool) -> String:
 			out.append(head % "Sensors" + "air [color=%s]%d%%[/color], %d °C, %s%s" % ["#73ff99" if sensed[i] > 0.75 else "#ff5d6c", roundi(sensed[i] * 100), roundi(sensed[i + 1] - 273),
 				Calls.people(roundi(sensed[i + 3] + sensed[i + 4])), ", [color=#ff7a1a]fire[/color]" if sensed[i + 2] > 0.5 else ""] + (" [color=#9fb3bf](last known)[/color]" if dark else ""))
 	out.append(head % "Camera" + seen_by_camera(r))
+	var hurt: PackedInt32Array = inside.hurt(r)
+	if hurt[0] + hurt[1] > 0:
+		var parts := PackedStringArray()
+		if hurt[0] > 0:
+			parts.append("[color=#ff5d6c]%d bleeding[/color]" % hurt[0])
+		if hurt[1] > 0:
+			parts.append("%d need a bed" % hurt[1])
+		out.append(head % "Wounded" + ", ".join(parts) + (", medics are on their way" if hurt[3] else ""))
+	if hurt[2] >= 0:
+		out.append(head % "Beds" + ("%d free" % hurt[2] if hurt[2] > 0 else "none free, or no air or power"))
 	var said := calls.said(r)
 	if said != "":
 		out.append(head % "Radio" + said)
@@ -726,7 +740,7 @@ func _what_we_know(r: int, dark: bool) -> String:
 func seen_by_camera(r: int) -> String:
 	var c: PackedFloat32Array = inside.camera(r)
 	if c.is_empty() or c[0] < 0.5:
-		return "[color=#9fb3bf]none here%s[/color]" % (", people live here" if ship.kinds[r] == "living" else "")
+		return "[color=#9fb3bf]none here%s[/color]" % (", people live here" if ship.kinds[r] == "living" else ", people are treated here" if ship.kinds[r] == "sick" else "")
 	if c[0] > 1.5:
 		return ["[color=#ffb347]only smoke%s[/color]" % (", and the glow of a fire" if c[8] > 0.5 else ""), "[color=#ffb347]broken[/color]", "[color=#ffb347]no picture, no cable or power[/color]"][int(c[0]) - 2]
 	var doing := PackedStringArray()
@@ -885,6 +899,8 @@ func _draw_legend() -> void:
 				"bent":
 					for k in 3:
 						_legend.draw_line(at + Vector2(k * 4 - 7, 5), at + Vector2(k * 4 - 1, -5), Color(item[1]), 1.5)
+				"cross":
+					Marks.cross_sign(_legend, at, true)
 				"wall":
 					_legend.draw_rect(Rect2(at - Vector2(6, 6), Vector2(12, 12)), Color("7fb6d6"), false, 1.5)
 					_legend.draw_rect(Rect2(at + Vector2(-4, -3), Vector2(2, 7)), Color.WHITE)
@@ -1148,7 +1164,7 @@ func ending() -> bool:
 var missed := false
 
 
-func ended(who: int, people: int, air: int, lost: int, score: int, pods: int) -> void:
+func ended(who: int, people: int, air: int, lost: int, score: int, pods: int, hurt := 0, dying := 0) -> void:
 	if who == 0:
 		_stop_guide()
 		for c in _end_lines.get_children():
@@ -1156,7 +1172,7 @@ func ended(who: int, people: int, air: int, lost: int, score: int, pods: int) ->
 			c.queue_free()
 		_end_title.text = ("It went past! " if missed else "") + "%d of %d people saved" % [air + pods, people]
 		_end_captain.visible = helm.visible
-		_end_hint.text = "Working out how it would have gone without you, and with the built-in computer..."
+		_end_hint.text = ("%d of them are badly wounded. " % hurt if hurt > 0 else "") + "Working out how it would have gone without you, and with the built-in computer..."
 		_end_more.set_pressed_no_signal(false)
 		report.visible = false
 		calls.visible = false
@@ -1172,9 +1188,9 @@ func ended(who: int, people: int, air: int, lost: int, score: int, pods: int) ->
 		bar.draw_rect(Rect2(0, 0, 430, 22), Color("10181e"))
 		bar.draw_rect(Rect2(0, 0, 430 * share, 22), GOOD if who == 0 else BLUE))
 	row.add_child(bar)
-	_label(row, "%d saved, %d lost      %d points" % [air + pods, lost, score], 16)
+	_label(row, "%d saved, %d lost%s      %d points" % [air + pods, lost, ", %d dying of wounds" % dying if dying > 0 else "", score], 16)
 	if who == 2:
-		_end_hint.text = "Points: people 60, air left in the ship 20, engine running 20."
+		_end_hint.text = "Saved people have air, and their wounds will not kill them. Points: people 60, air left in the ship 20, engine running 20."
 	_place_end.call_deferred()
 
 
@@ -1191,6 +1207,7 @@ const PAGE := """[b]New here?[/b]   Menu, then Training: short lessons for every
 [color=#ff5d6c]No air, but no hole[/color]: send oxygen, or open a door to a room with air.
 [color=#ffb347]Something is coming[/color]: keep the fuel valve open, shut the bulkheads near the place where it will hit.
 [color=#ffb347]Fuel sprays[/color]: shut the fuel valve, unless the captain has to dodge.
+[color=#ffb347]Somebody is wounded[/color]: send the medics, and keep the sick bay in air and power.
 [color=#9fb3bf]A room does not obey[/color]: shut the bulkheads around it.
 [color=#ff9a50]Less than 60% of the air left[/color]: abandon ship.
 
@@ -1198,7 +1215,7 @@ const PAGE := """[b]New here?[/b]   Menu, then Training: short lessons for every
 [b]People[/b]   [color=#fff3c4]Light[/color]: they have air.   [color=#ff5d6c]Red[/color]: they do not.
 [b]Ways[/b]   White frame: open door, filled: shut.   [color=#ffb02e]Orange with a cross[/color]: shut hatch to space.   [color=#ff4d5e]Red[/color]: open hatch.
 [b]Damage[/b]   Red edge: hole into space.   [color=#ff8c26]Orange edge[/color]: hole into the next room.   Green: closed by the crew.   [color=#ccb8ff]Lilac stripes[/color]: bent.
-[b]Signs[/b]   P escape pods.   S spacesuits.   C computer, you live there.   ! somebody calls.
+[b]Signs[/b]   P escape pods.   S spacesuits.   C computer, you live there.   ! somebody calls.   Red cross: wounded, green: free beds.
 
 [b]Good to know[/b]
 Doors need 0.8 seconds. Striped floors have no cable or power and do not obey.
@@ -1208,7 +1225,7 @@ The crew also acts by itself, sometimes badly. Callers and sensors can be wrong.
 
 [b]Mouse[/b]   Drag: turn.   Wheel: closer.   Right button, or Shift and drag: move the view.
 [b]Keys[/b]   Arrows or W A S D: move the view.   C: back to the middle.   M: dragging turns or moves.
-Space: pause.   1 to 6: orders for the room.   Enter: do what the green card says.   N: next problem.   H: hint.   Tab: outside view.   F: fast."""
+Space: pause.   1 to 7: orders for the room.   Enter: do what the green card says.   N: next problem.   H: hint.   Tab: outside view.   F: fast."""
 
 
 func _build_pages() -> void:
@@ -1466,6 +1483,9 @@ func state(c: Dictionary, since_hit: float) -> void:
 		parts.append("%d in pods" % (c.aboard + c.escaped))
 	if c.outside > 0:
 		parts.append("%d outside in suits" % c.outside)
+	var hurt: int = inside.all_hurt()
+	if hurt > 0:
+		parts.append("%d wounded" % hurt)
 	for n in c.computers.size() / 3:
 		var name_of := "Main computer" if n == 0 else "Backup computer"
 		var left: float = c.computers[n * 3 + 2]

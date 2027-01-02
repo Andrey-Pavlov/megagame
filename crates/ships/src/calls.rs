@@ -20,7 +20,12 @@ pub enum Ask {
     Vent,
     /// A pod wants to leave a bay that is no longer safe, while others run to it.
     Wait,
+    /// Somebody bleeds, and nobody there knows first aid.
+    Hurt,
 }
+
+/// Minutes that somebody who bleeds still has when the others begin to shout for a medic.
+const URGENT: f64 = 4.0;
 
 #[derive(Clone, Debug)]
 pub struct Call {
@@ -117,6 +122,10 @@ fn look(s: &Vessel) -> Vec<Found> {
             if many > alive[i] {
                 found.push((Ask::Vent, r, r, alive[i], many, vec![(Order::Hatch(r), true), (Order::Water(r), true), (Order::Doors(r), true)]));
             }
+        }
+        let bleeding = s.wounded(r)[0] as u32;
+        if s.bleeds_out(r) < URGENT && awake[i] > 0 && safe[i] > SAFE && obeys(r) && !s.tending[i] && !s.medic_in(r) {
+            found.push((Ask::Hurt, r, r, bleeding, 0, vec![(Order::Medics(r), true)]));
         }
         if s.alarm && s.kinds[i].kind == "pods" && !s.holding[i] && obeys(r) && safe[i] < SAFE {
             let aboard: u32 = s.pods.iter().filter(|p| p.room == r && p.free()).map(|p| p.aboard.len() as u32).sum();

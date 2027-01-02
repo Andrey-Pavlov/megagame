@@ -39,6 +39,8 @@ pub enum Order {
     Water(u32),
     /// Stops the ventilation of the whole ship, or starts it again.
     Fans,
+    /// Sends the medics to the wounded in a room, or calls them off.
+    Medics(u32),
 }
 
 /// An order together with what it should become: true is shut for doors and
@@ -66,6 +68,9 @@ pub struct Outcome {
     /// Left in a pod.
     pub escaped: usize,
     pub lost: usize,
+    /// Wounded people who are alive, and those of them who will not pull through. These do not count as having air.
+    pub wounded: usize,
+    pub dying: usize,
     pub air: f64,
     pub engine: bool,
     pub score: f64,
@@ -119,6 +124,7 @@ impl Rescue {
             Order::Door(d) => s.built.doors.get(d as usize).is_some_and(|b| s.built.shell.plates[b.plate as usize].alive && (ok(b.a) || ok(b.b))),
             Order::Water(r) => ok(r) && !s.kinds[r as usize].is_tank(),
             Order::Fans => s.obeys.contains(&true),
+            Order::Medics(r) => ok(r) && !s.kinds[r as usize].is_tank() && (s.tending[r as usize] || s.wounded(r) != [0, 0]),
             Order::Hold(r) => ok(r) && s.kinds[r as usize].kind == "pods",
             Order::Air(r) => ok(r) && !s.kinds[r as usize].is_tank() && (s.airing[r as usize] || s.store().is_some()),
         }
@@ -138,6 +144,7 @@ impl Rescue {
             Order::Air(r) => s.airing.get(r as usize) == Some(&true),
             Order::Water(r) => s.sprinklers.get(r as usize) == Some(&true),
             Order::Fans => !s.fans,
+            Order::Medics(r) => s.tending.get(r as usize) == Some(&true),
         };
         let coming = self.waiting.iter().filter(|w| w.0 == order).last().map(|w| w.1);
         (order, !coming.unwrap_or(now))
@@ -176,6 +183,7 @@ impl Rescue {
             Order::Air(r) => s.airing[r as usize] = on,
             Order::Water(r) => s.sprinklers[r as usize] = on,
             Order::Fans => s.fans = !on,
+            Order::Medics(r) => s.tending[r as usize] = on,
         }
     }
 
@@ -222,14 +230,28 @@ impl Rescue {
 }
 
 impl Vessel {
+    /// How it ends if the danger stops now, with the wounded who will not pull through.
     pub fn outcome(&self) -> Outcome {
+        self.count(self.dying())
+    }
+
+    /// The same without a look at what comes afterwards, which takes a while.
+    pub fn standing(&self) -> Outcome {
+        self.count(vec![false; self.crew.len()])
+    }
+
+    fn count(&self, dooms: Vec<bool>) -> Outcome {
         let people = self.crew.len();
-        let with_air = self.crew.iter().filter(|b| b.state == State::Well).count();
-        let escaped = self.crew.iter().filter(|b| b.state == State::Away).count();
+        let alive = |away: bool| self.crew.iter().zip(&dooms).filter(|(b, dies)| !**dies && if away { b.state == State::Away } else {
+            b.state == State::Well || (b.state == State::Fainted && b.wound.fainted() && self.rooms.rooms.get(self.things[b.thing as usize].room as usize).is_some_and(|r| r.breathable()))
+        }).count();
+        let (with_air, escaped) = (alive(false), alive(true));
+        let wounded = self.crew.iter().filter(|b| !b.lost() && b.wound.serious()).count();
+        let dying = dooms.iter().filter(|d| **d).count();
         let lost = self.crew.iter().filter(|b| b.lost()).count();
         let (air, engine) = (self.air(), self.engine_runs);
         let score = 60.0 * (with_air + escaped) as f64 / people.max(1) as f64 + 20.0 * air + if engine { 20.0 } else { 0.0 };
-        Outcome { people, with_air, escaped, lost, air, engine, score }
+        Outcome { people, with_air, escaped, lost, wounded, dying, air, engine, score }
     }
 }
 

@@ -61,11 +61,16 @@ func crew(w: PackedStringArray) -> void:
 	for i in how.size():
 		if int(w[i + 1]) > 0:
 			died.append("%s %s" % [w[i + 1], how[i]])
+	if int(w[18]) > 0:
+		died.append("%s bled to death" % w[18])
 	var did: Array[String] = []
 	var things := ["lost their head", "stupid things done in panic", "holes covered by the crew", "fires put out by the crew", "people carried to safety", "plugs and plates blown off again", "doors turned by hand", "attempts that failed", "died while trying to help"]
 	for i in things.size():
 		if int(w[i + 9]) > 0:
 			did.append("%s %s" % [w[i + 9], things[i]])
+	for i in 3:
+		if int(w[i + 19]) > 0:
+			did.append("%s %s" % [w[i + 19], ["wounds dressed", "wounded brought to a bed", "people still pressing on a wound"][i]])
 	_crew.text = ("Died: " + ", ".join(died) + "\n" if not died.is_empty() else "Nobody died.\n") + ("Crew: " + ", ".join(did) if not did.is_empty() else "")
 
 

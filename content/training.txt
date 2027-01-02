@@ -6,8 +6,9 @@
 # set      how it begins: hole ROOM metres, fire ROOM kg_of_fuel percent_in_flames, air ROOM share, shut ROOM,
 #          cut NET ROOM (computers power fuel cooling air water), silent ROOM,
 #          lie ROOM percent_air degrees megawatt_fire people, battery seconds, gone BAY (its pods),
+#          hurt ROOM people how_bad (0 a scratch, 1 just not deadly at once),
 #          valve shut
-# goal     looked ROOM, contained ROOM [section], out ROOM, breathes ROOM, fuel stopped, missed, escaped NUMBER
+# goal     looked ROOM, contained ROOM [section], out ROOM, breathes ROOM, tended ROOM, fuel stopped, missed, escaped NUMBER
 # solve    one way to do it, for the hint and the automatic test
 # hold     seconds that all goals must stay true. lasts: seconds before it is too late
 # lose     so many people may die. slower: times slower than real
@@ -229,6 +230,22 @@ solve = valve open
 hold = 0
 lasts = 60
 slower = 1
+
+[lesson wounded]
+title = Somebody bleeds
+learn = Splinters, blasts, burns and hard blows wound people. Others in the room press on a wound, but few know how to dress it well. Medics do. They also bring the badly wounded to the sick bay: four beds on each side, which need air and power.
+task = Two people bleed in the marked quarters, and no medic is there. Send the medics.
+hint = Click the marked room, then press "Send medics".
+done = A medic has reached them. A badly wounded person bleeds to death within an hour, or within minutes, so the report at the end counts who would pull through.
+wrong = Nobody who knows first aid got there in time.
+here = Q7
+set = hurt Q7 2 0.8
+goal = tended Q7
+solve = medics Q7
+hold = 1
+lasts = 60
+lose = 1
+slower = 3
 
 [lesson abandon]
 title = Leave the ship

@@ -29,6 +29,20 @@ impl Vessel {
         plate.is_some()
     }
 
+    /// So many people there bleed.
+    pub fn wound(&mut self, room: u32, people: usize, bad: f64) {
+        let things = &self.things;
+        self.crew.iter_mut().filter(|b| things[b.thing as usize].room == room).take(people).for_each(|b| b.wound.tear(bad));
+    }
+
+    /// Everybody who bleeds there has a medic at their side, or it has stopped.
+    pub fn tended(&self, room: u32) -> bool {
+        use crate::vessel::people::{Help, MEDIC};
+        (0..self.crew.len() as u32).filter(|n| { let b = &self.crew[*n as usize]; b.wound.open() && !b.lost() && self.things[b.thing as usize].room == room }).all(|n| {
+            self.helping.iter().zip(&self.skills).any(|(h, s)| matches!(h, Some(Help::Aid(w, _)) if *w == n) && s.skill(mechanics::trained::Work::Aid) > MEDIC)
+        })
+    }
+
     /// So much fuel on the floor, in kilograms, and this share of it in flames.
     pub fn kindle(&mut self, room: u32, fuel: f64, flames: f64) {
         let r = &mut self.rooms.rooms[room as usize];

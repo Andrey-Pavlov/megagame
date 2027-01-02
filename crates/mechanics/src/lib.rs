@@ -25,6 +25,7 @@ pub mod compartments;
 pub mod control;
 pub mod craters;
 pub mod crew;
+pub mod wounds;
 pub mod datafile;
 pub mod deckplan;
 pub mod dent;

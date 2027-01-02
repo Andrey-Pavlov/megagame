@@ -70,8 +70,8 @@ pub struct Strike {
     pub rocks: Vec<Rock>,
     pub holes: Vec<Hole>,
     pub bursts: Vec<Burst>,
-    /// The way of every shot inside a room during the last step: from, to, room.
-    pub paths: Vec<(V3, V3, u32)>,
+    /// The way of every shot inside a room during the last step: from, to, room, only a splinter.
+    pub paths: Vec<(V3, V3, u32, bool)>,
     /// Something has touched the metal.
     pub touched: bool,
     chance: Chance,
@@ -244,7 +244,7 @@ impl Strike {
             let [front, back] = sides[p as usize];
             let next = if slant < 0.0 { back } else { front };
             if s.room != OUTSIDE {
-                self.paths.push((last, place, s.room));
+                self.paths.push((last, place, s.room, s.splinter));
             }
             last = place;
             if !plate.alive {
@@ -312,7 +312,7 @@ impl Strike {
             }
         }
         if s.room != OUTSIDE {
-            self.paths.push((last, s.at, s.room));
+            self.paths.push((last, s.at, s.room, s.splinter));
         }
         if let Some(since) = &mut s.since {
             *since += dt;

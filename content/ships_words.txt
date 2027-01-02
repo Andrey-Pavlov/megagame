@@ -11,6 +11,7 @@ room oxygen = The store behind "Send oxygen".
 room cargo = Large and nearly empty. Heavy containers.
 room guns = Heavy guns stand here.
 room living = People sleep and rest here.
+room sick = Four beds for the badly wounded. Works only with air and power.
 room bridge = Steers the ship. Glass windows, which shatter.
 room computer = You live here. The other computer room is the backup.
 room pods = Escape pods, six seats each. People must walk here.
@@ -100,6 +101,10 @@ price sprinkle = Water carries current: dangerous near a cut cable.
 title suffocate = No air, but no hole either: {room}
 tip suffocate = {helps} people cannot breathe. Oxygen from the store brings them back.
 price suffocate = The store is not endless, and oxygen feeds fire.
+
+title wounded = Wounded, and no medic there: {room}
+tip wounded = Bleeding, or in need of a bed: {helps} people. Others press on a wound, but medics dress it well, and bring the badly wounded to a bed.
+price wounded = The medics leave the sick bay, and walk into danger if it comes there.
 
 title no_line = Out of your reach: {room}
 tip no_line = No cable or no power reaches it, so no order arrives there. Shut the bulkheads around it, and hope that the crew inside helps itself.

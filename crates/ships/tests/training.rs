@@ -66,7 +66,7 @@ fn every_lesson_can_be_solved_and_none_solves_itself() {
 /// Every order that exists and all six systems of pipes and cables are taught in some lesson.
 #[test]
 fn every_order_and_every_system_is_taught() {
-    let mut orders = [false; 10];
+    let mut orders = [false; 11];
     let mut systems = [false; 6];
     for n in 0..content().1.lessons.len() {
         for d in begin(n).2.solve {
@@ -74,7 +74,7 @@ fn every_order_and_every_system_is_taught() {
                 // A new order does not compile here until it has a number, and then it needs a lesson.
                 orders[match order {
                     Order::Bulkhead(_) => 0, Order::Doors(_) => 1, Order::Hatch(_) => 2, Order::FuelValve => 3, Order::Abandon => 4,
-                    Order::Door(_) => 5, Order::Hold(_) => 6, Order::Air(_) => 7, Order::Water(_) => 8, Order::Fans => 9,
+                    Order::Door(_) => 5, Order::Hold(_) => 6, Order::Air(_) => 7, Order::Water(_) => 8, Order::Fans => 9, Order::Medics(_) => 10,
                 }] = true;
             }
         }

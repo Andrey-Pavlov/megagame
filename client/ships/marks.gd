@@ -275,6 +275,10 @@ func find(at: Vector2, room: int) -> Dictionary:
 				return {title = place + ": no air", room = r, text = "People here have seconds. Open a door to a room with air, or send oxygen."}
 		if ship.kinds[r] == "pods" and _on_sign(r, at):
 			return {title = "Escape pods", room = r, text = about("room", "pods")}
+		var hurt: PackedInt32Array = inside.hurt(r)
+		if (hurt[0] + hurt[1] > 0 or hurt[2] >= 0) and _bedside(r).distance_to(at) < 11.0:
+			var beds := "%d free beds. They only help with air and power." % hurt[2] if hurt[2] >= 0 else "Click the room, then \"Send medics\"." if not hurt[3] else "Medics are on their way."
+			return {title = "%s: %s" % [ship.place_name(r), "%d bleeding, %d need a bed" % [hurt[0], hurt[1]] if hurt[0] + hurt[1] > 0 else "sick bay"], room = r, text = beds}
 	if _helm().distance_to(at) < 11.0:
 		return {title = "The captain", room = room, text = about("bridge", "captain"), ring = 9.0, place = world.transform.affine_inverse() * camera.project_position(at, 50.0)}
 	var way := _way_at(at)
@@ -408,6 +412,19 @@ static func camera_sign(on: CanvasItem, at: Vector2, paint: Color) -> void:
 	on.draw_colored_polygon(PackedVector2Array([at + Vector2(3, 0), at + Vector2(7, -4), at + Vector2(7, 4)]), paint)
 
 
+## A cross: wounded, or free beds.
+static func cross_sign(on: CanvasItem, at: Vector2, bad: bool) -> void:
+	on.draw_rect(Rect2(at - Vector2(8, 8), Vector2(16, 16)), Color(0, 0, 0, 0.75))
+	on.draw_rect(Rect2(at - Vector2(7, 7), Vector2(14, 14)), Color("d8203a") if bad else Color("1f9a55"))
+	on.draw_rect(Rect2(at - Vector2(5, 1.8), Vector2(10, 3.6)), Color.WHITE)
+	on.draw_rect(Rect2(at - Vector2(1.8, 5), Vector2(3.6, 10)), Color.WHITE)
+
+
+## Where the sign for the wounded stands: on the floor in the middle.
+func _bedside(r: int) -> Vector2:
+	return screen(inside.place(r, Vector3(0.5, 0.0, 0.5)))
+
+
 ## Where the sign of a room's camera hangs: high in a corner.
 func _lens(r: int) -> Vector2:
 	return screen(inside.place(r, Vector3(0.12, inside.height(r), 0.88)))
@@ -466,6 +483,13 @@ func _draw() -> void:
 		elif s[0] < 0.6 and inside.people(r) > 0:
 			_badge(at, BAD, 11.0 * beat)
 			_write(at, "air", 11, Color.WHITE)
+		var hurt: PackedInt32Array = inside.hurt(r)
+		if hurt[0] + hurt[1] > 0:
+			cross_sign(self, _bedside(r), true)
+			_write(_bedside(r) + Vector2(14, 0), str(hurt[0] + hurt[1]), 13, Color.WHITE)
+		elif hurt[2] >= 0:
+			cross_sign(self, _bedside(r), false)
+			_write(_bedside(r) + Vector2(14, 0), str(hurt[2]), 13, Color.WHITE)
 
 
 func _draw_walls() -> void:

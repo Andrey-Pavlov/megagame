@@ -27,6 +27,7 @@ fn the_report_finds_a_better_answer() {
         }
     }
     assert!(game.calls.iter().any(|c| c.ask == Ask::Vent), "{:?}", game.calls);
+    review.log.moments.retain(|m| m.question.is_some_and(|q| game.calls[q as usize].ask == Ask::Vent));
     review.log.moments.truncate(2);
     let nothing = review.log.again(0, &[]);
     let same = std::thread::spawn(move || nothing.play());

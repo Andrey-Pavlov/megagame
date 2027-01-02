@@ -26,6 +26,8 @@ var ship: Node3D
 var sensed := PackedFloat32Array()
 var rooms := PackedFloat32Array()
 var cameras := PackedFloat32Array()
+## Four numbers per room, see "wounded" in protocol/messages.txt.
+var wounded := PackedFloat32Array()
 var chosen := -1
 var over := -1
 var advised := PackedInt32Array()
@@ -313,6 +315,21 @@ func move(raw: PackedByteArray) -> void:
 ## Ten numbers about a room that has a camera, see "cameras" in protocol/messages.txt.
 func camera(r: int) -> PackedFloat32Array:
 	return cameras.slice(r * 10, r * 10 + 10)
+
+
+## People who bleed, others who need a bed, free beds (-1: has none) and whether medics are sent there.
+func hurt(r: int) -> PackedInt32Array:
+	if wounded.size() < r * 4 + 4:
+		return PackedInt32Array([0, 0, -1, 0])
+	return PackedInt32Array([int(wounded[r * 4]), int(wounded[r * 4 + 1]), int(wounded[r * 4 + 2]), int(wounded[r * 4 + 3])])
+
+
+## Everybody on the ship who bleeds or needs a bed, as far as anybody knows.
+func all_hurt() -> int:
+	var n := 0
+	for r in wounded.size() / 4:
+		n += int(wounded[r * 4]) + int(wounded[r * 4 + 1])
+	return n
 
 
 ## What the sources contradict each other about.
@@ -661,7 +678,9 @@ func berth(r: int, p: Vector3) -> Array:
 	var at: Vector3 = ((p - box[0]) / box[1] + Vector3.ONE * 0.5).clamp(Vector3.ZERO, Vector3.ONE)
 	var side := 1.0 if p.z > box[0].z else -1.0
 	var wall := place(r, Vector3(at.x, (floorf(at.y * box[1].y * 0.999) + 0.3) / box[1].y, 0.5 + side * 0.5))
-	var way: Vector3 = _shown[r].basis.z.normalized() * side
+	# In the first picture of a game no room has been drawn yet.
+	var lies: Transform3D = _shown.get(r, _now.get(r, Transform3D.IDENTITY))
+	var way: Vector3 = lies.basis.z.normalized() * side
 	return [wall + way * 1.3, way]
 
 

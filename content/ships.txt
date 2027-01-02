@@ -184,7 +184,8 @@ load = 90
 [room M]
 name = sick bay
 crew = 4
-kind = living
+kind = sick
+beds = 4
 wall = aluminium 0.012
 load = 45
 
@@ -360,6 +361,7 @@ rooms = guns
 [job medic]
 knows = 0.3 0.1 0.1 1.0
 share = 1
+rooms = sick
 
 [job new recruit]
 knows = 0.05 0.05 0.05 0.1
