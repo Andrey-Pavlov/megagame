@@ -218,7 +218,7 @@ Open: in multiplayer the shared server sets the pace, so one slow player's PC mu
 
 ## Speed test
 
-Speed is a ratchet: it may only get better. `tools/ratchet.py` counts the processor instructions of six fixed scenes of the battle (crowd, running, cover, bullets, grenade, ten seconds of battle). That count is the same every time, unlike a stopwatch. `tools/speed-best.txt` keeps the best result of every scene; a version that costs more than that (1% room, 10% for the whole battle, which takes another course after every change) is not saved.
+Speed is a ratchet: it may only get better. `tools/ratchet.py` counts the processor instructions of six fixed scenes of the battle (crowd, running, cover, bullets, grenade, ten seconds of battle). For the ships it counts four: two ships that collide, a hail of cannon shells, a crew with wounded and fires, and what the computer works out for the player. That count is the same every time, unlike a stopwatch. `tools/speed-best.txt` keeps the best result of every scene; a version that costs more than that (1% room, 10% for the whole battle, which takes another course after every change) is not saved.
 
 A fixed test with 1,000 rooms and 10,000 parts, run after every change to the simulation. Record the results, so a slowdown is noticed at once.
 
