@@ -3,7 +3,7 @@ extends "res://healer.gd"
 ## happened, and what is about to.
 
 const NAME := "Hourkeeper"
-const ABOUT := "You take hits back, and then you give them to the enemy. Everything you rewind fills your hourglass."
+const ABOUT := "You take hits back. First the hit, then Rewind, within 4 s. What you take back, you can throw at the enemy."
 const STRENGTH := 0.9  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const WINDOW := 4.0
 const LOOP := 6.0      ## Your past self knows what you did in the last seconds.
@@ -15,9 +15,9 @@ const BAD := "damage to everyone, slow purple magic"
 ## How this class deals with purple magic.
 const CURE := "Hurry (Q) makes all its time pass at once: it hurts, then it is over. Rewind (1) the wound."
 const TIPS := [
-	["1.  Rewind (1) gives back most of the damage a friend took in the last 4 s. Wait for a second hit, if they can take it:", "     35% of their health or more at once is a Deep Rewind. It is free and gives twice the sand.", "2.  Anchor (3) saves a friend's health. 6 s later, or when they would die, they return to it.", "Anchor when they are healthy and a hit is coming. Past Self (4) casts your last 6 s again, while you go on casting."],
-	["New: Stasis (R): nothing can hurt the friend for 3 s. Use it in the last second of a Smash.", "New: Payback (E): what you rewound goes back to the enemy. Your hourglass is next to the spells."],
-	["New: Slow Time (T): enemies act at half speed for 6 s.", "New: Shared Hour (5) rewinds a blow for everyone at once. Use it right after Toll.", "New: Turn Back (F): everyone returns to the health of 5 s ago. Whoever died since then lives again!"],
+	["1.  Somebody was hit? Rewind (1) them within 4 s. This is your main heal: the bigger the hit, the more it heals.", "2.  The number on a party frame shows what Rewind gives back now. When it turns gold, Rewind is free: a Deep Rewind.", "3.  Is the wound older than 4 s? Rewind can't help any more. Use Mend (2).", "4.  Is a big hit coming? Anchor (3) the friend before it. After two or three heals, Past Self (4) does them all again."],
+	["New: Stasis (R): nothing can hurt the friend for 3 s. Use it in the last second of a Smash.", "New: Payback (E): every Rewind fills your hourglass with sand. In a quiet moment, pour it over the enemy."],
+	["New: Shared Hour (5) is a Rewind for everyone at once. Use it right after Toll.", "New: Turn Back (F): everyone returns to the health of 5 s ago. Whoever died since then lives again!", "New: Slow Time (T): enemies act at half speed for 6 s."],
 ]
 const HINTS := {
 	heavy = "It shows on the party frame before it lands. Anchor (3) the tank, or use Stasis (R) in the last second.",
@@ -41,23 +41,23 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "hrewind", name = "Rewind", key = KEY_1, on = "friend", cast = 0.0, mana = 17, cd = 0.0,
-		text = "Gives back 85% of the damage the friend took in the last 4 s. The sand on their frame shows how much. 35% of their health or more at once: free, and twice the sand."},
+		text = "Gives back 85% of the damage this friend took in the last 4 s. The sand on their frame shows how much that is now.\nDeep Rewind: when that is 35% of their health or more, it is free and gives twice the sand."},
 	{id = "mend", name = "Mend", key = KEY_2, on = "friend", cast = 1.3, mana = 29, cd = 0.0,
-		text = "Heals {185} now, and {185} again 3 s from now. For wounds that are too old to rewind."},
+		text = "Heals {185} now, and {185} again after 3 s. For wounds that are too old to rewind."},
 	{id = "anchor", name = "Anchor", key = KEY_3, on = "friend", cast = 0.0, mana = 22, cd = 13.0,
-		text = "Remembers the friend's health. After 6 s, or when they would die, they return to it."},
+		text = "Remembers how much health this friend has now. After 6 s they return to it, or earlier if they would die."},
 	{id = "repeat", name = "Past Self", key = KEY_4, on = "self", cast = 0.0, mana = 18, cd = 16.0, off_gcd = true,
-		text = "You from 6 s ago steps out and casts your Rewinds, Mends, Shared Hour and Payback of the last 6 s again, in the same rhythm, at 75%. A spell for someone healthy goes to your weakest friend."},
+		text = "A ghost of you appears and does your healing of the last 6 s again, at 75%, while you go on casting. It repeats Rewind, Mend, Shared Hour and Payback.\nSo heal as much as you can first, then press this."},
 	{id = "hour", name = "Shared Hour", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 34, cd = 20.0,
 		text = "Gives everyone back 35% of the damage they took in the last 4 s."},
 	{id = "undo", name = "Hurry", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 8, cd = 5.0,
-		text = "All the time of a purple effect passes at once: the friend takes 30% of what was left of it, and it is over. It can not kill. Rewind takes that back."},
+		text = "Ends a purple effect at once. The friend takes 30% of the damage that was still to come, but can't die from it. You can rewind that damage."},
 	{id = "payback", name = "Payback", key = KEY_E, since = 1, on = "foe", cast = 0.0, mana = 0, cd = 0.0,
-		text = "Empties your hourglass over the enemy: everything you took back since last time hits them instead, a quarter harder."},
+		text = "Pours your sand over the enemy: 125 damage for every 100 sand. Rewind and Shared Hour fill the hourglass."},
 	{id = "stasis", name = "Stasis", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 40.0, off_gcd = true,
 		text = "Nothing can hurt the friend for 3 s."},
 	{id = "back", name = "Turn Back", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 20, cd = 70.0,
-		text = "Everyone who had more health 5 s ago gets it back. Whoever died in these 5 s lives again. On the party frames, a golden line shows that health."},
+		text = "Everyone returns to the health they had 5 s ago, if that was more. Friends who died in those 5 s live again.\nThe golden lines on the party frames show that health."},
 	{id = "slow", name = "Slow Time", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 22, cd = 28.0,
 		text = "All enemies act at half speed for 6 s."},
 ]
@@ -221,6 +221,29 @@ static func effect(sim, id: String, u) -> void:
 
 static func _fill(sim, sand: float) -> void:
 	sim.own.sand = minf(SAND, sim.own.sand + sand)
+
+
+## What the past self would heal if it came now.
+static func again(sim) -> float:
+	var sum := 0.0
+	for l in sim.own.log:
+		if l.id != "payback" and l.at > sim.fight_time - LOOP:
+			for h in l.list:
+				sum += h[1]
+	return sum * COPY * sim.strength * (1.0 + sim.kit.heal)
+
+
+static func face(sim, s: Dictionary) -> Array:
+	var text: String = s.text
+	if s.id == "repeat" and sim.phase == "fight":
+		text += "\nNow it would heal about %d." % (roundi(again(sim) / 10) * 10)
+	return [s.id, s.name, text]
+
+
+static func badge(sim, id: String) -> String:
+	if id == "repeat" and not sim.own.log.is_empty():
+		return str(roundi(again(sim) / 10) * 10)
+	return ""
 
 
 static func pips(sim) -> Dictionary:

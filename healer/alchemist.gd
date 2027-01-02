@@ -46,11 +46,11 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "ember", name = "Ember", key = KEY_1, on = "self", cast = 0.0, mana = 0, herb = true, cd = 0.0, off_gcd = true,
-		text = "Ember + Ember: heals {430}.\nEmber + Dew: heals the whole party for {170}.   Ember + Moss: 260 damage to every enemy."},
+		text = "Ember + Ember: heals {430}.\nEmber + Dew: heals the whole party for {170}.\nEmber + Moss: 260 damage to every enemy."},
 	{id = "dew", name = "Dew", key = KEY_2, on = "self", cast = 0.0, mana = 0, herb = true, cd = 0.0, off_gcd = true,
-		text = "Dew + Dew: absorbs {340} damage.\nDew + Ember: heals the whole party for {170}.   Dew + Moss: heals the whole party for {300} over 8 s."},
+		text = "Dew + Dew: absorbs {340} damage.\nDew + Ember: heals the whole party for {170}.\nDew + Moss: heals the whole party for {300} over 8 s."},
 	{id = "moss", name = "Moss", key = KEY_3, on = "self", cast = 0.0, mana = 0, herb = true, cd = 0.0, off_gcd = true,
-		text = "Moss + Moss: heals {552} over 12 s and washes off a purple effect.\nMoss + Dew: heals the whole party for {300} over 8 s.   Moss + Ember: 260 damage to every enemy."},
+		text = "Moss + Moss: heals {552} over 12 s and removes a purple effect.\nMoss + Dew: heals the whole party for {300} over 8 s.\nMoss + Ember: 260 damage to every enemy."},
 	{id = "throw", name = "Throw", key = KEY_4, on = "friend", cast = 0.0, mana = 0, cd = 0.0, off_gcd = true,
 		text = "Uses the front bottle on your belt: the one you mixed last. Works while you walk."},
 	{id = "uncork", name = "Uncork All", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, cd = 20.0, off_gcd = true,

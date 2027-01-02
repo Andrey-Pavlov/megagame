@@ -158,6 +158,11 @@ func _run() -> void:
 			var target = main.sim.foe if sp.on == "foe" else friend if sp.on != "self" else main.sim.me
 			_ok("%s: %s can be cast" % [id, sp.name], main.sim.can_cast(sp, target) == "")
 			main.sim.press(sp.id, friend)
+			var box: Rect2 = main._tip_box(sp)
+			var words: Array = main._tip_words(sp)
+			var need: Vector2 = main.font.get_multiline_string_size(words[1], HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 32, 16)
+			var title: float = main.font.get_string_size(words[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+			_ok("%s: the tooltip of %s fits" % [id, sp.name], Rect2(0, 0, 1280, 720).encloses(box) and need.y + 42 <= box.size.y and need.x <= box.size.x - 32 and title <= box.size.x - 30)
 			_ok("%s has an explanation" % sp.name, main.sim.healer.why(main.sim, sp.id, friend) != "" and main.Icons.COLORS.has(main.sim.healer.face(main.sim, sp)[0]))
 			await _wait(1)
 	main.class_id = "evoker"

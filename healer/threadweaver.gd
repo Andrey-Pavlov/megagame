@@ -37,7 +37,7 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "knot", name = "Knot", key = KEY_1, on = "friend", cast = 0.0, mana = 16, cd = 0.0,
-		text = "Heals {110} and ties the friend to you. The thread heals {13} to {65} a second: the tighter, the more. Cuts every enemy it runs through. Three threads at most."},
+		text = "Heals {110} and ties this friend to you, three friends at most. The thread heals them for {13} a second, and up to {65} when you stand far away.\nEnemies that the thread runs through take damage."},
 	{id = "stitch", name = "Stitch", key = KEY_2, on = "friend", cast = 1.3, mana = 30, cd = 0.0,
 		text = "Heals {250}, and up to {450} along a tight thread."},
 	{id = "tug", name = "Tug", key = KEY_3, on = "friend", cast = 0.0, mana = 12, cd = 7.0,
@@ -47,7 +47,7 @@ const SPELLS := [
 	{id = "web", name = "Web", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 36, cd = 20.0,
 		text = "Heals the whole party for {210}. For 10 s everyone is tied, and no thread can snap."},
 	{id = "needle", name = "Needle", key = KEY_E, on = "foe", cast = 1.2, mana = 3, cd = 0.0,
-		text = "80 damage, and 20 more for every needle already in the same enemy, up to 200. Every thread heals once more."},
+		text = "80 damage. Every needle that is already in the same enemy adds 20, up to 200. All your threads heal once at once."},
 	{id = "lifeline", name = "Lifeline", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 40.0, off_gcd = true,
 		text = "For 8 s, 60% of the friend's damage is shared out between everyone who is alive."},
 	{id = "cut", name = "Cut", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 0, cd = 60.0,

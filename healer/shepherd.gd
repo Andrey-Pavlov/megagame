@@ -35,11 +35,11 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "hare", name = "Hare", key = KEY_1, on = "friend", cast = 0.0, mana = 8, cd = 0.0,
-		text = "Heals its friend every second: {30} when it is small, {105} when it is fully grown. Eats a purple effect in 2 s."},
+		text = "Stays with a friend and heals them every second: {30} when it has just arrived, up to {105} when it is fully grown. Eats a purple effect in 2 s."},
 	{id = "tortoise", name = "Tortoise", key = KEY_2, on = "friend", cast = 0.0, mana = 8, cd = 0.0,
-		text = "Takes part of its friend's damage: 15% when it is small, 45% when it is fully grown."},
+		text = "Stays with a friend and takes part of their damage: 15% when it has just arrived, up to 45% when it is fully grown."},
 	{id = "owl", name = "Owl", key = KEY_3, on = "friend", cast = 0.0, mana = 8, cd = 0.0,
-		text = "When its friend drops below half health, it heals them: {300} when small, {780} when fully grown. Then it is small again."},
+		text = "Stays with a friend and heals them once when they drop below half health: {300}, or up to {780} when it is fully grown. Then it starts small again."},
 	{id = "stroke", name = "Stroke", key = KEY_4, on = "friend", cast = 1.3, mana = 26, cd = 0.0,
 		text = "Heals {310}. Every animal with that friend grows as if 4 s had passed."},
 	{id = "herd", name = "Herd Call", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 40, cd = 11.0,

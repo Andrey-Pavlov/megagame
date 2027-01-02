@@ -667,6 +667,8 @@ func _draw() -> void:
 		_button(Rect2(540, 436, 200, 46), "Leave dungeon", func():
 			journal.learn()
 			_home())
+	if tipped and not paused:
+		_tooltip(tipped)
 
 
 func _ground() -> void:
@@ -1298,11 +1300,15 @@ func _party_frame(i: int) -> void:
 		if sim.learned >= 2 and u.past and (u.past[0] > u.hp + 20) and (u.alive or sim.fight_time - u.died < 5):
 			# Turn Back would bring them to this line.
 			var x2: float = h.position.x + h.size.x * u.past[0] / u.max_hp
-			draw_line(Vector2(x2, h.position.y), Vector2(x2, h.end.y), Icons.COLORS.back, 3)
+			draw_line(Vector2(x2, h.position.y), Vector2(x2, h.position.y + 31), Icons.COLORS.back, 3)
 		# The sand: what Rewind would give back now.
 		var sand: float = clampf(sim.recent(u, sim.healer.WINDOW) * 0.85 / u.max_hp, 0, 1 - u.hp / u.max_hp)
 		draw_rect(Rect2(r.position + Vector2(4, 77), Vector2(r.size.x - 8, 5)), Color("24262d"))
 		draw_rect(Rect2(r.position + Vector2(4, 77), Vector2((r.size.x - 8) * sand, 5)), Icons.COLORS.hrewind)
+		if sand * u.max_hp >= 20 and u.alive and not hidden:
+			# A free, deep Rewind is counted like the spell does it: by the damage, not by what is missing now.
+			var deep: bool = sim.recent(u, sim.healer.WINDOW) * 0.85 >= u.max_hp * sim.healer.DEEP
+			_text(h.position + Vector2(0, 48), "%d" % (roundi(sand * u.max_hp / 10) * 10), 17 if deep else 15, GOLD if deep else Color("d8d4cc"), h.size.x - 8, HORIZONTAL_ALIGNMENT_RIGHT)
 	if u == sim.beacon:
 		_text(Vector2(h.position.x, h.position.y + 18), "Beacon", 13, GOLD, h.size.x - 6, HORIZONTAL_ALIGNMENT_RIGHT)
 	if sim.healer.NAME != "Discipline Priest":
@@ -1336,6 +1342,9 @@ func _numbers(text: String) -> String:
 		var two := parts[i].split("}")
 		parts[i] = str(roundi(two[0].to_float() * sim.strength * (1.0 + sim.kit.heal) * (1.3 if sim.relic == "glass" else 1.0) / 5) * 5) + two[1]
 	return "".join(parts)
+
+
+var tipped := {}      ## The spell under the mouse. Its tooltip is drawn last, over everything.
 
 
 func _spell_bar() -> void:
@@ -1399,6 +1408,9 @@ func _spell_bar() -> void:
 			_middle(r.position.y + 35, str(ceili(wait)), 22, INK, r.position.x, BUTTON)
 		elif sim.gcd > 0 and not s.get("off_gcd", false):
 			draw_rect(Rect2(r.position, Vector2(BUTTON, BUTTON * sim.gcd / sim.healer.pause())), Color(0, 0, 0, 0.5))
+		var badge: String = sim.healer.badge(sim, s.id)
+		if badge and wait <= 0:
+			_middle(r.end.y - 4, badge, 14, INK, r.position.x, BUTTON)
 		if s.has("charges"):
 			_text(r.position + Vector2(4, 50), str(sim.charges[s.id]), 15)
 		_text(r.position + Vector2(0, 15), keys.of(s.key, true), 14, INK, BUTTON - 4, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -1406,12 +1418,35 @@ func _spell_bar() -> void:
 			tip = s
 		if sim.phase == "fight" and not paused:
 			clicks.append([r, _cast.bind(s.id)])
-	if tip:
-		var box := Rect2(390, 500, 500, 100)
-		draw_rect(box.grow(2), GOLD)
-		draw_rect(box, PANEL)
-		_text(box.position + Vector2(14, 25), "%s   %s%s" % [sim.healer.face(sim, tip)[1] + "   " + Icons.KIND_NAMES[Icons.kind(sim.healer.face(sim, tip)[0])].to_lower() + (" everyone" if sim.healer.face(sim, tip)[0] in Icons.PARTY and Icons.kind(sim.healer.face(sim, tip)[0]) in ["heal", "protect"] else "") + ",", "%d Holy Power" % tip.power if tip.has("power") else "%d of your health" % tip.blood if tip.has("blood") else "one ingredient" if tip.has("herb") else "free" if tip.mana == 0 else "%d mana" % tip.mana, "   every %d s" % tip.cd if tip.cd else ""], 17, GOLD)
-		draw_multiline_string(font, box.position + Vector2(14, 48), keys.text(_numbers(sim.healer.face(sim, tip)[2])), HORIZONTAL_ALIGNMENT_LEFT, 472, 15, -1, INK)
+	tipped = tip
+
+
+## The words of a tooltip: [title, text]
+func _tip_words(s: Dictionary) -> Array:
+	var face: Array = sim.healer.face(sim, s)
+	var kind: String = Icons.kind(face[0])
+	var what: String = Icons.KIND_NAMES[kind].to_lower() + (" everyone" if face[0] in Icons.PARTY and kind in ["heal", "protect"] else "")
+	var price: String = "%d Holy Power" % s.power if s.has("power") else "%d of your health" % s.blood if s.has("blood") else "one ingredient" if s.has("herb") else "free" if s.mana == 0 else "%d mana" % s.mana
+	return ["%s   %s, %s%s" % [face[1], what, price, "   every %d s" % s.cd if s.cd else ""], keys.text(_numbers(face[2]))]
+
+
+## As big as its words need, above the party frames so that they stay visible, and always inside the window.
+func _tip_box(s: Dictionary) -> Rect2:
+	var words := _tip_words(s)
+	var wide := maxf(480, font.get_string_size(words[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x)
+	var high: float = font.get_multiline_string_size(words[1], HORIZONTAL_ALIGNMENT_LEFT, wide, 16).y
+	var size := Vector2(wide + 32, high + 50)
+	var x: float = sim_left() + sim.healer.SPELLS.find(s) * (BUTTON + 8) + BUTTON / 2.0 - size.x / 2
+	return Rect2(Vector2(clampf(x, 12, 1268 - size.x), FRAMES_Y - 32 - size.y), size)
+
+
+func _tooltip(s: Dictionary) -> void:
+	var words := _tip_words(s)
+	var box := _tip_box(s)
+	draw_rect(box.grow(2), GOLD)
+	draw_rect(box, PANEL)
+	_text(box.position + Vector2(16, 27), words[0], 18, GOLD)
+	draw_multiline_string(font, box.position + Vector2(16, 38 + font.get_ascent(16)), words[1], HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 32, 16, -1, INK)
 
 
 ## Tips about new spells may not give away what the boss does.
@@ -1730,7 +1765,16 @@ func _film() -> void:
 			_play("Normal")
 			sim.pull = 2
 			sim._prepare()
+			if id == "hourkeeper":
+				sim.pull = 0
+				sim._prepare()
+				await _shot(id + "_first", 0.3)
+				sim.pull = 2
+				sim._prepare()
 			await _shot(id + "_start", 0.3)
+			mouse = Vector2(sim_left() + 2 * (BUTTON + 8) + 20, BAR_Y + 20)
+			await _shot(id + "_start_tip", 0.1)
+			mouse = Vector2.ZERO
 			sim.start()
 			await _shot(id + "_fight", 14.0)
 			if id == "hourkeeper":
@@ -1745,6 +1789,14 @@ func _film() -> void:
 				sim.own.ghost.todo[-1].at = 3.0
 				sim.me.pos += Vector2(0, 120)
 				await _shot(id + "_ghost", 0.15)
+				sim.press("mend", sim.party[1])
+				sim.cds.repeat = 0.0
+				sim.charges.repeat = 1
+				sim.healer._note(sim, "hrewind", [[sim.party[0], 600.0]])
+				mouse = Vector2(sim_left() + 3 * (BUTTON + 8) + 20, BAR_Y + 20)
+				await _shot(id + "_tip", 0.1)
+				mouse = Vector2(sim_left() + 20, BAR_Y + 20)
+				await _shot(id + "_tip2", 0.1)
 			if id == "alchemist":
 				bot.style = "none"
 				sim.own.belt = ["draught", "steam", "glass"]

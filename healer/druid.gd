@@ -43,7 +43,7 @@ const SPELLS := [
 	{id = "swiftmend", name = "Swiftmend", key = KEY_3, on = "friend", cast = 0.0, mana = 14, cd = 9.0,
 		text = "Heals {430} at once. The friend needs one of your heals over time, and keeps it."},
 	{id = "lifebloom", name = "Lifebloom", key = KEY_4, on = "friend", cast = 0.0, mana = 14, cd = 0.0,
-		text = "Heals {540} over 12 s, for one friend at a time. Blooms for {260} when it ends, or when you renew it in the last 4 s."},
+		text = "Heals {540} over 12 s, on one friend at a time. Heals {260} more when it ends, or when you renew it in the last 4 s."},
 	{id = "growth", since = 2, name = "Wild Growth", key = KEY_5, on = "self", cast = 1.3, mana = 55, cd = 11.0,
 		text = "Heals the whole party for {210} each over 7 s, most of it at the start."},
 	{id = "cure", name = "Nature's Cure", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 14, cd = 7.0,

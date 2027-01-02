@@ -38,7 +38,7 @@ const SPELLS := [
 	{id = "patch", name = "Big Patch", key = KEY_2, on = "friend", cast = 1.3, mana = 0, cd = 0.0,
 		text = "Heals {240}. 19 more heat."},
 	{id = "vent", name = "Vent", key = KEY_3, on = "self", cast = 0.0, mana = 0, cd = 7.0,
-		text = "Needs 30 heat. Lets everything out: heals the whole party for up to {320} at full heat. The steam scalds every enemy for up to 220."},
+		text = "Lets all your heat out. Heals the whole party for up to {320} and burns every enemy for up to 220: the more heat, the more. Needs 30 heat."},
 	{id = "coolant", name = "Coolant", key = KEY_4, since = 1, on = "self", cast = 0.0, mana = 0, cd = 20.0, off_gcd = true,
 		text = "45 less heat, at once. The cold freezes around your weakest friend: absorbs {220} damage."},
 	{id = "generator", name = "Shield Generator", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, cd = 30.0,

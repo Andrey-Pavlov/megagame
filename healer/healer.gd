@@ -102,6 +102,10 @@ static func cast_time(_sim, s: Dictionary) -> float:
 static func face(_sim, s: Dictionary) -> Array:
 	return [s.id, s.name, s.text]
 
+## A small number on a key, or nothing.
+static func badge(_sim, _id: String) -> String:
+	return ""
+
 ## What the coach says about a spell. %s becomes the friend's name.
 static func why(sim, id: String, _u) -> String:
 	return sim.healer.WHY[id]

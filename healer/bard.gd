@@ -49,7 +49,7 @@ const SPELLS := [
 	{id = "sharp", name = "Sharp Note", key = KEY_E, on = "foe", cast = 0.0, mana = 0, cd = 0.0,
 		text = "60 damage and gives back 11 mana. In the Chorus: 110 damage to every enemy, and a little healing for everyone."},
 	{id = "dissonance", name = "Dissonance", key = KEY_R, since = 1, on = "self", cast = 0.0, mana = 10, cd = 24.0, off_gcd = true,
-		text = "Breaks the most dangerous spell an enemy is casting. A boss only falters: the spell hits half as hard. Purple magic it always breaks."},
+		text = "Disturbs the most dangerous spell an enemy is casting. Purple magic and spells of small enemies are stopped, other spells of a boss hit half as hard."},
 	{id = "encore", name = "Encore", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 0, cd = 65.0, off_gcd = true,
 		text = "For 10 s, the whole party also gets 55% of every Warm and Ward note."},
 ]
