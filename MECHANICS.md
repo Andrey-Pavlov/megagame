@@ -31,7 +31,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `haze` | Smoke, dust, steam and heat that hang in the air, rise, drift with the wind, pass through real openings and are pushed away by blasts. Each kind can be switched off. Works in small slices, or as a copy next to everything else | fires, engine rooms, sand storms, gas | yes |
 | `cloth` | Cloth that hangs, swings, is pulled by moving air, gets holes, tears and burns; rests when nothing happens | curtains, clothes, flags, sails, truck covers | yes |
 | `flood` | Thin liquid that runs downhill, fills hollows, joins and leaves a film | rain, leaking trucks, flooded decks, lava | yes |
-| `skin` | The outside of a solid that has been cut, without gaps or hidden seams | everything that is drawn | yes |
+| `skin` | The outside of a solid that has been cut, without gaps or hidden seams, and rounded off where nothing was cut | everything that is drawn | yes |
 | `loose` | Loose solid objects that fall, turn, hit things, slide, pile up and come to rest. Joints between them can have muscles that pull towards a pose with limited strength | cargo, furniture, wreckage, thrown items | yes |
 | `rigid` (own folder, `crates/rigid`) | The same loose things as `loose`, but moved by the library Rapier: stacks stand, piles pile up. Takes over at any moment and hands back; `loose` keeps every fact, and does it alone when this is off | every game with crates, cargo, wrecks or rubble | yes, AK demo and battle |
 | `dent` | How a round body loses its shape: blunt tip, flat and bent side, flared base, from the pressure and energy of every hit. A lopsided body then flies crooked | bullets, meteorites, shells, pipes | yes |
@@ -40,12 +40,14 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `muscle` | Arms, legs and a trunk that are moved by muscles with limited strength: they swing, sag under weight, are flung aside by hits, tremble and go limp, without gaps at the joints; a limb too weak to hold itself up rests on the floor | people, animals, robots, cranes | yes |
 | `recoil` | A kick that moves a tool, the arms and the body | any weapon, drills, fire hoses | yes |
 | `carry` | Something long and heavy held against a moving body: it rests on one spot of the chest, every step shakes it, and it comes round later than the eyes. Strong, trained arms take much of that away | rifles, poles, hoses, tools, stretchers | yes |
+| `handling` | Hands that work on something they hold: a row of pushes at their own moments (a bolt, a magazine). How far the thing swings follows from its weight | rifles, pumps, winches, levers | yes |
 | `roads` | Finds the way for people around walls, and prefers ways where nobody can see them | crews, crowds, animals, robots | yes |
 | `tactics` | Makes a plan from actions with needs and results (the idea behind F.E.A.R.), and works out how to throw something so that it lands on a spot | enemies, crews, helpers | yes |
 | `vitals` | A body with organs, bones, nerves and blood: bleeding, pain, shock, breath, fainting, seizures, weakness after losing blood, first aid, blast injury, blows that break bones, hearing, sight and a voice that fits the wounds. The body itself is a text file | crews, soldiers, animals, accidents | yes |
 | `ails` | How wounds show from outside: doubled over, short of breath, pale, reeling, confused, with pulse and breathing by the classes of blood loss that hospitals teach | crews, patients, animals, medics' instruments | yes |
 | `resolve` | How much somebody can bear: pain, fear and sights add up until they freeze, run or give up, and some come round | soldiers, crews in danger, passengers, animals | yes |
 | `makeup` | What a body is made of: strength, staying power and weight differ per person, and strong ones are mostly heavier | crews, soldiers, athletes, animals | yes |
+| `stature` | One description of the average body fits everybody: tall or short, thin or stout, narrow or broad shoulders, with bones, organs and blood to match; spread as measured on soldiers | crews, soldiers, crowds, animals | yes |
 | `steps` | Feet that stay planted and only step when the body would fall or moves on; weak legs limp. At a run both feet leave the ground, and feet are parts of their own that roll from heel to toe | people, animals, walking machines | yes |
 | `climb` | Getting over something by force: a jump, arms that pull, a foot on the edge. It fails when the forces do not lift the weight | every game with people | yes |
 | `effort` | Getting tired: muscles keep up some power for ever, the rest comes out of a store that empties in a minute and fills with rest and breath | crews, sports, animals, batteries | yes |

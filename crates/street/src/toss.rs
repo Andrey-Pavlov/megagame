@@ -143,7 +143,7 @@ impl World {
             return;
         }
         let arm = 5 + t.hand;
-        let palm = self.on_body(who, arm, self.folk.plan.parts[arm].end);
+        let palm = self.on_body(who, arm, self.folk.all[who].plan.parts[arm].end);
         let (heavy, feet) = (f.heavy(), f.body.feet);
         if !t.held {
             // Only fingers that are there can close.
@@ -182,7 +182,7 @@ impl World {
         }
         // It leaves the hand when the arm has come over the shoulder to the front.
         let way = (t.goal - feet).cross(UP).cross(UP).unit() * -1.0;
-        let top = self.on_body(who, 3 + t.hand, self.folk.plan.parts[3 + t.hand].joint);
+        let top = self.on_body(who, 3 + t.hand, self.folk.all[who].plan.parts[3 + t.hand].joint);
         let over = t.part > 0.55 * SWING && (palm - top).dot(way) > 0.20 && palm.y > top.y - 0.15;
         if !over && t.part < 1.6 * SWING {
             self.folk.all[who].toss = Some(t);
@@ -296,7 +296,7 @@ impl World {
         let shin = 9 + k.leg;
         // Kicks go with the toe cap.
         let foot = if self.folk.plan.parts.len() > 11 + k.leg { 11 + k.leg } else { shin };
-        let toe = self.on_body(who, foot, self.folk.plan.parts[foot].end);
+        let toe = self.on_body(who, foot, self.folk.all[who].plan.parts[foot].end);
         let quick = k.was.map_or(ZERO, |w| (toe - w) * (1.0 / dt));
         if k.swings && !k.hit && quick.dot(k.way) > 0.5 {
             let was = k.was.unwrap_or(toe);
@@ -345,7 +345,7 @@ impl World {
             return false;
         }
         let arm = 5 + hand;
-        let palm = self.on_body(who, arm, self.folk.plan.parts[arm].end);
+        let palm = self.on_body(who, arm, self.folk.all[who].plan.parts[arm].end);
         let body = self.new_grenade(palm);
         let b = &mut self.loose.bodies[body];
         (b.led, b.group) = (true, who as u32 + 1);

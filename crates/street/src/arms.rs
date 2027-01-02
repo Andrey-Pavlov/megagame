@@ -432,13 +432,14 @@ impl World {
         let closed = sides.iter().filter(|w| self.scene.look(at + v3(0.0, 1.0, 0.0), **w, 5.0).is_some()).count();
         let echo = 1.0 + 0.35 * closed.saturating_sub(1) as f64;
         for who in 0..self.folk.all.len() {
-            let head = self.on_body(who, 2, self.folk.plan.parts[2].joint);
+            let head = self.on_body(who, 2, self.folk.all[who].plan.parts[2].joint);
             let far = (head - at).length();
             if (REACH..DEAFENS).contains(&far) {
                 let way = (head - at) * (1.0 / far);
                 let wall = self.scene.look(at + way * 0.02 + v3(0.0, 0.3, 0.0), way, far - 0.3).is_some();
                 let heard = self.folk.all[who].vitals.hearing;
-                self.folk.all[who].vitals.blast(&self.folk.plan, echo * blast::pressure(charge, far) * if wall { 0.3 } else { 1.0 });
+                let f = &mut self.folk.all[who];
+                f.vitals.blast(&f.plan, echo * blast::pressure(charge, far) * if wall { 0.3 } else { 1.0 });
                 if self.folk.all[who].vitals.hearing < heard - 0.2 {
                     self.say(who, crate::folk::Shout::Deaf);
                 }
@@ -547,8 +548,9 @@ impl World {
             let b = &self.loose.bodies[i];
             if let Some(o) = hurt.filter(|o| o.part == 1) {
                 let kpa = echo * blast::pressure(charge, (far - b.reach * 0.5).max(0.05)) * if blocked { 0.3 } else { 1.0 };
-                let v = &mut self.folk.all[o.who].vitals;
-                v.blast(&self.folk.plan, kpa);
+                let f = &mut self.folk.all[o.who];
+                f.vitals.blast(&f.plan, kpa);
+                let v = &mut f.vitals;
                 // Dirt in the face.
                 v.smeared = (v.smeared + (kpa - 20.0).max(0.0) / 160.0).min(1.0);
                 self.folk.all[o.who].resolve.bear((kpa / 90.0).min(0.8));

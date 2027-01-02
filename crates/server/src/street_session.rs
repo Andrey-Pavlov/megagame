@@ -148,6 +148,15 @@ fn looks(b: &street::world::Bullet, kind: &street::world::Round) -> String {
     format!("{} {flank:.2} {base:.2} {:.2} {:.2} {:.2}", b.stage, s.x, s.y, s.z)
 }
 
+/// How often the flat sides of this are divided to look round.
+fn roundness(s: &street::scene::Solid) -> usize {
+    match s.owner {
+        Some(o) if o.part == 2 && !s.name.ends_with("bone") => 2,
+        Some(_) if !s.name.ends_with("bone") => 1,
+        _ => 0,
+    }
+}
+
 impl StreetSession {
     pub fn new(texts: Vec<String>) -> Result<StreetSession, String> {
         let world = build(&texts)?;
@@ -235,9 +244,14 @@ impl StreetSession {
             let ([a, b], [c, d], [r, g, blue]) = (l.low, l.high, l.colour);
             let _ = writeln!(out, "land {a} {b} {c} {d} {r} {g} {blue} {}", l.slabs);
         }
+        // People are round, heads most of all.
+        let mut round = vec![0; s.forms.len()];
+        for o in s.solids.iter() {
+            round[o.form.0] = roundness(o).max(round[o.form.0]);
+        }
         for (i, f) in s.forms.iter().enumerate() {
             let _ = write!(out, "form {i} {}", f.stuff.0);
-            triangles(&skin(&f.pieces), ZERO, out);
+            triangles(&skin(&f.pieces), round[i], ZERO, out);
             out.push('\n');
         }
         for (i, o) in s.solids.iter().enumerate() {
@@ -345,7 +359,7 @@ impl StreetSession {
                 continue;
             }
             let _ = write!(out, "mesh {}", id.0);
-            triangles(&skin(s.pieces(id)), s.solids[id.0].at, out);
+            triangles(&skin(s.pieces(id)), roundness(&s.solids[id.0]).min(1), s.solids[id.0].at, out);
             out.push('\n');
         }
     }
@@ -491,8 +505,8 @@ impl StreetSession {
         shifted.dedup();
         let w = &self.world;
         let (v, r) = (w.view(), w.player.recoil.body());
-        let me = format!("me {} {:.3} {:.3} {} {} {} {} {:.3} {:.5} {:.5}\n", P(w.player.body.feet), w.player.low,
-            w.player.body.speed.length(), P(v.camera), P(v.shoulder), P(v.barrel), P(v.muzzle), v.reach, r.0 * 0.5, r.1 * 0.5);
+        let me = format!("me {} {:.3} {:.3} {} {} {} {} {:.3} {:.5} {:.5} {:.3}\n", P(w.player.body.feet), w.player.low,
+            w.player.body.speed.length(), P(v.camera), P(v.shoulder), P(v.barrel), P(v.muzzle), v.reach, r.0 * 0.5, r.1 * 0.5, w.player.scoped);
         let g = &w.player.going;
         if g.failed.is_some() && !self.failures.1 {
             self.failures.0 += 1;
@@ -504,8 +518,9 @@ impl StreetSession {
             *out += &muscles;
             self.muscles = muscles;
         }
-        let holds = format!("holds {} {} {} {}\n", w.gun, w.rifle().name.replace(' ', "_"),
-            w.round().map_or("beam".into(), |r| r.name.replace(' ', "_")), w.beam.is_some() as u8);
+        let holds = format!("holds {} {} {} {} {} {:.5} {}\n", w.gun, w.rifle().name.replace(' ', "_"),
+            w.round().map_or("beam".into(), |r| r.name.replace(' ', "_")), w.beam.is_some() as u8, w.rifle().scope,
+            w.round().map_or(0.0, |r| r.rise), if w.rifle().bolt { "bolt" } else if w.rifle().single { "single" } else { "automatic" });
         if holds != self.holds {
             *out += &holds;
             self.holds = holds;

@@ -103,7 +103,7 @@ impl World {
     /// or else what bleeds most. Part, and place on the body as it was built.
     pub(crate) fn sore(&self, who: usize) -> Option<(usize, V3)> {
         use mechanics::vitals::Kind;
-        let (f, plan) = (&self.folk.all[who], &self.folk.plan);
+        let (f, plan) = (&self.folk.all[who], &self.folk.all[who].plan);
         let v = &f.vitals;
         if v.numb > 0.0 {
             return None;

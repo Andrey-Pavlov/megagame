@@ -11,13 +11,12 @@ impl World {
         if who >= self.folk.all.len() {
             return;
         }
-        let kind = self.folk.all[who].kind;
         // Where everything is now; what is missing starts at the joint it came from.
         let count = self.folk.plan.parts.len();
         let mut places = vec![];
         for part in 0..count {
             let f = &self.folk.all[who];
-            let p = &self.folk.plan.parts[part];
+            let p = &f.plan.parts[part];
             let old = self.scene.solids[f.mains[part].0].body.filter(|_| f.joined[part] && f.vitals.there[part]);
             places.push(match (old, p.parent) {
                 (Some(b), _) => { let b = &self.loose.bodies[b]; (b.to_world(p.joint), b.turn, b.speed, b.spin) }
@@ -34,10 +33,10 @@ impl World {
                 self.vanish(crate::scene::SolidId(p as usize));
             }
         }
-        let (mains, solids) = self.flesh(who, kind);
+        let (mains, solids) = self.flesh(who, &self.folk.all[who].forms.clone());
         for (i, id) in mains.iter().enumerate() {
             let (at, turn, speed, spin) = places[i];
-            let joint = self.folk.plan.parts[i].joint;
+            let joint = self.folk.all[who].plan.parts[i].joint;
             let b = &mut self.loose.bodies[self.scene.solids[id.0].body.unwrap()];
             b.lead(at + turn.table().of(b.middle - joint), turn, 0.004);
             b.speed = speed;
@@ -46,7 +45,7 @@ impl World {
                 b.release();
             }
         }
-        let (vitals, frame) = (self.health_of(who, self.folk.all[who].skill.training), self.frame_of(&mains));
+        let (vitals, frame) = (self.health_of(&self.folk.all[who].plan, who, self.folk.all[who].skill.training), self.frame_of(&self.folk.all[who].plan, &mains));
         let f = &mut self.folk.all[who];
         (f.mains, f.solids, f.vitals, f.frame) = (mains, solids, vitals, frame);
         f.joined = vec![true; count];

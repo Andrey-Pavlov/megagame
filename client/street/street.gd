@@ -13,6 +13,7 @@ const Smoke := preload("res://street/smoke.gd")
 const Sounds := preload("res://street/sounds.gd")
 const Crowd := preload("res://street/crowd.gd")
 const Senses := preload("res://street/senses.gd")
+const Scope := preload("res://street/scope.gd")
 const Ground := preload("res://street/ground.gd")
 const Flakes := preload("res://street/flakes.gd")
 const Diary := preload("res://street/diary.gd")
@@ -100,7 +101,8 @@ var foggy := true
 ## Loose things moved by the new physics, or by the old ones?
 var new_physics := true
 var _by_itself := true
-var _holds := {gun = 0, name = "AK-103", round = "", beam = false}
+var scope: ColorRect
+var _holds := {gun = 0, name = "AK-103", round = "", beam = false, scope = 1.0, rise = 0.0, action = "automatic"}
 
 
 func _ready() -> void:
@@ -126,6 +128,9 @@ func _ready() -> void:
 	flood = Flood.new()
 	for n in [person, effects, lines, sounds, smoke, flood, cloth, fire]:
 		add_child(n)
+	scope = Scope.new()
+	$Layer.add_child(scope)
+	$Layer.move_child(scope, 0)
 	lines.show_lines(false)
 	if battle:
 		crowd = Crowd.new()
@@ -290,7 +295,7 @@ func _on_line(w: PackedStringArray) -> void:
 		"me":
 			_me = {feet = at.call(1), low = float(w[4]), speed = float(w[5]), camera = at.call(6),
 				shoulder = at.call(9), barrel = at.call(12), muzzle = at.call(15), reach = float(w[18]),
-				kick = Vector2(float(w[19]), float(w[20]))}
+				kick = Vector2(float(w[19]), float(w[20])), scoped = float(w[21])}
 		"muscles":
 			if int(w[4]) > _muscles.failures and w[5] != "none":
 				_failed = {tired = "Too tired to pull yourself up", hurt = "It hurts too much: your limbs give way", heavy = "Too much weight on you to get up there", high = "Out of reach"}[w[5]]
@@ -328,7 +333,7 @@ func _on_line(w: PackedStringArray) -> void:
 		"floodbox": flood.space(w)
 		"flood": flood.fill(w)
 		"holds":
-			_holds = {gun = int(w[1]), name = w[2].replace("_", " "), round = w[3].replace("_", " "), beam = w[4] == "1"}
+			_holds = {gun = int(w[1]), name = w[2].replace("_", " "), round = w[3].replace("_", " "), beam = w[4] == "1", scope = float(w[5]), rise = float(w[6]), action = w[7]}
 			if person:
 				person.hold(_holds.gun)
 			sounds.beam(_holds.beam)
@@ -399,9 +404,9 @@ func _on_spot(w: PackedStringArray, at: Vector3, way: Vector3) -> void:
 		"shot" when battle:
 			crowd.shot(at, way)
 			if at.distance_to(_shown.get("muzzle", _me.muzzle)) < 0.6:
-				sounds.shot(_now.slower)
+				sounds.shot(_now.slower, size)
 			else:
-				sounds.shot_at(at, _now.slower)
+				sounds.shot_at(at, _now.slower, size)
 		"blood": crowd.spray(at, way, size)
 		"splat": crowd.splat(at, way, size, int(w[3]))
 		"pool": crowd.pool(at, size)
@@ -413,7 +418,7 @@ func _on_spot(w: PackedStringArray, at: Vector3, way: Vector3) -> void:
 		"jammed", "handled", "dropped": sounds.click_at(at, _now.slower)
 		"shot":
 			effects.shot(at, way)
-			sounds.shot(_now.slower)
+			sounds.shot(_now.slower, size)
 		"chips":
 			effects.burst(at, way, size, colour)
 			sounds.hit(solids.stuffs[int(w[2])].name, _camera.global_position.distance_to(at), _now.slower)
@@ -467,7 +472,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _automated():
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var fine := 0.5 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else 1.0
+		var fine := 1.0 / _holds.scope if _me.get("scoped", 0.0) > 0.5 else 0.5 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else 1.0
 		turn(-event.relative.x * MOUSE * fine, -event.relative.y * MOUSE * fine)
 	elif event is InputEventMouseButton:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -495,7 +500,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_F: lines.show_lines(not lines.on)
 			KEY_1 when battle: link.send("swap 0")
 			KEY_2 when battle: link.send("swap 1")
-			KEY_3, KEY_4, KEY_5, KEY_6, KEY_B when battle: pass
+			KEY_3 when battle: pass
 			KEY_V: follow_bullets(not _ride, _ride_pace)
 			KEY_X: automatic(not _automatic)
 			KEY_1: teleport(0)
@@ -504,6 +509,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_4: gun(0)
 			KEY_5: gun(1)
 			KEY_6: gun(2)
+			KEY_7: gun(4)
+			KEY_8: gun(5)
+			KEY_9: gun(3)
 			KEY_B: load_other()
 			KEY_G: link.send("grenade 1" if battle else "throw")
 			KEY_I when battle: languages()
@@ -736,6 +744,7 @@ func _process(delta: float) -> void:
 		_shown = _me.duplicate()
 	for k in ["feet", "camera", "shoulder", "barrel", "muzzle", "kick"]:
 		_shown[k] = _shown[k].lerp(_me[k], near)
+	_shown.scoped = lerpf(_shown.scoped, _me.scoped, near)
 	if battle:
 		_people(delta)
 	else:
@@ -802,7 +811,8 @@ func _place_camera(delta: float) -> void:
 	var riding: bool = _ride and not b.is_empty() and (b.fate == "flying" or _ride_hold > 0.0) and not (battle and senses.arc.state)
 	# With the camera right behind the head there would be nothing to see but hair.
 	var head: Vector3 = _shown.feet + Vector3.UP * lerpf(1.62, 1.1, minf(_me.low, 1.0))
-	var close: bool = not riding and not _prone and _shown.camera.distance_to(head) < 0.62 and not (battle and senses.health.state)
+	var scoped: float = 0.0 if riding or (battle and senses.health.state) else smoothstep(0.0, 1.0, _shown.scoped)
+	var close: bool = scoped > 0.4 or not riding and not _prone and _shown.camera.distance_to(head) < 0.62 and not (battle and senses.health.state)
 	if battle and not crowd.all.is_empty():
 		crowd.all[0].node.visible = not close
 	elif person:
@@ -827,13 +837,29 @@ func _place_camera(delta: float) -> void:
 		_camera.near = 0.08 if _shown.feet.z < 20.0 else 0.4
 		_camera.position = _shown.camera
 		_camera.rotation = Vector3(_pitch + _shown.kick.x, _yaw - _shown.kick.y, 0)
+		if scoped > 0.0:
+			# The eye comes behind the scope, and the head goes along with the weapon a little.
+			var right := _sight().cross(Vector3.UP).normalized()
+			_camera.position = _camera.position.lerp(_shown.shoulder + right.cross(_sight()) * 0.06 + _sight() * 0.1, scoped)
+			_camera.look_at(_camera.position + (-_camera.basis.z).slerp(_sight(), 0.35 * scoped))
+			_camera.near = 0.08
 	var zoom := 65.0
 	if _script.get("stance", [0, 0, 0])[2] or (not _automated() and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)):
 		zoom = 65.0 if riding else (38.0 if _shown.feet.z < 50.0 else 16.0)
+	if scoped > 0.0:
+		zoom = lerpf(zoom, rad_to_deg(2.0 * atan(tan(deg_to_rad(32.5)) / _holds.scope)), scoped)
 	_camera.fov = lerpf(_camera.fov, zoom, 1.0 - exp(-12.0 * delta))
+	var mark: Vector2 = _camera.unproject_position(_camera.position + _sight() * 100.0) if scoped > 0.0 else Vector2.ZERO
+	scope.show_view(scoped, mark, _shown.kick.length(), delta)
 	# The mark shows where the barrel really points, so it moves with the recoil.
 	var point: Vector3 = _shown.muzzle + _shown.barrel.normalized() * _me.reach
-	hud.aim = Vector2.ZERO if riding or _camera.is_position_behind(point) else _camera.unproject_position(point)
+	hud.aim = Vector2.ZERO if riding or scoped > 0.5 or _camera.is_position_behind(point) else _camera.unproject_position(point)
+
+
+## Where the sights point. The barrel points a little higher, because bullets fall.
+func _sight() -> Vector3:
+	var b: Vector3 = _shown.barrel.normalized()
+	return b.rotated(b.cross(Vector3.UP).normalized(), -_holds.rise)
 
 
 ## Who ran hard is heard: in and out, quicker and louder the less is left.
@@ -881,7 +907,7 @@ func _write() -> void:
 		return _write_battle()
 	var engine := "idling" if _now.running else "stopped"
 	hud.info = "%d m from the car\n%s  %s\nEngine %s, %d °C" % [
-		roundi(_me.feet.z), _holds.name.to_upper(), "beam without end" if _holds.round == "beam" else "%s, %s   ammo ∞" % [_holds.round, "automatic" if _automatic else "single shots"], engine, roundi(_now.heat)]
+		roundi(_me.feet.z), _holds.name.to_upper(), "beam without end" if _holds.round == "beam" else "%s, %s   ammo ∞" % [_holds.round, {single = "one shot per click", bolt = "bolt action"}.get(_holds.action, "automatic" if _automatic else "single shots")], engine, roundi(_now.heat)]
 	for t in _tanks:
 		hud.info += "\n%s %d%%" % [{"fuel": "Petrol", "cooling": "Coolant", "oil": "Oil"}.get(t, t), roundi(_tanks[t] * 100)]
 	if not _film:

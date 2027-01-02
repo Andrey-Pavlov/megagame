@@ -2,7 +2,7 @@
 //! weapons that lie on the ground.
 
 use crate::{folk::{Shout, UP}, scene::SolidId, world::{Event, Fate, Happening, World, TICK}};
-use mechanics::{chance::Chance, loose::Body, math::exp, pierce::Piece, carve::Shape, space::{v3, Turn, V3, ZERO}, vitals::between};
+use mechanics::{handling, chance::Chance, loose::Body, math::exp, pierce::Piece, carve::Shape, space::{v3, Turn, V3, ZERO}, vitals::between};
 
 const AIR_WARMTH: f64 = 20.0;
 /// A barrel loses its heat this slowly (seconds).
@@ -12,6 +12,10 @@ const TOO_HOT: (f64, f64) = (190.0, 330.0);
 const RELOAD: f64 = 2.6;
 const CLEAR: f64 = 1.7;
 const SWAP: f64 = 0.7;
+/// A trained hand works a bolt in a little over a second.
+pub(crate) const BOLT: f64 = 1.25;
+/// While the trigger hand or the front hand is away, the rest holds this much.
+pub(crate) const ONE_HAND: f64 = 0.55;
 
 /// One weapon in somebody's hands or holster.
 #[derive(Clone, Copy, Debug)]
@@ -26,6 +30,8 @@ pub struct Arm {
     pub jammed: bool,
     /// Shot to pieces: it will never fire again.
     pub broken: bool,
+    /// The bolt has to be worked before the next shot.
+    pub spent: bool,
 }
 
 /// A weapon on the ground.
@@ -41,6 +47,10 @@ pub enum Busy {
     Reload,
     Clear,
     Swap(usize),
+    /// A bolt worked by hand.
+    Bolt,
+    /// A magazine with other bullets.
+    Load(usize),
 }
 
 impl World {
@@ -49,7 +59,7 @@ impl World {
         let steel = self.scene.stuff_id("dark steel")?;
         for g in &self.guns {
             let r = g.reach;
-            let long = (r * 0.95).min(0.88);
+            let long = (r * 0.95).min(1.25);
             let blocks = [
                 (v3(-0.012, -0.012, -0.5 * long), v3(0.012, 0.012, -0.05 * long)),
                 (v3(-0.02, -0.035, -0.05 * long), v3(0.02, 0.025, 0.28 * long)),
@@ -72,7 +82,7 @@ impl World {
     /// Can this one pull the trigger now?
     pub fn ready(&self, who: usize) -> bool {
         let f = &self.folk.all[who];
-        f.armed && f.resolve.broken.is_none() && self.held(who).is_some_and(|a| a.rounds > 0 && !a.jammed && !a.broken) && f.busy.is_none() && f.going.climb.is_none() && f.aids.is_none() && f.toss.is_none() && f.clutch <= 0.0 && !f.limp && f.vitals.awake
+        f.armed && f.resolve.broken.is_none() && self.held(who).is_some_and(|a| (a.rounds > 0 || self.guns[a.gun].beam) && !a.spent && !a.jammed && !a.broken) && f.busy.is_none() && f.going.climb.is_none() && f.aids.is_none() && f.toss.is_none() && f.clutch <= 0.0 && !f.limp && f.vitals.awake
             && (f.holds(0) || f.holds(1))
     }
 
@@ -86,6 +96,7 @@ impl World {
         a.rounds -= 1;
         let g = &self.guns[a.gun];
         a.warm += g.heat;
+        a.spent = g.bolt;
         let hot = ((a.warm - TOO_HOT.0) / (TOO_HOT.1 - TOO_HOT.0)).clamp(0.0, 1.5);
         let mut luck = Chance::new(self.time ^ (who as u64) << 48 ^ 0x4a);
         if luck.next() < g.jams + 0.12 * hot * hot {
@@ -130,6 +141,68 @@ impl World {
         }
     }
 
+    /// Any weapon out of the rack, for who wants to try them all: the long one in the
+    /// hands goes back and keeps its rounds. A heavy one takes longer.
+    pub(crate) fn choose(&mut self, gun: usize) {
+        if gun >= self.guns.len() {
+            return;
+        }
+        let f = &mut self.folk.all[0];
+        if !f.vitals.awake || f.limp || !(f.holds(0) || f.holds(1)) {
+            return;
+        }
+        if let Some(n) = f.arms.iter().position(|a| a.gun == gun && !a.broken) {
+            return self.swap(0, n);
+        }
+        let new = self.folk.rack.iter().position(|a| a.gun == gun).map(|i| self.folk.rack.remove(i));
+        let g = &self.guns[gun];
+        let new = new.unwrap_or(Arm { gun, load: 0, rounds: g.magazine, spares: g.spares, warm: AIR_WARMTH, jammed: false, broken: false, spent: false });
+        let f = &mut self.folk.all[0];
+        let old = f.arms.iter().position(|a| self.guns[a.gun].sidearm == g.sidearm);
+        let old = old.map(|n| f.arms.remove(n));
+        f.arms.insert(0, new);
+        f.held = 0;
+        f.armed = true;
+        f.busy = Some((Busy::Swap(0), (SWAP + 0.05 * g.hold.mass) * f.heavy()));
+        self.folk.rack.extend(old.filter(|a| !a.broken));
+        self.show_arm(0);
+        self.events.push(Event { what: Happening::Handled, at: self.folk.all[0].shoulder, way: UP, size: 0.0, stuff: self.soil, solid: None });
+    }
+
+    /// The next magazine has other bullets in it.
+    pub(crate) fn choose_load(&mut self, load: usize) {
+        let Some(&a) = self.held(0) else { return };
+        let f = &mut self.folk.all[0];
+        if a.load != load && load < self.guns[a.gun].rounds.len() && f.busy.is_none() && f.vitals.awake && f.armed {
+            f.busy = Some((Busy::Load(load), RELOAD * f.heavy() * (2.0 - f.vitals.arms[0].min(f.vitals.arms[1]))));
+            self.events.push(Event { what: Happening::Handled, at: self.folk.all[0].shoulder, way: UP, size: 0.0, stuff: self.soil, solid: None });
+        }
+    }
+
+    /// The hands that work on the weapon push it about, and while one of them is away
+    /// the muzzle sinks.
+    fn jostle(&mut self, who: usize, dt: f64) {
+        let f = &mut self.folk.all[who];
+        let Some((what, left)) = f.busy else { return f.work = (None, 0.0) };
+        if f.work.0 != Some(what) {
+            f.work = (Some(what), left);
+        }
+        let all = f.work.1.max(1e-6);
+        let work: &[handling::Push] = match what {
+            Busy::Bolt => &handling::BOLT,
+            Busy::Reload | Busy::Load(_) => &handling::MAGAZINE,
+            _ => return,
+        };
+        let (up, side, back) = handling::due(work, 1.0 - left / all, 1.0 - (left - dt).max(0.0) / all);
+        let hold = &self.guns[f.gun].hold;
+        let sinks = if what == Busy::Bolt { 0.0 } else { 0.28 * hold.mass * dt };
+        let r = if who == 0 { &mut self.player.recoil } else { &mut f.recoil };
+        r.shove(hold, up - sinks, side);
+        if back != 0.0 {
+            r.kick(hold, back);
+        }
+    }
+
     /// A weapon is held by hands, and only while they work. Without both of them it
     /// falls. When the hand at the grip fails, the other one may still have it.
     fn mind_hands(&mut self, who: usize) {
@@ -147,7 +220,7 @@ impl World {
             return;
         }
         let other = 1 - f.hand;
-        let long = !self.guns[f.gun].single;
+        let long = !self.guns[f.gun].sidearm;
         let keeps = holds[other] && long && Chance::new(self.time ^ (who as u64) << 20).next() < 0.45;
         f.hand = other;
         if !keeps {
@@ -198,7 +271,7 @@ impl World {
         }
         if limp {
             // It points where the forearm does.
-            let p = &self.folk.plan.parts[arm];
+            let p = &self.folk.all[who].plan.parts[arm];
             let (hand, elbow) = (self.on_body(who, arm, p.end), self.on_body(who, arm, p.joint));
             let way = (hand - elbow).unit();
             let up = mechanics::space::side(way).cross(way);
@@ -237,7 +310,15 @@ impl World {
     /// Hands, heat, and what is finished.
     pub(crate) fn handle(&mut self, who: usize, dt: f64) {
         self.mind_hands(who);
+        self.jostle(who, dt);
+        let waits = who == 0 && self.player.trigger;
         let f = &mut self.folk.all[who];
+        // As long as the finger stays on the trigger the bolt stays where it is.
+        if f.busy.is_none() && f.armed && f.cramp <= self.time && f.vitals.awake && !waits && f.toss.is_none() && f.aids.is_none() && f.arms.get(f.held).is_some_and(|a| a.spent && !a.jammed && a.rounds > 0) {
+            let hands = 1.0 + 1.5 * (1.0 - f.vitals.arms[0].min(f.vitals.arms[1]));
+            f.busy = Some((Busy::Bolt, BOLT * f.heavy() * hands));
+            self.events.push(Event { what: Happening::Handled, at: f.shoulder, way: UP, size: who as f64, stuff: self.soil, solid: None });
+        }
         for a in &mut f.arms {
             a.warm += (AIR_WARMTH - a.warm) * (dt / COOLS);
         }
@@ -252,10 +333,16 @@ impl World {
             (Busy::Reload, Some(a)) => {
                 a.rounds = self.guns[a.gun].magazine;
                 a.spares -= 1;
+                a.spent = false;
             }
+            (Busy::Load(n), Some(a)) => {
+                (a.load, a.rounds, a.spent) = (n, self.guns[a.gun].magazine, false);
+            }
+            (Busy::Bolt, Some(a)) => a.spent = false,
             (Busy::Clear, Some(a)) => {
                 a.jammed = false;
                 a.rounds = a.rounds.saturating_sub(1);
+                a.spent = false;
             }
             (Busy::Swap(n), _) => f.held = n,
             _ => {}

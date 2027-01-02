@@ -380,3 +380,23 @@ func _strides() -> void:
 	await _begin("Running on real steps")
 	for way in [{ahead = 0.5}, {ahead = 1}, {ahead = 1, stance = [1, 0, 0]}, {side = 1}, {ahead = -1}]:
 		await _go(40, func(_t, _s): _look(_feet() + Vector3(0.5, 0.9, 3.6), _feet() + Vector3(0, 0.85, 0), way))
+
+
+## People one by one, close by: what they look like.
+func _people() -> void:
+	await _skip(0.1)
+	s.link.send("slow 500")
+	await _begin("")
+	for who in range(1, 7):
+		var feet: Vector3 = s.crowd.all[who].feet
+		var ahead: Vector3 = s.crowd.all[who].to_barrel
+		ahead = Vector3(ahead.x, 0, ahead.z).normalized().rotated(Vector3.UP, [0.0, 0.5, -0.5, 0.3, 1.6, 0.1][who - 1])
+		var head: Vector3 = s.crowd.on_body(who, 2, Vector3(0, 1.62, 0))
+		_look(head + ahead * 0.75, head)
+		await _go(6)
+	for who in range(1, 7):
+		var feet: Vector3 = s.crowd.all[who].feet
+		var ahead: Vector3 = s.crowd.all[who].to_barrel
+		ahead = Vector3(ahead.x, 0, ahead.z).normalized().rotated(Vector3.UP, [0.0, 0.9, 2.6, 0.0, 1.6, 0.5][who - 1])
+		_look(feet + ahead * 3.0 + Vector3(0, 1.3, 0), feet + Vector3(0, 0.95, 0))
+		await _go(6)

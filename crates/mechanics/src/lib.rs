@@ -3,6 +3,7 @@
 //! when a game stops using it.
 
 pub mod resolve;
+pub mod stature;
 pub mod steps;
 pub mod ails;
 pub mod axle;
@@ -42,6 +43,7 @@ pub mod flood;
 pub mod gang;
 pub mod governor;
 pub mod grains;
+pub mod handling;
 pub mod haze;
 pub mod helm;
 pub mod hindsight;

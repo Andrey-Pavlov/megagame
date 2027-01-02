@@ -12,7 +12,7 @@ fn world(people: &str) -> World {
         include_str!("../../../content/street_house.txt"),
     )
     .unwrap();
-    let folk = format!("{}\n[team one]\nside = 0\npeople = soldier 0 0 0\n[team two]\nside = 1\npeople = {people}\n", include_str!("../../../content/folk.txt"));
+    let folk = format!("{}\n[team one]\nalike = 1\nside = 0\npeople = soldier 0 0 0\n[team two]\nside = 1\npeople = {people}\n", include_str!("../../../content/folk.txt"));
     w.populate(include_str!("../../../content/body.txt"), &folk).unwrap();
     w.folk.calm = true;
     // What the mind makes of it is tested separately.

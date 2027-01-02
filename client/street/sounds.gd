@@ -221,19 +221,28 @@ func follow(slower: float, delta: float) -> void:
 			_say(w)
 
 
-func _play(s: AudioStream, volume: float, _slow: float) -> void:
+func _play(s: AudioStream, volume: float, _slow: float, pitch := 1.0) -> void:
 	var one := _free("near", volume)
 	if one.is_empty():
 		return
-	one.pitch = randf_range(0.94, 1.06)
+	one.pitch = randf_range(0.94, 1.06) * pitch
 	one.p.stream = s
 	one.p.volume_db = volume
 	one.p.pitch_scale = one.pitch * _low(false)
 	one.p.play()
 
 
-func shot(slower: float) -> void:
-	_play(_shot, -1.0, slower)
+## powder: how much of it burnt, in kilograms. More of it sounds louder and deeper.
+func shot(slower: float, powder := 0.0016) -> void:
+	_play(_shot, -1.0 + _louder(powder), slower, _deeper(powder))
+
+
+func _louder(powder: float) -> float:
+	return clampf(4.0 * log(maxf(powder, 1e-4) / 0.0016) / log(10.0), -4.0, 5.0)
+
+
+func _deeper(powder: float) -> float:
+	return clampf(pow(0.0016 / maxf(powder, 1e-4), 0.22), 0.55, 1.25)
 
 
 func blast(distance: float, slower: float) -> void:
@@ -328,10 +337,10 @@ func _play_at(s: AudioStream, at: Vector3, volume: float, pitch: float, group :=
 	return one
 
 
-func shot_at(at: Vector3, _slow: float) -> void:
+func shot_at(at: Vector3, _slow: float, powder := 0.0016) -> void:
 	var ear := get_viewport().get_camera_3d()
 	var far := ear != null and ear.global_position.distance_to(at) > 28.0
-	_play_at(_far_shot if far else _shot, at, 0.0, randf_range(0.92, 1.08))
+	_play_at(_far_shot if far else _shot, at, _louder(powder), randf_range(0.92, 1.08) * _deeper(powder))
 
 
 func clang_at(at: Vector3, _slow: float) -> void:

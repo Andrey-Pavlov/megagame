@@ -168,6 +168,78 @@ pub fn skin(pieces: &[Piece]) -> Vec<Patch> {
     gather(all)
 }
 
+/// Sides that turn less than this against each other belong to one rounded surface
+/// (cosine of the angle).
+const ONE: f64 = 0.26;
+
+/// A corner of a triangle: where, which way the surface faces there, laid bare by a cut.
+pub type Corner = (V3, V3, bool);
+
+/// The same outside as triangles, with what was never cut rounded off: a trunk of flat
+/// sides looks like the round one that it stands for. Sharp edges and the rims of holes
+/// stay where they are, so that there are no gaps. `times`: how often all triangles are
+/// divided into four.
+pub fn rounded(patches: &[Patch], times: usize) -> Vec<Corner> {
+    let key = |p: V3| ((p.x * 1e5).round() as i64, (p.y * 1e5).round() as i64, (p.z * 1e5).round() as i64);
+    type Key = (i64, i64, i64);
+    let fans = |raw: bool| patches.iter().filter(move |p| p.raw == raw).flat_map(|p| (1..p.corners.len().max(2) - 1).map(move |i| ([p.corners[0], p.corners[i], p.corners[i + 1]], p.normal)));
+    // Which way the sides around every corner face, each weighted by its angle there.
+    let mut around: BTreeMap<Key, Vec<V3>> = BTreeMap::new();
+    for (t, n) in fans(false) {
+        for k in 0..3 {
+            let (a, b) = ((t[(k + 1) % 3] - t[k]).unit(), (t[(k + 2) % 3] - t[k]).unit());
+            around.entry(key(t[k])).or_default().push(n * crate::math::angle_of(a.cross(b).length(), a.dot(b)).abs().max(1e-6));
+        }
+    }
+    let mut now: Vec<[(V3, V3); 3]> = fans(false).map(|(t, n)| t.map(|p| {
+        let sum = around[&key(p)].iter().filter(|m| m.unit().dot(n) > ONE).fold(V3::default(), |s, m| s + *m);
+        (p, if sum.length() > 1e-9 { sum.unit() } else { n })
+    })).collect();
+    for _ in 0..times {
+        // Both sides of an edge have to bend it in the same way: how often it was met,
+        // which way the surface faces at its ends, one side of it, how far its middle
+        // comes out for each side alone, and whether it is a sharp one.
+        #[derive(Default)]
+        struct Edge { met: usize, ends: (V3, V3), flat: V3, out: V3, sharp: bool }
+        // The middle of a curve that leaves both ends at a right angle to their normals.
+        let bulge = |way: V3, a: V3, b: V3| (b * way.dot(b) - a * way.dot(a)) * 0.125;
+        let mut edges: BTreeMap<(Key, Key), Edge> = BTreeMap::new();
+        for t in &now {
+            let flat = (t[1].0 - t[0].0).cross(t[2].0 - t[0].0).unit();
+            for k in 0..3 {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                let (a, b) = if key(a.0) < key(b.0) { (a, b) } else { (b, a) };
+                let e = edges.entry((key(a.0), key(b.0))).or_default();
+                e.sharp |= e.met == 1 && e.flat.dot(flat) < ONE;
+                e.met += 1;
+                e.flat = flat;
+                e.ends = (e.ends.0 + a.1, e.ends.1 + b.1);
+                e.out += bulge(b.0 - a.0, a.1, b.1);
+            }
+        }
+        let middle = |a: (V3, V3), b: (V3, V3)| {
+            let (p, q) = if key(a.0) < key(b.0) { (a, b) } else { (b, a) };
+            let e = &edges[&(key(p.0), key(q.0))];
+            let way = q.0 - p.0;
+            let m = (p.0 + q.0) * 0.5;
+            let m = match (e.met, e.sharp) {
+                (2, false) => m + bulge(way, e.ends.0.unit(), e.ends.1.unit()),
+                (2, true) => m + e.out,
+                _ => m,
+            };
+            let n = a.1 + b.1;
+            let n = n - way * (2.0 * way.dot(n) / way.dot(way).max(1e-12));
+            (m, if n.length() > 1e-9 { n.unit() } else { a.1 })
+        };
+        now = now.iter().flat_map(|&[a, b, c]| {
+            let (ab, bc, ca) = (middle(a, b), middle(b, c), middle(c, a));
+            [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]
+        }).collect();
+    }
+    let old = now.into_iter().flatten().map(|(p, n)| (p, n, false));
+    old.chain(fans(true).flat_map(|(t, n)| t.map(|p| (p, n, true)))).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,5 +262,25 @@ mod tests {
                 .sum();
             assert!((real - from_skin).abs() < 2e-3 * real, "{i}: {real} {from_skin}");
         }
+    }
+
+    /// A pole with eight sides gets nearly as round as a real one, its ends stay flat,
+    /// and nothing opens up between the triangles, also with a hole through it.
+    #[test]
+    fn a_pole_gets_round() {
+        let mut sides = vec![(v3(0.0, 1.0, 0.0), 1.0), (v3(0.0, -1.0, 0.0), 0.0)];
+        sides.extend((0..8).map(|k| { let (s, c) = crate::math::sin_cos(std::f64::consts::PI / 4.0 * k as f64); (v3(c, 0.0, s), 0.1) }));
+        let mut b = vec![Piece::new(Shape::from_sides(&sides).unwrap())];
+        let volume = |t: &[Corner]| t.chunks(3).map(|t| t[0].0.dot(t[1].0.cross(t[2].0)) / 6.0).sum::<f64>();
+        // The corners stay, so the round one goes through them.
+        let round = std::f64::consts::PI * 0.01 / crate::math::sin_cos(std::f64::consts::PI / 8.0).1.powi(2);
+        let (flat, full) = (volume(&rounded(&skin(&b), 0)), volume(&rounded(&skin(&b), 2)));
+        assert!(flat < 0.91 * round && (full / round - 1.0).abs() < 0.03, "{flat} {full} {round}");
+        assert!(rounded(&skin(&b), 2).iter().all(|c| (-1e-9..1.0 + 1e-9).contains(&c.0.y)));
+        cut(&mut b, &tunnel(v3(-0.3, 0.5, 0.0), v3(0.3, 0.5, 0.0), 0.01, 0.01, v3(0.0, 1.0, 0.0), 8), DUST);
+        // A closed surface: seen from everywhere as much faces away as comes near.
+        let all = rounded(&skin(&b), 1);
+        let sum = all.chunks(3).fold(V3::default(), |s, t| s + (t[1].0 - t[0].0).cross(t[2].0 - t[0].0));
+        assert!(sum.length() < 2e-4, "{sum:?}");
     }
 }

@@ -14,7 +14,7 @@ use crate::{
 use mechanics::{
     effort::{Effort, LASTING}, makeup::Makeup,
     chance::Chance, datafile::{read, Entry}, loose::{Body, Tie, Weight}, muscle::{Frame, Limb, Muscles}, math::{sin_cos, PI}, pierce::{self, Piece},
-    carry::{Arms, Carry}, carve::{Shape, Tool}, recoil::Recoil, resolve::{Broken, Resolve}, steps::{Gait, Steps}, space::{side, v3, Turn, V3, ZERO}, vitals::{Path, Plan, Vitals, Voice}, walker::Walker, roads::Roads,
+    carry::{Arms, Carry}, carve::{Shape, Tool}, recoil::Recoil, resolve::{Broken, Resolve}, stature::Stature, steps::{Gait, Steps}, space::{side, v3, Turn, V3, ZERO}, vitals::{Path, Plan, Vitals, Voice}, walker::Walker, roads::Roads,
 };
 
 pub const POSE_TICK: u64 = 4 * TICK;
@@ -53,8 +53,8 @@ pub struct Owner {
 pub struct Kind {
     pub name: String,
     pub gun: usize,
-    /// Forms per part: flesh, bone, armour.
-    parts: Vec<Vec<(crate::scene::FormId, bool)>>,
+    /// What they consist of per part: flesh, bone, armour, for the average body.
+    parts: Vec<Vec<Pattern>>,
     pub armor: bool,
     pub skill: Skill,
     /// Some of these tempers, and as often as they are named.
@@ -62,6 +62,38 @@ pub struct Kind {
     /// Weapons with their magazines.
     pub arms: Vec<Arm>,
     pub grenades: u32,
+}
+
+/// Blocks that become flesh, bones or armour once it is known for whom.
+#[derive(Clone, Debug)]
+pub(crate) struct Pattern {
+    stuff: crate::scene::StuffId,
+    flesh: bool,
+    boxes: Vec<Vec<f64>>,
+    hollow: Vec<Vec<f64>>,
+    shell: f64,
+}
+
+impl Pattern {
+    /// These blocks on a body of this stature.
+    fn cut(&self, job: mechanics::vitals::Job, s: &Stature) -> Vec<Piece> {
+        let fit = |b: &Vec<f64>| {
+            let (low, high) = (s.place(job, v3(b[2], b[0], b[3])), s.place(job, v3(b[2], b[1], b[3])));
+            let ((aw, ad), (bw, bd)) = (s.girth(job, b[0]), s.girth(job, b[1]));
+            // One width for a block that lies where two rules meet.
+            let (w, d) = ((aw + bw) * 0.5, (ad + bd) * 0.5);
+            block([low.y, high.y, (low.x + high.x) * 0.5, (low.z + high.z) * 0.5, b[4] * w, b[5] * d, b[6] * w, b[7] * d])
+        };
+        let mut all: Vec<Piece> = self.boxes.iter().filter_map(fit).map(Piece::new).collect();
+        if self.shell > 0.0 {
+            let inside: Tool = all[0].shape.faces.iter().map(|f| (f.normal, f.limit - self.shell)).collect();
+            pierce::cut(&mut all, &inside, pierce::DUST);
+        }
+        for h in self.hollow.iter().filter_map(fit) {
+            pierce::cut(&mut all, &h.faces.iter().map(|f| (f.normal, f.limit)).collect::<Tool>(), pierce::DUST);
+        }
+        smooth(all)
+    }
 }
 
 /// What people call to each other.
@@ -110,6 +142,9 @@ pub enum Shout {
     Family,
 }
 
+/// Per part: its solids and which of them are flesh.
+pub(crate) type Forms = std::sync::Arc<Vec<Vec<(crate::scene::FormId, bool)>>>;
+
 pub struct Fighter {
     pub side: u8,
     pub kind: usize,
@@ -140,6 +175,8 @@ pub struct Fighter {
     /// Which of them is in the hands.
     pub held: usize,
     pub busy: Option<(Busy, f64)>,
+    /// What that is, and how long all of it takes.
+    pub work: (Option<Busy>, f64),
     pub mind: Mind,
     pub barrel: V3,
     pub shoulder: V3,
@@ -202,6 +239,10 @@ pub struct Fighter {
     /// Busy with first aid: on whom, and seconds left.
     pub aids: Option<(usize, f64)>,
     pub going: crate::feet::Going,
+    /// How they are built, where their organs are, and what they wear.
+    pub stature: Stature,
+    pub plan: std::sync::Arc<Plan>,
+    pub(crate) forms: Forms,
     /// When the body went down.
     fell_at: u64,
 }
@@ -232,9 +273,13 @@ pub struct Folk {
     pub shouts: Vec<(usize, Shout)>,
     pub lying: Vec<Lying>,
     pub(crate) lying_forms: Vec<crate::scene::FormId>,
+    /// Weapons the player put back, with the rounds that are left in them.
+    pub(crate) rack: Vec<Arm>,
     pub stains: crate::stains::Stains,
     /// Nobody does anything by themselves.
     pub calm: bool,
+    /// Everybody has the average body: for exact trials.
+    pub alike: bool,
     /// How often somebody tripped so far.
     pub tripped: u32,
 }
@@ -264,8 +309,14 @@ impl Fighter {
     }
 
     /// How firmly a weapon is held: a rifle in one hand kicks far more.
-    pub fn grasp(&self, single: bool) -> f64 {
-        if self.holds(0) && self.holds(1) { 1.0 } else if single { 0.8 } else { 0.4 }
+    pub fn grasp(&self, sidearm: bool) -> f64 {
+        let away = matches!(self.busy, Some((Busy::Bolt | Busy::Reload | Busy::Load(_), _)));
+        if self.holds(0) && self.holds(1) { if away { crate::kit::ONE_HAND } else { 1.0 } } else if sidearm { 0.8 } else { 0.4 }
+    }
+
+    /// How much of the work in the hands is done, 0 to 1.
+    pub fn done(&self) -> f64 {
+        self.busy.map_or(1.0, |b| 1.0 - b.1 / self.work.1.max(b.1).max(1e-6))
     }
 
     /// How many times longer everything takes: pain, lost blood, empty muscles and
@@ -293,9 +344,14 @@ impl Fighter {
     /// The kick goes through the stock into the chest, and the muscles there answer.
     pub(crate) fn kicked(&mut self, push: f64) {
         if push != 0.0 && !self.limp && self.blind.share() < 0.5 {
-            let arm = self.muscles.point(&self.frame, 1, STOCK) - self.muscles.joint(&self.frame, 1);
+            let arm = self.muscles.point(&self.frame, 1, self.butt()) - self.muscles.joint(&self.frame, 1);
             self.muscles.twist(&self.frame, 1, arm.cross(self.barrel * -push));
         }
+    }
+
+    /// Where the stock rests on this body when it stands straight.
+    fn butt(&self) -> V3 {
+        self.stature.place(mechanics::vitals::Job::Trunk, STOCK)
     }
 
     /// Where the end of the weapon is. `built`: where it would be on a body that stands
@@ -342,24 +398,29 @@ fn joint(a: V3, b: V3, (upper, lower): (f64, f64), bend: V3) -> (V3, V3) {
     (a + way * along + out * (upper * upper - along * along).max(0.0).sqrt(), a + way * d)
 }
 
-/// Blocks with eight sides, one on top of the other.
-fn blocks(e: &Entry, key: &str) -> Result<Vec<Shape>, String> {
-    let bad = || format!("[{}] cannot build '{key}'", e.name);
-    list(e, key)?.iter().map(|b| {
-        let [y0, y1, x, z, ax, az, bx, bz] = b[..] else { return Err(bad()) };
-        let mut sides: Tool = vec![(v3(0.0, -1.0, 0.0), -y0), (UP, y1)];
-        for k in 0..8 {
-            let (s, c) = sin_cos(PI / 4.0 * k as f64);
-            // A rounded box: the slanted sides cut off the corners.
-            let far = |wx: f64, wz: f64| if k % 2 == 0 { (wx * c).abs() + (wz * s).abs() } else { ((wx * c).powi(2) + (wz * s).powi(2)).sqrt() * 1.08 };
-            let (l, h) = (far(ax, az), far(bx, bz));
-            let slope = (h - l) / (y1 - y0);
-            let n = v3(c, -slope, s);
-            let size = n.length();
-            sides.push((n * (1.0 / size), (l - slope * y0 + c * x + s * z) / size));
-        }
-        Shape::from_sides(&sides).ok_or_else(bad)
-    }).collect()
+/// A block with eight sides.
+fn block([y0, y1, x, z, ax, az, bx, bz]: [f64; 8]) -> Option<Shape> {
+    let mut sides: Tool = vec![(v3(0.0, -1.0, 0.0), -y0), (UP, y1)];
+    for k in 0..8 {
+        let (s, c) = sin_cos(PI / 4.0 * k as f64);
+        // A rounded box: the slanted sides cut off the corners.
+        let far = |wx: f64, wz: f64| if k % 2 == 0 { (wx * c).abs() + (wz * s).abs() } else { ((wx * c).powi(2) + (wz * s).powi(2)).sqrt() * 1.08 };
+        let (l, h) = (far(ax, az), far(bx, bz));
+        let slope = (h - l) / (y1 - y0);
+        let n = v3(c, -slope, s);
+        let size = n.length();
+        sides.push((n * (1.0 / size), (l - slope * y0 + c * x + s * z) / size));
+    }
+    Shape::from_sides(&sides)
+}
+
+/// The numbers of such blocks, one on top of the other.
+fn blocks(e: &Entry, key: &str) -> Result<Vec<Vec<f64>>, String> {
+    let all = list(e, key)?;
+    if all.iter().any(|b| b[..].try_into().ok().and_then(block).is_none()) {
+        return Err(format!("[{}] cannot build '{key}'", e.name));
+    }
+    Ok(all)
 }
 
 fn smooth(mut pieces: Vec<Piece>) -> Vec<Piece> {
@@ -386,7 +447,7 @@ impl World {
                 }
                 let gun = self.guns.iter().position(|g| g.name == name).ok_or(format!("unknown gun '{name}'"))?;
                 let (load, spares) = if key == "gun" { (e.number("load")? as usize, e.number("spares")? as u32) } else { (0, 2) };
-                Ok(Some(Arm { gun, load, rounds: self.guns[gun].magazine, spares, warm: 20.0, jammed: false, broken: false }))
+                Ok(Some(Arm { gun, load, rounds: self.guns[gun].magazine, spares, warm: 20.0, jammed: false, broken: false, spent: false }))
             };
             let arms: Vec<Arm> = [arm("gun")?, arm("sidearm")?].into_iter().flatten().collect();
             let name = e.text("skill")?;
@@ -403,24 +464,13 @@ impl World {
             for p in parts.iter().filter(|p| p.name.starts_with("part ")) {
                 let name = &p.name[5..];
                 let skin = match p.text("job")? { "head" => 0, "leg" => 2, _ if name == "belly" => 2, _ => 1 };
-                let mut mine = vec![(self.scene.add_form(stuff[skin], smooth(blocks(p, "flesh")?.into_iter().map(Piece::new).collect())), true)];
-                let mut hard: Vec<Piece> = blocks(p, "bone")?.into_iter().map(Piece::new).collect();
-                if p.text("shell").is_ok() {
-                    let t = p.above_zero("shell")?;
-                    let inside: Tool = hard[0].shape.faces.iter().map(|f| (f.normal, f.limit - t)).collect();
-                    pierce::cut(&mut hard, &inside, pierce::DUST);
-                }
-                mine.push((self.scene.add_form(bone, smooth(hard)), false));
+                let simple = |stuff, flesh, boxes| Pattern { stuff, flesh, boxes, hollow: vec![], shell: 0.0 };
+                let mut mine = vec![simple(stuff[skin], true, blocks(p, "flesh")?)];
+                mine.push(Pattern { shell: if p.text("shell").is_ok() { p.above_zero("shell")? } else { 0.0 }, ..simple(bone, false, blocks(p, "bone")?) });
                 for a in entries.iter().filter(|a| a.name.starts_with("armor ") && a.text("part") == Ok(name)) {
                     if e.text("armor").is_ok_and(|w| w.split(',').any(|w| w.trim() == &a.name[6..])) {
-                        let mut plate: Vec<Piece> = blocks(a, "box")?.into_iter().map(Piece::new).collect();
-                        if a.text("hollow").is_ok() {
-                            let l = blocks(a, "hollow")?;
-                            for s in l {
-                                pierce::cut(&mut plate, &s.faces.iter().map(|f| (f.normal, f.limit)).collect::<Tool>(), pierce::DUST);
-                            }
-                        }
-                        mine.push((self.scene.add_form(self.scene.stuff_id(a.text("material")?)?, smooth(plate)), false));
+                        let hollow = if a.text("hollow").is_ok() { blocks(a, "hollow")? } else { vec![] };
+                        mine.push(Pattern { hollow, ..simple(self.scene.stuff_id(a.text("material")?)?, false, blocks(a, "box")?) });
                     }
                 }
                 forms.push(mine);
@@ -431,6 +481,7 @@ impl World {
         let start = self.player.body.feet;
         for e in entries.iter().filter(|e| e.name.starts_with("team ")) {
             let side = e.number("side")? as u8;
+            self.folk.alike = e.text("alike").is_ok();
             for w in e.text("people")?.split(',') {
                 let mut w = w.split_whitespace();
                 let (Some(kind), Some(x), Some(z)) = (w.next(), w.next().and_then(|n| n.parse::<f64>().ok()), w.next().and_then(|n| n.parse::<f64>().ok())) else {
@@ -455,12 +506,21 @@ impl World {
         self.launch(round, t, false);
     }
 
+    /// Flesh, bones and gear of this kind, made to measure.
+    fn fitted(&mut self, kind: usize, s: &Stature) -> Forms {
+        let all = (0..self.folk.plan.parts.len()).map(|part| {
+            let job = self.folk.plan.parts[part].job;
+            self.folk.kinds[kind].parts[part].iter().map(|p| (self.scene.add_form(p.stuff, p.cut(job, s)), p.flesh)).collect()
+        }).collect();
+        std::sync::Arc::new(all)
+    }
+
     /// All parts of a body with its gear, as loose bodies that somebody leads.
-    pub(crate) fn flesh(&mut self, who: usize, kind: usize) -> (Vec<SolidId>, Vec<SolidId>) {
+    pub(crate) fn flesh(&mut self, who: usize, forms: &Forms) -> (Vec<SolidId>, Vec<SolidId>) {
         let count = self.folk.plan.parts.len();
         let (mut mains, mut solids) = (vec![], vec![]);
         for part in 0..count {
-            let forms = self.folk.kinds[kind].parts[part].clone();
+            let forms = &forms[part];
             let mut mine = vec![];
             for (n, (form, flesh)) in forms.iter().enumerate() {
                 let name = format!("{}{}", self.folk.plan.parts[part].name, if *flesh { "" } else if n == 1 { " bone" } else { " armour" });
@@ -508,8 +568,8 @@ impl World {
     }
 
     /// Organs, blood and nerves of somebody unhurt.
-    pub(crate) fn health_of(&self, who: usize, training: f64) -> Vitals {
-        let mut vitals = Vitals::new(&self.folk.plan);
+    pub(crate) fn health_of(&self, plan: &Plan, who: usize, training: f64) -> Vitals {
+        let mut vitals = Vitals::new(plan);
         // A third of badly wounded soldiers felt no pain at first, and a quarter little.
         let luck = Chance::new(who as u64 * 7919 + 3).next();
         vitals.feels = if luck < 0.32 { 0.15 } else if luck < 0.57 { 0.5 } else { 1.1 };
@@ -518,8 +578,8 @@ impl World {
         vitals
     }
 
-    pub(crate) fn frame_of(&self, mains: &[SolidId]) -> Frame {
-        Frame::new(self.folk.plan.parts.iter().zip(mains).map(|(p, id)| {
+    pub(crate) fn frame_of(&self, plan: &Plan, mains: &[SolidId]) -> Frame {
+        Frame::new(plan.parts.iter().zip(mains).map(|(p, id)| {
             let b = &self.loose.bodies[self.scene.solids[id.0].body.unwrap()];
             Limb { parent: p.parent, joint: p.joint, middle: b.middle, mass: b.mass }
         }).collect())
@@ -528,7 +588,6 @@ impl World {
     pub fn add_person(&mut self, team: u8, kind: usize, feet: V3, yaw: f64) -> usize {
         let who = self.folk.all.len();
         let count = self.folk.plan.parts.len();
-        let (mains, solids) = self.flesh(who, kind);
         let (gun, arms) = (self.folk.kinds[kind].gun, self.folk.kinds[kind].arms.clone());
         let mut luck = Chance::new(who as u64 * 104_729 + 11);
         luck.next();
@@ -539,26 +598,36 @@ impl World {
             // The player is exactly what was chosen.
             (skill, makeup) = (k.skill.clone(), Makeup::default());
         }
-        let vitals = self.health_of(who, skill.training);
         let temper = temper.name.clone();
+        let stature = if who == 0 || self.folk.alike { Stature::default() } else { Stature::of(makeup.weight, &mut differ) };
+        let plan = std::sync::Arc::new(stature.fit(&self.folk.plan));
+        let forms = self.fitted(kind, &stature);
+        let (mains, solids) = self.flesh(who, &forms);
+        let vitals = self.health_of(&plan, who, skill.training);
         let mut going = Going { body: makeup.weight, ..Default::default() };
         going.effort = Effort::new(18e3 * makeup.lasting);
         (going.effort.strong, going.effort.lasting) = (makeup.strong, LASTING * makeup.lasting);
         // Who keeps calm when bullets pass also bears more.
         let resolve = Resolve::new(NERVE / skill.fear.sqrt(), luck.next());
         self.folk.known.iter_mut().for_each(|k| k.push(Known::default()));
-        let frame = self.frame_of(&mains);
+        let frame = self.frame_of(&plan, &mains);
         let turn = Turn::about(UP, yaw);
-        let muscles = Muscles::start(vec![turn; count], self.folk.plan.parts.iter().map(|p| feet + turn.table().of(p.joint)).collect());
+        let muscles = Muscles::start(vec![turn; count], plan.parts.iter().map(|p| feet + turn.table().of(p.joint)).collect());
         let mind = Mind::new(who, self.folk.kinds[kind].grenades);
         self.folk.all.push(Fighter {
             side: team, kind, body: Walker { feet, speed: ZERO, grounded: true, ..Default::default() }, yaw, pitch: 0.0, low: 0.0, down: 0.0, low_wish: 0.0, low_rate: 0.0, prone: false, down_rate: 0.0, lean: 0.0, yaw_rate: 0.0, tip: ZERO, was: ZERO, stood: [true; 2], gun, load: 0,
-            armed: true, arms, held: 0, busy: None, mind, barrel: v3(0.0, 0.0, -1.0), shoulder: feet + UP * 1.4, vitals, mains, solids,
+            armed: true, arms, held: 0, busy: None, work: (None, 0.0), mind, barrel: v3(0.0, 0.0, -1.0), shoulder: feet + UP * 1.4, vitals, mains, solids,
             joined: vec![true; count], limp: false, rising: None, stride: who as f64, steps: Steps::default(), hips: 0.0, resolve, toss: None, kick: None, cramp: 0, hand: 1, recoil: Recoil::default(), carry: Carry::default(), across: (0.0, 0.0), kicks: vec![], frame, muscles, sag: (0.0, 0.0), leans_on: 0.5, tuck: (0.0, 0.0), blind: Default::default(), room: (9.0, 9.0),
-            pending: vec![], voice: Voice::Calm, clutch: 0.0, soles: Default::default(), beat: 0.0, breath: who as f64 * 0.37 % 1.0, aids: None, going, fell_at: 0, skill, temper,
+            pending: vec![], voice: Voice::Calm, clutch: 0.0, soles: Default::default(), beat: 0.0, breath: who as f64 * 0.37 % 1.0, aids: None, going, stature, plan, forms, fell_at: 0, skill, temper,
         });
         self.pose_person(who, 0.004);
         who
+    }
+
+    /// Where a point of the average body is now on this one.
+    pub fn on_person(&self, who: usize, part: usize, built: V3) -> V3 {
+        let f = &self.folk.all[who];
+        self.on_body(who, part, f.stature.place(f.plan.parts[part].job, built))
     }
 
     /// Where a point of a part is now.
@@ -619,7 +688,7 @@ impl World {
             }
             let f = &mut self.folk.all[who];
             let falls = !f.vitals.can_stand();
-            let grasp = f.grasp(self.guns[f.gun].single) * (1.0 - (1.0 - crate::blind::LOOSE) * f.blind.share());
+            let grasp = f.grasp(self.guns[f.gun].sidearm) * (1.0 - (1.0 - crate::blind::LOOSE) * f.blind.share());
             if who > 0 {
                 f.low_rate += std::mem::take(&mut f.body.landed) * 1.3;
                 let before = f.low;
@@ -664,7 +733,7 @@ impl World {
     /// First aid that somebody is busy with.
     fn tend(&mut self, who: usize, dt: f64) {
         let Some((whom, left)) = self.folk.all[who].aids else { return };
-        let near = whom == who || (self.on_body(whom, 0, v3(0.0, 1.0, 0.0)) - self.folk.all[who].body.feet).length() < 2.2;
+        let near = whom == who || (self.on_person(whom, 0, v3(0.0, 1.0, 0.0)) - self.folk.all[who].body.feet).length() < 2.2;
         if !near || !self.folk.all[who].vitals.awake {
             self.folk.all[who].aids = None;
             return;
@@ -681,7 +750,7 @@ impl World {
         let f = &mut self.folk.all[whom];
         if let Some(b) = f.vitals.worst() {
             // Without training a strap is mostly too loose or in the wrong place.
-            f.vitals.dress(&self.folk.plan, b, 0.3 + 0.7 * care);
+            f.vitals.dress(&f.plan, b, 0.3 + 0.7 * care);
             // It hurts, but it also helps.
             f.vitals.agony *= 0.6;
             if whom != who {
@@ -705,7 +774,7 @@ impl World {
             let side = self.folk.all[0].side;
             let needs = |w: &World, i: usize| w.folk.all[i].vitals.alive && w.folk.all[i].vitals.worst().is_some();
             let whom = (1..self.folk.all.len()).filter(|&i| self.folk.all[i].side == side && needs(self, i))
-                .map(|i| ((self.on_body(i, 0, v3(0.0, 1.0, 0.0)) - feet).length(), i)).filter(|n| n.0 < 2.0)
+                .map(|i| ((self.on_person(i, 0, v3(0.0, 1.0, 0.0)) - feet).length(), i)).filter(|n| n.0 < 2.0)
                 .min_by(|a, b| a.0.total_cmp(&b.0)).map(|n| n.1).or_else(|| needs(self, 0).then_some(0));
             let slow = self.folk.all[0].vitals.slowness().min(2.5);
             self.folk.all[0].aids = whom.map(|w| (w, if w == 0 { 4.5 } else { 4.0 } * slow));
@@ -834,7 +903,7 @@ impl World {
         let curled = if f.resolve.broken.is_some() { 1.0 } else { 0.55 + 0.45 * pain } + 0.5 * v.ails.guts;
         // Without training people roll about; with it they lie still and save blood.
         let pain = pain * (1.35 - 0.7 * f.skill.training);
-        for (i, p) in self.folk.plan.parts.iter().enumerate() {
+        for (i, p) in f.plan.parts.iter().enumerate() {
             let Some(q) = p.parent else { continue };
             let body = |k: usize| self.scene.solids[f.mains[k].0].body;
             if let (true, Some(a), Some(b)) = (f.joined[i], body(q), body(i)) {
@@ -867,7 +936,7 @@ impl World {
         // Hands that help somebody are at the wound, wherever that goes.
         let helps = self.folk.all[who].aids.filter(|a| a.0 != who).map(|(o, _)| {
             let v = &self.folk.all[o].vitals;
-            v.worst().map_or_else(|| self.on_body(o, 1, self.folk.plan.parts[1].joint), |b| self.on_body(o, v.bleeds[b].part, v.bleeds[b].at))
+            v.worst().map_or_else(|| self.on_body(o, 1, self.folk.all[o].plan.parts[1].joint), |b| self.on_body(o, v.bleeds[b].part, v.bleeds[b].at))
         });
         let f = &self.folk.all[who];
         let (leg, swings) = (f.kick.map(|k| k.leg), f.kick.map_or(ZERO, |k| self.kicking_foot(&k, f.body.feet)));
@@ -880,7 +949,7 @@ impl World {
             let (p, twist) = (std::mem::take(&mut b.nudge), std::mem::take(&mut b.twist));
             let knock = std::mem::take(&mut b.knock);
             if knock > 0.0 && f.vitals.there[i] {
-                f.vitals.bump(&self.folk.plan, i, knock - if i == 1 || i == 2 { padded[i - 1] } else { 0.0 });
+                f.vitals.bump(&f.plan, i, knock - if i == 1 || i == 2 { padded[i - 1] } else { 0.0 });
             }
             if p == ZERO && twist == ZERO {
                 continue;
@@ -944,6 +1013,8 @@ impl World {
             (0..2).filter(|&k| stands[k]).map(|k| most[k]).sum()
         };
         let mass = f.going.mass;
+        // From hip to ankle with a straight leg.
+        let (tall, reach) = (f.stature.tall, STRAIGHT * f.stature.tall);
         if f.body.grounded && down < 0.5 {
             let (over, swing) = Steps::round(speed);
             // A straight leg ahead can't reach lower: the hips sink until it does. And
@@ -952,7 +1023,7 @@ impl World {
             for k in (0..2).filter(|&k| stands[k] && f.steps.ready()) {
                 let d = (f.steps.at[k] - v3(feet.x, 0.0, feet.z)).dot(fore) + 0.05;
                 if d > 0.0 {
-                    straight = straight.min((STRAIGHT * STRAIGHT - d * d).max(0.2).sqrt() + 0.08 - (0.92 - 0.42 * low));
+                    straight = straight.min((reach * reach - d * d).max(0.2).sqrt() - tall * (0.84 - 0.42 * low));
                 }
                 left = left.max((d + 0.58 * over) / speed.max(0.1));
             }
@@ -983,7 +1054,7 @@ impl World {
         f.tip += (pull - f.tip) * (5.0 * dt).min(1.0);
         let tip = f.tip * (1.0 - down);
 
-        let mut hip = feet + UP * ((0.92 - 0.42 * low - (0.03 * speed.min(1.0) + 0.03 * run) * (1.0 - 0.7 * low.min(1.0)) + sag) * (1.0 - down) + 0.17 * down) - ahead * (0.05 + 0.1 * low) * (1.0 - down);
+        let mut hip = feet + UP * ((0.08 + tall * (0.84 - 0.42 * low) - (0.03 * speed.min(1.0) + 0.03 * run) * (1.0 - 0.7 * low.min(1.0)) + sag) * (1.0 - down) + 0.17 * down) - ahead * (0.05 + 0.1 * low) * (1.0 - down);
         if let Some(r) = &mut f.rising {
             // Arms and legs push against the weight of the body and all its gear. Who
             // is too weak for that stays down.
@@ -1031,8 +1102,11 @@ impl World {
         let round = |yaw: f64, to: V3| { let t = Turn::about(UP, yaw); t.then(swing(UP, to)) };
         // On the way up all muscles help, slowly.
         let calm = if f.rising.is_some() { 0.45 } else { 1.0 };
+        let stock = f.butt();
+        let done = f.done();
         let (m, frame) = (&mut f.muscles, &f.frame);
-        let (ground, parts) = (&self.scene.craters, &self.folk.plan.parts);
+        let (ground, parts) = (&self.scene.craters, f.plan.clone());
+        let parts = &parts.parts;
         // Arms and legs too weak to hold themselves up lie on the ground.
         let lies = down > 0.05 || f.rising.is_some();
         let on_floor = |m: &mut Muscles, frame: &Frame, i: usize| {
@@ -1061,7 +1135,7 @@ impl World {
             steady: (0.45 + 0.3 * f.skill.training + if who == 0 && self.player.aim { 0.1 } else { 0.0 }).min(0.9),
         };
         let level = f.barrel.cross(UP).unit();
-        f.carry.step(&self.guns[f.gun].hold, &arms, m.point(frame, 1, STOCK + v3(0.03, -0.05, -0.17) * f.across.0 + v3(0.05, -0.04, 0.17) * (f.tuck.0 / TUCK)), (level.cross(f.barrel), level), (f.yaw, f.pitch), dt);
+        f.carry.step(&self.guns[f.gun].hold, &arms, m.point(frame, 1, stock + v3(0.03, -0.05, -0.17) * f.across.0 + v3(0.05, -0.04, 0.17) * (f.tuck.0 / TUCK)), (level.cross(f.barrel), level), (f.yaw, f.pitch), dt);
         let (grip, front) = self.guns[f.gun].grips;
         let muzzle = f.shoulder + f.barrel * (self.guns[f.gun].reach - f.recoil.tool().2 - f.tuck.0);
         // Hands go to a wound by themselves, as long as they have nothing better to
@@ -1085,6 +1159,19 @@ impl World {
             let (shoulder, lower) = (3 + k, 5 + k);
             let top = m.joint(frame, shoulder);
             let spot = if k == f.hand { grip } else { front };
+            // Hands that work: at the bolt, or from the belt to the magazine and back.
+            let spot = match f.busy {
+                Some((Busy::Bolt, _)) if k == f.hand => {
+                    let (up, back) = mechanics::handling::handle(done);
+                    (grip.0 + 0.10 - 0.11 * back, grip.1 + 0.055 + 0.05 * up)
+                }
+                Some((Busy::Reload | Busy::Load(_), _)) if k != f.hand => {
+                    let away = (done * 1.5).min(1.0);
+                    let low = 0.30 * sin_cos(PI * away).0;
+                    (grip.0 + 0.13 - 0.10 * low, if done > 0.9 { front.1 } else { -0.10 - low })
+                }
+                _ => spot,
+            };
             let works = f.vitals.arms[k] > 0.3 && f.armed && f.aids.is_none();
             let edge = f.going.climb.as_ref().filter(|c| c.past(&f.body) < 0.3).map(|c| c.edge + right * (s * 0.2));
             let leans = k == 0 || f.vitals.arms[0] < 0.3;
@@ -1110,7 +1197,7 @@ impl World {
             } else {
                 hand
             };
-            let (elbow, _) = joint(top, hand, ARM, -UP + right * (s * 0.45));
+            let (elbow, _) = joint(top, hand, (ARM.0 * tall, ARM.1 * tall), -UP + right * (s * 0.45));
             let firm = able * calm * f.vitals.arms[k] * f64::from(f.vitals.there[shoulder]);
             m.pull(frame, shoulder, from(-UP, (elbow - top).unit()), 75.0 * firm, None, dt);
             on_floor(m, frame, shoulder);
@@ -1127,13 +1214,13 @@ impl World {
             let (thigh, shin) = (7 + k, 9 + k);
             let top = m.joint(frame, thigh);
             let ws = sin_cos(f.stride + PI * k as f64).0;
-            let (ankle, tilt, hangs) = if f.steps.ready() { f.steps.foot(k, top, STRAIGHT, feet.y) } else { (feet + flank * (s * 0.12) + UP * 0.09, 0.5, 0.0) };
+            let (ankle, tilt, hangs) = if f.steps.ready() { f.steps.foot(k, top, reach, feet.y) } else { (feet + flank * (s * 0.12) + UP * 0.09, 0.5, 0.0) };
             let crawl = hip - ahead * (0.70 + 0.12 * ws * speed.min(1.0)) + right * (s * 0.16) - UP * 0.08;
             let foot = if kicks { swings } else { ankle * (1.0 - down) + crawl * down };
             // Knees go aside where a wall is in front of them.
             let open = ((f.room.0 - 0.15) * 2.5).clamp(0.1, 1.0);
             let bend = if down > 0.5 { right * s - UP * 0.2 } else { fore * open + flank * (s * (1.10 - open)) };
-            let (knee, _) = joint(top, foot, LEG, bend);
+            let (knee, _) = joint(top, foot, (LEG.0 * tall, LEG.1 * tall), bend);
             let firm = able * calm * (0.1 + 0.9 * f.vitals.carry()[k]) * if kicks { 1.8 } else { 1.0 };
             let leg = Turn::about(UP, f.yaw + f.hips);
             let down_to = |to: V3| leg.then(swing(-UP, to));
@@ -1202,7 +1289,7 @@ impl World {
             let mut clench = 0.0f64;
             if o.main && f.vitals.there[o.part] {
                 use mechanics::vitals::{Job, Kind};
-                let torn = f.vitals.hit(&self.folk.plan, &Path { part: o.part, from, to, radius, energy, through: !h.stuck });
+                let torn = f.vitals.hit(&f.plan, &Path { part: o.part, from, to, radius, energy, through: !h.stuck });
                 let inner = (to - from).unit();
                 // A hand without its brain, or with a torn nerve, can close for good.
                 for &i in &torn {
@@ -1335,7 +1422,7 @@ impl World {
             if (self.folk.all[who].body.feet - at).length() > 3.0 {
                 continue;
             }
-            let to = self.on_body(who, 2, v3(0.0, 1.65, -0.09)) - at;
+            let to = self.on_person(who, 2, v3(0.0, 1.65, -0.09)) - at;
             let far = to.length();
             if far > 0.25 && far < 1.5 && to.dot(way) > 0.75 * far {
                 let v = &mut self.folk.all[who].vitals;
@@ -1377,7 +1464,7 @@ impl World {
     fn live(&mut self, who: usize, dt: f64) {
         let f = &mut self.folk.all[who];
         let was = f.vitals.cramps();
-        let lost = f.vitals.live(&self.folk.plan, dt);
+        let lost = f.vitals.live(&f.plan, dt);
         let cramps = f.vitals.cramps() && !was;
         f.clutch = (f.clutch - dt).max(0.0);
         let ails = f.vitals.ails;
@@ -1394,10 +1481,10 @@ impl World {
                 drops.push((b.part, b.at, b.artery, std::mem::take(&mut f.pending[i])));
             }
         }
-        let pressure = f.vitals.pressure(&self.folk.plan);
+        let pressure = f.vitals.pressure(&f.plan);
         let mut luck = Chance::new(self.time ^ (who as u64) << 40);
         for (part, at, artery, ml) in drops {
-            let p = &self.folk.plan.parts[part];
+            let p = self.folk.all[who].plan.parts[part].clone();
             let (id, m) = (self.folk.all[who].mains[part], (p.joint + p.end) * 0.5);
             let (spot, _) = self.now_at(id, at, ZERO);
             let (_, out) = self.now_at(id, m, v3(at.x - m.x, 0.0, at.z - m.z).unit());
@@ -1412,7 +1499,7 @@ impl World {
             }
         }
         // Thick smoke makes eyes water until little is left to see.
-        let eyes = self.on_body(who, 2, v3(0.0, 1.65, -0.09));
+        let eyes = self.on_person(who, 2, v3(0.0, 1.65, -0.09));
         let h = &self.air.haze;
         if let Some(c) = h.busy.and_then(|_| h.place(eyes.array())) {
             let i = h.index(c);
@@ -1426,7 +1513,7 @@ impl World {
         self.leave_marks(who);
         // A cough with a torn lung brings up blood.
         if matches!(self.folk.all[who].voice, Voice::Cough | Voice::Wheeze | Voice::Gurgle) && luck.next() < 0.02 {
-            let (mouth, _) = self.now_at(self.folk.all[who].mains[2], v3(0.0, 1.60, -0.09), ZERO);
+            let mouth = self.on_person(who, 2, v3(0.0, 1.60, -0.09));
             let (_, out) = self.now_at(self.folk.all[who].mains[2], ZERO, v3(0.0, -0.3, -1.0).unit());
             self.bleed_event(mouth, out, 1.5);
             self.splash(mouth, out, 1.5, 0.8);
@@ -1440,7 +1527,7 @@ impl World {
         }
         let f = &mut self.folk.all[who];
         f.going.mass = mass;
-        f.voice = f.vitals.voice(&self.folk.plan);
+        f.voice = f.vitals.voice(&f.plan);
         if f.resolve.broken.is_some() && f.skill.training < 0.55 && matches!(f.voice, Voice::Calm | Voice::Grunt | Voice::Moan) {
             f.voice = Voice::Sob;
         }
@@ -1475,7 +1562,7 @@ impl World {
             f.prone = false;
         }
         let v = &self.folk.all[who].vitals;
-        if v.awake && v.losing(&self.folk.plan).0 > 0.25 && luck.next() < 0.012 {
+        if v.awake && v.losing(&self.folk.all[who].plan).0 > 0.25 && luck.next() < 0.012 {
             self.say(who, Shout::Medic);
         }
         let v = &self.folk.all[who].vitals;
@@ -1558,7 +1645,7 @@ impl World {
         let (mut at, mut turns, mut old) = (vec![], vec![], ZERO);
         for (i, id) in f.mains.iter().enumerate() {
             let b = self.scene.solids[id.0].body.map(|b| &self.loose.bodies[b]);
-            at.push(b.map_or(ZERO, |b| b.to_world(self.folk.plan.parts[i].joint)));
+            at.push(b.map_or(ZERO, |b| b.to_world(f.plan.parts[i].joint)));
             turns.push(b.map_or(Turn::NONE, |b| b.turn));
             if i == 0 {
                 old = b.map_or(ZERO, |b| b.at);
@@ -1601,7 +1688,7 @@ impl World {
                 if !self.folk.all[who].vitals.there[part] {
                     continue;
                 }
-                let (start, end) = (self.folk.plan.parts[part].joint, self.folk.plan.parts[part].end);
+                let (start, end) = (self.folk.all[who].plan.parts[part].joint, self.folk.all[who].plan.parts[part].end);
                 let near = |w: &World, id: SolidId, p: V3| {
                     let s = &w.scene.solids[id.0];
                     if s.gone || w.scene.pieces(id).is_empty() { f64::MAX } else { crate::hold::distance(w.scene.pieces(id), p - s.at).0 }
@@ -1642,7 +1729,7 @@ impl World {
                 // What hangs on the far end goes when that end is gone.
                 let id = self.folk.all[who].mains[part];
                 for child in 0..self.folk.plan.parts.len() {
-                    let p = &self.folk.plan.parts[child];
+                    let p = &self.folk.all[who].plan.parts[child];
                     if p.parent == Some(part) && self.folk.all[who].vitals.there[child] {
                         let spot = if part <= 1 { p.joint } else { end };
                         if near(self, id, spot) > HANGS + 0.03 {
@@ -1707,9 +1794,9 @@ impl World {
             self.cut(s, &slab);
         }
         let at = v3((l.x + h.x) * 0.5, high, (l.z + h.z) * 0.5);
-        let v = &mut self.folk.all[who].vitals;
-        v.snap(&self.folk.plan, part);
-        v.sever(&self.folk.plan, part, at);
+        let f = &mut self.folk.all[who];
+        f.vitals.snap(&f.plan, part);
+        f.vitals.sever(&f.plan, part, at);
         self.folk.touched.push(who);
         let spot = self.on_body(who, part, at);
         self.bleed_event(spot, UP, 60.0);
@@ -1779,17 +1866,18 @@ impl World {
         let id = f.mains[part];
         let size = |p: &[Piece]| p.iter().map(|p| p.volume).sum::<f64>();
         let left = (size(self.scene.pieces(id)) / size(&self.scene.forms[self.scene.solids[id.0].form.0].pieces).max(1e-9)).clamp(0.2, 1.0);
-        let whole = f.vitals.bones(&self.folk.plan, part);
+        let whole = f.vitals.bones(&f.plan, part);
         let holds = match self.folk.plan.parts[part].job { Job::Head => 2600.0, Job::Leg(_) => 1250.0, _ => 1000.0 };
         let holds = holds * left * (0.6 + 0.4 * whole);
-        let p = &self.folk.plan.parts[part];
+        let p = &self.folk.all[who].plan.parts[part];
         let mut luck = Chance::new(self.time ^ (who * 16 + part) as u64);
         if kpa > holds {
             let t = if p.job == Job::Head { 0.2 } else { 0.3 + 0.35 * luck.next() };
             let high = p.joint.y + (p.end.y - p.joint.y) * t;
             self.rip(who, part, high);
         } else if kpa > 0.5 * holds && p.job != Job::Head {
-            self.folk.all[who].vitals.snap(&self.folk.plan, part);
+            let f = &mut self.folk.all[who];
+            f.vitals.snap(&f.plan, part);
         }
     }
 
@@ -1799,7 +1887,7 @@ impl World {
         if !f.vitals.there[part] {
             return;
         }
-        f.vitals.lose(&self.folk.plan, part);
+        f.vitals.lose(&f.plan, part);
         f.joined[part] = false;
         let speed = f.body.speed;
         for i in self.folk.plan.beyond(part) {
@@ -1811,7 +1899,7 @@ impl World {
                 }
             }
         }
-        let at = self.on_body(who, part, self.folk.plan.parts[part].joint);
+        let at = self.on_body(who, part, self.folk.all[who].plan.parts[part].joint);
         self.bleed_event(at, UP, 60.0);
         self.splash(at, UP, 80.0, 0.5);
     }

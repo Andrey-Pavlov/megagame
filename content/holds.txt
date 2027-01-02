@@ -12,6 +12,10 @@
 # magazine             rounds in it; heat: degrees the barrel gains per shot;
 #                      jams: chance per shot while it is clean and cool
 # single               1: one shot per pull of the trigger, never automatic
+# bolt                 1: the bolt is worked by hand after every shot
+# scope                how many times larger the sights show things
+# sidearm              1: held in one hand
+# spares               full magazines that come along with it in a battle (6)
 # grips                right and left hand: along the barrel from the muzzle, above it
 [ak-103]
 magazine = 30
@@ -95,6 +99,8 @@ grips = -0.15,-0.055 -0.145,-0.075
 mass = 1.1
 rounds_per_minute = 360
 single = 1
+sidearm = 1
+spares = 3
 gas_mass = 0.0004
 gas_speed = 900
 brake = 0.0
@@ -109,6 +115,63 @@ scatter = 0.0020
 speed_scatter = 4
 sights = 25
 sway = 0.0020
+# Barrett M82A1, half-automatic: 10 rounds of .50 BMG. The brake throws so much gas
+# back that the kick is half of what the round would give. Length, weight, rounds and
+# speed are catalogue numbers, the rest are estimates.
+[barrett .50]
+magazine = 10
+spares = 3
+heat = 6
+jams = 0.0012
+rounds = .50 full jacket:853, .50 hollow point:900
+scope = 4
+reach = 1.34
+grips = -1.07,-0.085 -0.76,-0.06
+mass = 14.5
+rounds_per_minute = 170
+single = 1
+gas_mass = 0.0150
+gas_speed = 1250
+brake = 1.35
+bolt_mass = 2.4
+bolt_speed = 4.5
+bolt_back = 0.06
+arms_mass = 2.5
+turning_weight = 2.8
+above = 0.045
+beside = 0.004
+scatter = 0.0003
+speed_scatter = 5
+sights = 100
+sway = 0.0026
+# Accuracy International AWM in .338 Lapua: every shot needs a hand on the bolt.
+[awm sniper .338]
+magazine = 5
+spares = 6
+heat = 4
+jams = 0.0002
+rounds = .338 full jacket:890, .338 hollow point:900
+scope = 7
+reach = 1.10
+grips = -0.84,-0.075 -0.52,-0.045
+mass = 7.3
+rounds_per_minute = 60
+single = 1
+bolt = 1
+gas_mass = 0.0060
+gas_speed = 1250
+brake = 0.6
+bolt_mass = 0
+bolt_speed = 0
+bolt_back = 0.05
+arms_mass = 2.3
+turning_weight = 1.5
+above = 0.040
+beside = 0.006
+scatter = 0.00012
+speed_scatter = 3
+sights = 100
+sway = 0.0016
 # charge   kilograms of explosive, as TNT      shell    kilograms around it
 # filling  Gurney speed of the explosive (m/s)
 # fuse     seconds it burns at least      spread   how much longer some burn (s)

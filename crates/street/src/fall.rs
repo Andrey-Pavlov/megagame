@@ -482,7 +482,7 @@ impl World {
                 let joules = (joules - old).max(0.0) - if old == 0.0 { self.padded(o.who, o.part) } else { 0.0 };
                 let f = &mut self.folk.all[o.who];
                 if f.vitals.there[o.part] {
-                    f.vitals.bump(&self.folk.plan, o.part, joules);
+                    f.vitals.bump(&f.plan, o.part, joules);
                 }
             }
             let b = &self.loose.bodies[t.body];

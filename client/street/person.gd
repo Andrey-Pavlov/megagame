@@ -9,6 +9,9 @@ const HOLDS := [
 	{shape = "rifle", right = Vector2(-0.655, -0.065), left = Vector2(-0.33, -0.03)},
 	{shape = "vector", right = Vector2(-0.335, -0.075), left = Vector2(-0.135, -0.085)},
 	{shape = "cutter", right = Vector2(-0.56, -0.10), left = Vector2(-0.27, -0.09)},
+	{shape = "pistol", right = Vector2(-0.15, -0.055), left = Vector2(-0.145, -0.075)},
+	{shape = "barrett", right = Vector2(-1.07, -0.085), left = Vector2(-0.76, -0.06)},
+	{shape = "sniper", right = Vector2(-0.84, -0.075), left = Vector2(-0.52, -0.045)},
 ]
 
 var _rifle: MeshInstance3D
@@ -21,7 +24,7 @@ var _stride := 0.0
 func _ready() -> void:
 	_rifle = MeshInstance3D.new()
 	add_child(_rifle)
-	_shapes = {rifle = Models.rifle(), vector = Models.vector(), cutter = Models.cutter()}
+	_shapes = {rifle = Models.rifle(), vector = Models.vector(), cutter = Models.cutter(), pistol = Models.pistol(), barrett = Models.barrett(), sniper = Models.sniper()}
 	hold(0)
 	var cloth := Models.paint(Color("4b5540"), 0.95)
 	var vest := Models.paint(Color("33382d"), 0.95)

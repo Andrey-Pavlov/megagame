@@ -210,9 +210,11 @@ func gear_text() -> String:
 	var t := "%s   %d / %d   %d full magazine%s" % [g.weapon.to_upper(), g.rounds, g.magazine, g.spares, "" if g.spares == 1 else "s"]
 	if g.broken:
 		t += "\nSHOT TO PIECES: press 2 or take another"
+	elif g.busy == "waiting":
+		t += "\nLet go of the trigger to work the bolt"
 	elif g.busy:
 		var p: PackedStringArray = g.busy.split(":")
-		t += "\n%s… %s s" % [p[0].capitalize(), p[1]]
+		t += "\n%s… %s s" % [{bolt = "Working the bolt"}.get(p[0], p[0].capitalize()), p[1]]
 	elif g.jammed:
 		t += "\nJAMMED: press R"
 	elif g.rounds == 0:

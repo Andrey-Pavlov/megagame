@@ -3,7 +3,8 @@ extends Control
 
 const HELP := """W A S D  walk      Shift  run      C  crouch      Space  jump, climb
 Left mouse  fire      Right mouse  aim      X  automatic / single shots
-4  AK-103      5  KRISS Vector      6  endless laser, sets fire      G  throw a grenade
+4  AK-103      5  KRISS Vector      6  endless laser, sets fire      7  Barrett .50      8  sniper rifle      9  pistol
+G  throw a grenade      Sniper rifle: let go of the left mouse button to work the bolt
 B  change bullets: hard / soft hollow point
 Q  slow motion on / off      Mouse wheel  how slow
 F  debug lines      V  follow my bullets in slow motion
@@ -13,7 +14,8 @@ R  repair everything      L  picture quality      H  hide this help      Esc  fr
 
 const BATTLE_HELP := """W A S D  walk      Shift  run      C  crouch, or from lying to your knees      Ctrl  lie down
 Left mouse  fire      Right mouse  aim      X  automatic / single shots
-R  reload, clear a jam      1  rifle      2  pistol      U  take a weapon      K  kick
+R  reload, clear a jam      B  other bullets: hard / hollow point      1  rifle      2  pistol
+4  AK-103      5  KRISS Vector      6  endless laser      7  Barrett .50      8  sniper rifle: let go of the left mouse button to work the bolt      U  take a weapon      K  kick
 G  hold: aim a grenade, let go: throw. Left mouse: cook it. Right mouse: put it away (not once it is cooked). At a live one: throw it back
 Cover works by itself near walls: aim to lean out, fire without aiming to shoot blindly.      E  run to the cover you look at
 Space  jump, climb over what is ahead, or with A, S or D: dodge

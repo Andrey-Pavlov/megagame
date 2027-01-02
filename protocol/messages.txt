@@ -143,7 +143,8 @@ down air x0 y0 z0 nx ny nz packed
 # Strength left (0 to 1), kilograms with all gear, 1 while climbing, and how often
 # a climb failed so far with the last reason: none tired hurt heavy high.
 down muscles fresh mass climbing failures reason
-down me x y z low speed cx cy cz sx sy sz bx by bz mx my mz reach kick_up kick_side
+# scoped: how far the eye is behind a scope, 0 to 1.
+down me x y z low speed cx cy cz sx sy sz bx by bz mx my mz reach kick_up kick_side scoped
 down now time slower flying running engine_heat steam smoke
 # How many milliseconds of real work the last state took, for the diary of late
 # pictures. Nothing else may depend on it.
@@ -153,8 +154,10 @@ down work milliseconds
 # Its shape: stage of blunting, how flat one side is and how flared the base
 # (0 to 1), and which way the flat side faces.
 down round id x y z ax ay az speed energy fate kind stage flank base sx sy sz
-# Which weapon, what is loaded, and whether its cutting beam is on.
-down holds number weapon round beam
+# Which weapon, what is loaded, whether its cutting beam is on, how many times larger its
+# sights show things (1: no scope), how far above the line of sight the barrel points
+# (radians), and how it fires: automatic, single or bolt.
+down holds number weapon round beam scope rise action
 down trail bullet x y z speed
 # This one was fired by the player. -1: the camera has seen enough of it.
 down mine bullet
@@ -183,7 +186,9 @@ down fires x y z kilowatts lean_x lean_z ...
 down char solid amount
 # ---- people in a battle ----
 # side 0 is the player's; number 0 is the player. parts: how many the body has.
-down fighter number side kind parts
+# tall, stout, head: length, girth and size of the head against the average body;
+# shoulders: how much further out each of them is (m).
+down fighter number side kind parts tall stout shoulders head
 # This loose body is that part of that person. All limbs are placed by "parts", never by "pose".
 down limb body fighter part
 # Per person, per part, eight 4-byte numbers: a place, 1 when it exists, and a turn x y z w.
@@ -212,6 +217,7 @@ down health state blood oxygen pain sight smeared hearing ringing stunned left_a
 # What the wounds of the player do: torn belly, air that gets in (1 is all), open throat, 1 when the spine is cut, how clear
 # the head is, how much it reels, a fifth of the heartbeats per minute, 1 when a wound was not noticed yet.
 down ails guts breath throat back clear reels beats numb
+# busy: 0, waiting (the bolt, for the trigger to be let go), or what the hands do and its seconds.
 down gear weapon rounds magazine spares degrees jammed broken busy grenades other
 # How many of each side are still awake, the weapon at one's feet, 1 in cover (2 on the
 # way there, 3: none that way),

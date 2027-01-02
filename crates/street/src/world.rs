@@ -153,6 +153,14 @@ pub struct Rifle {
     pub cycle: u64,
     /// A sidearm: one shot for every pull, and made for one hand.
     pub single: bool,
+    /// Made to be held in one hand.
+    pub sidearm: bool,
+    /// The bolt has to be worked by hand after every shot.
+    pub bolt: bool,
+    /// Full magazines somebody gets along with it.
+    pub spares: u32,
+    /// How many times larger the sights show everything. 1: no scope.
+    pub scope: f64,
     /// Rounds in one magazine.
     pub magazine: u32,
     /// Degrees per shot, and the chance of a jam while it is cool.
@@ -195,6 +203,13 @@ pub struct Player {
     pub(crate) fresh: bool,
     pub(crate) ready_at: u64,
     pub recoil: Recoil,
+    /// How far the eye is behind the scope, 0 to 1, and how fast that changes.
+    pub scoped: f64,
+    scoped_rate: f64,
+    /// For a rifle with a bolt when nobody carries magazines: has it to be worked, and how
+    /// long that still takes.
+    pub spent: bool,
+    pub bolting: f64,
     pub(crate) kicks: Vec<(u64, f64)>,
     pub dodge_at: u64,
     pub dodging: u64,
@@ -555,7 +570,7 @@ fn read_guns(holds: &str, ammo: &str, air: f64) -> Result<(Vec<Rifle>, Vec<Round
             continue;
         }
         let bolt = e.number("bolt_mass")? * e.number("bolt_speed")?;
-        let gas = e.number("gas_mass")? * e.number("gas_speed")? * (1.0 - e.number("brake")?.min(1.0));
+        let gas = e.number("gas_mass")? * e.number("gas_speed")? * (1.0 - e.number("brake")?.min(1.6));
         let mut loads = vec![];
         let beam = e.text("rounds")? == "beam";
         for l in e.text("rounds")?.split(',').filter(|_| !beam) {
@@ -582,7 +597,8 @@ fn read_guns(holds: &str, ammo: &str, air: f64) -> Result<(Vec<Rifle>, Vec<Round
                 inertia: e.above_zero("turning_weight")?,
                 above: e.number("above")?,
                 beside: e.number("beside")?,
-                arms: 11.0,
+                // Arms are as strong as they are: what weighs more swings more slowly.
+                arms: 11.0 * (0.9 / e.above_zero("turning_weight")?).sqrt().min(1.0),
                 body: 3.5,
                 body_inertia: 6.0,
             },
@@ -599,6 +615,10 @@ fn read_guns(holds: &str, ammo: &str, air: f64) -> Result<(Vec<Rifle>, Vec<Round
             beam,
             sway: e.number("sway")?,
             single: e.number("single").is_ok_and(|n| n > 0.0),
+            sidearm: e.number("sidearm").is_ok_and(|n| n > 0.0),
+            bolt: e.number("bolt").is_ok_and(|n| n > 0.0),
+            spares: e.number("spares").unwrap_or(6.0) as u32,
+            scope: e.number("scope").unwrap_or(1.0),
         });
     }
     Ok((guns, rounds, grenade.ok_or("holds has no [grenade]")?))
@@ -663,7 +683,7 @@ impl World {
                 yaw: 0.0, pitch: 0.0, ahead: 0.0, side: 0.0,
                 sprint: false, crouch: false, aim: false, low: 0.0, low_rate: 0.0, down: 0.0, down_rate: 0.0, prone: false, kneels: false, jump: false,
                 trigger: false, automatic: true, fresh: false, ready_at: 0,
-                recoil: Recoil::default(), kicks: vec![], dodge_at: 0, dodging: 0, cover: None, run_to: None, run_way: vec![], none_there: 0, lair: None, nook: (0, None), home: None, slow: 0.0, tuck: (0.0, 0.0), going: Default::default(), aiding: false,
+                recoil: Recoil::default(), scoped: 0.0, scoped_rate: 0.0, spent: false, bolting: 0.0, kicks: vec![], dodge_at: 0, dodging: 0, cover: None, run_to: None, run_way: vec![], none_there: 0, lair: None, nook: (0, None), home: None, slow: 0.0, tuck: (0.0, 0.0), going: Default::default(), aiding: false,
             },
             bullets: vec![],
             live: vec![],
@@ -730,9 +750,12 @@ impl World {
             }
             Command::Automatic(on) => p.automatic = on,
             // In a battle there is only what one carries.
-            Command::Gun(_) | Command::Load(_) | Command::Teleport(_) if !self.folk.all.is_empty() => {}
+            Command::Gun(n) if !self.folk.all.is_empty() => self.choose(n),
+            Command::Load(n) if !self.folk.all.is_empty() => self.choose_load(n),
+            Command::Teleport(_) if !self.folk.all.is_empty() => {}
             Command::Gun(n) if n < self.guns.len() => {
                 self.gun = n;
+                (p.spent, p.bolting) = (false, 0.0);
                 p.ready_at = p.ready_at.max(self.time + 300 * TICK);
             }
             Command::Load(n) if n < self.guns[self.gun].rounds.len() => {
@@ -956,7 +979,8 @@ impl World {
         let unseen = self.unseen(0);
         let (up, side, back) = p.recoil.tool();
         let (sway_up, sway_side) = self.sway();
-        let line = (target - shoulder).unit();
+        // With the eye behind the scope the weapon points where the eye looks.
+        let line = ((target - shoulder).unit() * (1.0 - p.scoped) + steady * p.scoped).unit();
         let level = line.cross(v3(0.0, 1.0, 0.0)).unit();
         let above = level.cross(line);
         // A wall in front of the muzzle turns the weapon up.
@@ -987,7 +1011,7 @@ impl World {
         let t = self.time as f64 * 1e-6;
         let s = |rate: f64, shift: f64| sin_cos(2.0 * PI * rate * t + shift).0;
         let pace = p.body.speed.length();
-        let size = self.rifle().sway * self.folk.all.first().map_or(1.0, |f| f.vitals.shaking() * f.unsettled()) * (1.0 + 0.6 * pace) * (1.0 + 1.3 * (1.0 - p.going.effort.fresh())) * if p.aim { 0.45 } else { 1.0 } * (1.0 - 0.4 * p.low);
+        let size = self.rifle().sway * self.folk.all.first().map_or(1.0, |f| f.vitals.shaking() * f.unsettled()) * (1.0 + 0.6 * pace) * (1.0 + 1.3 * (1.0 - p.going.effort.fresh())) * if p.aim { 0.45 } else { 1.0 } * (1.0 - 0.4 * p.low) * (1.0 - 0.7 * p.down);
         (size * (s(0.27, 0.0) + 0.45 * s(1.13, 1.0) + 0.2 * s(3.1, 2.0)),
          size * (0.7 * s(0.19, 2.0) + 0.45 * s(0.91, 0.5) + 0.2 * s(2.7, 4.0)))
     }
@@ -1103,7 +1127,7 @@ impl World {
         let out = self.folk.all.first().map_or(true, |f| f.blind.ready() && f.across.0 < 0.15);
         let p = &mut self.player;
         // Recoil: every push that is due, then the arms and the body answer.
-        let firm = (1.0 + 0.25 * p.low + if p.aim { 0.1 } else { 0.0 }) * self.folk.all.first().map_or(1.0, |f| f.grasp(self.guns[self.gun].single) * (1.0 - (1.0 - crate::blind::LOOSE) * f.blind.share()));
+        let firm = (if p.bolting > 0.0 { crate::kit::ONE_HAND } else { 1.0 } + 0.25 * p.low + if p.aim { 0.1 } else { 0.0 }) * self.folk.all.first().map_or(1.0, |f| f.grasp(self.guns[self.gun].sidearm) * (1.0 - (1.0 - crate::blind::LOOSE) * f.blind.share()));
         let now = self.time;
         for k in p.kicks.iter().filter(|k| k.0 <= now) {
             p.recoil.kick(&self.guns[self.gun].hold, k.1);
@@ -1114,7 +1138,22 @@ impl World {
         }
         p.kicks.retain(|k| k.0 > now);
         p.recoil.step(&self.guns[self.gun].hold, firm, dt);
-        let wants = if p.automatic { p.trigger || p.fresh } else { p.fresh };
+        // The eye comes behind the scope, and leaves it when the weapon is in the way.
+        let g = &self.guns[self.gun];
+        let looks = p.aim && g.scope > 1.0 && p.tuck.1 < 0.3 && !p.sprint && self.folk.all.first().map_or(true, |f| f.armed && f.vitals.awake && !f.limp && f.toss.is_none() && f.aids.is_none() && !matches!(f.busy, Some((crate::kit::Busy::Swap(_), _))));
+        crate::folk::ease(&mut p.scoped, &mut p.scoped_rate, f64::from(looks), 13.0, dt);
+        p.scoped = p.scoped.clamp(0.0, 1.0);
+        if p.spent && self.folk.all.is_empty() && (p.bolting > 0.0 || !p.trigger) {
+            // The same work on the bolt as in a battle, for who has endless rounds.
+            let left = if p.bolting > 0.0 { p.bolting } else { crate::kit::BOLT };
+            let (up, side, back) = mechanics::handling::due(&mechanics::handling::BOLT, 1.0 - left / crate::kit::BOLT, 1.0 - (left - dt) / crate::kit::BOLT);
+            p.recoil.shove(&g.hold, up, side);
+            p.recoil.kick(&g.hold, back);
+            p.bolting = left - dt;
+            p.spent = p.bolting > 0.0;
+        }
+        let able = able && !(p.spent && self.folk.all.is_empty());
+        let wants = if p.automatic && !g.single { p.trigger || p.fresh } else { p.fresh };
         if !able {
             p.fresh = false;
             self.beam = None;
@@ -1138,7 +1177,9 @@ impl World {
         self.look_ahead();
         let v = self.view();
         let (gun, load) = (self.gun, self.rifle().loaded);
-        if !self.folk.all.is_empty() && !self.use_round(0) {
+        if self.folk.all.is_empty() {
+            self.player.spent = self.guns[gun].bolt;
+        } else if !self.use_round(0) {
             return;
         }
         let kicks = self.let_fly(Some(0), v.muzzle, v.barrel, gun, load);
@@ -1165,7 +1206,7 @@ impl World {
         let shut = r.cycle - 15 * TICK;
         let powder = r.powder;
         let kicks = [(now, push - r.bolt_push), (now + r.bolt_back, r.bolt_push * 1.5), (now + shut, -r.bolt_push * 0.5)];
-        self.events.push(Event { what: Happening::Shot, at: muzzle, way, size: 0.0, stuff: self.soil, solid: None });
+        self.events.push(Event { what: Happening::Shot, at: muzzle, way, size: powder, stuff: self.soil, solid: None });
         self.gun_smoke(muzzle, powder);
         self.launch(id, Tumbler { at: muzzle, speed: way * speed, axis, turn: ZERO }, false);
         if let Some(b) = self.bullets.last_mut() {

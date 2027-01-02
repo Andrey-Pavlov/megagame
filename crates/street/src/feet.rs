@@ -346,8 +346,8 @@ impl World {
     /// What moving costs: running with a load, and holding oneself low.
     pub(crate) fn tire(&self, who: Option<usize>, body: &Walker, g: &mut Going, low: f64, dt: f64) {
         let supply = who.map_or(1.0, |w| {
-            let v = &self.folk.all[w].vitals;
-            (v.pressure(&self.folk.plan) * v.oxygen * v.ails.breath).clamp(0.0, 1.0)
+            let (v, plan) = (&self.folk.all[w].vitals, &self.folk.all[w].plan);
+            (v.pressure(plan) * v.oxygen * v.ails.breath).clamp(0.0, 1.0)
         });
         let pace = v3(body.speed.x, 0.0, body.speed.z).length();
         let moves = if body.grounded { g.mass * pace * STRIDE } else { 0.0 };

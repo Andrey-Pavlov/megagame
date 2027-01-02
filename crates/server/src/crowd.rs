@@ -69,7 +69,8 @@ impl Crowd {
 
     pub fn describe(&self, w: &World, out: &mut String) {
         for (who, (f, limbs)) in w.folk.all.iter().zip(&self.limbs).enumerate() {
-            let _ = writeln!(out, "fighter {who} {} {} {}", f.side, w.folk.kinds[f.kind].name, limbs.len());
+            let s = &f.stature;
+            let _ = writeln!(out, "fighter {who} {} {} {} {:.4} {:.4} {:.4} {:.4}", f.side, w.folk.kinds[f.kind].name, limbs.len(), s.tall, s.stout, s.shoulders, s.head);
             for (part, body) in limbs.iter().enumerate() {
                 let _ = writeln!(out, "limb {body} {who} {part}");
             }
@@ -167,7 +168,7 @@ impl Crowd {
             Voice::Silent => "silent",
         };
         for (who, f) in w.folk.all.iter().enumerate() {
-            let now = (f.voice, (f.vitals.speech(&w.folk.plan) * 10.0) as i32);
+            let now = (f.voice, (f.vitals.speech(&f.plan) * 10.0) as i32);
             if now != self.voices[who] {
                 self.voices[who] = now;
                 let _ = writeln!(out, "voice {who} {} {:.1}", name(now.0), now.1 as f64 * 0.1);
@@ -217,13 +218,13 @@ impl Crowd {
     fn player(&mut self, w: &World, focus: f64, out: &mut String) {
         let f = &w.folk.all[0];
         let v = &f.vitals;
-        let (outside, inside) = v.losing(&w.folk.plan);
+        let (outside, inside) = v.losing(&f.plan);
         let state = if !v.alive { 2 } else { !v.awake as u8 };
         let me = format!("health {state} {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} {:.1} {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} {:.0}\n", v.blood / v.full, v.oxygen, v.felt(),
             v.sight, v.smeared, v.hearing, v.ringing, v.stunned, v.arms[0], v.arms[1], v.legs[0], v.legs[1], outside, inside,
             f.aids.map_or(-1.0, |a| a.0 as f64));
         let gear = w.held(0).map_or("gear - 0 0 0 0 0 0 0 0 -\n".into(), |a| {
-            let busy = match f.busy { None => "0".into(), Some((b, t)) => format!("{}{t:.1}", match b { Busy::Reload => "reloading:", Busy::Clear => "clearing:", Busy::Swap(_) => "changing:" }) };
+            let busy = match f.busy { None if a.spent && a.rounds > 0 => "waiting".into(), None => "0".into(), Some((b, t)) => format!("{}{t:.1}", match b { Busy::Reload => "reloading:", Busy::Clear => "clearing:", Busy::Swap(_) => "changing:", Busy::Bolt => "bolt:", Busy::Load(_) => "reloading:" }) };
             let other = f.arms.iter().enumerate().find(|(i, _)| *i != f.held).map_or("-".into(), |(_, a)| w.guns[a.gun].name.replace(' ', "_"));
             format!("gear {} {} {} {} {:.0} {} {} {busy} {} {other}\n", w.guns[a.gun].name.replace(' ', "_"), a.rounds, w.guns[a.gun].magazine, a.spares, a.warm, a.jammed as u8, a.broken as u8, f.mind.grenades)
         });

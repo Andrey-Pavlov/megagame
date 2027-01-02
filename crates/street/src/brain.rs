@@ -314,9 +314,9 @@ impl World {
     /// Can this person see that one: which part, and where?
     fn spots(&self, who: usize, other: usize) -> Option<V3> {
         let (f, o) = (&self.folk.all[who], &self.folk.all[other]);
-        let eye = self.on_body(who, 2, v3(0.0, 1.66, -0.10));
+        let eye = self.on_person(who, 2, v3(0.0, 1.66, -0.10));
         for part in [1, 2, 0] {
-            let p = &self.folk.plan.parts[part];
+            let p = &o.plan.parts[part];
             let to = self.on_body(other, part, (p.joint + p.end) * 0.5);
             let far = (to - eye).length();
             if far > FAR_SIGHT * f.vitals.sight * (1.0 - f.vitals.smeared) || self.smoky(eye, to) {
@@ -579,7 +579,7 @@ impl World {
         let f = &self.folk.all[who];
         let hidden = f.mind.spot.is_some_and(|s| gap(s.at, flat(me)) < 0.9 && threat.map_or(true, |t| !self.over_map(t, STANDING, s.at, 0.75)));
         // Wounds: bind them when nobody shoots, or at once when it runs fast.
-        let (losing, _) = f.vitals.losing(&self.folk.plan);
+        let (losing, _) = f.vitals.losing(&f.plan);
         let hands = f.vitals.arms[0].max(f.vitals.arms[1]) > 0.3;
         let helped = self.helped(who).is_some();
         if helped && !hidden && f.mind.act != Act::Go {
@@ -601,11 +601,11 @@ impl World {
         }
         if !helped && hands && !f.limp && !sees && now > f.mind.pinned && luck.next() < 0.5 * skill.cunning * skill.help {
             let need = self.folk.all.iter().enumerate().filter(|(i, o)| {
-                *i != who && o.side as usize == side && o.vitals.alive && o.vitals.losing(&self.folk.plan).0 > 0.08 && o.vitals.worst().is_some()
+                *i != who && o.side as usize == side && o.vitals.alive && o.vitals.losing(&o.plan).0 > 0.08 && o.vitals.worst().is_some()
                     && (o.body.feet - me).length() < 18.0 && !self.folk.all.iter().any(|h| h.mind.act == Act::Help(*i))
             }).min_by(|a, b| (a.1.body.feet - me).length().total_cmp(&(b.1.body.feet - me).length())).map(|n| n.0);
             if let Some(n) = need {
-                let to = flat(self.on_body(n, 0, v3(0.0, 1.0, 0.0)));
+                let to = flat(self.on_person(n, 0, v3(0.0, 1.0, 0.0)));
                 if self.send(who, to) {
                     self.say(who, Shout::Helping);
                     let m = &mut self.folk.all[who].mind;
@@ -795,7 +795,7 @@ impl World {
                         Act::Help(o) => {
                             low = 1.0;
                             // The other one may be on the way to a safer place.
-                            let to = flat(self.on_body(o, 0, v3(0.0, 1.0, 0.0)));
+                            let to = flat(self.on_person(o, 0, v3(0.0, 1.0, 0.0)));
                             if gap(to, flat(feet)) > 0.95 && !self.folk.all[o].limp {
                                 (goes_to, low) = (Some((to, 2.0)), 0.3);
                             }
@@ -949,7 +949,7 @@ impl World {
         }
         // Eyes and barrel go where the target is, or where the way leads.
         let f = &self.folk.all[who];
-        let height = 1.43 * f.height();
+        let height = f.stature.high(1.43) * f.height();
         let shoulder = feet + UP * height;
         let known = m.target.is_some() && (m.sees || now < m.seen_from + 9_000_000 || matches!(m.act, Act::Suppress | Act::Shoot | Act::Throw));
         let goal = if known {
@@ -1000,7 +1000,7 @@ impl World {
         // Shots come in short bursts.
         let on_it = dy.abs() < 0.12 && (m.sees || m.blindly || m.act == Act::Suppress || now < m.seen_from + 700_000);
         let mut shoots = false;
-        let grasp = f.grasp(self.guns[f.gun].single);
+        let grasp = f.grasp(self.guns[f.gun].sidearm);
         if fires && ready && reacted && on_it && f.tuck.1 < 0.3 && f.across.0 < 0.15 && now >= m.shoot_at && aids.is_none() && f.down_rate.abs() < 0.8 {
             if m.burst == 0 {
                 let far = (m.aim_at - feet).length();

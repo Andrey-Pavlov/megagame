@@ -262,3 +262,59 @@ static func pistol() -> ArrayMesh:
 		[Vector3(-0.172, -0.070, 0), Vector3(0.050, 0.105, 0.028), -14],           # grip
 		[Vector3(-0.128, -0.045, 0), Vector3(0.050, 0.005, 0.010)],
 	], Color("2c3134"), Color("1c2022"))
+
+
+## Barrett M82: a heavy barrel with an arrowhead brake, a long box of a receiver, a scope and
+## two folded legs.
+static func barrett() -> ArrayMesh:
+	return _gun([
+		[-0.74, 0.0, 0.0, 0.016],                                                 # barrel
+		[Vector3(-0.045, 0, 0), Vector3(0.075, 0.030, 0.085)],                    # brake
+		[Vector3(-0.105, 0, 0), Vector3(0.040, 0.026, 0.060)],
+		[Vector3(-0.90, 0.030, 0), Vector3(0.62, 0.050, 0.052)],                  # upper
+		[Vector3(-0.96, 0.060, 0), Vector3(0.40, 0.010, 0.024)],                  # rail
+		[-1.10, -0.80, 0.105, 0.017],                                            # scope
+		[-0.83, -0.74, 0.105, 0.027],
+		[-1.14, -1.08, 0.105, 0.022],
+		[Vector3(-0.88, 0.080, 0), Vector3(0.025, 0.040, 0.020)],
+		[Vector3(-1.05, 0.080, 0), Vector3(0.025, 0.040, 0.020)],
+		[Vector3(-0.88, 0.020, 0.036), Vector3(0.018, 0.014, 0.026)],            # bolt handle
+		[Vector3(-0.52, -0.025, 0.032), Vector3(0.270, 0.016, 0.012), 4],        # legs, folded
+		[Vector3(-0.52, -0.025, -0.032), Vector3(0.270, 0.016, 0.012), 4],
+	], [
+		[Vector3(-0.99, -0.014, 0), Vector3(0.62, 0.040, 0.046)],                 # lower
+		[Vector3(-0.895, -0.085, 0), Vector3(0.125, 0.130, 0.036), 3],            # magazine
+		[Vector3(-1.075, -0.085, 0), Vector3(0.042, 0.115, 0.032), -18],          # grip
+		[Vector3(-1.00, -0.050, 0), Vector3(0.080, 0.006, 0.012)],
+		[Vector3(-1.345, -0.010, 0), Vector3(0.050, 0.135, 0.044)],               # shoulder pad
+		[Vector3(-1.235, 0.075, 0), Vector3(0.110, 0.014, 0.034)],                # cheek piece
+	], Color("2f3437"), Color("202427"))
+
+
+## Accuracy International AWM: a green stock with a hole for the thumb, a long barrel with
+## a brake, a big scope and a bolt on the right.
+static func sniper() -> ArrayMesh:
+	return _gun([
+		[-0.66, 0.0, 0.0, 0.012],                                                 # barrel
+		[-0.075, 0.0, 0.0, 0.019],                                                # brake
+		[-0.90, -0.63, 0.0, 0.019],                                               # receiver
+		[-0.90, -0.60, 0.070, 0.016],                                             # scope
+		[-0.64, -0.53, 0.070, 0.029],
+		[-0.95, -0.88, 0.070, 0.022],
+		[Vector3(-0.745, 0.096, 0), Vector3(0.030, 0.030, 0.026)],
+		[Vector3(-0.67, 0.040, 0), Vector3(0.024, 0.034, 0.022)],
+		[Vector3(-0.83, 0.040, 0), Vector3(0.024, 0.034, 0.022)],
+		[Vector3(-0.800, -0.010, 0.036), Vector3(0.014, 0.014, 0.052)],           # bolt handle
+		[Vector3(-0.800, -0.024, 0.064), Vector3(0.022, 0.022, 0.022)],
+		[Vector3(-0.44, -0.058, 0.028), Vector3(0.230, 0.012, 0.010), 3],         # legs, folded
+		[Vector3(-0.44, -0.058, -0.028), Vector3(0.230, 0.012, 0.010), 3],
+	], [
+		[Vector3(-0.585, -0.034, 0), Vector3(0.330, 0.042, 0.050)],               # fore-end
+		[Vector3(-0.790, -0.034, 0), Vector3(0.200, 0.046, 0.046)],
+		[Vector3(-0.735, -0.075, 0), Vector3(0.080, 0.062, 0.030)],               # magazine
+		[Vector3(-0.855, -0.088, 0), Vector3(0.045, 0.110, 0.036), -12],          # grip
+		[Vector3(-0.985, -0.018, 0), Vector3(0.240, 0.042, 0.040), 2],            # stock
+		[Vector3(-0.985, -0.110, 0), Vector3(0.200, 0.024, 0.034), 8],
+		[Vector3(-1.100, -0.060, 0), Vector3(0.036, 0.145, 0.044)],
+		[Vector3(-0.985, 0.014, 0), Vector3(0.140, 0.020, 0.034)],                # cheek piece
+	], Color("2b3033"), Color("4d5638"))

@@ -4,7 +4,7 @@ extends Node3D
 
 const Models := preload("res://models.gd")
 const PARTS := 13
-const WEAPONS := ["rifle", "vector", "cutter", "pistol"]
+const WEAPONS := ["rifle", "vector", "cutter", "pistol", "barrett", "sniper"]
 const SIDES := [Color("3f7fd0"), Color("c8452c")]
 const SKINS := ["d8ad8c", "c69a78", "a87a58", "8a5d40", "6b4630"]
 const HAIRS := ["1c1613", "3a2a1c", "5a4430", "2a2422", "6e5a3c"]
@@ -47,7 +47,7 @@ var _luck := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
-	_weapons = {rifle = Models.rifle(), vector = Models.vector(), cutter = Models.cutter(), pistol = Models.pistol()}
+	_weapons = {rifle = Models.rifle(), vector = Models.vector(), cutter = Models.cutter(), pistol = Models.pistol(), barrett = Models.barrett(), sniper = Models.sniper()}
 	_splats = MultiMesh.new()
 	_splats.transform_format = MultiMesh.TRANSFORM_3D
 	_splats.use_colors = true
@@ -136,7 +136,7 @@ func clear() -> void:
 
 func receive(w: PackedStringArray) -> bool:
 	match w[0]:
-		"fighter": _add(int(w[1]), int(w[2]), w[3])
+		"fighter": _add(int(w[1]), int(w[2]), w[3], Vector4(float(w[5]), float(w[6]), float(w[7]), float(w[8])))
 		"limb":
 			var limb := [int(w[2]), int(w[3])]
 			var old = limbs.find_key(limb) if solids._bodies.has(int(w[1])) else null
@@ -161,13 +161,14 @@ func receive(w: PackedStringArray) -> bool:
 	return true
 
 
-func _add(who: int, side: int, kind: String) -> void:
+func _add(who: int, side: int, kind: String, build: Vector4) -> void:
 	_luck.seed = who * 31 + 5
 	var m := ShaderMaterial.new()
 	m.shader = _shader
 	m.set_shader_parameter("side_colour", SIDES[side])
 	m.set_shader_parameter("skin", Color(SKINS[_luck.randi() % SKINS.size()]))
 	m.set_shader_parameter("hair", Color(HAIRS[_luck.randi() % HAIRS.size()]))
+	_dress(m, who, kind, build)
 	var n := MeshInstance3D.new()
 	n.custom_aabb = AABB(Vector3(-1.6, -1.0, -1.6), Vector3(3.2, 3.4, 3.2))
 	add_child(n)
@@ -183,12 +184,108 @@ func _add(who: int, side: int, kind: String) -> void:
 	l.outline_size = 9
 	l.modulate = SIDES[side].lightened(0.45)
 	add_child(l)
-	all.append({side = side, kind = kind, node = n, paint = m, pieces = {}, hurt = {}, dirty = true, was = PackedVector4Array(), now = PackedVector4Array(),
+	all.append({who = who, side = side, kind = kind, build = build, extras = {}, node = n, paint = m, pieces = {}, hurt = {}, dirty = true, was = PackedVector4Array(), now = PackedVector4Array(),
 		gun_node = g, gun = -1, muzzle = Vector3.ZERO, barrel = Vector3.FORWARD, to_muzzle = Vector3.ZERO, to_barrel = Vector3.FORWARD, state = 0, feet = Vector3.ZERO, glow = 0.0,
 		wounds = {}, voice = "calm", clear = 1.0, moan_at = 1.0, mark = l, said = 0.0, pitch = _luck.randf_range(0.86, 1.14)})
 
 
+## Everybody looks different: clothes, beards, gloves, glasses.
+func _dress(m: ShaderMaterial, who: int, kind: String, build: Vector4) -> void:
+	m.set_shader_parameter("build", build)
+	if who == 0:
+		m.set_shader_parameter("wear", Vector4(8.0, 0.75, 1, 1))
+		m.set_shader_parameter("spots", Color("6b6247"))
+		return
+	var tidy := kind in ["elite", "guard"]
+	var sleeves: float = [0.86, 0.86, 1.06, 1.21][_luck.randi() % (2 if tidy else 4)]
+	var beard: float = [0, 0, 1, 1, 2, 3][_luck.randi() % 6]
+	var face: float = ([1, 1, 2, 0] if tidy else [0, 0, 0, 0, 1, 2])[_luck.randi() % (4 if tidy else 6)]
+	m.set_shader_parameter("look", Vector4(sleeves, beard, face, 1.0 if _luck.randf() < 0.25 else 0.0))
+	var pattern: Array = [[9.0, 0.85], [14.0, 0.7], [6.0, 0.8], [9.0, 0.0]][_luck.randi() % 4]
+	m.set_shader_parameter("wear", Vector4(pattern[0], pattern[1], 1.0 if _luck.randf() < (0.8 if tidy else 0.4) else 0.0, 1.0 if _luck.randf() < (0.7 if tidy else 0.25) else 0.0))
+	m.set_shader_parameter("spots", Color(["6b6247", "54603a", "7a7058", "4a4436"][_luck.randi() % 4]))
+
+
 # ---- shapes ----
+
+## Small things that only the eye needs: nose, ears, pouches, a bag. They hang on a
+## part of the body and go where it goes.
+func _extras(f: Dictionary, who: int) -> Dictionary:
+	_luck.seed = who * 77 + 13
+	var b: Vector4 = f.build
+	var vest := false
+	for p in f.pieces.values():
+		vest = vest or p.part == 1 and p.worn
+	var out := {face = _bits(), gear = _bits()}
+	var at := func(x: float, y: float, z: float) -> Vector3: return Vector3(x * b.w, 0.08 + 1.39 * b.x + (y - 1.47) * b.w, z * b.w)
+	# A nose, and two ears.
+	var tip: Vector3 = at.call(0, 1.628, -0.119)
+	var top: Vector3 = at.call(0, 1.668, -0.096)
+	var left: Vector3 = at.call(-0.015, 1.619, -0.095)
+	var right: Vector3 = at.call(0.015, 1.619, -0.095)
+	for t in [[top, left, tip], [top, tip, right], [tip, left, right]]:
+		_face(out.face, 2, t, Color.WHITE)
+	for s in [-1.0, 1.0]:
+		_box(out.face, 2, at.call(s * 0.083, 1.650, 0.006), Vector3(0.007, 0.030, 0.017) * b.w, Color.WHITE, 0.75)
+	var high := func(y: float) -> float: return 0.08 + (y - 0.08) * b.x
+	var front := (0.141 if vest else 0.122) * b.y
+	var cloth := Color(["3c3a2c", "2c3026", "4a4232", "26282a"][_luck.randi() % 4])
+	for k in [-1, 0, 1]:
+		_box(out.gear, 1, Vector3(k * 0.082, high.call(1.235), -front - 0.016), Vector3(0.037, 0.066, 0.017), cloth.darkened(0.08 * absf(k)), 0.9)
+	# What is on the belt, and for some a bag on the back.
+	_box(out.gear, 0, Vector3(-0.166 * b.y, high.call(1.0), 0.03), Vector3(0.030, 0.062, 0.050), cloth, 0.9)
+	_box(out.gear, 0, Vector3(0.10 * b.y, high.call(1.005), 0.115 * b.y), Vector3(0.055, 0.050, 0.030), cloth.darkened(0.15), 0.9)
+	if f.kind in ["medic", "heavy"] or who > 0 and _luck.randf() < 0.35:
+		var big := 1.15 if f.kind in ["medic", "heavy"] else _luck.randf_range(0.75, 1.0)
+		_box(out.gear, 1, Vector3(0, high.call(1.30), (0.140 if vest else 0.118) * b.y + 0.062 * big), Vector3(0.135, 0.17, 0.064) * big, cloth.lightened(0.05), 0.82)
+		if f.kind == "medic":
+			for arm in [Vector3(0.045, 0.014, 0.003), Vector3(0.014, 0.045, 0.003)]:
+				_box(out.gear, 1, Vector3(0, high.call(1.31), 0.140 * b.y + 0.128 * big), arm, Color(0.75, 0.05, 0.05), 1.0)
+	return out
+
+
+func _bits() -> Dictionary:
+	return {points = PackedVector3Array(), normals = PackedVector3Array(), colours = PackedColorArray(), parts = PackedVector2Array()}
+
+
+func _face(to: Dictionary, part: int, corners: Array, colour: Color) -> void:
+	var n: Vector3 = (corners[2] - corners[0]).cross(corners[1] - corners[0]).normalized()
+	for p in corners:
+		to.points.append(p)
+		to.normals.append(n)
+		to.colours.append(colour)
+		to.parts.append(Vector2(part, 0))
+
+
+## A box that gets narrower away from the body, half as big as `half` says to each side.
+func _box(to: Dictionary, part: int, at: Vector3, half: Vector3, colour: Color, narrow: float) -> void:
+	var out := signf(at.z) if absf(at.z) > absf(at.x) * 0.6 else 0.0
+	var corner := func(x: float, y: float, z: float) -> Vector3:
+		var s := narrow if out != 0.0 and z * out > 0.0 else 1.0
+		return at + Vector3(x * half.x * s, y * half.y * s, z * half.z)
+	for axis in 3:
+		for side in [-1.0, 1.0]:
+			var c := []
+			for k in [[-1, -1], [-1, 1], [1, 1], [1, -1]]:
+				var v := Vector3.ZERO
+				v[axis] = side
+				v[(axis + 1) % 3] = k[0]
+				v[(axis + 2) % 3] = k[1] * side
+				c.append(corner.call(v.x, v.y, v.z))
+			_face(to, part, [c[0], c[1], c[2]], colour)
+			_face(to, part, [c[0], c[2], c[3]], colour)
+
+
+func _add_bits(b: Dictionary, worn: float, points: PackedVector3Array, normals: PackedVector3Array, colours: PackedColorArray, parts: PackedVector2Array, looks: PackedVector2Array) -> void:
+	points.append_array(b.points)
+	normals.append_array(b.normals)
+	colours.append_array(b.colours)
+	parts.append_array(b.parts)
+	var mine := PackedVector2Array()
+	mine.resize(b.points.size())
+	mine.fill(Vector2(0, worn))
+	looks.append_array(mine)
+
 
 ## A solid of the body has this shape now.
 func put(id: int, body: int, data: Dictionary, stuff: String, hurt: bool) -> void:
@@ -242,6 +339,11 @@ func _shape(f: Dictionary) -> void:
 	if points.is_empty():
 		f.node.mesh = null
 		return
+	if f.extras.is_empty():
+		f.extras = _extras(f, f.who)
+	if not f.hurt.has(2):
+		_add_bits(f.extras.face, 0.0, points, normals, colours, parts, looks)
+	_add_bits(f.extras.gear, 1.0, points, normals, colours, parts, looks)
 	var data := []
 	data.resize(Mesh.ARRAY_MAX)
 	data[Mesh.ARRAY_VERTEX] = points
