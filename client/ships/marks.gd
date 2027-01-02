@@ -15,6 +15,12 @@ const FIRE := Color("ff7a1a")
 const BAD := Color("ff4d5e")
 const CALL := Color("ffd21f")
 const SEES := Color("9fe8ff")
+## Lights that run along pipes: stretches per second, and from one light to the next.
+const FLOW := 4.0
+const GAP := 4.0
+const DOOR := Color("f4f1e0")
+const HATCH := Color("ffb02e")
+const HATCH_OPEN := Color("ff4d5e")
 
 ## What everything is for. Comes from the simulation program (content/ships_words.txt).
 var words := {}
@@ -38,6 +44,8 @@ var advised_wall := -1
 var captain := -1
 ## Per net: [place, place, state] for every stretch.
 var _nets := {}
+## Per door and hatch: hatch, room, behind, place, faces, open, obeys, whole.
+var _ways := []
 ## Per bulkhead the room and the place in it that carry its handle.
 var _roofs := {}
 
@@ -53,6 +61,7 @@ func about(what: String, name_of: String) -> String:
 
 func forget() -> void:
 	_nets.clear()
+	_ways.clear()
 	_roofs.clear()
 	captain = -1
 	calls = PackedInt32Array()
@@ -61,10 +70,134 @@ func forget() -> void:
 	lockers = PackedFloat32Array()
 
 
+func openings(list: PackedFloat32Array) -> void:
+	_ways.clear()
+	for i in range(0, list.size(), 9):
+		_ways.append({hatch = list[i] > 0.5, room = int(list[i + 1]), behind = int(list[i + 2]), at = Vector3(list[i + 3], list[i + 4], list[i + 5]), faces = int(list[i + 6]),
+			open = list[i + 7], obeys = int(list[i + 8]) & 1 != 0, whole = int(list[i + 8]) & 2 != 0})
+
+
+## The frame of a door or hatch on the screen, or nothing when it is not there.
+func frame_of(w: Dictionary) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if w.whole and inside.has(w.room):
+		for p in inside.opening(w.room, w.at, w.faces, w.hatch):
+			out.append(screen(p))
+	return out
+
+
+## The middle of the closest door or hatch that the mouse is on.
+func _way_at(at: Vector2) -> Dictionary:
+	var best := 9.0
+	var out := {}
+	for w in _ways:
+		var f := frame_of(w)
+		if f.is_empty():
+			continue
+		var middle := (f[0] + f[1] + f[2] + f[3]) * 0.25
+		# When a door and a hatch are as close, the one of the chosen room counts.
+		var far := middle.distance_to(at) - (5.0 if inside.chosen >= 0 and inside.chosen in [w.room, w.behind] else 0.0)
+		if far < best:
+			best = far
+			out = w
+	return out
+
+
+## Every door stands in the wall between its two rooms, every hatch in a wall of its own, and pointing at them says what they are. Empty when all is well.
+func check_openings(ship: Node3D) -> String:
+	var said := {}
+	for w in _ways:
+		# A room can have a corner cut out, so one of the two rooms must end exactly here.
+		var ends := false
+		for r in [w.room, w.behind]:
+			if r < 0:
+				continue
+			var box: Array = ship.boxes[r]
+			var off: Vector3 = (w.at - box[0]).abs() - box[1] * 0.5
+			if off.x > 0.3 or off.y > 0.3 or off.z > 0.3:
+				return "an opening of %s is drawn outside it" % ship.place_name(r)
+			# The real hull is rounder than the plan, so a hatch can be a little further in.
+			ends = ends or off[w.faces] > (-1.6 if w.hatch else -0.3)
+		if not ends:
+			return "an opening of %s is not drawn in a wall: %s in %s" % [ship.place_name(w.room), w, ship.boxes[w.room]]
+		var f := frame_of(w)
+		if not f.is_empty():
+			var found := find((f[0] + f[1] + f[2] + f[3]) * 0.25, w.room)
+			if found.has("frame"):
+				said[found.title.get_slice(",", 0)] = true
+	if said.size() < 3:
+		return "pointing at doors and hatches only tells of %s" % [said.keys()]
+	return ""
+
+
+func shutting() -> bool:
+	return _ways.any(func(w): return not w.hatch and w.open < 0.9)
+
+
+## What the damage under the mouse is, or nothing.
+func _damage_at(at: Vector2) -> Dictionary:
+	var ship: Node3D = inside.ship
+	var best := 9.0
+	var d := {}
+	for x in inside.damaged:
+		if x.kind == 3 or not inside.has(x.room):
+			continue
+		var far := screen(inside.place(x.room, x.lies.origin + Vector3.ONE * 0.5)).distance_to(at)
+		if far < best:
+			best = far
+			d = x
+	if d.is_empty():
+		return {}
+	var middle := screen(inside.place(d.room, d.lies.origin + Vector3.ONE * 0.5))
+	var goes := "from the %s into space" % ship.names.get(d.room, "room") if d.behind < 0 else "between %s and %s" % [ship.place_name(d.room), ship.place_name(d.behind)]
+	var title: String = ["Torn open", "Hole, %.1f m wide" % maxf(d.wide * 2.0, 0.1), "Hole, closed by the crew"][d.kind]
+	return {title = title, room = d.room, ring_at = middle, text = goes.capitalize().left(1) + goes.substr(1) + ".\n" + about("damage", ["torn", "shot", "closed"][d.kind])}
+
+
+func _draw_ways() -> void:
+	var late := []
+	for w in _ways:
+		if inside.chosen >= 0 and inside.chosen in [w.room, w.behind]:
+			late.append(w)
+		else:
+			_draw_way(w, false)
+	for w in late:
+		_draw_way(w, true)
+
+
+func _draw_way(w: Dictionary, strong: bool) -> void:
+	var f := frame_of(w)
+	if f.is_empty():
+		return
+	var ring := f.duplicate()
+	ring.append(f[0])
+	var paint: Color = (HATCH if w.open < 0.1 else HATCH_OPEN) if w.hatch else DOOR
+	if not w.obeys:
+		paint = paint.darkened(0.45)
+	# Shut hatches are many and rarely matter: quiet, until their room is chosen.
+	var loud := 1.0 if strong or (w.hatch and w.open >= 0.1) else (0.35 if w.hatch else 0.8)
+	var wide := 2.0 if strong else 1.2
+	if strong:
+		draw_polyline(ring, Color(0, 0, 0, 0.8), wide + 3.0, true)
+	# A leaf that slides: what is filled is shut. Each is so wide that a thin one seen from the side stays visible.
+	var shut: float = 1.0 - w.open
+	if shut > 0.02:
+		var a := f[0].lerp(f[1], shut)
+		var b := f[3].lerp(f[2], shut)
+		var leaf := PackedVector2Array([f[0], a, b, f[3]])
+		if absf((a - f[0]).cross(f[3] - f[0])) > 1.0:
+			draw_colored_polygon(leaf, Color(paint, loud * 0.9))
+	draw_polyline(ring, Color(paint, loud), wide, true)
+	if w.hatch and shut > 0.5:
+		# The cross of a hatch, so that it differs by more than its colour.
+		draw_line(f[0], f[2], Color(0.1, 0.05, 0.0, loud * 0.9), wide)
+		draw_line(f[1], f[3], Color(0.1, 0.05, 0.0, loud * 0.9), wide)
+
+
 func net(n: int, list: PackedFloat32Array) -> void:
 	var out := []
-	for i in range(0, list.size(), 7):
-		out.append([inside.locate(Vector3(list[i], list[i + 1], list[i + 2])), inside.locate(Vector3(list[i + 3], list[i + 4], list[i + 5])), list[i + 6]])
+	for i in range(0, list.size(), 8):
+		out.append([inside.locate(Vector3(list[i], list[i + 1], list[i + 2])), inside.locate(Vector3(list[i + 3], list[i + 4], list[i + 5])), list[i + 6], list[i + 7]])
 	_nets[n] = out
 
 
@@ -144,6 +277,18 @@ func find(at: Vector2, room: int) -> Dictionary:
 			return {title = "Escape pods", room = r, text = about("room", "pods")}
 	if _helm().distance_to(at) < 11.0:
 		return {title = "The captain", room = room, text = about("bridge", "captain"), ring = 9.0, place = world.transform.affine_inverse() * camera.project_position(at, 50.0)}
+	var way := _way_at(at)
+	if not way.is_empty():
+		var f := frame_of(way)
+		f.append(f[0])
+		var how := "open" if way.open > 0.95 else ("shut" if way.open < 0.05 else "moving")
+		var title := "Hatch to space, %s" % how if way.hatch else ("Stairs door, %s" if way.faces == 1 else "Door, %s") % how
+		var place := "From the %s into space." % ship.names.get(way.room, "room") if way.hatch else "Between %s and %s." % [ship.place_name(way.room), ship.place_name(way.behind)]
+		return {title = title, room = inside.chosen if way.behind == inside.chosen and way.behind >= 0 else way.room, frame = f,
+			text = place + "\n" + about("opening", "hatch" if way.hatch else ("floor" if way.faces == 1 else "door")) + ("" if way.obeys else "\nIt does not obey: no cable or no power.")}
+	var hurt := _damage_at(at)
+	if not hurt.is_empty():
+		return hurt
 	var who: Array = inside.person_at(screen, at)
 	if not who.is_empty():
 		return {title = "Crew member" + ("" if who[2] else ", no air"), room = who[0], place = who[1], ring = 9.0,
@@ -244,6 +389,18 @@ func _small(r: int, text: String, paint: Color) -> void:
 		_write(at, text, 12, paint)
 
 
+## A door or hatch as in the ship, for the legend.
+static func way_sign(on: CanvasItem, at: Vector2, hatch: bool, shut: bool) -> void:
+	var box := Rect2(at - Vector2(5, 6), Vector2(10, 12))
+	var paint := (HATCH if shut else HATCH_OPEN) if hatch else DOOR
+	if shut:
+		on.draw_rect(box, Color(paint, 0.85))
+	on.draw_rect(box, paint, false, 1.5)
+	if hatch and shut:
+		on.draw_line(box.position, box.end, Color(0.1, 0.05, 0), 1.5)
+		on.draw_line(box.position + Vector2(10, 0), box.position + Vector2(0, 12), Color(0.1, 0.05, 0), 1.5)
+
+
 ## A little camera.
 static func camera_sign(on: CanvasItem, at: Vector2, paint: Color) -> void:
 	on.draw_rect(Rect2(at + Vector2(-6, -4), Vector2(9, 8)).grow(1.5), Color(0, 0, 0, 0.75))
@@ -259,6 +416,8 @@ func _lens(r: int) -> Vector2:
 func _draw() -> void:
 	if inside == null or inside.ship == null:
 		return
+	if not inside.quiet:
+		_draw_ways()
 	_draw_net()
 	var ship: Node3D = inside.ship
 	for r in ship.boxes:
@@ -283,6 +442,10 @@ func _draw() -> void:
 		_write(at - Vector2(38, 0), "Captain", 13, Color("ffd76a"))
 	if found.has("ring"):
 		draw_arc(screen(found.place), found.ring, 0, TAU, 32, Color.WHITE, 2.0, true)
+	elif found.has("ring_at"):
+		draw_arc(found.ring_at, 11.0, 0, TAU, 24, Color.WHITE, 2.0, true)
+	elif found.has("frame"):
+		draw_polyline(found.frame, Color.WHITE, 3.0, true)
 	elif found.has("line"):
 		draw_line(found.line[0], found.line[1], Color.WHITE, 5.0)
 	var beat := 1.0 + 0.1 * sin(Time.get_ticks_msec() * 0.008)
@@ -327,6 +490,13 @@ func _draw_walls() -> void:
 		draw_rect(Rect2(at + Vector2(gap, -7), Vector2(4, 14)), ink)
 
 
+## How far along a stretch, 0 to 1, something bright is on its way now, or -1. `behind`: stretches
+## between the source and its beginning. So the lights run on from one stretch to the next.
+static func pulse(time: float, behind: float) -> float:
+	var at := fposmod(time * FLOW - behind, GAP)
+	return at if at < 1.0 else -1.0
+
+
 func _draw_net() -> void:
 	if not NETS.has(shown):
 		return
@@ -334,6 +504,7 @@ func _draw_net() -> void:
 	var fed := PackedVector2Array()
 	var idle := PackedVector2Array()
 	var cut := PackedVector2Array()
+	var drops := PackedVector2Array()
 	for s in _nets.get(net_of.net, []):
 		if s[0][0] < 0 or s[1][0] < 0:
 			continue
@@ -344,6 +515,10 @@ func _draw_net() -> void:
 			cut.append_array([m - Vector2(5, 5), m + Vector2(5, 5), m - Vector2(5, -5), m + Vector2(5, -5)])
 		elif a.distance_squared_to(b) < 90000.0:
 			(fed if s[2] < 1.5 else idle).append_array([a, b])
-	for part in [[idle, Color(0.35, 0.38, 0.42, 0.9), 2.0], [fed, net_of.paint, 2.5], [cut, Color("ff2020"), 3.0]]:
+			if s[2] < 1.5:
+				var p := pulse(inside.clock_now, s[3])
+				if p >= 0.0:
+					drops.append_array([a.lerp(b, p), a.lerp(b, minf(p + 0.3, 1.0))])
+	for part in [[idle, Color(0.35, 0.38, 0.42, 0.9), 2.0], [fed, net_of.paint.darkened(0.35), 2.5], [drops, net_of.paint.lightened(0.6), 4.5], [cut, Color("ff2020"), 3.0]]:
 		if not part[0].is_empty():
 			draw_multiline(part[0], part[1], part[2])

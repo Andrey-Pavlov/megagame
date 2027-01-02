@@ -15,7 +15,7 @@
 
 [lesson look]
 title = Look at a room
-learn = Every glass box is a room, every light figure a person. Drag to turn the ship, use the wheel to come closer. A click on a room only tells you about it.
+learn = Every glass box is a room, every light figure a person. Drag to turn the ship, use the wheel to come closer, and the right button or the arrow keys to move the view. A click on a room only tells you about it.
 task = Somewhere on deck 4 people have no air. Find the dark room and click it.
 hint = A room without air is black, and its people are red.
 done = The card on the right shows what sensors, camera and radio say about the room. Read it before you act.

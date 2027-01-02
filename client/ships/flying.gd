@@ -15,8 +15,8 @@ var _shot_list := PackedFloat32Array()
 
 var _pods := MultiMeshInstance3D.new()
 var _pod_list := PackedFloat32Array()
-## Per pod the room it stood in when first seen, or -1.
-var _pod_rooms := {}
+## Numbers per pod.
+const POD := 16
 ## The rooms of the ship while it is drawn as a plan, else nothing.
 var rooms: Node3D
 
@@ -108,7 +108,6 @@ func clear() -> void:
 	_rock_list.clear()
 	_shot_list.clear()
 	_pod_list.clear()
-	_pod_rooms.clear()
 
 
 func rocks(list: PackedFloat32Array) -> void:
@@ -154,7 +153,7 @@ func draw_at(time: float, late: float, long: float) -> void:
 		_shots.multimesh.set_instance_transform(n, Transform3D(Basis.looking_at(way, up) * Basis.from_scale(Vector3(wide, wide, length)), at))
 		_shots.multimesh.set_instance_color(n, COLOURS[what])
 	count = 0
-	for i in range(0, _pod_list.size(), 12):
+	for i in range(0, _pod_list.size(), POD):
 		if _pod_list[i + 9] > 1.5 or count >= 60:
 			continue
 		var way := Vector3(_pod_list[i + 3], _pod_list[i + 4], _pod_list[i + 5])
@@ -162,12 +161,12 @@ func draw_at(time: float, late: float, long: float) -> void:
 		if way.length() < 0.5:
 			continue
 		if rooms != null:
-			# A docked pod stands on the floor of the room it belongs to.
-			var n := i / 12
-			if not _pod_rooms.has(n):
-				_pod_rooms[n] = rooms.room_around(at)
-			if _pod_list[i + 9] < 0.5 and _pod_rooms[n] >= 0:
-				at = rooms.stand(_pod_rooms[n], at)
+			# A docked pod hangs on the outer wall of its room, as on the real ship.
+			var r := int(_pod_list[i + 12])
+			if _pod_list[i + 9] < 0.5 and rooms.has(r):
+				var berth: Array = rooms.berth(r, Vector3(_pod_list[i + 13], _pod_list[i + 14], _pod_list[i + 15]))
+				at = at.lerp(berth[0], rooms.straight)
+				way = way.slerp(berth[1], rooms.straight)
 		_pods.multimesh.set_instance_transform(count, Transform3D(back * Basis.looking_at(way, Vector3.UP if absf(way.y) < 0.95 else Vector3.RIGHT), at))
 		# Orange with people, white and empty while it waits.
 		_pods.multimesh.set_instance_color(count, Color("ff7a1a") if _pod_list[i + 10] > 0.0 else Color("b8a888"))

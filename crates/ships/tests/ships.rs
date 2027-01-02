@@ -84,6 +84,8 @@ fn a_firecracker_bursts_a_can() {
     let burst = |grams| {
         let mut w = World::can(&content(), grams).unwrap();
         (0..1500).for_each(|_| w.step());
+        // It has no doors or hatches to show.
+        assert!(w.ships[0].openings().is_empty());
         w.ships[0].built.shell.cracks.len()
     };
     assert_eq!(burst(0.02), 0);

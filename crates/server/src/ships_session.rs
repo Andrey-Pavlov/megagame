@@ -61,6 +61,10 @@ pub struct ShipsSession {
     /// What the screen knows about each net of pipes and cables, and which was looked at last.
     cables_seen: [usize; SYSTEMS],
     looked: usize,
+    /// The doors and hatches as the screen knows them.
+    ways_sent: Vec<[f64; 9]>,
+    /// The same for the damage to walls and hull.
+    damage_sent: Vec<[f64; 8]>,
     alone: Option<Receiver<(u8, Outcome)>>,
     /// Every decision so far; after the game what comes out when they are
     /// played again with other choices, and how many of those are done.
@@ -205,7 +209,7 @@ impl ShipsSession {
         ShipsSession {
             words, content, world: None, governor: Governor::new(0.001, SHARE), normal: 1.0, slower: 1.0, paused: false,
             ticks: None, since_picture: 0.0, sent_torn: vec![], sent_events: 0, sent_holes: 0, sent_bursts: 0,
-            game: None, training, drill: None, over: false, adviser: false, captain: None, soonest: f64::MAX, struck: -1e9, hurry: false, cables_seen: [usize::MAX; SYSTEMS], looked: 0, alone: None,
+            game: None, training, drill: None, over: false, adviser: false, captain: None, soonest: f64::MAX, struck: -1e9, hurry: false, cables_seen: [usize::MAX; SYSTEMS], looked: 0, ways_sent: vec![], damage_sent: vec![], alone: None,
             review: None, tried: None, done: (0, 0), calls_sent: vec![],
         }
     }
@@ -227,6 +231,8 @@ impl ShipsSession {
         (self.soonest, self.struck) = (f64::MAX, -1e9);
         (self.sent_events, self.sent_holes, self.sent_bursts) = (0, 0, 0);
         self.cables_seen = [usize::MAX; SYSTEMS];
+        self.ways_sent.clear();
+        self.damage_sent.clear();
         self.sent_torn = vec![0; world.ships.len()];
         *out += &self.words;
         let _ = writeln!(out, "reasons {}", WHYS.join(","));
@@ -498,11 +504,22 @@ impl ShipsSession {
         self.calls(out);
         let Some(world) = &mut self.world else { return };
         let target = world.target();
+        let ways = world.ships[target].openings();
+        if !ways.is_empty() && ways != self.ways_sent {
+            let _ = writeln!(out, "openings {target} {}", floats(ways.iter().flatten().copied()));
+            self.ways_sent = ways;
+        }
+        let damage = world.ships[target].damage();
+        if damage != self.damage_sent {
+            let _ = writeln!(out, "damage {target} {}", floats(damage.iter().flatten().copied()));
+            self.damage_sent = damage;
+        }
         // Once in a while is enough: pipes and cables only change when something breaks.
         self.looked = (self.looked + 1) % SYSTEMS;
         for n in if self.cables_seen[0] == usize::MAX { 0..SYSTEMS } else { self.looked..self.looked + 1 } {
             let list = world.ships[target].system(n);
-            let state = list.iter().enumerate().map(|(i, c)| (i + 1) * c[6] as usize).sum();
+            // A cut elsewhere can also turn the flow around.
+            let state = list.iter().enumerate().map(|(i, c)| (i + 1) * (c[6] as usize + 3 * c[7] as usize)).sum();
             if state != self.cables_seen[n] && !list.is_empty() {
                 self.cables_seen[n] = state;
                 let _ = writeln!(out, "system {target} {n} {}", floats(list.into_iter().flatten()));
@@ -530,9 +547,10 @@ impl ShipsSession {
                 [a[0], a[1], a[2], b[0], b[1], b[2], d.radius, p.when, p.clear, p.along, (p.parts != 0) as u8 as f64]
             })));
         }
-        let _ = writeln!(out, "pods {}", floats(world.ships.iter().flat_map(|s| &s.pods).flat_map(|p| {
+        let _ = writeln!(out, "pods {}", floats(world.ships.iter().flat_map(|s| s.pods.iter().map(move |p| (s, p))).flat_map(|(s, p)| {
             let state = match p.berth { Berth::Docked => 0.0, Berth::Away => 1.0, Berth::Lost => 2.0 };
-            [p.at.x, p.at.y, p.at.z, p.way.x, p.way.y, p.way.z, p.speed.x, p.speed.y, p.speed.z, state, p.aboard.len() as f64, p.seats as f64]
+            let [room, x, y, z] = s.pod_place(p);
+            [p.at.x, p.at.y, p.at.z, p.way.x, p.way.y, p.way.z, p.speed.x, p.speed.y, p.speed.z, state, p.aboard.len() as f64, p.seats as f64, room, x, y, z]
         })));
         let k = &world.ships[target].strike;
         let (far_rocks, far_shots) = world.ships[target].bridge.as_ref().map_or((vec![], vec![]), |b| b.coming());
@@ -760,6 +778,8 @@ mod tests {
         for i in s.content.items.iter().filter(|i| i.size.x * i.size.y * i.size.z > 1.3) {
             assert!(told("item", &i.name), "{}", i.name);
         }
+        assert!(told("damage", "torn") && told("damage", "shot") && told("damage", "closed"));
+        assert!(told("opening", "door") && told("opening", "floor") && told("opening", "hatch"));
         assert_eq!(out.lines().filter(|l| l.starts_with("words system ")).count(), SYSTEMS);
         for why in WHYS {
             assert!(told("title", why) && told("tip", why), "{why}");

@@ -69,6 +69,25 @@ impl Network {
         self.refresh();
     }
 
+    /// How many whole stretches every point lies behind the closest source, if any. What the
+    /// line carries comes from the end with the smaller number.
+    pub fn behind(&self) -> Vec<Option<u32>> {
+        let mut next = vec![vec![]; self.fed.len()];
+        for s in self.stretches.iter().filter(|s| !s.cut) {
+            next[s.a as usize].push(s.b);
+            next[s.b as usize].push(s.a);
+        }
+        let mut out = vec![None; self.fed.len()];
+        let mut queue: VecDeque<(u32, u32)> = self.sources.iter().map(|s| (*s, 0)).collect();
+        while let Some((p, far)) = queue.pop_front() {
+            if out[p as usize].is_none() {
+                out[p as usize] = Some(far);
+                queue.extend(next[p as usize].iter().map(|q| (*q, far + 1)));
+            }
+        }
+        out
+    }
+
     /// Call after cutting stretches or losing sources.
     pub fn refresh(&mut self) {
         self.fed.iter_mut().for_each(|f| *f = false);
@@ -110,6 +129,18 @@ mod tests {
         n.sources.clear();
         n.refresh();
         assert!(!n.fed[2]);
+    }
+
+    /// What a line carries flows away from its source, and takes the other way round after a cut.
+    #[test]
+    fn flow_goes_away_from_the_source() {
+        let ring: Vec<(u32, u32)> = (0..6).map(|i| (i, (i + 1) % 6)).collect();
+        let mut n = Network { stretches: ring.iter().map(|&(a, b)| Stretch { a, b, cut: false }).collect(), sources: vec![0], fed: vec![false; 7] };
+        assert_eq!(n.behind(), [Some(0), Some(1), Some(2), Some(3), Some(2), Some(1), None]);
+        n.stretches[0].cut = true;
+        assert_eq!(n.behind()[1], Some(5));
+        n.sources.clear();
+        assert!(n.behind().iter().all(|b| b.is_none()));
     }
 
     /// Cutting a cable darkens only what lies behind the cut.

@@ -347,6 +347,12 @@ pub struct Vessel {
     low: V3,
     /// Where each corner was when it was built, in the ship's own space.
     pub homes: Vec<V3>,
+    /// Where each plate was built, for the map, and what it faces. Torn plates get new corners, this stays.
+    spots: Vec<[f64; 4]>,
+    /// The two sides of each plate as built, in squares and decks.
+    spans: Vec<[[f64; 3]; 2]>,
+    /// The middle of the ship across, in squares.
+    middle: f64,
     pub kinds: Vec<RoomType>,
     pub rooms: Rooms,
     /// Pressure difference that each plate was built to carry.
@@ -482,6 +488,8 @@ const BREAKER: f64 = 1.0;
 const AIR_PIPE: f64 = 0.012;
 /// Square metres of a hatch to space.
 const HATCH: f64 = 3.0;
+/// Stretch of a wall that one can see as a dent.
+const BENT: f64 = 0.08;
 /// Metres per second that people run inside a ship.
 const RUNS: f64 = 3.0;
 /// Speed at which somebody who floats can still get hold of the floor, and the seconds that takes.
@@ -644,6 +652,9 @@ impl Vessel {
         let n = kinds.len();
         Vessel {
             mass: built.shell.joints.iter().map(|j| j.mass).sum(),
+            spots: vec![],
+            spans: vec![],
+            middle: 0.0,
             homes: built.shell.joints.iter().map(|j| j.at).collect(),
             built, kinds, rooms, carries, ways: BTreeMap::new(), gaps: vec![], loads: vec![], kicks: vec![], holds: vec![], jets: vec![],
             low: ZERO, things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], minds: vec![], helping: vec![], followed: vec![None; n], was_like: vec![(1.0, 0); n], patched: BTreeMap::new(), skills: vec![], futile: BTreeSet::new(), kits: vec![[2, 1]; n], agent: vec![EMPTIES; n], deeds: Deeds::default(), sensors: (0..n as u64).map(Sensor::new).collect(), cameras, live: vec![], airing: vec![false; n], holding: vec![false; n], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, ducts: None, main: None, fans: true, sprinklers: vec![false; n], radiators: vec![], cooled: true, steering: vec![], spin: ZERO, powered: vec![true; n],
@@ -718,6 +729,18 @@ impl Vessel {
         self.helping = vec![None; self.crew.len()];
         let hull = self.built.parts.iter().zip(&self.built.shell.plates).filter(|p| *p.0 != Part::Wing).flat_map(|p| p.1.corners);
         self.low = hull.map(|c| self.homes[c as usize]).fold(v3(1e9, 1e9, 1e9), |l, p| l.min(p));
+        self.spots = self.built.shell.plates.iter().map(|p| {
+            let c = p.corners.map(|c| self.homes[c as usize] - self.low);
+            let (at, out) = ((c[0] + c[1] + c[2] + c[3]) * 0.25, (c[2] - c[0]).cross(c[3] - c[1]).array().map(f64::abs));
+            let faces = (0..3).max_by(|a, b| out[*a].total_cmp(&out[*b])).unwrap_or(0);
+            [at.x / 2.0, at.y / 3.0, at.z / 2.0, faces as f64]
+        }).collect();
+        self.spans = self.built.shell.plates.iter().map(|p| {
+            let c = p.corners.map(|c| self.homes[c as usize]);
+            [(c[1] - c[0] + c[2] - c[3]) * 0.5, (c[3] - c[0] + c[2] - c[1]) * 0.5].map(|s| [s.x / 2.0, s.y / 3.0, s.z / 2.0])
+        }).collect();
+        let across = self.spots.iter().map(|s| s[2]);
+        self.middle = (across.clone().fold(f64::MAX, f64::min) + across.fold(f64::MIN, f64::max)) * 0.5;
         self.thing_homes = self.things.iter().map(|t| t.at).collect();
         self.plates_of_room = vec![vec![]; self.kinds.len()];
         for (p, [front, back]) in self.built.sides.iter().enumerate().filter(|(_, s)| s[0] != s[1]) {
@@ -927,18 +950,79 @@ impl Vessel {
 
     /// Cables and pipes for the map: 0 control, 1 power, 2 fuel, 3 cooling water,
     /// 4 air ducts, 5 water main. Per stretch both ends in squares from the stern,
-    /// decks from below and squares across; then 0 cut, 1 fed, 2 not fed.
-    pub fn system(&self, which: usize) -> Vec<[f64; 7]> {
+    /// decks from below and squares across; then 0 cut, 1 fed, 2 not fed; then how many
+    /// stretches the first end lies behind the source. It flows from the first end to the other.
+    pub fn system(&self, which: usize) -> Vec<[f64; 8]> {
         let Some(line) = [&self.data, &self.power, &self.fuel, &self.coolant, &self.ducts, &self.main].get(which).and_then(|l| l.as_ref()) else { return vec![] };
         let place = |j: u32| {
             let p = self.homes[j as usize] - self.low;
             [p.x / 2.0, p.y / 3.0, p.z / 2.0]
         };
+        let behind = line.net.behind();
         line.net.stretches.iter().map(|s| {
-            let (a, b) = (place(s.a), place(s.b));
+            let far = |j: u32| behind[j as usize].unwrap_or(u32::MAX);
+            let (from, to) = if far(s.a) <= far(s.b) { (s.a, s.b) } else { (s.b, s.a) };
+            let (a, b) = (place(from), place(to));
             let state = if s.cut { 0.0 } else if line.net.fed[s.a as usize] { 1.0 } else { 2.0 };
-            [a[0], a[1], a[2], b[0], b[1], b[2], state]
+            [a[0], a[1], a[2], b[0], b[1], b[2], state, behind[from as usize].unwrap_or(0) as f64]
         }).collect()
+    }
+
+    /// Damage to walls, decks and the hull, for the map. Each: 0 torn away, 1 shot through,
+    /// 2 a hole that the crew closed or 3 bent; its room, the room behind it (-1 is space), its
+    /// middle in squares from the stern, decks from below and squares across, what it faces as in
+    /// `openings`, and how wide it is in squares.
+    pub fn damage(&self) -> Vec<[f64; 8]> {
+        let shell = &self.built.shell;
+        let row = |kind: f64, n: usize, off: (f64, f64), wide: f64| {
+            let [a, b] = self.built.sides[n];
+            let (room, behind) = if a == OUTSIDE { (b, -1.0) } else { (a, if b == OUTSIDE { -1.0 } else { b as f64 }) };
+            let (s, [u, v]) = (self.spots[n], self.spans[n]);
+            let at = |k: usize| s[k] + u[k] * off.0 + v[k] * off.1;
+            [kind, room as f64, behind, at(0), at(1), at(2), s[3], wide]
+        };
+        let mut out = vec![];
+        for n in (0..self.spots.len()).filter(|n| self.built.sides[*n][0] != self.built.sides[*n][1]) {
+            let wide = self.spans[n].iter().map(|s| s[0].abs().max(s[2].abs())).fold(0.0, f64::max);
+            if !shell.plates[n].alive {
+                out.push(row(0.0, n, (0.0, 0.0), wide));
+            } else if shell.plates[n].bars.iter().any(|b| (shell.bars[*b as usize].rest / shell.bars[*b as usize].made - 1.0).abs() > BENT) {
+                out.push(row(3.0, n, (0.0, 0.0), wide));
+            }
+        }
+        for (n, h) in self.strike.holes.iter().enumerate() {
+            let p = h.plate as usize;
+            if shell.plates[p].alive && self.built.sides[p][0] != self.built.sides[p][1] && !self.spots.is_empty() {
+                out.push(row(if self.patched.contains_key(&(n as u32)) { 2.0 } else { 1.0 }, p, (h.u - 0.5, h.v - 0.5), h.radius));
+            }
+        }
+        out
+    }
+
+    /// Where a pod hangs, for the map: its room, and its place in squares and decks.
+    pub fn pod_place(&self, pod: &Pod) -> [f64; 4] {
+        let s = self.spots[pod.plate as usize];
+        [pod.room as f64, s[0], s[1], s[2]]
+    }
+
+    /// Every door, and every hatch to space that an order can open, for the map: 0 door or 1 hatch,
+    /// its room, the room behind it (-1 is space), its middle in squares from the stern, decks from
+    /// below and squares across, what it faces (0 along the ship, 1 up, 2 across), how far it is open
+    /// (0 to 1), and 1 if it obeys + 2 if it is still there.
+    pub fn openings(&self) -> Vec<[f64; 9]> {
+        // A can has no map.
+        if self.spots.is_empty() {
+            return vec![];
+        }
+        let shell = &self.built.shell;
+        let row = |kind: f64, a: u32, b: f64, n: u32, open: f64, obeys: bool| {
+            let [x, y, z, faces] = self.spots[n as usize];
+            [kind, a as f64, b, x, y, z, faces, open, obeys as u8 as f64 + 2.0 * shell.plates[n as usize].alive as u8 as f64]
+        };
+        let doors = self.built.doors.iter().enumerate().map(|(n, d)| row(0.0, d.a, d.b as f64, d.plate, self.ajar[n], self.obeys[d.a as usize] || self.obeys[d.b as usize]));
+        let hatches = (0..self.kinds.len()).filter(|r| !self.kinds[*r].is_tank())
+            .filter_map(|r| Some(row(1.0, r as u32, -1.0, self.hatch_of(r as u32)?, self.hatch_ajar[r], self.obeys[r])));
+        doors.chain(hatches).collect()
     }
 
     /// Escape pods hang on the hull, leave, or are lost with the wall they hang on.
@@ -1827,11 +1911,18 @@ impl Vessel {
         self.through(n).collect::<Vec<_>>().into_iter().for_each(|d| self.shut[d] = shut);
     }
 
-    /// The plate in its outer wall where a hatch can open.
+    /// The plate in its outer wall where a hatch can open: in the side of the ship, as far out as it
+    /// goes. A room without such a wall has it at the end or in the roof.
     pub fn hatch_of(&self, room: u32) -> Option<u32> {
         let shell = &self.built.shell;
+        let middle = self.middle;
+        let inward = |p: u32| {
+            let Some(s) = self.spots.get(p as usize) else { return 0.0 };
+            if s[3] == 2.0 { -(s[2] - middle).abs() } else { 100.0 - s[3] }
+        };
         self.plates_of_room.get(room as usize)?.iter().copied()
-            .find(|p| self.built.sides[*p as usize].contains(&OUTSIDE) && shell.plates[*p as usize].alive)
+            .filter(|p| self.built.sides[*p as usize].contains(&OUTSIDE) && shell.plates[*p as usize].alive)
+            .min_by(|a, b| inward(*a).total_cmp(&inward(*b)))
     }
 
     pub fn fuel_leaks(&self) -> bool {

@@ -304,9 +304,19 @@ down shots values
 down holes ship values
 # A net of the ship that is hit, sent when something changes. which: 0 control cables, 1 power, 2 fuel,
 # 3 cooling water, 4 air ducts, 5 water main. Per stretch both ends in squares from the stern, decks from
-# below and squares across; then 0 cut, 1 fed (control: reached by a computer), 2 not fed.
+# below and squares across; then 0 cut, 1 fed (control: reached by a computer), 2 not fed;
+# then how many stretches the first end lies behind the source. It flows from the first end to the other.
 down system ship which values
-# Escape pods of all ships: x y z, direction x y z, speed x y z, 0 docked 1 away 2 lost, people, seats.
+# All doors and hatches of the ship that is hit, sent when one changes. Nine values each: 0 door or 1 hatch to space, its
+# room, the room behind it (-1 is space), its middle (squares from the stern, decks from below, squares across), what it faces
+# (0 along the ship, 1 up: a door in the floor, 2 across), how far it is open (0 to 1), and 1 if it obeys + 2 if it is still there.
+down openings ship values
+# Damage to the walls, decks and hull of the ship that is hit, sent when it changes. Eight values each: 0 torn away, 1 shot
+# through, 2 hole that the crew closed, 3 bent; its room, the room behind it (-1 is space), its middle (squares from the
+# stern, decks from below, squares across), what it faces as for openings, and how wide it is in squares (holes: radius in metres).
+down damage ship values
+# Escape pods of all ships: x y z, direction x y z, speed x y z, 0 docked 1 away 2 lost, people, seats,
+# its room, and where it hangs (squares from the stern, decks from below, squares across).
 down pods values
 # New explosions: x y z, kilograms of explosive.
 down bursts values

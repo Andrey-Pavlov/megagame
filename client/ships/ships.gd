@@ -21,9 +21,14 @@ const GIANT := 6
 const RAMS := [30, 45, 80]
 ## Opening of the lens in degrees, for the real ship and for the plan.
 const WIDE := 50.0
+## Metres that the view may move aside, and pixels per second with the keys.
+const FARTHEST := 90.0
+const PAN_SPEED := 600.0
+const PAN_KEYS := {KEY_LEFT: Vector2.LEFT, KEY_A: Vector2.LEFT, KEY_RIGHT: Vector2.RIGHT, KEY_D: Vector2.RIGHT,
+	KEY_UP: Vector2.UP, KEY_W: Vector2.UP, KEY_DOWN: Vector2.DOWN, KEY_S: Vector2.DOWN}
 const FLAT := 14.0
 const VIEWS := {
-	"Game": {turn = 66.0, tilt = 33.0, away = 140.0},
+	"Game": {turn = 66.0, tilt = 33.0, away = 152.0},
 	"Both": {turn = -30.0, tilt = 32.0, away = 175.0},
 	"Impact": {turn = -38.0, tilt = 30.0, away = 75.0},
 	"Behind": {turn = -60.0, tilt = 14.0, away = 90.0},
@@ -60,7 +65,10 @@ var _turn := 0.0
 var _tilt := 0.0
 var _away := 100.0
 var _look := Vector3.ZERO
+var _moments: RefCounted = preload("res://ships/moments.gd").new()
+## How far the view was moved aside, along with the ship, and the way the ship lies now.
 var _shift := Vector3.ZERO
+var _lies := Basis.IDENTITY
 var _can := false
 ## The game "save the ship": you are the computer of ship 2.
 var _game := false
@@ -78,6 +86,11 @@ var _looked_at := Vector2.ZERO
 var _first_hit := -1.0
 ## Games start with the ship along z.
 var _first_yaw := PI * 0.5
+## For the self-test: how steady the picture is.
+var _still_at := []
+var _shook := 0.0
+var _slip := 0.0
+var _sky_shook := 0.0
 ## Who commands: the same number is the same person.
 var _captain := 0
 var _shown_once := false
@@ -151,6 +164,9 @@ func _ready() -> void:
 			_hit = int(option.trim_prefix("--hit="))
 		if option.begins_with("--level="):
 			_level = int(option.trim_prefix("--level="))
+		if option == "--busy":
+			# As on a slow PC: the message of one moment arrives in two parts.
+			link.break_before = "things 0 "
 		if option == "--met":
 			_bridge._met = true
 		if option.begins_with("--captain="):
@@ -162,6 +178,8 @@ func _ready() -> void:
 	for option in _options:
 		if option.begins_with("--tick="):
 			_tick = float(option.trim_prefix("--tick="))
+		if option.begins_with("--near="):
+			_away = float(option.trim_prefix("--near="))
 		if option.begins_with("--cut="):
 			_buttons[option.trim_prefix("--cut=")].button_pressed = true
 	_choose_view(_view)
@@ -258,6 +276,11 @@ static func _vectors(list: PackedFloat32Array) -> PackedVector3Array:
 
 
 func _on_line(w: PackedStringArray) -> void:
+	for m in _moments.take(w):
+		_take(m)
+
+
+func _take(w: PackedStringArray) -> void:
 	match w[0]:
 		"words":
 			_marks.words[w[1] + " " + w[2].replace("_", " ")] = w[3].replace("_", " ")
@@ -310,6 +333,8 @@ func _on_line(w: PackedStringArray) -> void:
 			_ships[int(w[1])].move(int(w[2]), raw)
 			if not _can:
 				_inside[int(w[1])].move(raw)
+				_ships[int(w[1])].middle = _inside[int(w[1])].heart
+				return
 			# A few corners are enough to know where the ship is.
 			# The middle one in every direction: in the largest piece, not between two halves.
 			var some := [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
@@ -335,6 +360,12 @@ func _on_line(w: PackedStringArray) -> void:
 		"system":
 			if not _inside.is_empty():
 				_marks.net(int(w[2]), _floats(w[3]))
+		"damage":
+			if not _inside.is_empty():
+				_inside[-1].damage(_floats(w[2]))
+		"openings":
+			if not _inside.is_empty():
+				_marks.openings(_floats(w[2]))
 		"pods":
 			_flying.pods(_floats(w[1]))
 		"bursts":
@@ -682,8 +713,10 @@ func _process(delta: float) -> void:
 	_open_up(delta)
 	_dust.draw_at(_shown_time)
 	_flying.draw_at(_shown_time, _clock.time - _shown_time, maxf(_clock.time - _old_time, 0.0005))
+	_pan_keys(delta)
 	_place_camera()
 	_place_lamps()
+	_watch_shaking()
 	_write()
 	if _game:
 		var c := _control
@@ -691,6 +724,11 @@ func _process(delta: float) -> void:
 		_point()
 	if _lesson_wanted() >= 0:
 		_play_lesson()
+	elif _test and "--steady" in _options:
+		# The captain steers for a while, nobody touches the view.
+		if _still_at.size() > 0 and _clock.time > 2.5:
+			var all := "over %d pictures with the ship under way the plan shook %.2f pixels and %.2f m against the real ship, the sky %.2f degrees" % [_frame_times.size(), _shook, _slip, _sky_shook]
+			_finish_test(all, 0 if _shook < 0.1 and _slip < 0.5 and _sky_shook < 1.0 else 1)
 	elif _test and _game and not _bridge.adviser:
 		_try_clicking()
 	if _test:
@@ -703,6 +741,26 @@ func _process(delta: float) -> void:
 				pierced = pierced or s.pierced()
 			_finish_test("%d frames, longest %d ms, %.1f times slower, %d plates torn off, %d lines of news" % [_frame_times.size(),
 				roundi(_frame_times.slice(5).max() * 1000), 1.0 / _clock.pace, torn, _news.size()], 0 if torn > 0 or pierced else 1)
+
+
+## How many pixels the plan and the stars behind it moved between two pictures while nobody touched the view.
+func _watch_shaking() -> void:
+	if not (_test and _game and _plain >= 1.0):
+		_still_at = []
+		return
+	var back := _camera.global_basis
+	var now := [_lies, _turn, _shift, _away, _open]
+	var now_slip: Vector3 = _inside[-1].slip()
+	var at := []
+	for r in _inside[-1].ship.boxes:
+		if not _inside[-1].broken.has(r):
+			at.append(_camera.unproject_position(_world.transform * _inside[-1].place(r, Vector3(0.5, 0.0, 0.5))))
+	if not _still_at.is_empty() and _still_at[0].slice(1) == now.slice(1) and _still_at[1].size() == at.size():
+		for i in at.size():
+			_shook = maxf(_shook, at[i].distance_to(_still_at[1][i]))
+		_slip = maxf(_slip, now_slip.distance_to(_still_at[3]))
+		_sky_shook = maxf(_sky_shook, rad_to_deg(back.z.angle_to(_still_at[2].z)))
+	_still_at = [now, at, back, now_slip]
 
 
 ## Slides the walls to glass and the decks apart, or back.
@@ -737,6 +795,7 @@ func _open_up(delta: float) -> void:
 	for n in _inside:
 		n.lie(slide, _look)
 	_inside[-1].straight = _plain
+	_inside[-1].quiet = _game and _marks.NETS.has(_marks.shown)
 	var up: Vector3 = _inside[-1].frame.y
 	var k := stretch - 1.0
 	var b := Basis(Vector3(1, 0, 0) + up * up.x * k, Vector3(0, 1, 0) + up * up.y * k, Vector3(0, 0, 1) + up * up.z * k)
@@ -827,11 +886,18 @@ func _try_clicking() -> void:
 		_mouse(_marks.handle(_wanted_wall))
 	elif _tried_step == 1:
 		_bridge.next()
-		if _marks.bulkheads[_wanted_wall * 3 + 1] > 0.2:
+		# The doors of that bulkhead are seen to shut, too.
+		if _marks.bulkheads[_wanted_wall * 3 + 1] > 0.2 and _marks.shutting():
+			if _check_pan() != "":
+				_finish_test(_check_pan(), 1)
+				return
+			if _marks.check_openings(_ships[-1]) != "":
+				_finish_test(_marks.check_openings(_ships[-1]), 1)
+				return
 			if _bridge.check_hints() != "":
 				_finish_test(_bridge.check_hints(), 1)
 				return
-			_finish_test("a new player was guided to %s, gave it an order and shut bulkhead %d" % [_ships[-1].names.get(_wanted_room, "the whole ship"), _wanted_wall + 1], 0)
+			_finish_test("a new player was guided to %s, gave it an order and shut bulkhead %d; the plan shook %.2f pixels and %.2f m against the real ship, the sky %.2f degrees" % [_ships[-1].names.get(_wanted_room, "the whole ship"), _wanted_wall + 1, _shook, _slip, _sky_shook], 0)
 	if _step_count_over():
 		_finish_test("stuck in step %d of the guide" % step, 1)
 
@@ -903,24 +969,99 @@ func _place_camera() -> void:
 	var longer := tan(deg_to_rad(WIDE * 0.5)) / tan(deg_to_rad(_camera.fov * 0.5))
 	_planet.scale = Vector3.ONE / longer
 	# Room for the card below the ship.
-	_camera.v_offset = -9.0 * _plain * _away / 140.0 if not _bridge.starting() else 0.0
+	_camera.v_offset = -11.0 * _plain * _away / 140.0 if not _bridge.starting() else 0.0
 	var back := turned * Vector3(0, 0, _away * longer).rotated(Vector3.RIGHT, -deg_to_rad(_tilt)).rotated(Vector3.UP, deg_to_rad(_turn))
-	var look := _look + _shift
+	_lies = turned
+	var look := _look + turned * _shift
 	_camera.look_at_from_position(look + back, look, turned.y)
+
+
+## Moves the picture by so many pixels: what was under the mouse stays under it.
+func _pan(by: Vector2) -> void:
+	var side := _camera.global_basis
+	var metres := 2.0 * _away * tan(deg_to_rad(WIDE * 0.5)) / get_viewport().get_visible_rect().size.y
+	_shift = (_shift + _lies.inverse() * (-side.x * by.x + side.y * by.y) * metres).limit_length(FARTHEST)
+
+
+## Arrow keys, or W A S D: the view goes that way as long as one holds them.
+func _pan_keys(delta: float) -> void:
+	if _menu_up or (_game and _bridge.reading()):
+		return
+	var way := Vector2.ZERO
+	for k in PAN_KEYS:
+		if Input.is_physical_key_pressed(k):
+			way += PAN_KEYS[k]
+	if way != Vector2.ZERO:
+		_pan(-way.limit_length(1.0) * PAN_SPEED * minf(delta, 0.1))
+
+
+## The ship in the middle again, as large as at the start.
+func _centre() -> void:
+	_shift = Vector3.ZERO
+	_away = 105.0 if _can else VIEWS[_view].away
+
+
+## Tries every way to move the view. Empty when they all work.
+func _check_pan() -> String:
+	var before := [_shift, _away, _turn, _bridge.moves]
+	_centre()
+	_place_camera()
+	var spot := _look
+	var start := _camera.unproject_position(spot)
+	for how in ["right", "middle", "shift", "button"]:
+		_centre()
+		_place_camera()
+		var drag := InputEventMouseMotion.new()
+		drag.relative = Vector2(90, 40)
+		drag.button_mask = {"right": MOUSE_BUTTON_MASK_RIGHT, "middle": MOUSE_BUTTON_MASK_MIDDLE}.get(how, MOUSE_BUTTON_MASK_LEFT)
+		drag.shift_pressed = how == "shift"
+		_bridge.set_moves(how == "button")
+		_dragged = 0.0
+		_unhandled_input(drag)
+		_place_camera()
+		var went := _camera.unproject_position(spot) - start
+		if went.distance_to(drag.relative) > 6.0 or _turn != before[2]:
+			return "moving the view with %s went %s" % [how, went]
+	# Holding the right arrow shows more of what is on the right, so the ship goes left.
+	for down in [true, false]:
+		var key := InputEventKey.new()
+		key.physical_keycode = KEY_RIGHT
+		key.keycode = KEY_RIGHT
+		key.pressed = down
+		Input.parse_input_event(key)
+		Input.flush_buffered_events()
+		if down:
+			_centre()
+			_pan_keys(0.1)
+			_place_camera()
+			if _camera.unproject_position(spot).x > start.x - 40.0:
+				return "the arrow keys do not move the view"
+	_centre()
+	_place_camera()
+	if _camera.unproject_position(spot).distance_to(start) > 1.0:
+		return "the view does not come back to the middle"
+	_shift = before[0]
+	_away = before[1]
+	_bridge.set_moves(before[3])
+	_place_camera()
+	return ""
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		_over = event.position
-		if event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		var left: bool = event.button_mask & MOUSE_BUTTON_MASK_LEFT
+		if event.button_mask & (MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE) or (left and (event.shift_pressed or (_game and _bridge.moves))):
+			_dragged += event.relative.length()
+			if not left or _dragged > 6.0:
+				_pan(event.relative)
+				_bridge.turned(event.relative.length())
+		elif left:
 			_dragged += event.relative.length()
 			if _dragged > 6.0:
 				_turn -= event.relative.x * 0.3
 				_tilt = clampf(_tilt + event.relative.y * 0.3, -88, 88)
 				_bridge.turned(event.relative.length())
-		elif event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-			var side := _camera.global_basis
-			_shift += (-side.x * event.relative.x + side.y * event.relative.y) * _away * 0.0015
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			_dragged = 0.0
@@ -953,6 +1094,8 @@ func _key(key: int) -> void:
 	if _menu_up:
 		return
 	match key:
+		KEY_M: _bridge.set_moves(not _bridge.moves)
+		KEY_C: _centre()
 		KEY_SPACE: _bridge.set_paused(not _bridge.paused)
 		KEY_F: _bridge.set_hurry(not _bridge.is_fast())
 		KEY_TAB: _look_in(not _see_in)
@@ -1113,6 +1256,7 @@ func _build_game(layer: CanvasLayer) -> void:
 			_aim = "Fuel"
 		link.send("adviser %d" % int(watch))
 		_save_ship())
+	_bridge.centre.connect(_centre)
 	_bridge.looked.connect(func(r: int):
 		if _bridge.training.now >= 0:
 			link.send("look %d" % r))

@@ -17,6 +17,9 @@ var _port := 0
 ## Most milliseconds per picture for reading. The rest waits for the next one, in
 ## order, so that no picture has to wait long. Zero: no limit.
 @export var most_time := 0.0
+## For tests: takes a break before every message of this kind, as happens on a busy PC.
+var break_before := ""
+var _broke := false
 
 ## Asks for one fresh state per picture, but not more often than this (seconds).
 @export var beat := 0.0
@@ -129,6 +132,10 @@ func _read() -> void:
 	var most := most_time * 1000.0 * (1.0 if beat > 0.0 else 1.0 + (_left.size() - _next_line) / 1500.0)
 	while _next_line < _left.size():
 		var line := _left[_next_line]
+		if break_before != "" and line.begins_with(break_before):
+			_broke = not _broke
+			if _broke:
+				return
 		unpacked = null
 		if line.length() > LONG and _tasks.has(line):
 			var t: Dictionary = _tasks[line]

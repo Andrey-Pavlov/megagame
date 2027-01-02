@@ -95,6 +95,10 @@ The player is the computer that runs a damaged ship.
 | Mechanic | What the player does | Why it is fun, where else it fits | Works in | Command |
 |---|---|---|---|---|
 | See through the ship | Looks at a straight glass plan of the ship (or, with Outside, at the real bent one), pulls its decks apart with a slider, and picks a system (computers, power, air, water, fuel, cooling) to see its pipes, red where cut | Command games, stations, submarines | ships | `save_ship`, `attack` |
+| See every door and hatch | Sees each door and each hatch to space where it is, open or shut; those of the chosen room stand out, and pointing at one says what is behind it | Ships, stations, heists, rescue games | ships | |
+| See the damage on the plan | Sees every hole, torn wall, closed hole and bent plate where it really is; pointing at one says where it leads | Ships, stations, rescue and repair games | ships | |
+| Watch what flows through the pipes | Chooses air, water, fuel, cooling, power or computer cables: lights run away from the source, and the rest of the ship steps back | Ships, stations, factories, repair games | ships | |
+| Turn, zoom and move the view | Turns the ship by dragging, comes closer with the wheel, and moves the view with the arrow keys, the right button, or a button for touchpads. One key brings the ship back to the middle | Every 3D game with a map or a plan | ships | |
 | Choose a room, then an order | Clicks a room or a problem; a card shows its state and every order, with what it does. Handles above the ship shut whole bulkheads | Any game with many rooms or machines | ships | `order` |
 | Worst problems first | A list of fires, rooms without air and silent sensors; a click jumps there | Anything with too much going on at once | ships | |
 | Everything explains itself | Points at rooms, machines, people, signs and pipes to read what they are; the words are content, not code | Every game | ships | |

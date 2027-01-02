@@ -15,6 +15,8 @@ signal menu
 signal free_play
 signal outside(on: bool)
 signal leave
+## The ship in the middle of the screen again.
+signal centre
 signal train(lesson: int)
 ## The player reads the card of a room.
 signal looked(room: int)
@@ -50,6 +52,7 @@ const LEGEND := [
 		["stripes", "", "does not obey"], ["person", "fff3c4", "person"], ["person", "ff3b3b", "suffocating"]],
 	[["!", "ffd21f", "calls you"], ["?", "7d8894", "no signal"], ["P", "ff9a50", "escape pods"], ["S", "dfe8ee", "spacesuits"],
 		["C", "4dffb0", "you live here"], ["camera", "", "camera"], ["wall", "", "bulkhead"]],
+	[["door", "0", "door open"], ["door", "1", "door shut"], ["hatch", "1", "hatch to space, shut"], ["hatch", "0", "hatch open"], ["torn", "ff291f", "hole"], ["bent", "ccb8ff", "bent"]],
 ]
 const HARD := ["Light", "Medium", "Heavy"]
 
@@ -96,6 +99,10 @@ var _tip_age := 0.0
 var _alert_wait := 0.0
 var _quiet := Label.new()
 var _more := Label.new()
+## Dragging with the left button moves the view instead of turning it.
+var moves := false
+var _turn_button: Button
+var _move_button: Button
 ## The room of the problem under the mouse.
 var pointed := -1
 var _call_title: Label
@@ -775,7 +782,7 @@ func _build_bottom() -> void:
 	_dress(_advice_price, row, "", 13, SOFT, 200)
 	_advice_price.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_advice_price.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_legend.custom_minimum_size = Vector2(664, 42)
+	_legend.custom_minimum_size = Vector2(664, 61)
 	_legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_legend.draw.connect(_draw_legend)
 	_legend.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -830,13 +837,30 @@ func _build_bottom() -> void:
 		b.add_theme_font_size_override("font_size", 14)
 		_net_buttons[what] = b
 	_pin(corner, Control.PRESET_BOTTOM_LEFT, Vector2(12, -12))
+	corner = VBoxContainer.new()
+	corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	corner.add_theme_constant_override("separation", 5)
+	_game.add_child(corner)
+	_label(corner, "VIEW: DRAG TO TURN OR MOVE", 13, SOFT)
+	row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	corner.add_child(row)
+	_turn_button = _plain(row, "Turn", 94, func(): set_moves(false))
+	_turn_button.tooltip_text = "Drag with the left mouse button to turn the ship (M)"
+	_move_button = _plain(row, "Move", 94, func(): set_moves(true))
+	_move_button.tooltip_text = "Drag with the left mouse button to move the view (M). Always works: right button, or the arrow keys"
+	for b in [_turn_button, _move_button]:
+		b.toggle_mode = true
+	_plain(row, "Centre", 94, func(): centre.emit()).tooltip_text = "The whole ship in the middle again (C)"
+	set_moves(false)
+	_pin(corner, Control.PRESET_BOTTOM_RIGHT, Vector2(-12, -12))
 
 
 ## What every colour and sign in the ship means, drawn just as it looks there.
 func _draw_legend() -> void:
 	var font := get_theme_default_font()
 	_legend.draw_style_box(box(Color(BACK, 0.75), LINE, 0), Rect2(Vector2.ZERO, _legend.size))
-	for line in 2:
+	for line in LEGEND.size():
 		var x := 10.0
 		var y := 12.0 + 19.0 * line
 		for item in LEGEND[line]:
@@ -853,6 +877,14 @@ func _draw_legend() -> void:
 						_legend.draw_line(at + Vector2(-5 + n * 4, 5), at + Vector2(-2 + n * 4, -5), Color(0, 0, 0, 0.8), 2.0)
 				"camera":
 					Marks.camera_sign(_legend, at, Marks.SEES)
+				"door", "hatch":
+					Marks.way_sign(_legend, at, item[0] == "hatch", item[1] == "1")
+				"torn":
+					_legend.draw_circle(at, 6.0, Color(item[1]))
+					_legend.draw_circle(at, 3.5, Color(0.05, 0, 0))
+				"bent":
+					for k in 3:
+						_legend.draw_line(at + Vector2(k * 4 - 7, 5), at + Vector2(k * 4 - 1, -5), Color(item[1]), 1.5)
 				"wall":
 					_legend.draw_rect(Rect2(at - Vector2(6, 6), Vector2(12, 12)), Color("7fb6d6"), false, 1.5)
 					_legend.draw_rect(Rect2(at + Vector2(-4, -3), Vector2(2, 7)), Color.WHITE)
@@ -869,7 +901,7 @@ func show_net(what: String) -> void:
 	marks.shown = what
 	for n in _net_buttons:
 		_net_buttons[n].set_pressed_no_signal(n == what)
-	_net_about.text = marks.about("system", what) + " Red cross: cut." if what != "" else "SHOW PIPES AND CABLES"
+	_net_about.text = "%s: lights run with the flow. Grey: nothing comes. Red cross: cut." % what if what != "" else "SHOW PIPES AND CABLES"
 
 
 ## The pipes or cables that the lesson is about.
@@ -886,6 +918,12 @@ func set_paused(on: bool) -> void:
 	_pause.set_pressed_no_signal(on)
 	_pause.text = "Go on" if on else "Pause"
 	_send_hold()
+
+
+func set_moves(on: bool) -> void:
+	moves = on
+	_turn_button.set_pressed_no_signal(not on)
+	_move_button.set_pressed_no_signal(on)
 
 
 func set_hurry(on: bool) -> void:
@@ -1158,6 +1196,8 @@ const PAGE := """[b]New here?[/b]   Menu, then Training: short lessons for every
 
 [b]Colours[/b]   [color=#3f9ccc]Blue[/color]: good air.   [color=#c2455a]Red[/color]: air is leaving.   Black: no air.   [color=#ff7a1a]Flames[/color]: fire.   Grey with ?: no signal.
 [b]People[/b]   [color=#fff3c4]Light[/color]: they have air.   [color=#ff5d6c]Red[/color]: they do not.
+[b]Ways[/b]   White frame: open door, filled: shut.   [color=#ffb02e]Orange with a cross[/color]: shut hatch to space.   [color=#ff4d5e]Red[/color]: open hatch.
+[b]Damage[/b]   Red edge: hole into space.   [color=#ff8c26]Orange edge[/color]: hole into the next room.   Green: closed by the crew.   [color=#ccb8ff]Lilac stripes[/color]: bent.
 [b]Signs[/b]   P escape pods.   S spacesuits.   C computer, you live there.   ! somebody calls.
 
 [b]Good to know[/b]
@@ -1166,8 +1206,9 @@ The captain steers and can be wrong. Dodging needs the engine, so think before y
 Ventilation links all rooms: with one hole, stop it. People walk 20 to 60 seconds to the pods.
 The crew also acts by itself, sometimes badly. Callers and sensors can be wrong. A camera that sees well is right, but smoke blinds it.
 
-[b]Mouse[/b]   Drag: turn.   Wheel: closer.   Right button: move.
-[b]Keys[/b]   Space: pause.   1 to 6: orders for the room.   Enter: do what the green card says.   N: next problem.   H: hint.   Tab: outside view.   F: fast."""
+[b]Mouse[/b]   Drag: turn.   Wheel: closer.   Right button, or Shift and drag: move the view.
+[b]Keys[/b]   Arrows or W A S D: move the view.   C: back to the middle.   M: dragging turns or moves.
+Space: pause.   1 to 6: orders for the room.   Enter: do what the green card says.   N: next problem.   H: hint.   Tab: outside view.   F: fast."""
 
 
 func _build_pages() -> void:
@@ -1205,7 +1246,7 @@ func reading() -> bool:
 
 const GUIDE := [
 	{title = "You have been hit", text = "This is your ship, seen through its walls. Every glass box is a room, every light figure a person. This legend says what the colours and signs mean. Point at anything to read more.", wait = "next", at = "legend"},
-	{title = "Look around", text = "Hold the left mouse button and drag to turn the ship. The wheel brings you closer.", wait = "turn"},
+	{title = "Look around", text = "Hold the left mouse button and drag to turn the ship. The wheel brings you closer. The right button or the arrow keys move the view.", wait = "turn"},
 	{title = "What goes wrong", text = "Everything that goes wrong is listed here, the most urgent on top, with what to do about it. Click the first one.", wait = "pick", at = "alerts"},
 	{title = "What to do, and why", text = "This card always shows one problem: what is going on, which order helps, why, and what it costs. Press the green button to give the order.", wait = "order", at = "advice"},
 	{title = "Who says what", text = "Click any room and this card shows what is known about it. Clicking a room does nothing else. Sensors, camera and radio are listed apart, because they can contradict each other.", wait = "next", at = "card"},

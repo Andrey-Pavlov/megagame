@@ -1,7 +1,7 @@
 # What the things on a ship are for, in words for the player. Whatever draws the
 # game gets these from the simulation program, so they are written only here.
 #   what name = text
-# what: room (by kind), item, system, attack (the order of the attacks; 0 is another ship), bridge.
+# what: room (by kind), item, system, opening, damage, attack (the order of the attacks; 0 is another ship), bridge.
 
 room engine = Drives the ship. Keep it in one piece and fed with fuel.
 room reactor = Makes the electricity for everything. Armoured.
@@ -44,6 +44,14 @@ attack 6 = Dead ahead, as on the Titanic
 bridge captain = Steers the ship, not you. Sees and knows less than you do, and gets frightened. Can be wrong.
 bridge radar = Seen from above, with the bow to the right. Red will hit if nothing changes, green goes past.
 bridge engine = Orders only count while the engine has fuel and power, and a cable from the bridge reaches it.
+
+opening door = Lets people, air, smoke and fire through. Shut it to keep them apart. The orders "Shut doors" and "Seal section" move it.
+opening floor = Stairs to the deck below. Shuts like any other door.
+opening hatch = Leads straight into space. Opening it empties the room in seconds: the fire dies, and so do the people inside.
+
+damage torn = The metal is gone. Air, fire and people go through. Too big for the crew to close.
+damage shot = Shot or cut through. Air goes out until the crew closes it; they only manage small holes.
+damage closed = Somebody put foam, a balloon or a plate on it. It can blow off again.
 
 # Why the computer suggests an order, and what is wrong where no order helps.
 # what: title (what is going on), tip (why this order helps), price (what it costs).

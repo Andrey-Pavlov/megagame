@@ -13,6 +13,7 @@ const HATCH := 16
 const MOVING := 32
 const ADVISED := 64
 const SILENT := 128
+const MOST_DAMAGE := 4000
 const MOST_PEOPLE := 400
 ## Metres between two rooms that no longer hang together.
 const APART := 4.0
@@ -43,6 +44,14 @@ var centre := Vector3.ZERO
 var _boxes := MultiMeshInstance3D.new()
 var _crowd := MultiMeshInstance3D.new()
 var _material := ShaderMaterial.new()
+var _harm := MultiMeshInstance3D.new()
+## What is broken: kind, room, the room behind, its place in the box of the room, how wide.
+var damaged := []
+## Where the ship is. It moves exactly as the plan does, also while the real ship turns and bends.
+var heart := Vector3.ZERO
+## Everything but pipes and cables steps back.
+var quiet := false
+var clock_now := 0.0
 var _list := []
 ## Per room eight corner numbers, and how long its sides were when built.
 var _corners := {}
@@ -88,7 +97,14 @@ func setup(from: Node3D) -> void:
 	body.material = paint
 	_crowd.multimesh = _many(body, MOST_PEOPLE, false)
 	_crowd.multimesh.visible_instance_count = 0
-	for m in [_boxes, _crowd]:
+	var sheet := QuadMesh.new()
+	var torn := ShaderMaterial.new()
+	torn.shader = preload("res://ships/damage.gdshader")
+	torn.render_priority = 2
+	sheet.material = torn
+	_harm.multimesh = _many(sheet, MOST_DAMAGE, true)
+	_harm.multimesh.visible_instance_count = 0
+	for m in [_boxes, _crowd, _harm]:
 		m.custom_aabb = AABB(Vector3.ONE * -2000, Vector3.ONE * 4000)
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(m)
@@ -282,6 +298,16 @@ func move(raw: PackedByteArray) -> void:
 	if long.length() > 0.1:
 		ahead = long.normalized()
 	_find_parts()
+	# The plan lies so that it fits the real rooms best. A few corners instead would
+	# change places while the ship turns, and everything around it would shake.
+	var way := _level(_now)
+	var sum := Vector3.ZERO
+	var many := 0
+	for r in _now:
+		if not broken.has(r):
+			sum += _now[r].origin - way * (_built[r].origin - _built_middle)
+			many += 1
+	heart = sum / maxf(many, 1.0)
 
 
 ## Ten numbers about a room that has a camera, see "cameras" in protocol/messages.txt.
@@ -341,23 +367,41 @@ func height(r: int) -> float:
 	return (decks - 1.0 + 0.5) / decks
 
 
-## Works out how the ship lies in this picture. Call it before the rest.
-func lie(slide: float, middle: Vector3) -> void:
-	centre = middle
+## How the ship lies, from its rooms that still hold together.
+func _level(at: Dictionary) -> Basis:
 	var x := Vector3.ZERO
 	var y := Vector3.ZERO
-	for r in _now:
-		var a: Transform3D = _old.get(r, _now[r])
-		var b: Transform3D = _now[r]
-		_real[r] = Transform3D(Basis(a.basis.x.lerp(b.basis.x, slide), a.basis.y.lerp(b.basis.y, slide), a.basis.z.lerp(b.basis.z, slide)), a.origin.lerp(b.origin, slide))
+	for r in at:
 		if not broken.has(r):
-			x += _real[r].basis.x
-			y += _real[r].basis.y.normalized()
+			x += at[r].basis.x
+			y += at[r].basis.y.normalized()
 	if x.length() > 0.1 and y.length() > 0.1:
 		x = x.normalized()
 		y = (y - x * y.dot(x)).normalized()
 		if y.length() > 0.5:
-			frame = Basis(x, y, x.cross(y))
+			return Basis(x, y, x.cross(y))
+	return frame
+
+
+## Works out how the ship lies in this picture. Call it before the rest.
+func lie(slide: float, middle: Vector3) -> void:
+	centre = middle
+	for r in _now:
+		var a: Transform3D = _old.get(r, _now[r])
+		var b: Transform3D = _now[r]
+		_real[r] = Transform3D(Basis(a.basis.x.lerp(b.basis.x, slide), a.basis.y.lerp(b.basis.y, slide), a.basis.z.lerp(b.basis.z, slide)), a.origin.lerp(b.origin, slide))
+	frame = _level(_real)
+
+
+## Where the real ship lies as seen from the plan. This has to stay the same while it flies.
+func slip() -> Vector3:
+	var sum := Vector3.ZERO
+	var many := 0
+	for r in _real:
+		if not broken.has(r):
+			sum += frame.transposed() * (_real[r].origin - centre) - (_built[r].origin - _built_middle)
+			many += 1
+	return sum / maxf(many, 1.0)
 
 
 func _plan(r: int) -> Transform3D:
@@ -426,7 +470,10 @@ func thing(i: int, at: Vector3) -> Vector3:
 
 
 func draw_at(eye: Vector3, clock: float, stretch: float) -> void:
+	clock_now = clock
 	_material.set_shader_parameter("clock", clock)
+	_material.set_shader_parameter("quiet", 1.0 if quiet else 0.0)
+	_crowd.visible = not quiet
 	var far := []
 	for r in _corners:
 		var t: Transform3D = _real[r]
@@ -463,6 +510,7 @@ func draw_at(eye: Vector3, clock: float, stretch: float) -> void:
 		many.set_instance_custom_data(i, Color(clampf(s[2] / 15.0, 0.25, 1.0) if s[2] > 0.5 and not s[3] else 0.0, look, height(r), full))
 	ship.things.follow(_real, _shown, straight)
 	_draw_people(stretch)
+	_draw_damage()
 
 
 func hide_all() -> void:
@@ -584,6 +632,107 @@ func locate(p: Vector3) -> Array:
 	var box: Array = ship.boxes[which]
 	var at: Vector3 = (p - box[0]) / box[1] + Vector3.ONE * 0.5
 	return [which, Vector3(at.x, clampf(at.y, 0.0, 1.0) * height(which), at.z)]
+
+
+## A door or hatch in the plan: the four corners of its frame. `faces`: 0 along the ship, 1 up, 2 across.
+## A hatch is drawn in the outer wall of the plan, which is straighter than the real hull.
+func opening(r: int, p: Vector3, faces: int, hatch: bool) -> PackedVector3Array:
+	var box: Array = ship.boxes[r]
+	var at: Vector3 = ((p - box[0]) / box[1] + Vector3.ONE * 0.5).clamp(Vector3.ZERO, Vector3.ONE)
+	if hatch:
+		at[faces] = roundf(at[faces])
+	var half: Vector3 = Vector3.ONE * 0.42 / box[1]
+	var out := PackedVector3Array()
+	if faces == 1:
+		for k in [[-1, -1], [1, -1], [1, 1], [-1, 1]]:
+			out.append(place(r, Vector3(at.x + half.x * k[0], roundf(at.y) * height(r), at.z + half.z * k[1])))
+		return out
+	# It stands on the floor of its own deck, as high as the walls are drawn.
+	var low: float = floorf(at.y * box[1].y * 0.999) / box[1].y
+	var high: float = low + 0.46 / box[1].y
+	for k in [[-1, low], [1, low], [1, high], [-1, high]]:
+		out.append(place(r, Vector3(at.x + (half.x * k[0] if faces == 2 else 0.0), k[1], at.z + (half.z * k[0] if faces == 0 else 0.0))))
+	return out
+
+
+## Where a docked pod hangs in the plan, and the way it points: on the outer wall, at the height of its room.
+func berth(r: int, p: Vector3) -> Array:
+	var box: Array = ship.boxes[r]
+	var at: Vector3 = ((p - box[0]) / box[1] + Vector3.ONE * 0.5).clamp(Vector3.ZERO, Vector3.ONE)
+	var side := 1.0 if p.z > box[0].z else -1.0
+	var wall := place(r, Vector3(at.x, (floorf(at.y * box[1].y * 0.999) + 0.3) / box[1].y, 0.5 + side * 0.5))
+	var way: Vector3 = _shown[r].basis.z.normalized() * side
+	return [wall + way * 1.3, way]
+
+
+## Eight numbers for each place, see "damage" in protocol/messages.txt.
+func damage(list: PackedFloat32Array) -> void:
+	damaged.clear()
+	var torn := {}
+	for i in range(0, list.size(), 8):
+		if list[i] < 0.5:
+			torn[_cell(int(list[i + 1]), int(list[i + 6]), Vector3(list[i + 3], list[i + 4], list[i + 5]))] = true
+	for i in range(0, list.size(), 8):
+		var kind := int(list[i])
+		var r := int(list[i + 1])
+		if not ship.boxes.has(r) or damaged.size() >= MOST_DAMAGE:
+			continue
+		var faces := int(list[i + 6])
+		var at := Vector3(list[i + 3], list[i + 4], list[i + 5])
+		var wide := list[i + 7]
+		var space := list[i + 2] < 0.0
+		var sides := 0
+		if kind == 0:
+			var along := Vector3(0, 0, wide) if faces == 0 else Vector3(wide, 0, 0)
+			var up := Vector3(0, 0, wide) if faces == 1 else Vector3(0, wide, 0)
+			var n := 0
+			for d in [-along, along, -up, up]:
+				if torn.has(_cell(r, faces, at + d)):
+					sides |= 1 << n
+				n += 1
+		damaged.append({kind = kind, room = r, behind = int(list[i + 2]), wide = wide, sides = sides, lies = _patch(r, faces, at, wide, kind == 1 or kind == 2, space)})
+
+
+func _cell(r: int, faces: int, at: Vector3) -> Array:
+	return [r, faces, Vector3i((at * 2.0).round())]
+
+
+## A piece of wall, deck or hull in the box of its room, as the plan draws it.
+func _patch(r: int, faces: int, p: Vector3, wide: float, hole: bool, space: bool) -> Transform3D:
+	var box: Array = ship.boxes[r]
+	var at: Vector3 = ((p - box[0]) / box[1] + Vector3.ONE * 0.5).clamp(Vector3.ZERO, Vector3.ONE)
+	# The plan is straighter than the real hull.
+	if space and faces != 1 and absf(at[faces] - roundf(at[faces])) * box[1][faces] < 1.6:
+		at[faces] = roundf(at[faces])
+	# A small hole would be too small to see. Holes come in metres: a square has 2, a deck 3.
+	var size: Vector3 = Vector3.ONE * wide / box[1]
+	if hole:
+		size = Vector3(maxf(wide, 0.35), maxf(wide, 0.35) / 1.5, maxf(wide, 0.35)) / box[1]
+	var top := height(r)
+	if faces == 1:
+		at.y = roundf(at.y) * top
+	else:
+		# Walls are drawn lower than they are: what lies above that moves to their edge.
+		var thin := minf(size.y, 0.14 / box[1].y if not hole else size.y)
+		var low := clampf(at.y - size.y * 0.5, 0.0, maxf(top - thin, 0.0))
+		var high := clampf(at.y + size.y * 0.5, low + thin, maxf(top, low + thin))
+		at.y = (low + high) * 0.5
+		size.y = high - low
+	at -= Vector3.ONE * 0.5
+	match faces:
+		0: return Transform3D(Basis(Vector3(0, 0, size.z), Vector3(0, size.y, 0), Vector3(0.001, 0, 0)), at)
+		1: return Transform3D(Basis(Vector3(size.x, 0, 0), Vector3(0, 0, size.z), Vector3(0, 0.001, 0)), at)
+	return Transform3D(Basis(Vector3(size.x, 0, 0), Vector3(0, size.y, 0), Vector3(0, 0, 0.001)), at)
+
+
+func _draw_damage() -> void:
+	var many := _harm.multimesh
+	many.visible_instance_count = damaged.size()
+	for i in damaged.size():
+		var d: Dictionary = damaged[i]
+		many.set_instance_transform(i, _shown[d.room] * d.lies if _shown.has(d.room) else Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
+		many.set_instance_color(i, Color.WHITE)
+		many.set_instance_custom_data(i, Color(d.kind, d.sides, i % 17, 1.0 if d.behind < 0 else 0.0))
 
 
 ## The person whose picture is closest to a place on the screen: [room, place, has air], or nothing.

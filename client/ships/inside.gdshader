@@ -3,6 +3,7 @@ render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabl
 // A room as a glass box: a solid floor, walls one can look through, bright edges.
 
 uniform float clock = 0.0;
+uniform float quiet = 0.0;    // 1: pipes are shown, the rooms step back
 varying flat vec4 look;    // fire, flags, share of the height, filled
 varying flat vec3 size;
 varying flat vec3 paint;
@@ -74,9 +75,12 @@ void fragment() {
 		colour = mix(colour, mix(vec3(1.0, 0.2, 0.02), vec3(1.0, 0.75, 0.2), flame * flame), flame);
 		cover = max(cover, flame * (level ? 0.95 : 0.7));
 	}
+	if (!chosen && !over) {
+		colour *= 1.0 - 0.55 * quiet;
+	}
 	float line = 1.0 - smoothstep(thin * 0.6, thin * 1.6, near);
 	vec3 rim = mix(paint, vec3(1.0), 0.25);
-	float rim_cover = 0.55;
+	float rim_cover = 0.55 - 0.3 * quiet;
 	if (silent) { rim = vec3(0.5, 0.5, 0.55); }
 	if (hatch) { rim = vec3(1.0, 0.35, 0.85); rim_cover = 1.0; }
 	if (shut) { rim = vec3(0.9, 0.97, 1.0); rim_cover = 0.9; }

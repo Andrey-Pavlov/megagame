@@ -136,3 +136,96 @@ fn solar_wings_shatter_and_cloth_gives() {
     assert!(left[0] < 0.8 && left[1] > 0.95, "{left:?}");
     assert!(w.ships[0].rooms.openings.iter().all(|o| o.b != OUTSIDE || o.area < 0.2));
 }
+
+/// The map of openings has every door, between its two rooms, and a hatch to
+/// space for every room that has an outer wall and is no tank. After an order the map shows the door
+/// shut and the hatch open, torn metal beside a door does not move it, and a door that is torn out is marked as gone.
+#[test]
+fn doors_and_hatches_are_on_the_map() {
+    let content = Content::load(include_str!("../../../content/ships.txt")).unwrap();
+    let mut w = World::new(&content, START).unwrap();
+    let s = &mut w.ships[0];
+    let doors = s.built.doors.len();
+    let map = s.openings();
+    assert_eq!(map.len(), doors + (0..s.kinds.len()).filter(|r| !s.kinds[*r].is_tank() && s.hatch_of(*r as u32).is_some()).count());
+    assert!(map.len() > doors + 50);
+    for (d, row) in s.built.doors.iter().zip(&map) {
+        assert!(s.built.sides[d.plate as usize].contains(&d.a) && s.built.sides[d.plate as usize].contains(&d.b));
+        assert_eq!(row[..3], [0.0, d.a as f64, d.b as f64]);
+        assert_eq!(row[7..], [1.0, 3.0]);
+    }
+    assert!(map[doors..].iter().all(|h| h[0] == 1.0 && h[2] == -1.0 && h[7..] == [0.0, 3.0]));
+    let (d, room) = (0, map[doors][1] as usize);
+    s.set_door(d, true);
+    s.hatches[room] = true;
+    for _ in 0..200_000 {
+        if w.ships[0].openings()[d][7] == 0.0 && w.ships[0].openings()[doors][7] == 1.0 {
+            break;
+        }
+        w.step();
+    }
+    let s = &mut w.ships[0];
+    assert_eq!((s.openings()[d][7], s.openings()[doors][7]), (0.0, 1.0));
+    let plate = s.built.doors[d].plate as usize;
+    // Metal tears beside every door: each stays where it is on the map.
+    for n in 0..doors {
+        let c = s.built.shell.plates[s.built.doors[n].plate as usize].corners[0];
+        s.built.shell.split(c, v3(1.0, 0.3, 0.2));
+    }
+    assert!(s.built.shell.joints.len() > s.homes.len());
+    assert!(s.openings()[..doors].iter().zip(&map).all(|(now, old)| now[..7] == old[..7]));
+    s.built.shell.plates[plate].alive = false;
+    assert!(s.openings()[d][8] < 2.0);
+}
+
+/// The map of damage is empty for a new ship. A plate that is torn away, a shot
+/// hole and a hole that the crew closed are on it, in the wall where they are.
+#[test]
+fn damage_is_on_the_map() {
+    let content = Content::load(include_str!("../../../content/ships.txt")).unwrap();
+    let mut w = World::new(&content, START).unwrap();
+    let s = &mut w.ships[0];
+    assert!(s.damage().is_empty());
+    let hatch = *s.openings().iter().find(|o| o[0] == 1.0 && o[6] == 2.0).unwrap();
+    let plate = s.hatch_of(hatch[1] as u32).unwrap();
+    for u in [0.5, 1.0] {
+        s.strike.holes.push(mechanics::strike::Hole { plate, u, v: 0.5, radius: 0.1, time: 0.0 });
+    }
+    let map = s.damage();
+    assert_eq!(map[0], [1.0, hatch[1], -1.0, hatch[3], hatch[4], hatch[5], 2.0, 0.1]);
+    // The second one is at the edge, half a plate further along the ship or up.
+    let off = (map[1][3] - map[0][3]).abs() + (map[1][4] - map[0][4]).abs();
+    assert!((off - 0.5).abs() < 0.1, "{off}");
+    s.built.shell.plates[plate as usize].alive = false;
+    let map = s.damage();
+    assert_eq!((map.len(), map[0][0], map[0][7].round()), (1, 0.0, 1.0));
+}
+
+/// Every pod hangs on the map beside its own room, at the side of the ship.
+#[test]
+fn pods_are_on_the_map() {
+    let content = Content::load(include_str!("../../../content/ships.txt")).unwrap();
+    let w = World::new(&content, START).unwrap();
+    let s = &w.ships[0];
+    assert!(!s.pods.is_empty());
+    for p in &s.pods {
+        let at = s.pod_place(p);
+        assert_eq!(at[0], p.room as f64);
+        assert!(s.built.sides[p.plate as usize].contains(&p.room) && s.built.sides[p.plate as usize].contains(&OUTSIDE));
+        assert!(at[3] < 3.0 || at[3] > 7.0, "{at:?}");
+    }
+}
+
+/// In every line of a whole ship something flows, from the source on without gaps.
+#[test]
+fn lines_flow_from_their_source() {
+    let content = Content::load(include_str!("../../../content/ships.txt")).unwrap();
+    let w = World::new(&content, START).unwrap();
+    for which in 0..6 {
+        let list = w.ships[0].system(which);
+        assert!(list.iter().any(|s| s[7] == 0.0), "{which}");
+        for s in list.iter().filter(|s| s[6] == 1.0 && s[7] > 0.0) {
+            assert!(list.iter().any(|t| t[6] == 1.0 && t[3..6] == s[..3] && t[7] == s[7] - 1.0), "{which}: {s:?}");
+        }
+    }
+}
