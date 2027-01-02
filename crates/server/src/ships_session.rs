@@ -73,6 +73,9 @@ pub struct ShipsSession {
     done: (usize, usize),
     /// What the screen knows about each radio call.
     calls_sent: Vec<(u32, bool, bool)>,
+    /// Whether the next game is played under the three laws, and how much of what they did has been told.
+    laws: bool,
+    notes_sent: usize,
 }
 
 /// Tips that the screen gets at once.
@@ -214,7 +217,7 @@ impl ShipsSession {
             words, content, world: None, governor: Governor::new(0.001, SHARE), normal: 1.0, slower: 1.0, paused: false,
             ticks: None, since_picture: 0.0, sent_torn: vec![], sent_events: 0, sent_holes: 0, sent_bursts: 0,
             game: None, training, drill: None, over: false, adviser: false, captain: None, soonest: f64::MAX, struck: -1e9, hurry: false, cables_seen: [usize::MAX; SYSTEMS], looked: 0, ways_sent: vec![], damage_sent: vec![], alone: None,
-            review: None, tried: None, done: (0, 0), calls_sent: vec![],
+            review: None, tried: None, done: (0, 0), calls_sent: vec![], laws: false, notes_sent: 0,
         }
     }
 
@@ -232,6 +235,7 @@ impl ShipsSession {
         (self.game, self.drill, self.over, self.alone) = (None, None, false, None);
         (self.review, self.tried) = (None, None);
         self.calls_sent.clear();
+        self.notes_sent = 0;
         (self.soonest, self.struck) = (f64::MAX, -1e9);
         (self.sent_events, self.sent_holes, self.sent_bursts) = (0, 0, 0);
         self.cables_seen = [usize::MAX; SYSTEMS];
@@ -280,7 +284,9 @@ impl ShipsSession {
     fn give(&mut self, order: Order, out: &mut String) {
         if let (Some((game, _)), Some(world), false) = (&mut self.game, &self.world, self.over) {
             if game.can(world, order) {
-                if let Some(r) = &mut self.review {
+                // What a law stops is no decision of the player.
+                let stopped = game.stops(world, game.wish(world, order)).is_some();
+                if let Some(r) = self.review.as_mut().filter(|_| !stopped) {
                     r.ordered(world, game, order);
                 }
                 game.order(world, order);
@@ -290,6 +296,12 @@ impl ShipsSession {
         self.controls(&mut fresh);
         self.calls(&mut fresh);
         *out += &fresh;
+    }
+
+    fn rescue(&self, ship: usize) -> Rescue {
+        let mut game = Rescue::new(ship);
+        game.laws = self.laws;
+        game
     }
 
     pub fn advance(&mut self, seconds: f64, out: &mut String) {
@@ -333,6 +345,12 @@ impl ShipsSession {
                     if let Some(r) = &mut self.review {
                         r.asked(world, game, call);
                     }
+                }
+                if let Some(wish) = game.must(world) {
+                    if let Some(r) = &mut self.review {
+                        r.ordered(world, game, wish.0);
+                    }
+                    game.obey(world, wish);
                 }
                 if self.adviser && game.looks(world) {
                     if let Some(order) = game.advice(world) {
@@ -396,11 +414,15 @@ impl ShipsSession {
             if let Ok(fresh) = World::new(&self.content, *start) {
                 let (send, receive) = channel();
                 self.alone = Some(receive);
-                let (ship, seconds) = (game.ship, world.time() - world.first_hit);
+                let (ship, seconds, laws) = (game.ship, world.time() - world.first_hit, game.laws);
                 std::thread::spawn(move || {
                     let again = fresh.clone();
                     let _ = send.send((1, rescue::without_help(fresh, ship, seconds)));
+                    let bound = laws.then(|| again.clone());
                     let _ = send.send((2, rescue::with_computer(again, ship)));
+                    if let Some(world) = bound {
+                        let _ = send.send((3, rescue::with_laws(world, ship)));
+                    }
                 });
             }
         }
@@ -461,6 +483,11 @@ impl ShipsSession {
     /// Radio calls that are new or have changed.
     fn calls(&mut self, out: &mut String) {
         let Some((game, _)) = &self.game else { return };
+        for n in &game.notes[self.notes_sent.min(game.notes.len())..] {
+            let c = code(&n.wish);
+            let _ = writeln!(out, "law {} {} {} {} {} {}", n.law as u8, n.stopped as u8, c[0], c[1], c[2], n.people);
+        }
+        self.notes_sent = game.notes.len();
         for c in &game.calls {
             let now = (c.says, c.open, c.answered);
             let n = c.id as usize;
@@ -617,7 +644,7 @@ impl crate::Scene for ShipsSession {
                 let world = World::new(&self.content, start);
                 self.begin(world, "game", 1.0, out);
                 self.review = self.world.as_ref().map(Review::new);
-                self.game = Some((Rescue::new(1), start));
+                self.game = Some((self.rescue(1), start));
                 self.report(out);
             }
             ("attack", Some(&[which, level, other_speed, angle, aim, height, fine, game])) => {
@@ -628,7 +655,7 @@ impl crate::Scene for ShipsSession {
                 self.begin(world, if game != 0.0 { "game" } else { "ships" }, 1.0, out);
                 if ready && game != 0.0 {
                     self.review = self.world.as_ref().map(Review::new);
-                    self.game = Some((Rescue::new(0), start));
+                    self.game = Some((self.rescue(0), start));
                     self.report(out);
                 }
             }
@@ -673,6 +700,7 @@ impl crate::Scene for ShipsSession {
                 }
             }
             ("captain", Some(&[number])) => self.captain = (number >= 0.0).then_some(number as u64),
+            ("laws", Some(&[on])) => self.laws = on != 0.0,
             ("hurry", Some(&[on])) => self.hurry = on != 0.0,
             ("abandon", Some(&[])) => self.world.iter_mut().flat_map(|w| &mut w.ships).for_each(|s| s.sound_alarm()),
             ("adviser", Some(&[on])) => self.adviser = on != 0.0,
@@ -770,6 +798,10 @@ mod tests {
             s.receive("tick 0.03", &mut out);
             s.advance(0.03, &mut out);
         }
+        // Under the three laws a hatch with people behind it stays shut.
+        s.receive("laws 1", &mut out);
+        s.receive("attack 1 0 0 1.57 -0.45 0 1 1", &mut out);
+        (0..30).for_each(|r| s.receive(&format!("order 2 {r}"), &mut out));
         for line in out.lines() {
             let words: Vec<&str> = line.split(' ').collect();
             let size = sizes.iter().find(|w| w[0] == words[0]).expect(words[0]);
@@ -799,6 +831,22 @@ mod tests {
             assert!(told("title", why) && told("tip", why), "{why}");
         }
         assert!((0..=s.content.attacks.len()).all(|n| told("attack", &n.to_string())));
+    }
+
+    /// A law that stops an order says so, with the order and the number of people it would harm, and the order is not given.
+    #[test]
+    fn the_law_says_why_it_refuses() {
+        let (mut s, mut out) = (session(), String::new());
+        let n = s.training.lessons.iter().position(|l| l.name == "laws").unwrap();
+        s.receive(&format!("train {n}"), &mut out);
+        let here = s.drill.as_ref().unwrap().here.unwrap();
+        // The hole has to be noticed first.
+        s.receive("tick 0.5", &mut out);
+        s.advance(0.5, &mut out);
+        out.clear();
+        s.receive(&format!("order 1 {here}"), &mut out);
+        assert!(out.contains(&format!("law 1 1 1 {here} 1 3\n")), "{:?}", out.lines().find(|l| l.starts_with("law")));
+        assert!(s.game.as_ref().unwrap().0.waiting.is_empty());
     }
 
     /// What the computer suggests is an order that can be given at that moment, and giving it is obeyed.

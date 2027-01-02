@@ -4,6 +4,7 @@
 //! decides what breaks, burns or explodes.
 
 mod calls;
+pub mod lawful;
 pub mod drill;
 pub mod known;
 pub mod rescue;

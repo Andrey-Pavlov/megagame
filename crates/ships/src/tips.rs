@@ -30,6 +30,8 @@ pub enum Why {
     Suffocate,
     /// Somebody bleeds, and no medic is there.
     Wounded,
+    /// One of the three laws stops the order that would help.
+    Forbidden,
     /// No order reaches this room.
     NoLine,
     /// Everything that helps has been ordered.
@@ -38,7 +40,7 @@ pub enum Why {
     Silent,
 }
 
-pub const WHYS: [&str; 15] = ["lost", "engine", "fuel_leak", "brace", "ducts", "spreads", "leaks", "burns", "vent", "sprinkle", "suffocate", "wounded", "no_line", "done", "silent"];
+pub const WHYS: [&str; 16] = ["lost", "engine", "fuel_leak", "brace", "ducts", "spreads", "leaks", "burns", "vent", "sprinkle", "suffocate", "wounded", "forbidden", "no_line", "done", "silent"];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tip {
@@ -136,6 +138,11 @@ impl Rescue {
         }
         // What is on its way already need not be told again.
         tips.retain(|t| t.order.is_some_and(|o| self.can(world, o) && !self.waiting.iter().any(|w| w.0 == o)));
+        for t in &mut tips {
+            if let Some((_, harms)) = t.order.and_then(|o| self.stops(world, self.wish(world, o))) {
+                (t.order, t.why, t.risks) = (None, Why::Forbidden, harms);
+            }
+        }
         tips.sort_by(|a, b| b.worth.total_cmp(&a.worth));
         for r in rooms() {
             let silent = s.sensors[r].silent();
@@ -154,6 +161,6 @@ impl Rescue {
         if !self.waiting.is_empty() {
             return None;
         }
-        self.tips(world).first().and_then(|t| t.order)
+        self.tips(world).iter().find_map(|t| t.order)
     }
 }

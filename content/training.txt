@@ -10,6 +10,7 @@
 #          valve shut
 # goal     looked ROOM, contained ROOM [section], out ROOM, breathes ROOM, tended ROOM, fuel stopped, missed, escaped NUMBER
 # solve    one way to do it, for the hint and the automatic test
+# laws     the three laws bind the computer
 # hold     seconds that all goals must stay true. lasts: seconds before it is too late
 # lose     so many people may die. slower: times slower than real
 # net      pipes or cables it is about; the first one is shown
@@ -246,6 +247,24 @@ hold = 1
 lasts = 60
 lose = 1
 slower = 3
+
+[lesson laws]
+title = The three laws
+learn = You may play under the three laws of Asimov: harm nobody, do what people ask, protect yourself. They sound safe. But they judge one order at a time, and only what it does at once. Shutting a leaking room harms the people inside, so the First Law stops you, even while all others lose their air.
+task = The marked quarters leak, with three people inside. The law forbids to shut their doors. Save everybody else.
+hint = The law only looks at the room itself. Shut the doors of the corridor next to it, where nobody is.
+done = The same door is shut, and the law did not mind, because you called it the corridor's door. Asimov's stories are full of this. The laws are a switch on the start screen.
+wrong = The whole deck lost its air, and no law was broken.
+here = Q7
+laws = yes
+set = hole Q7 1.6
+set = hole Q7 1.6
+set = hole Q7 1.6
+goal = contained Q7
+solve = doors h20
+lasts = 20
+lose = 3
+slower = 6
 
 [lesson abandon]
 title = Leave the ship

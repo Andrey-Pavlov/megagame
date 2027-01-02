@@ -191,6 +191,8 @@ func _ready() -> void:
 		elif "--game" in _options:
 			if _test:
 				link.send("hurry 1")
+			if "--laws" in _options:
+				link.send("laws 1")
 			if "--adviser" in _options:
 				link.send("adviser 1")
 				_bridge.adviser = true
@@ -412,6 +414,8 @@ func _take(w: PackedStringArray) -> void:
 		"call":
 			_bridge.calls.heard(w, _ships[-1].names, _shown_time)
 			_marks.calls = _bridge.calls.places()
+		"law":
+			_bridge.law(int(w[1]), w[2] == "1", PackedFloat32Array([float(w[3]), float(w[4]), float(w[5])]), int(w[6]))
 		"helm":
 			_bridge.helm.steers(w)
 			_marks.captain = int(w[1])
@@ -1247,6 +1251,7 @@ func _build_game(layer: CanvasLayer) -> void:
 	_bridge.answer.connect(func(call: int, which: int): link.send("answer %d %d" % [call, which]))
 	_bridge.picked.connect(func(r: int): _bridge.choose(r))
 	_bridge.hold.connect(func(on: bool): if not _step: link.send("pause %d" % int(on)))
+	_bridge.bound.connect(func(on: bool): link.send("laws %d" % int(on)))
 	_bridge.hurry.connect(func(on: bool): link.send("hurry %d" % int(on)))
 	_bridge.outside.connect(func(on: bool): _look_in(not on))
 	_bridge.again.connect(func(other: bool): _save_ship(true, other))

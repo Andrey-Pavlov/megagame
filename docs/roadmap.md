@@ -25,7 +25,7 @@ Tests:
 The playable space ship demo, where you are the ship's computer.
 
 - [x] Wounded people and medics: wounds, first aid, a sick bay that works, sending medics
-- [ ] The three laws of Asimov for the computer, and how they clash
+- [x] The three laws of Asimov for the computer, and how they clash
 - [ ] Mode "Rogue computer"
 - [ ] Mode "Aliens aboard"
 
