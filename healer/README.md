@@ -31,7 +31,7 @@ Colours mean one thing everywhere: purple is harmful magic, which every class ha
 - `godot --headless --path healer -s res://playcheck.gd -- alchemist` shows how a class plays: presses a minute, how much of the time no key works, spells nobody uses. `-- --shots=DIR --play` takes pictures of the classes that work in their own way
 - `godot --headless --path healer -s res://career.gd -- disc 12` lets a healer play 12 dungeon runs with loot and shows how fast it climbs; most fights should be won, and a run should open about one step. `./balance.sh relic` measures every class with its relic
 - `./balance.sh` finds for every class how hard the boss may hit before a healer with a plan loses half of the tries. Change `STRENGTH` in the class file to move it; aim for 1.1 or more in every fight and about 1.25 to 1.45 on average. `./balance.sh fight2.3 fight3.3` measures the third fight of dungeons 2 and 3; `DUNGEON=dungeon2 ./tune.sh` plays a whole dungeon
-- `check.gd` plays with real keys and clicks: `godot --headless --path healer -s res://check.gd`
+- `check.gd` plays with real keys and clicks: `godot --headless --path healer -s res://check.gd`. `test.gd` checks the rules of every class and spell in about 10 s, without a window; `./test.sh` runs both, `./test.sh quick` only the fast one
 - `./package.sh` builds the Windows zip
 
 Aim for the boss: on Normal a healer with a plan nearly always wins and one who only reacts mostly loses; on Relaxed both win; on Brutal even the one with a plan loses now and then.

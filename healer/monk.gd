@@ -35,9 +35,9 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "mist", name = "Renewing Mist", key = KEY_1, on = "friend", cast = 0.0, mana = 16, cd = 6.0, charges = 2,
-		text = "Heals {300} over 15 s. When the friend is healthy, it drifts to someone who is hurt. Two charges."},
+		text = "Heals {375} over 15 s. When the friend is healthy, it drifts to someone who is hurt. Two charges."},
 	{id = "vivify", name = "Vivify", key = KEY_2, on = "friend", cast = 1.3, mana = 34, cd = 0.0,
-		text = "Heals {330}, and everyone with your mist for {85}."},
+		text = "Heals {290}, and everyone with your mist for {110}."},
 	{id = "kick", name = "Rising Sun Kick", key = KEY_3, on = "foe", cast = 0.0, mana = 8, cd = 7.0, reach = 110.0,
 		text = "300 damage. All your mist lasts 5 s longer. You have to stand next to the enemy."},
 	{id = "tea", name = "Thunder Tea", key = KEY_4, since = 1, on = "self", cast = 0.0, mana = 0, cd = 25.0, off_gcd = true,
@@ -90,16 +90,16 @@ static func effect(sim, id: String, u) -> void:
 			var to: Vector2 = sim.walk if sim.walk != Vector2.ZERO else (sim.foe.pos - sim.me.pos if sim.foe else Vector2.RIGHT)
 			sim.move(sim.me, sim.me.pos + to.normalized() * 150)
 		"mist":
-			sim.hot(u, id, "Renewing Mist", 15.0, 20.0)
+			sim.hot(u, id, "Renewing Mist", 15.0, 25.0)
 		"vivify":
 			var strong := 1.5 if sim.own.tea else 1.0
 			if sim.own.tea:
 				sim.mana += sim.spell(id).mana
 			sim.own.tea = false
-			sim.heal(u, 330.0 * strong, "Vivify")
+			sim.heal(u, 290.0 * strong, "Vivify")
 			for p in sim.party:
 				if p != u and p.hots.has("mist"):
-					sim.heal(p, 85.0 * strong, "Vivify")
+					sim.heal(p, 110.0 * strong, "Vivify")
 		"kick":
 			sim.my_damage(u, 300.0)
 			for p in sim.party:

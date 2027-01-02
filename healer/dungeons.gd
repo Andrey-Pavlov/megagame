@@ -129,7 +129,7 @@ const ENEMIES := {
 		{name = "Shadow Bolt", next = 1.5, every = 4.0, cast = 1.8, damage = 190, kind = "random"}]},
 	king = {name = "The Hollow King", hp = 35000, hit = 110, every = 1.6, radius = 48, boss = true, helpers = "shade", helpers_at = 0.5, moves = [
 		{name = "Kingsblow", next = 9.0, every = 21.0, cast = 2.6, damage = 820, kind = "tank", melt = 0.2},
-		{name = "Greed", next = 5.0, every = 21.0, cast = 1.5, damage = 300, kind = "greed", lasts = 7},
+		{name = "Greed", next = 4.0, every = 27.0, cast = 1.5, damage = 300, kind = "greed", lasts = 7},
 		{name = "Eclipse", next = 14.0, every = 27.0, cast = 2.6, damage = 370, kind = "all"},
 		{name = "Verdict", next = 17.5, every = 27.0, cast = 4.5, damage = 750, kind = "judge", need = 0.7},
 		{name = "Nightfall", next = 24.0, every = 27.0, cast = 2.0, damage = 0, kind = "dark", lasts = 7}]},

@@ -3,7 +3,7 @@ extends "res://healer.gd"
 
 const NAME := "Spirit Shepherd"
 const ABOUT := "Your animals grow strong while they stay with a friend. Move one, and it starts small again: is it worth it?"
-const STRENGTH := 0.8  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 0.76  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const GOOD := "damage to one friend, groups"
 const BAD := "waves of damage on everyone"
 ## How this class deals with purple magic.
@@ -35,15 +35,15 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "hare", name = "Hare", key = KEY_1, on = "friend", cast = 0.0, mana = 8, cd = 0.0,
-		text = "Heals its friend every second: {18} when it is small, {72} when it is fully grown. Eats a purple effect in 2 s."},
+		text = "Heals its friend every second: {30} when it is small, {105} when it is fully grown. Eats a purple effect in 2 s."},
 	{id = "tortoise", name = "Tortoise", key = KEY_2, on = "friend", cast = 0.0, mana = 8, cd = 0.0,
-		text = "Takes part of its friend's damage: 10% when it is small, 35% when it is fully grown."},
+		text = "Takes part of its friend's damage: 15% when it is small, 45% when it is fully grown."},
 	{id = "owl", name = "Owl", key = KEY_3, on = "friend", cast = 0.0, mana = 8, cd = 0.0,
-		text = "When its friend drops below half health, it heals them: {220} when small, {650} when fully grown. Then it is small again."},
-	{id = "stroke", name = "Stroke", key = KEY_4, on = "friend", cast = 1.3, mana = 30, cd = 0.0,
-		text = "Heals {360}. Every animal with that friend grows as if 4 s had passed."},
-	{id = "herd", name = "Herd Call", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 45, cd = 14.0,
-		text = "Heals the whole party for {60}, and up to {130} more when all three animals are fully grown."},
+		text = "When its friend drops below half health, it heals them: {300} when small, {780} when fully grown. Then it is small again."},
+	{id = "stroke", name = "Stroke", key = KEY_4, on = "friend", cast = 1.3, mana = 26, cd = 0.0,
+		text = "Heals {310}. Every animal with that friend grows as if 4 s had passed."},
+	{id = "herd", name = "Herd Call", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 40, cd = 11.0,
+		text = "Heals the whole party for {80}, and up to {130} more when all three animals are fully grown."},
 	{id = "fox", name = "Fox", key = KEY_E, since = 1, on = "foe", cast = 0.0, mana = 0, cd = 16.0,
 		text = "The Fox bites for 12 s. It grows while it stays with the same enemy: 35 to 120 damage a second. Every bite brings back 4 mana."},
 	{id = "shell", name = "Into the Shell", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 45.0, off_gcd = true, guards = true,
@@ -81,7 +81,7 @@ static func tick(sim, dt: float) -> void:
 	for a in own.age:
 		own.age[a] = minf(GROWN, own.age[a] + dt * (1.4 if sim.relic == "old_collar" else 1.0)) if own[a].alive else 0.0
 	if own.owl.alive and own.age.owl > 2 and own.owl.hp < own.owl.max_hp * 0.5:
-		var much := lerpf(220.0, 650.0, size(sim, "owl"))
+		var much := lerpf(300.0, 780.0, size(sim, "owl"))
 		own.age.owl = 0.0
 		sim.events.append({t = "spell", id = "owl", unit = own.owl})
 		sim.heal(own.owl, much, "Owl")
@@ -94,7 +94,7 @@ static func tick(sim, dt: float) -> void:
 	if own.tick > 0:
 		return
 	own.tick += 1.0
-	sim.heal(own.hare, lerpf(18.0, 72.0, size(sim, "hare")), "Hare")
+	sim.heal(own.hare, lerpf(30.0, 105.0, size(sim, "hare")), "Hare")
 	if own.fox > 0:
 		own.fox -= 1.0
 		if sim.foe and sim.foe.alive:
@@ -111,7 +111,7 @@ static func was_hurt(sim, u) -> void:
 
 
 static func incoming(sim, u, amount: float) -> float:
-	return amount * (1.0 - lerpf(0.10, 0.35, size(sim, "tortoise"))) if sim.own.tortoise == u else amount
+	return amount * (1.0 - lerpf(0.15, 0.45, size(sim, "tortoise"))) if sim.own.tortoise == u else amount
 
 
 static func cure(sim, u) -> Dictionary:
@@ -134,11 +134,11 @@ static func effect(sim, id: String, u) -> void:
 		sim.own[who] = u
 	match id:
 		"stroke":
-			sim.heal(u, 360.0, "Stroke")
+			sim.heal(u, 310.0, "Stroke")
 			for a in with(sim, u):
 				sim.own.age[a] = minf(GROWN, sim.own.age[a] + 4.0)
 		"herd":
-			sim.heal_all(60.0 + 130.0 * (size(sim, "hare") + size(sim, "tortoise") + size(sim, "owl")) / 3.0, "Herd Call")
+			sim.heal_all(80.0 + 130.0 * (size(sim, "hare") + size(sim, "tortoise") + size(sim, "owl")) / 3.0, "Herd Call")
 		"fox":
 			sim.own.fox = 12.0
 		"shell":

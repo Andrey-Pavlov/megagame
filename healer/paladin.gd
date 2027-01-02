@@ -3,7 +3,7 @@ extends "res://healer.gd"
 
 const NAME := "Holy Paladin"
 const ABOUT := "Fight at the front to earn Holy Power, then spend it on free heals. Your Beacon copies healing to the tank."
-const STRENGTH := 1.08  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 1.13  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const BEACON := 0.4    ## Part of every heal that also reaches the friend with the Beacon.
 const MAX_POWER := 5
 const GOOD := "damage to one friend, above all the tank"
@@ -49,14 +49,14 @@ const SPELLS := [
 		text = "Costs 3 Holy Power. Heals the whole party for {110}."},
 	{id = "cleanse", name = "Cleanse", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 12, cd = 7.0,
 		text = "Removes a purple effect and earns 1 Holy Power."},
-	{id = "hammer", name = "Hammer Strike", key = KEY_E, on = "foe", cast = 0.0, mana = 4, cd = 4.0, reach = 110.0,
-		text = "260 damage. Earns 1 Holy Power. You have to stand next to the enemy."},
+	{id = "hammer", name = "Hammer Strike", key = KEY_E, on = "foe", cast = 0.0, mana = 4, cd = 3.0, reach = 110.0,
+		text = "200 damage. Earns 1 Holy Power. You have to stand next to the enemy."},
 	{id = "blessing", since = 1, name = "Blessing", key = KEY_R, on = "friend", cast = 0.0, mana = 0, cd = 30.0, off_gcd = true, guards = true,
 		text = "Waits for 12 s. The next heavy hit on the friend does nothing at all, and earns you 2 Holy Power."},
 	{id = "hands", since = 2, name = "Lay on Hands", key = KEY_F, on = "friend", cast = 0.0, mana = 0, cd = 150.0, off_gcd = true,
 		text = "Heals a friend completely."},
 	{id = "wrath", name = "Avenging Wrath", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 0, cd = 60.0, off_gcd = true,
-		text = "For 10 s you earn twice as much Holy Power."},
+		text = "For 10 s you earn twice as much Holy Power and heal 20% more."},
 ]
 
 
@@ -74,6 +74,10 @@ static func pips(sim) -> Dictionary:
 static func start(sim) -> void:
 	sim.beacon = sim.party[0]
 	sim.own = {wrath = 0.0, blessed = null}
+
+
+static func power(sim, _u, _from: String) -> float:
+	return 1.2 if sim.own.wrath > 0 else 1.0
 
 
 static func tick(sim, dt: float) -> void:
@@ -118,7 +122,7 @@ static func effect(sim, id: String, u) -> void:
 			sim.heal(u, 700.0, "Word of Glory")
 		"hammer":
 			_earn(sim)
-			sim.my_damage(u, 260.0)
+			sim.my_damage(u, 200.0)
 			if sim.relic == "sun_hammer":
 				sim.heal(sim.lowest(), 130.0, "Sunforged Hammer")
 		"dawn":
@@ -148,7 +152,7 @@ static func plan(sim, bot, low, tank) -> void:
 		bot.do(sim, "blessing", tank)
 	if health < 0.25 and bot.ok(sim, "hands", sim.me):
 		bot.do(sim, "hands", low)
-	if bot.hurt(sim, 0.65) >= 3 and sim.holy < 3 and bot.ok(sim, "wrath", sim.me):
+	if bot.hurt(sim, 0.7) >= 3 and bot.ok(sim, "wrath", sim.me):
 		bot.do(sim, "wrath")
 	if sim.beacon and not sim.beacon.alive and bot.ok(sim, "beacon", low):
 		bot.do(sim, "beacon", low)

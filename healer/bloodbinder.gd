@@ -39,8 +39,8 @@ const SPELLS := [
 		text = "Gives all your health but 15% to a friend: heals twice what you lose. Drain right after it!"},
 	{id = "brother", name = "Blood Brother", key = KEY_3, on = "friend", cast = 0.0, mana = 0, cd = 14.0,
 		text = "For 8 s, half of the friend's damage goes to you, and only half of that hurts."},
-	{id = "even", name = "Even Out", key = KEY_4, on = "self", cast = 1.2, mana = 0, cd = 11.0,
-		text = "Heals everyone for {60}, then shares health so that everyone has the same part of it."},
+	{id = "even", name = "Even Out", key = KEY_4, on = "self", cast = 0.0, mana = 0, cd = 11.0,
+		text = "Heals everyone for {100}, then shares health so that everyone has the same part of it."},
 	{id = "brain", name = "Blood Rain", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, blood = 185, cd = 7.0,
 		text = "Heals everyone but you for {215}."},
 	{id = "draw", name = "Draw Out", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 0, cd = 5.0,
@@ -63,6 +63,8 @@ static func start(sim) -> void:
 
 
 static func blocked(sim, id: String, u) -> String:
+	if id == "sacrifice" and u.greed:
+		return "%s would kill you" % u.greed.name
 	if id in ["transfuse", "sacrifice"] and u == sim.me:
 		return "For yourself, use Drain"
 	if id == "brother" and u == sim.me:
@@ -133,7 +135,7 @@ static func effect(sim, id: String, u) -> void:
 			sim.own.brother = u
 			sim.own.left = 8.0
 		"even":
-			sim.heal_all(60.0, "Even Out")
+			sim.heal_all(100.0, "Even Out")
 			var hp := 0.0
 			var most := 0.0
 			for p in sim.party:
@@ -188,6 +190,14 @@ static func plan(sim, bot, _low, tank) -> void:
 	var mine: float = me.hp / me.max_hp
 	var low = sim.lowest(me)
 	var health: float = low.hp / low.max_hp if low else 1.0
+	if good and low and low.greed and bot.aware(low.greed.name) and mine < 0.6:
+		# Healing them would cost more blood than there is: fill up first, or help someone else.
+		for p in sim.party:
+			if p != me and p.alive and not p.greed and p.hp < p.max_hp * 0.72 and mine > 0.4:
+				low = p
+				health = p.hp / p.max_hp
+		if low.greed:
+			health = 1.0
 	var free: bool = sim.own.drop > 0
 	var coming: Array = bot.coming(sim)
 	# Never pay so much that the next hit for everyone kills.
@@ -196,11 +206,11 @@ static func plan(sim, bot, _low, tank) -> void:
 		bot.do(sim, "drop")
 	if low and health < 0.25 and mine > 0.5 and coming[1] > 4 and bot.ok(sim, "sacrifice", low):
 		bot.do(sim, "sacrifice", low)
-	elif (mine > keep + 0.15 or free) and bot.hurt(sim, 0.78 if good else 0.6) >= 3 and bot.ok(sim, "brain", me):
+	elif (mine > keep + 0.15 or free) and bot.hurt(sim, 0.78 if good else 0.6) >= 3 and not sim.party.any(func(p): return p != me and p.alive and p.greed) and bot.ok(sim, "brain", me):
 		bot.do(sim, "brain")
 	elif low and health < (0.72 if good else 0.55) and (mine > keep or free or health < 0.25 and mine > 0.2):
 		bot.do(sim, "transfuse", low)
-	elif bot.still(sim) and mine - health > 0.35 and bot.ok(sim, "even", me) or mine < 0.35 and bot.still(sim) and bot.ok(sim, "even", me):
+	elif (mine - health > 0.35 or mine < 0.35) and not sim.party.any(func(p): return p.alive and p.greed) and bot.ok(sim, "even", me):
 		bot.do(sim, "even")
 	elif good and tank.alive and mine > 0.7 and (coming[0] or tank.hp < tank.max_hp * 0.7) and bot.ok(sim, "brother", tank):
 		bot.do(sim, "brother", tank)

@@ -3,7 +3,7 @@ extends "res://healer.gd"
 
 const NAME := "Tinker"
 const ABOUT := "No mana, but heat. The hotter your tools, the stronger you heal. At 100 they blow up in your face."
-const STRENGTH := 1.14  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 1.18  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const GOOD := "short bursts of damage on everyone"
 const BAD := "it can't remove magic, long quiet damage"
 ## How this class deals with purple magic.
@@ -40,7 +40,7 @@ const SPELLS := [
 	{id = "vent", name = "Vent", key = KEY_3, on = "self", cast = 0.0, mana = 0, cd = 7.0,
 		text = "Needs 30 heat. Lets everything out: heals the whole party for up to {320} at full heat. The steam scalds every enemy for up to 220."},
 	{id = "coolant", name = "Coolant", key = KEY_4, since = 1, on = "self", cast = 0.0, mana = 0, cd = 20.0, off_gcd = true,
-		text = "45 less heat, at once."},
+		text = "45 less heat, at once. The cold freezes around your weakest friend: absorbs {220} damage."},
 	{id = "generator", name = "Shield Generator", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 0, cd = 30.0,
 		text = "Absorbs {210} on everyone for 10 s. 20 more heat."},
 	{id = "rivet", name = "Rivet Gun", key = KEY_E, on = "foe", cast = 0.0, mana = 0, cd = 0.0,
@@ -131,6 +131,7 @@ static func effect(sim, id: String, u) -> void:
 			_warm(sim, 10.0)
 		"coolant":
 			_warm(sim, -45.0)
+			sim.absorb_more(sim.lowest(), 220.0, 440.0, 10.0)
 		"plating":
 			sim.guard(u, 8.0, 0.3 + 0.004 * sim.own.heat)
 		"overdrive":
@@ -155,7 +156,7 @@ static func plan(sim, bot, low, tank) -> void:
 	guard_tank(sim, bot, tank, "plating")
 	if bot.hurt(sim, 0.6 if good else 0.45) >= 3 and bot.ok(sim, "overdrive", sim.me):
 		bot.do(sim, "overdrive")
-	if heat > 80 and not free and health < 0.7 and bot.ok(sim, "coolant", sim.me):
+	if heat > 55 and not free and health < 0.7 and bot.ok(sim, "coolant", sim.me):
 		bot.do(sim, "coolant")
 		heat -= 45
 	if bot.hurt(sim, 0.85 if good else 0.65) >= 3 and heat > (55 if good else 35) and bot.ok(sim, "vent", sim.me):
