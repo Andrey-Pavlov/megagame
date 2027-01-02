@@ -31,6 +31,11 @@ pub const STEP: f64 = 0.008;
 /// Slower than this (metres per second) for so long (seconds) is at rest.
 const CALM: f64 = 0.09;
 const REST: f64 = 0.35;
+/// Something that trembles but has not left its place (metres, and the same for how far
+/// it turned) for so many steps is at rest too. One shaking book would otherwise keep
+/// everything awake that touches it.
+const PLACE: f64 = 0.004;
+const TREMBLES: u32 = 125;
 /// Blows slower than this are not reported.
 const BLOW: f64 = 0.5;
 /// Ground is made in squares of this size, and holes in it from smaller ones.
@@ -102,6 +107,8 @@ struct Twin {
     fresh: bool,
     /// Its contacts are looked at before they count.
     checked: bool,
+    /// Where it has been for so many steps.
+    stays: (V3, Turn, u32),
 }
 
 struct Hooks {
@@ -434,7 +441,7 @@ impl Rigid {
             a.time_until_sleep = REST;
             self.twins[i] = Some(Twin {
                 handle: self.world.insert_body(r), parts: vec![], mass: 0.0, small, one: false, group: b.group, led: b.led, asleep: false, at: b.at, turn: b.turn,
-                speed: b.speed, spin: b.spin, before: (b.at, b.speed, b.spin), around: (ZERO, ZERO), near: vec![], seen: false, thin: 1.0, fresh: true, checked: false,
+                speed: b.speed, spin: b.spin, before: (b.at, b.speed, b.spin), around: (ZERO, ZERO), near: vec![], seen: false, thin: 1.0, fresh: true, checked: false, stays: (b.at, b.turn, 0),
             });
         }
         let mut t = self.twins[i].take().unwrap();
@@ -699,6 +706,14 @@ impl Rigid {
             let turn = Turn { w: q.w, v: v3(q.x, q.y, q.z) };
             let (speed, spin) = if asleep { (ZERO, ZERO) } else { (from(r.linvel()), from(r.angvel())) };
             l.bodies[i].moved(at, turn, speed, spin, asleep);
+            let old = t.stays;
+            let turned = (turn.v - old.1.v).length().min((turn.v + old.1.v).length()) * 2.0 * l.bodies[i].reach;
+            let here = (at - old.0).length() < PLACE && turned < PLACE;
+            t.stays = if here && !asleep { (old.0, old.1, old.2 + 1) } else { (at, turn, 0) };
+            if (t.stays.2 > TREMBLES) != (old.2 > TREMBLES) {
+                let calm = if t.stays.2 > TREMBLES { 20.0 * CALM } else { CALM };
+                self.world.bodies[t.handle].activation_mut().normalized_linear_threshold = calm / 0.1;
+            }
             (t.at, t.turn, t.speed, t.spin, t.asleep) = (at, turn, speed, spin, asleep);
             // Whatever happens, nothing ends up under the ground.
             let floor = place.floor(at.x, at.z).min(0.0);
