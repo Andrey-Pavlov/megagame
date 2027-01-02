@@ -5,3 +5,7 @@ cover = 198.0
 crowd = 272.5
 grenade = 270.4
 running = 197.8
+ships_collide = 1687.9
+ships_computer = 2743.4
+ships_crew = 1735.4
+ships_shelled = 2333.3
