@@ -133,7 +133,7 @@ func _sense() -> void:
 	var dodged := 0
 	await _go(230, func(_t, secs):
 		if s.crowd.all[1].state == 0:
-			_face(_chest(1), 0.12)
+			_face(_chest(2), 0.12)
 		var near: bool = s.senses.dangers.any(func(d): return d.kind == 0 and d.miss < 0.5)
 		s._script = {side = 1 if int(secs / 1.6) % 2 else -1, stance = [0, 0, 0]}
 		if near:
@@ -400,3 +400,39 @@ func _people() -> void:
 		ahead = Vector3(ahead.x, 0, ahead.z).normalized().rotated(Vector3.UP, [0.0, 0.9, 2.6, 0.0, 1.6, 0.5][who - 1])
 		_look(feet + ahead * 3.0 + Vector3(0, 1.3, 0), feet + Vector3(0, 0.95, 0))
 		await _go(6)
+
+
+## The big rifles: how they are held, and the view through the scope while the hands work.
+func _guns() -> void:
+	s.hud.visible = true
+	await _skip(0.3)
+	await _begin("")
+	for gun in [4, 5]:
+		s.gun(gun)
+		s.crowd.all[0].node.visible = true
+		s.crowd.all[0].gun_node.visible = true
+		await _go(70, func(_t, _s): _look(_feet() + Vector3(1.6, 1.5, 1.9), _feet() + Vector3(0.3, 1.15, 0)))
+		s._script = {stance = [0, 0, 1]}
+		await _go(40, func(_t, _s): _face(_chest(2), 0.3))
+		s.trigger(true)
+		await _go(14)
+		s.trigger(false)
+		await _go(50, func(_t, _s): _face(_chest(2), 0.1))
+		s.link.send("reload")
+		await _go(40)
+
+
+## What soft bullets do to people, from close by.
+func _softs() -> void:
+	s.automatic(false)
+	await _skip(0.1)
+	await _begin("")
+	for who in [1, 2, 3]:
+		await _go(5, func(_t, _s): _face(s.crowd.on_body(who, [1, 3, 7][who - 1], [Vector3(0.05, 1.3, 0), Vector3(-0.21, 1.25, 0), Vector3(-0.09, 0.7, 0)][who - 1]), 0.9))
+		s.trigger(true)
+		await _go(2)
+		s.trigger(false)
+	s.link.send("slow 8")
+	for who in [1, 2, 3]:
+		for side in [-1.0, 1.0]:
+			await _go(12, func(_t, _s): _look(_chest(who) + Vector3(-1.2 * side, 0.4, 1.0 * side), _chest(who) - Vector3(0, 0.15, 0)))

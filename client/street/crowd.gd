@@ -460,6 +460,8 @@ func _mark(f: Dictionary, who: int, delta: float) -> void:
 	l.visible = who > 0 and f.state < 2 and (talks or f.side == 0)
 	if not l.visible:
 		return
+	# As large as always, also through a scope.
+	l.pixel_size = 0.0011 * tan(deg_to_rad(minf(get_viewport().get_camera_3d().fov, 65.0) * 0.5)) / tan(deg_to_rad(32.5))
 	if not talks:
 		l.text = "▼" if f.state == 0 else "✚"
 	l.position = on_body(who, 2, Vector3(0, 1.98, 0)) if f.state else f.feet + Vector3.UP * (on_body(who, 2, Vector3(0, 1.75, 0)).y - f.feet.y + 0.28)

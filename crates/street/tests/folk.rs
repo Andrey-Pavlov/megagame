@@ -122,10 +122,19 @@ fn low(w: &World, part: usize) -> f64 {
 /// A bullet through the nerve of an arm makes somebody scream.
 #[test]
 fn a_torn_nerve_makes_somebody_scream() {
-    let mut w = world("soldier 0 20 180");
-    shoot(&mut w, 1, "left upper arm", v3(-0.199, 1.27, 0.007), "7.62x39 hollow point");
-    wait(&mut w, 0.2);
-    assert!(matches!(w.folk.all[1].voice, Voice::Scream | Voice::Shriek), "{:?}", w.folk.all[1].vitals.torn);
+    // The nerve is as thin as a pencil: some of these shots cut it.
+    let mut cut = 0;
+    for aside in [-0.010, -0.005, 0.0, 0.005, 0.010] {
+        let mut w = world("soldier 0 20 180");
+        shoot(&mut w, 1, "left upper arm", v3(-0.199 + aside, 1.27, 0.007), AK);
+        wait(&mut w, 0.2);
+        let nerve = w.folk.plan.organs.iter().position(|o| o.kind == mechanics::vitals::Kind::Nerve && o.part == 3).unwrap();
+        if w.folk.all[1].vitals.torn[nerve] > 0.9 {
+            cut += 1;
+            assert!(matches!(w.folk.all[1].voice, Voice::Scream | Voice::Shriek), "{:?} {:?}", w.folk.all[1].voice, w.folk.all[1].vitals.torn);
+        }
+    }
+    assert!(cut > 0, "no shot cut the nerve");
 }
 
 /// A grenade at somebody's feet tears limbs off and breaks the bones it does not

@@ -116,6 +116,12 @@ void fragment() {
 			if (wear.z > 0.5 && b.y < 0.88) {
 				c = vec3(0.035, 0.032, 0.028);
 			}
+			// Four fingers closed to a fist, and the thumb over them.
+			if (b.y < 0.858) {
+				float gap = abs(mod(b.z + 0.021, 0.021) - 0.0105);
+				c *= 1.0 - 0.55 * smoothstep(0.0035, 0.0005, 0.0105 - gap) * step(b.y, 0.822);
+				c *= 1.0 - 0.45 * smoothstep(0.003, 0.0005, abs(b.y - 0.826 - 0.25 * b.z));
+			}
 		} else if (part >= 9) {
 			c = b.y < 0.15 ? vec3(0.022, 0.018, 0.014) * (wear.z > 0.5 ? 1.0 : 2.4) : c;
 			if (wear.w > 0.5 && part < 11 && b.y > 0.40 && b.z < -0.01) {

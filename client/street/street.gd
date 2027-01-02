@@ -472,7 +472,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _automated():
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var fine := 1.0 / _holds.scope if _me.get("scoped", 0.0) > 0.5 else 0.5 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else 1.0
+		var fine: float = 1.0 / _holds.scope if _me.get("scoped", 0.0) > 0.5 else 0.5 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else 1.0
 		turn(-event.relative.x * MOUSE * fine, -event.relative.y * MOUSE * fine)
 	elif event is InputEventMouseButton:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -767,6 +767,7 @@ func _process(delta: float) -> void:
 		_place_camera(delta)
 	else:
 		_camera.fov = 45.0
+		scope.visible = false
 		_camera.look_at_from_position(_script.eye, _script.at)
 		hud.aim = Vector2.ZERO
 	if effects.shake > 0.0:
@@ -815,8 +816,9 @@ func _place_camera(delta: float) -> void:
 	var close: bool = scoped > 0.4 or not riding and not _prone and _shown.camera.distance_to(head) < 0.62 and not (battle and senses.health.state)
 	if battle and not crowd.all.is_empty():
 		crowd.all[0].node.visible = not close
+		crowd.all[0].gun_node.visible = crowd.all[0].gun >= 0 and scoped < 0.4
 	elif person:
-		person.see_through(close)
+		person.see_through(close, scoped > 0.4)
 	if riding:
 		_ride_hold = 1.6 if b.fate == "flying" else _ride_hold - delta
 		var way: Vector3 = b.get("way", _me.barrel)

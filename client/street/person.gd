@@ -125,6 +125,8 @@ func pose(feet: Vector3, low: float, speed: float, shoulder: Vector3, barrel: Ve
 
 
 ## Only the weapon and the hands are left when the camera is this close.
-func see_through(on: bool) -> void:
+## Nothing: also the weapon is out of the picture, because the eye is behind its scope.
+func see_through(on: bool, nothing := false) -> void:
+	_rifle.visible = not nothing
 	for title in _parts:
-		_parts[title].visible = not on or title.ends_with("hand") or title.ends_with("lower arm")
+		_parts[title].visible = not nothing and (not on or title.ends_with("hand") or title.ends_with("lower arm"))

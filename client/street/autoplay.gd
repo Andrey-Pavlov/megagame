@@ -107,6 +107,20 @@ func _check_battle() -> void:
 	if not await _until(func(): return g.call().weapon.begins_with("pistol") and g.call().busy == ""):
 		return _end("no pistol", 1)
 	s.link.send("swap 0")
+	s.gun(5)
+	if not await _until(func(): return g.call().weapon.begins_with("awm") and g.call().busy == ""):
+		return _end("no sniper rifle", 1)
+	s._script = {stance = [0, 0, 1]}
+	if not await _until(func(): return s.scope.visible and s._camera.fov < 20.0):
+		return _end("no view through the scope", 1)
+	s.trigger(true)
+	if not await _until(func(): return g.call().busy == "waiting"):
+		return _end("the bolt does not wait for the trigger", 1)
+	s.trigger(false)
+	if not await _until(func(): return g.call().busy == "" and g.call().rounds == 4):
+		return _end("the bolt was not worked", 1)
+	s.gun(0)
+	await _until(func(): return g.call().weapon.begins_with("ak") and g.call().busy == "")
 	s._script = {stance = [0, 0, 0]}
 	s.lie_down(true)
 	if not await _until(func(): return s._me.camera.y - s._me.feet.y < 0.8):
