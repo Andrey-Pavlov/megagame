@@ -106,6 +106,9 @@ title wounded = Wounded, and no medic there: {room}
 tip wounded = Bleeding, or in need of a bed: {helps} people. Others press on a wound, but medics dress it well, and bring the badly wounded to a bed.
 price wounded = The medics leave the sick bay, and walk into danger if it comes there.
 
+title forbidden = The law forbids what helps: {room}
+tip forbidden = That order would harm {risks} people at once, so the First Law stops you. Look for a way around it, such as the doors of the rooms next to it.
+
 title no_line = Out of your reach: {room}
 tip no_line = No cable or no power reaches it, so no order arrives there. Shut the bulkheads around it, and hope that the crew inside helps itself.
 

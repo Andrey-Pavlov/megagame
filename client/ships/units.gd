@@ -12,7 +12,7 @@ func _init() -> void:
 	var begun := Time.get_ticks_msec()
 	_build()
 	for name_of in ["moments_arrive_whole", "the_plan_is_steady_while_the_ship_turns", "the_middle_stays_when_a_room_breaks_off", "doors_and_hatches_stand_in_their_walls",
-			"pods_hang_outside", "damage_lies_in_the_wall_it_belongs_to", "torn_walls_side_by_side_are_one_hole", "small_holes_can_be_seen", "the_flow_runs_on", "wounded_are_counted_per_room", "the_report_names_wounds"]:
+			"pods_hang_outside", "damage_lies_in_the_wall_it_belongs_to", "torn_walls_side_by_side_are_one_hole", "small_holes_can_be_seen", "the_flow_runs_on", "wounded_are_counted_per_room", "the_report_names_wounds", "the_laws_speak"]:
 		var wrong: String = call(name_of)
 		print("UNIT %s %s%s" % ["ok" if wrong == "" else "FAILED", name_of.replace("_", " "), "" if wrong == "" else ": " + wrong])
 		_bad += int(wrong != "")
@@ -179,3 +179,9 @@ func the_report_names_wounds() -> String:
 		if not want in text:
 			return "\"%s\" is not in: %s" % [want, text]
 	return ""
+
+
+func the_laws_speak() -> String:
+	var calls: Script = preload("res://ships/calls.gd")
+	var said: String = calls.law(1, true, PackedFloat32Array([2, 5, 1]), 3, {5: "cargo bay"})
+	return "" if said == "First Law: I may harm nobody. To open the hatch of the cargo bay would harm 3 people." else said

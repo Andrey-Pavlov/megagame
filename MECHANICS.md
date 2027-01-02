@@ -70,6 +70,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `touch` | Two thin-walled things that press into each other, with friction | docking, trucks, wrecks | yes |
 | `deckplan` | Builds decks, walls, rooms and doors from a drawing made of letters in a text file | stations, bunkers, flats | yes |
 | `compartments` | Air, oxygen, smoke, fuel, water, fire and explosions per room; vacuum outside | submarines, tunnels, houses, engines | yes |
+| `laws` | The three laws of Asimov, read to the letter: a machine harms nobody, obeys, and protects itself, and judges one deed at a time by what it believes | robots, ship computers, butlers, guards, puzzles about rules | yes |
 | `wounds` | Wounds in short for many people: bleeding, burns and lungs, a hand on the wound, dressings, being carried, beds, and who pulls through in the hour afterwards | crews, disasters, battles, rescue and hospital games | yes |
 | `crew` | People who need air, run through open doors to safety, faint, and are hurt by heat, blasts and crushing | every game with people in rooms | yes |
 | `network` | Cables and pipes; what lies behind a cut goes without | power grid, plumbing, truck brakes | yes |

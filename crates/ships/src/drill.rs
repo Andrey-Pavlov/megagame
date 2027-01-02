@@ -56,6 +56,8 @@ pub struct Lesson {
     /// A captain who knows the job, and a great rock ahead.
     pub captain: Option<u64>,
     radio: bool,
+    /// Under the three laws.
+    laws: bool,
     sets: Vec<Vec<String>>,
     goals: Vec<Goal>,
     solve: Vec<Vec<String>>,
@@ -103,7 +105,7 @@ impl Training {
             lessons.push(Lesson {
                 name, title: text("title")?, learn: text("learn")?, task: text("task")?, hint: text("hint")?, done: text("done")?, wrong: text("wrong")?,
                 here: text("here").ok(), net, slower: number("slower", 3.0)?, captain: if e.text("captain").is_ok() { Some(e.number("captain")? as u64) } else { None },
-                radio: e.text("radio").is_ok(), sets: e.all("set").map(words).collect(), goals, solve: e.all("solve").map(words).collect(),
+                radio: e.text("radio").is_ok(), laws: e.text("laws").is_ok(), sets: e.all("set").map(words).collect(), goals, solve: e.all("solve").map(words).collect(),
                 hold: number("hold", 2.0)?, lasts: number("lasts", 60.0)?, lose: number("lose", 0.0)?,
             });
         }
@@ -214,7 +216,7 @@ impl Drill {
             }
         }
         let mut game = Rescue::new(0);
-        game.listens = l.radio;
+        (game.listens, game.laws) = (l.radio, l.laws);
         game.lasts = Some(l.lasts + 1.0);
         Ok((world, game, Drill { number, trial: Trial::new(l.hold, l.lasts), here, slower: l.slower, lose: l.lose, goals: l.goals.clone(), solve, looked: vec![] }))
     }

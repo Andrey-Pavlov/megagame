@@ -10,6 +10,7 @@ signal picked(room: int)
 signal hold(on: bool)
 signal hurry(on: bool)
 signal play(hit: int, level: int, watch: bool)
+signal bound(on: bool)
 signal again(other_captain: bool)
 signal menu
 signal free_play
@@ -137,6 +138,7 @@ var _start := PanelContainer.new()
 var _hit_buttons: Array[Button] = []
 var _hit_abouts: Array[Label] = []
 var _level_buttons: Array[Button] = []
+var _laws_button: CheckBox
 var _guide_button: CheckBox
 var _end := PanelContainer.new()
 var _end_title := Label.new()
@@ -485,6 +487,14 @@ func _marks_orders() -> bool:
 	return _advice_on or training.now >= 0
 
 
+## The usual empty box cannot be seen on this dark ground.
+static func _empty_box() -> Texture2D:
+	var image := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	image.fill_rect(Rect2i(1, 1, 14, 14), SOFT)
+	image.fill_rect(Rect2i(3, 3, 10, 10), BACK)
+	return ImageTexture.create_from_image(image)
+
+
 func advise(on: bool) -> void:
 	_advice_on = on
 
@@ -510,7 +520,7 @@ func next_tip() -> void:
 
 
 const PAINTS := {"fuel_leak": Marks.FIRE, "burns": Marks.FIRE, "vent": Marks.FIRE, "sprinkle": Marks.FIRE, "lost": BAD, "leaks": BAD, "suffocate": BAD, "ducts": BAD,
-	"spreads": WARN, "engine": WARN, "brace": WARN, "wounded": WARN, "no_line": SOFT, "done": SOFT, "silent": SOFT}
+	"spreads": WARN, "engine": WARN, "brace": WARN, "wounded": WARN, "forbidden": WARN, "no_line": SOFT, "done": SOFT, "silent": SOFT}
 
 
 ## The same list on the left: what is wrong, and what to do about it. One line per room.
@@ -970,6 +980,13 @@ func take_advice() -> void:
 	_did("order")
 
 
+## One of the three laws stopped an order or gave one.
+func law(number: int, stopped: bool, wish: PackedFloat32Array, people: int) -> void:
+	var text := Calls.law(number, stopped, wish, people, ship.names if ship != null else {})
+	report.laws.append([stopped, text])
+	toast(text)
+
+
 func toast(text: String) -> void:
 	_toast.text = text
 	_toast_left = 3.5
@@ -1052,6 +1069,17 @@ func _build_start() -> void:
 	_guide_button.focus_mode = Control.FOCUS_NONE
 	_guide_button.add_theme_font_size_override("font_size", 16)
 	rows.add_child(_guide_button)
+	_laws_button = CheckBox.new()
+	_laws_button.text = "Obey the three laws of Asimov: harm nobody, do what people ask, protect yourself"
+	_laws_button.tooltip_text = "The computer then refuses some of your orders and gives others by itself. It only knows what its sensors say."
+	_laws_button.focus_mode = Control.FOCUS_NONE
+	_laws_button.add_theme_font_size_override("font_size", 16)
+	rows.add_child(_laws_button)
+	# The first guided game gives orders that a law could stop.
+	_laws_button.toggled.connect(func(on: bool): if on: _guide_button.button_pressed = false)
+	_guide_button.toggled.connect(func(on: bool): if on: _laws_button.button_pressed = false)
+	for b in [_guide_button, _laws_button]:
+		b.add_theme_icon_override("unchecked", _empty_box())
 	_label(rows, "How much help", 15, BLUE)
 	row = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
@@ -1100,6 +1128,7 @@ func _begin(watch: bool) -> void:
 	guided = _guide_button.button_pressed and not watch
 	_guide_button.button_pressed = false
 	adviser = watch
+	bound.emit(_laws_button.button_pressed and not guided)
 	play.emit(hit, level, watch)
 
 
@@ -1180,7 +1209,7 @@ func ended(who: int, people: int, air: int, lost: int, score: int, pods: int, hu
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	_end_lines.add_child(row)
-	_label(row, [("Computer" if adviser else "You"), "Without orders", "Built-in computer"][who], 17, TEXT if who == 0 else SOFT).custom_minimum_size.x = 170
+	_label(row, [("Computer" if adviser else "You"), "Without orders", "Built-in computer", "Same, with the laws"][who], 17, TEXT if who == 0 else SOFT).custom_minimum_size.x = 170
 	var bar := Control.new()
 	bar.custom_minimum_size = Vector2(430, 22)
 	var share := float(air + pods) / maxf(people, 1.0)
@@ -1222,6 +1251,8 @@ Doors need 0.8 seconds. Striped floors have no cable or power and do not obey.
 The captain steers and can be wrong. Dodging needs the engine, so think before you shut the fuel valve. If the captain dies, the next officer takes over.
 Ventilation links all rooms: with one hole, stop it. People walk 20 to 60 seconds to the pods.
 The crew also acts by itself, sometimes badly. Callers and sensors can be wrong. A camera that sees well is right, but smoke blinds it.
+
+[b]The three laws[/b]   A switch on the start screen. The computer then refuses what harms somebody at once, even if it saves others, and does what people ask over the radio after 2 seconds. It believes its sensors.
 
 [b]Mouse[/b]   Drag: turn.   Wheel: closer.   Right button, or Shift and drag: move the view.
 [b]Keys[/b]   Arrows or W A S D: move the view.   C: back to the middle.   M: dragging turns or moves.
@@ -1483,6 +1514,9 @@ func state(c: Dictionary, since_hit: float) -> void:
 		parts.append("%d in pods" % (c.aboard + c.escaped))
 	if c.outside > 0:
 		parts.append("%d outside in suits" % c.outside)
+	var gasps: int = c.people - c.with_air - c.lost - c.escaped
+	if gasps > 0:
+		parts.append("%d without air" % gasps)
 	var hurt: int = inside.all_hurt()
 	if hurt > 0:
 		parts.append("%d wounded" % hurt)

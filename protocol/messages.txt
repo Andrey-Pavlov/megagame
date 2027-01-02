@@ -262,6 +262,8 @@ up answer call which
 up hurry on
 # The alarm on all ships, outside the game.
 up abandon
+# The three laws of Asimov bind the computer in the next game.
+up laws on
 # The built-in computer plays, as an example.
 up adviser on
 up tick seconds
@@ -359,6 +361,9 @@ down sensed values
 # vent (fire with people in it), wait (a pod wants to leave), hurt (somebody bleeds and no medic is there). open: it still matters.
 # answers: orders, three numbers each: what and which as in "order", and 1 on or 0 off.
 down call number ask room other says open answered answers
+# What a law did. law: 1 harm nobody, 2 obey, 3 protect itself. stopped: it stopped this order, or else the computer gave it by itself.
+# what, which, on: as in "order". people it thought of.
+down law number stopped what which on people
 # After the game. How people died, and what the crew did: lost their head, stupid things, holes covered,
 # fires put out, people carried to safety.
 down crew_story no_air blast burnt crushed sucked_out hit drowned shocked shaken crazy patched doused carried plugs_gone doors_by_hand failed brave_lost bled dressed in_bed dressing
@@ -367,7 +372,7 @@ down crew_story no_air blast burnt crushed sucked_out hit drowned shocked shaken
 down moment number seconds ask room few many given
 # The same game again with other orders in this decision ("-": without), and how it would have ended.
 down tried moment orders with_air escaped lost done total
-# who: 0 the player, 1 the same crash without help, 2 with the built-in computer. score is out of 100.
+# who: 0 the player, 1 the same crash without help, 2 with the built-in computer, 3 with the built-in computer under the three laws. score is out of 100.
 down ending who people with_air lost air engine score escaped wounded dying
 # pace: game seconds per real second. limited: 1 when the PC decides the pace. cost: milliseconds per step.
 down tempo time pace limited cost touching

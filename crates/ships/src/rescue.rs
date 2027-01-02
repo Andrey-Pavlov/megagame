@@ -58,6 +58,10 @@ pub struct Rescue {
     /// Seconds that it lasts, when the usual times do not count.
     pub lasts: Option<f64>,
     looked: f64,
+    /// Whether the three laws bind the computer, what they did, and the calls it has thought about.
+    pub laws: bool,
+    pub notes: Vec<crate::lawful::Note>,
+    pub(crate) weighed: Vec<u32>,
 }
 
 /// How it ended. `score` counts to 100: people 60, air 20, engine 20.
@@ -78,7 +82,7 @@ pub struct Outcome {
 
 impl Rescue {
     pub fn new(ship: usize) -> Rescue {
-        Rescue { ship, waiting: Queue::default(), calls: vec![], listens: true, lasts: None, looked: 0.0 }
+        Rescue { ship, waiting: Queue::default(), calls: vec![], listens: true, lasts: None, looked: 0.0, laws: false, notes: vec![], weighed: vec![] }
     }
 
     /// Call after every step of the world. Gives the numbers of new radio calls.
@@ -156,7 +160,14 @@ impl Rescue {
     }
 
     pub fn obey(&mut self, world: &World, wish: Wish) -> bool {
-        let can = self.can(world, wish.0);
+        if !self.can(world, wish.0) {
+            return false;
+        }
+        let stops = self.stops(world, wish);
+        if let Some((law, people)) = stops {
+            self.notes.push(crate::lawful::Note { law, wish, stopped: true, people });
+        }
+        let can = stops.is_none();
         if can {
             self.waiting.give(world.time(), wish, world.ships[self.ship].thinks());
             for c in self.calls.iter_mut().filter(|c| c.open && c.answers.contains(&wish)) {
@@ -256,12 +267,24 @@ impl Vessel {
 }
 
 /// How the same crash ends when the built-in computer gives the orders.
-pub fn with_computer(mut world: World, ship: usize) -> Outcome {
+pub fn with_computer(world: World, ship: usize) -> Outcome {
+    computer(world, ship, false)
+}
+
+/// The same computer under the three laws of Asimov, which also make it listen to everybody.
+pub fn with_laws(world: World, ship: usize) -> Outcome {
+    computer(world, ship, true)
+}
+
+fn computer(mut world: World, ship: usize, laws: bool) -> Outcome {
     let mut game = Rescue::new(ship);
-    game.listens = false;
+    (game.listens, game.laws) = (laws, laws);
     while game.left(&world) > 0.0 {
         world.step();
         game.step(&mut world);
+        if let Some(wish) = game.must(&world) {
+            game.obey(&world, wish);
+        }
         game.advise(&mut world);
     }
     game.outcome(&world)

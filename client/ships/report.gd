@@ -16,6 +16,8 @@ var _steered := []
 var _safe := 0
 var _done := 0
 var _total := 0
+## What the three laws did, in words.
+var laws := []
 var _crew := Label.new()
 var _head := Label.new()
 var _list := VBoxContainer.new()
@@ -40,6 +42,7 @@ func _init() -> void:
 func forget() -> void:
 	_moments.clear()
 	_steered.clear()
+	laws.clear()
 	_done = 0
 	_total = 0
 	_crew.text = ""
@@ -71,6 +74,9 @@ func crew(w: PackedStringArray) -> void:
 	for i in 3:
 		if int(w[i + 19]) > 0:
 			did.append("%s %s" % [w[i + 19], ["wounds dressed", "wounded brought to a bed", "people still pressing on a wound"][i]])
+	var stopped: int = laws.filter(func(l): return l[0]).size()
+	if not laws.is_empty():
+		did.append("the laws stopped %d of your orders or answers and gave %d by themselves" % [stopped, laws.size() - stopped])
 	_crew.text = ("Died: " + ", ".join(died) + "\n" if not died.is_empty() else "Nobody died.\n") + ("Crew: " + ", ".join(did) if not did.is_empty() else "")
 
 

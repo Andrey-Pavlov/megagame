@@ -75,6 +75,15 @@ static func question(ask: String, place: String, few: int, many: int) -> String:
 	return ""
 
 
+## What one of the three laws did.
+static func law(number: int, stopped: bool, order: PackedFloat32Array, many: int, names: Dictionary) -> String:
+	var what := words(order, names)
+	match number:
+		1: return "First Law: I may harm nobody. To %s would harm %s." % [what, people(many)]
+		2: return "Second Law: %s asked for it, so I %s." % [people(many), what]
+	return "Third Law: I protect myself. I do not %s unless somebody asks." % what if stopped else what
+
+
 ## What an order does, in words. An order is three numbers: what, which, on.
 static func words(orders: PackedFloat32Array, names: Dictionary) -> String:
 	var out: Array[String] = []
