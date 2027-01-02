@@ -257,7 +257,8 @@ up captain number
 # what: 0 bulkhead, 1 doors of a room, 2 hatch to space of a room, 3 fuel valve. The same order again undoes it.
 # 4 sounds the alarm: everybody to the escape pods. 5 one door, 6 the pods of this bay wait until they
 # are full, 7 gas from the oxygen store into this room, 8 sprinklers in a room, 9 stops the ventilation,
-# 10 sends the medics to the wounded in a room.
+# 10 sends the medics to the wounded in a room, 11 a repair crew to a room, 12 pumps its floor dry, 13 takes the current
+# from a room, 14 stops the reactor.
 up order what which
 # Training: starts lesson number. look: the player reads what is known about a room, which counts in some lessons.
 up train number
@@ -360,6 +361,12 @@ down tips values
 down cameras values
 # Per room, as far as a line to it works: people who bleed, others who need a bed, free beds (-1: it has none), 1 if the medics are sent there.
 down wounded values
+# What the teams of the crew do by themselves. Per room: first aid, fire, holes, cables and pipes (0 nothing to do, 1 the team
+# does not know yet, 2 it knows), and flags: 1 repair crew sent, 2 pumped, 4 no current, 8 a repair crew can be sent,
+# 16 can be pumped, 32 current can be switched, 64 a live cable.
+down teams values
+# The reactor of the player's ship: 1 runs, kelvin, 1 if the order would work now.
+down reactor on heat can
 # What the sensors of the player's ship say, right or wrong. Per room: pressure, kelvin, megawatt of fire,
 # people with air, people without, 1 if there is no signal.
 down sensed values

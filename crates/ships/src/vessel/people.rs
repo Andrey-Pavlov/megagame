@@ -21,6 +21,8 @@ pub enum Help {
     Douse(f64),
     /// Presses on a wound and dresses it. Whose, and seconds still to go.
     Aid(u32, f64),
+    /// Mends a cable or pipe. Which net and stretch, the room, and seconds still to go.
+    Mend(u8, u32, u32, f64),
 }
 
 /// What the crew did, for the report.
@@ -41,10 +43,12 @@ pub struct Deeds {
     /// Dressings put on, and wounded brought to a bed.
     pub dressed: usize,
     pub bedded: usize,
+    /// Cables and pipes that work again.
+    pub mended: usize,
 }
 
 /// Widest hole that anybody tries to close, half its width in metres.
-const COVERS: f64 = 0.45;
+pub(super) const COVERS: f64 = 0.45;
 /// Kilograms of fuel in a can of foam, and of gas without oxygen per second from an extinguisher.
 const FOAM_BURNS: f64 = 1.5;
 const SMOTHERS: f64 = 0.4;
@@ -57,13 +61,11 @@ const LADEN: f64 = 2.0;
 /// Watt that one person with an extinguisher takes out of a fire, and the
 /// biggest fire that anybody walks up to.
 const EXTINGUISHER: f64 = 2e6;
-const DARES: f64 = 6e6;
+pub(super) const DARES: f64 = 6e6;
 /// Seconds to run to the next room without thinking.
-const DASH: f64 = 1.4;
+pub(super) const DASH: f64 = 1.4;
 /// Seconds after which everybody moves along with the room again.
 const SETTLES: f64 = 0.3;
-/// The crew looks for the ways to beds and wounded once in so many of its steps.
-const WAYS_LAST: u32 = 16;
 /// Training from which somebody counts as a medic.
 pub const MEDIC: f64 = 0.6;
 
@@ -189,7 +191,7 @@ impl Vessel {
             if self.obeys[*room as usize] {
                 *left -= seconds;
             }
-            *left > 0.0 && self.reactor_on && self.power.as_ref().is_some_and(|p| p.net.fed[*end as usize]) && self.built.shell.joints[*end as usize].plates > 0
+            *left > 0.0 && !self.unplugged[*room as usize] && self.reactor_on && self.power.as_ref().is_some_and(|p| p.net.fed[*end as usize]) && self.built.shell.joints[*end as usize].plates > 0
         });
         for (end, room, _) in &live {
             let at = self.built.shell.joints[*end as usize].at;
@@ -288,6 +290,23 @@ impl Vessel {
                         self.futile.insert((n as u32, d));
                         self.deeds.cranked += 1;
                         self.say(Kind::DoorByHand, Some(here), open as u8 as f64);
+                    }
+                    return true;
+                }
+            }
+            Some(Help::Mend(net, i, room, left)) => {
+                if !able || room != here || self.rooms.rooms[here as usize].burning {
+                    self.helping[n] = None;
+                } else if left > seconds {
+                    self.helping[n] = Some(Help::Mend(net, i, room, left - seconds));
+                    return true;
+                } else {
+                    self.helping[n] = None;
+                    if self.cuts().contains(&(net as usize, i, room)) {
+                        self.splice(net as usize, i);
+                        self.found_cuts = self.cuts();
+                        self.deeds.mended += 1;
+                        self.say(Kind::Mended, Some(here), net as f64);
                     }
                     return true;
                 }
@@ -398,9 +417,8 @@ impl Vessel {
                 self.helping[n] = Some(Help::Carry(who, skill.takes(Work::Aid, PICKS_UP, stress)));
                 return true;
             }
-            // Or to where they have been sent.
-            if let Some((far, next)) = self.to_tend.get(here as usize).copied().filter(|w| medic && w.0.is_finite() && w.1 != here) {
-                let _ = far;
+            // Or to where they are needed.
+            if let Some(next) = self.needed(n, here, true) {
                 if body.goes(DASH, seconds) {
                     self.step_into(body.thing, next);
                 }
@@ -427,9 +445,9 @@ impl Vessel {
                 if self.shut[*d] && inside > 0 && kind == Nature::Helper && skill.dares(Work::Doors, 0.6, stress) {
                     // They knock on the door: let them out.
                     wish = Some((*d, crank(true)));
-                } else if !self.shut[*d] && self.ajar[*d] > 0.3 && !self.obeys[here as usize] && !self.obeys[*r as usize]
-                    && (inside == 0 || kind != Nature::Helper) && skill.dares(Work::Doors, 0.2, stress) {
-                    // No computer shuts it, so somebody has to, whoever is behind it.
+                } else if !self.shut[*d] && self.ajar[*d] > 0.3 
+                    && (!self.obeys[here as usize] && !self.obeys[*r as usize] || self.losing.known(*r as usize)) && (inside == 0 || kind != Nature::Helper) && skill.dares(Work::Doors, 0.2, stress) {
+                    // The computer cannot shut it, or has not done so for a while. So somebody has to, whoever is behind it.
                     wish = Some((*d, crank(false)));
                 }
             }
@@ -450,13 +468,11 @@ impl Vessel {
             return true;
         }
         let busy = |h: u32| self.helping.iter().any(|o| matches!(o, Some(Help::Patch(x, ..)) if *x == h));
-        let hole = (0..self.strike.holes.len() as u32).filter(|h| {
-            let hole = &self.strike.holes[*h as usize];
-            let sides = self.built.sides[hole.plate as usize];
-            hole.radius > 0.008 && hole.radius < COVERS && sides.contains(&here) && sides.contains(&OUTSIDE)
-                && self.built.shell.plates[hole.plate as usize].alive && !self.patched.contains_key(h) && !busy(*h)
-        }).max_by(|a, b| self.strike.holes[*a as usize].radius.total_cmp(&self.strike.holes[*b as usize].radius).then(b.cmp(a)));
-        let Some(h) = hole else { return false };
+        let hole = (0..self.strike.holes.len() as u32).filter(|h| self.hole_in(*h) == Some(here) && !busy(*h))
+            .max_by(|a, b| self.strike.holes[*a as usize].radius.total_cmp(&self.strike.holes[*b as usize].radius).then(b.cmp(a)));
+        let Some(h) = hole else {
+            return self.mends(n, body, danger, seconds);
+        };
         let radius = self.strike.holes[h as usize].radius;
         // The stream of air by a big hole is dangerous by itself.
         if !skill.dares(Work::Holes, danger + radius, stress) {
@@ -473,6 +489,25 @@ impl Vessel {
         };
         let work = skill.takes(Work::Holes, Plug::takes(stuff, self.timing.patch), stress);
         self.helping[n] = Some(Help::Patch(h, stuff, work, work));
+        true
+    }
+
+    /// Lays a cable or a hose around a cut, or walks to where the team is needed.
+    fn mends(&mut self, n: usize, body: &mut Body, danger: f64, seconds: f64) -> bool {
+        let here = self.things[body.thing as usize].room;
+        let (skill, stress) = (self.skills[n], self.minds[n].stress);
+        if skill.skill(Work::Mend) > MEDIC && skill.dares(Work::Mend, danger, stress) {
+            let busy = |net: usize, i: u32| self.helping.iter().any(|h| matches!(h, Some(Help::Mend(a, b, ..)) if *a as usize == net && *b == i));
+            if let Some((net, i, _)) = self.found_cuts.iter().copied().find(|(net, i, r)| *r == here && !busy(*net, *i)) {
+                let work = skill.takes(Work::Mend, self.timing.mend, stress);
+                self.helping[n] = Some(Help::Mend(net as u8, i, here, work));
+                return true;
+            }
+        }
+        let Some(next) = self.needed(n, here, false) else { return false };
+        if body.goes(DASH, seconds) {
+            self.step_into(body.thing, next);
+        }
         true
     }
 
@@ -581,29 +616,6 @@ impl Vessel {
         out
     }
 
-    /// The ways of those who help the wounded, through doors that are open or can be pushed open.
-    fn find_beds(&mut self) {
-        // Ways do not change much from one look to the next. An order to the medics counts at once.
-        self.looked_for_beds += 1;
-        if !self.looked_for_beds.is_multiple_of(WAYS_LAST) && !(self.to_tend.is_empty() && self.tending.contains(&true)) {
-            return;
-        }
-        (self.to_bed, self.to_tend) = (vec![], vec![]);
-        if !self.crew.iter().any(|b| !b.lost() && b.wound.serious()) {
-            return;
-        }
-        for r in 0..self.tending.len() {
-            self.tending[r] &= self.wounded(r as u32) != [0, 0];
-        }
-        let rooms = &self.rooms.rooms;
-        let passages: Vec<Passage> = self.passages.iter().enumerate().filter(|(d, _)| self.ajar[*d] > 0.3 && self.passable(*d)).map(|(_, p)| *p).collect();
-        let goals = |ok: &dyn Fn(u32) -> bool| -> Vec<(u32, f64)> { (0..rooms.len() as u32).filter(|r| ok(*r)).map(|r| (r, 0.0)).collect() };
-        let beds = goals(&|r| self.beds[r as usize] > 0 && self.ward(r));
-        let sent = goals(&|r| self.tending[r as usize]);
-        let (to_bed, to_tend) = (ways_out(rooms, &beds, &passages, false), if sent.is_empty() { vec![] } else { ways_out(rooms, &sent, &passages, false) });
-        (self.to_bed, self.to_tend) = (to_bed, to_tend);
-    }
-
     /// How hard each room jolts: its speed as a whole against what it was a moment ago, which the
     /// people in it still have. Single plates do not count, they ring like a bell.
     fn jolt(&mut self, seconds: f64) -> Vec<f64> {
@@ -623,7 +635,7 @@ impl Vessel {
     }
 
     pub(super) fn move_crew(&mut self, seconds: f64) {
-        self.find_beds();
+        self.find_ways(seconds);
         let jolts = self.jolt(seconds);
         if self.alarm {
             self.hear();

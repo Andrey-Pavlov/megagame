@@ -75,6 +75,7 @@ pub mod strike;
 pub mod tactics;
 pub mod timber;
 pub mod touch;
+pub mod duty;
 pub mod trained;
 pub mod trial;
 pub mod tumble;

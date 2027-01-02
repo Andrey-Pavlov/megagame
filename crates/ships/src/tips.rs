@@ -30,6 +30,14 @@ pub enum Why {
     Suffocate,
     /// Somebody bleeds, and no medic is there.
     Wounded,
+    /// Something that a repair crew could fix, and it has not heard of it.
+    Broken,
+    /// Fuel or water on the floor.
+    Puddle,
+    /// A cut cable still carries current, and people are near.
+    Live,
+    /// The reactor could run again.
+    Restart,
     /// One of the three laws stops the order that would help.
     Forbidden,
     /// No order reaches this room.
@@ -40,7 +48,7 @@ pub enum Why {
     Silent,
 }
 
-pub const WHYS: [&str; 16] = ["lost", "engine", "fuel_leak", "brace", "ducts", "spreads", "leaks", "burns", "vent", "sprinkle", "suffocate", "wounded", "forbidden", "no_line", "done", "silent"];
+pub const WHYS: [&str; 20] = ["lost", "engine", "fuel_leak", "brace", "ducts", "spreads", "leaks", "burns", "vent", "sprinkle", "suffocate", "wounded", "broken", "puddle", "live", "restart", "forbidden", "no_line", "done", "silent"];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tip {
@@ -79,6 +87,9 @@ impl Rescue {
         if s.valves_shut == needs && (needs || s.fuel_leaks()) {
             add(Order::FuelValve, if needs { Why::Engine } else { Why::FuelLeak }, s.rooms_of("fuel").next(), aboard, 0.0, 1e8);
         }
+        if s.restarts() {
+            add(Order::Reactor, Why::Restart, s.rooms_of("reactor").next(), aboard, 0.0, 1e8);
+        }
         if let Some((n, room)) = self.braces(world) {
             add(Order::Bulkhead(n), Why::Brace, room, aboard, 0.0, 1e7);
         }
@@ -108,6 +119,7 @@ impl Rescue {
                     add(Order::Bulkhead(n as u32), Why::Spreads, room.map(|r| r as u32), good.iter().map(|p| p.2).sum(), parts[bad].2, worth);
                 }
             }
+            let broken = s.troubles();
             for i in rooms() {
                 let r = i as u32;
                 let hole = holes(i);
@@ -127,8 +139,20 @@ impl Rescue {
                     add(Order::Water(r), Why::Sprinkle, Some(r), crew + beside, 0.0, 700.0);
                 }
                 let [bleed, bed] = s.wounded(r);
-                if s.obeys[i] && !s.tending[i] && !burning && seen(i)[0] > 0.75 && bleed + bed > 0 && !s.medic_in(r) {
+                if !s.tending[i] && !s.heard(0, r) && !burning && seen(i)[0] > 0.75 && bleed + bed > 0 && !s.medic_in(r) {
                     add(Order::Medics(r), Why::Wounded, Some(r), (bleed + bed) as f64, 0.0, 200.0 + 50.0 * bleed as f64 + 300.0 / s.bleeds_out(r).max(1.0));
+                }
+                // It notices by itself when a line goes dead, and the rest only in rooms that it reaches.
+                if !s.mending[i] && seen(i)[0] > 0.75 && (broken[i][3] > 0 || s.obeys[i] && broken[i][1..3] != [0, 0]) && !(1..4).any(|t| s.heard(t, r)) {
+                    add(Order::Repairs(r), Why::Broken, Some(r), crew + beside, 0.0, 150.0);
+                }
+                let puddle = s.rooms.rooms[i].fuel;
+                if s.obeys[i] && !s.pumping[i] && !burning && (puddle > 20.0 || s.rooms.rooms[i].filled() > 0.2) {
+                    add(Order::Pump(r), Why::Puddle, Some(r), crew + beside, 0.0, 600.0);
+                }
+                // Where the computer reaches, a breaker does it by itself.
+                if !s.obeys[i] && !s.unplugged[i] && crew > 0.0 && s.live_in(r) {
+                    add(Order::Power(r), Why::Live, Some(r), crew, 0.0, 800.0);
                 }
                 // A store that empties into a hole helps nobody.
                 if hole < 0.01 && !burning && seen(i)[0] < 0.6 && crew > 0.0 && !s.airing[i] && !s.hatches[i] {

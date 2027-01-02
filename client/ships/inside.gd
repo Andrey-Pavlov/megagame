@@ -28,6 +28,8 @@ var rooms := PackedFloat32Array()
 var cameras := PackedFloat32Array()
 ## Four numbers per room, see "wounded" in protocol/messages.txt.
 var wounded := PackedFloat32Array()
+## Five numbers per room, see "teams" in protocol/messages.txt.
+var teams := PackedFloat32Array()
 var chosen := -1
 var over := -1
 var advised := PackedInt32Array()
@@ -322,6 +324,31 @@ func hurt(r: int) -> PackedInt32Array:
 	if wounded.size() < r * 4 + 4:
 		return PackedInt32Array([0, 0, -1, 0])
 	return PackedInt32Array([int(wounded[r * 4]), int(wounded[r * 4 + 1]), int(wounded[r * 4 + 2]), int(wounded[r * 4 + 3])])
+
+
+## Flags of what is switched or can be ordered there, see "teams" in protocol/messages.txt.
+func work(r: int) -> int:
+	return int(teams[r * 5 + 4]) if teams.size() > r * 5 + 4 else 0
+
+
+## What the crew does about this room by itself, in words.
+func crew_work(r: int) -> String:
+	if teams.size() < r * 5 + 5:
+		return ""
+	var knows := PackedStringArray()
+	var not_yet := PackedStringArray()
+	for t in 4:
+		var who: String = ["medics", "fire crews", "damage control", "engineers"][t]
+		if teams[r * 5 + t] > 1.5:
+			knows.append(who)
+		elif teams[r * 5 + t] > 0.5:
+			not_yet.append(who)
+	var out := PackedStringArray()
+	if not knows.is_empty():
+		out.append("%s know of it" % ", ".join(knows))
+	if not not_yet.is_empty():
+		out.append("[color=#ffb347]%s: not heard yet[/color]" % ", ".join(not_yet))
+	return ". ".join(out)
 
 
 ## Everybody on the ship who bleeds or needs a bed, as far as anybody knows.

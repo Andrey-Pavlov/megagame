@@ -16,13 +16,15 @@ pub enum Work {
     Holes,
     Doors,
     Aid,
+    /// Cut cables and pipes.
+    Mend,
 }
 
 /// One kind of job, from a content file. Training per kind of work, 0 to 1.
 #[derive(Clone, Debug, Default)]
 pub struct Job {
     pub name: String,
-    pub knows: [f64; 4],
+    pub knows: [f64; 5],
     /// Share of everybody who has it.
     pub share: f64,
     /// Kinds of room where most people have this job.
@@ -32,7 +34,7 @@ pub struct Job {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Trained {
     pub job: u16,
-    pub knows: [f64; 4],
+    pub knows: [f64; 5],
     /// 0 first voyage, 1 has seen it all.
     pub years: f64,
     pub courage: f64,
@@ -48,7 +50,7 @@ impl Trained {
         });
         let bold = match nature { Nature::Nervous => 0.1, Nature::Follower => 0.3, Nature::Calm => 0.45, Nature::Helper => 0.6 };
         let years = chance.next();
-        Trained { job: job as u16, knows: jobs.get(job).map_or([0.0; 4], |j| j.knows), years, courage: bold + 0.4 * chance.next() }
+        Trained { job: job as u16, knows: jobs.get(job).map_or([0.0; 5], |j| j.knows), years, courage: bold + 0.4 * chance.next() }
     }
 
     /// 0 has no idea, 1 could teach it.
@@ -86,7 +88,7 @@ mod tests {
     /// the study: about 74 of 100 without training, 95 and more with it.
     #[test]
     fn training_pays() {
-        let jobs = [Job { name: "guest".into(), share: 1.0, ..Job::default() }, Job { name: "firefighter".into(), knows: [1.0; 4], rooms: vec!["station".into()], ..Job::default() }];
+        let jobs = [Job { name: "guest".into(), share: 1.0, ..Job::default() }, Job { name: "firefighter".into(), knows: [1.0; 5], rooms: vec!["station".into()], ..Job::default() }];
         let crowd = |job: u16| (0..4000).map(|n| Trained::new(n, Nature::Follower, &jobs, "station")).filter(|t| t.job == job).collect::<Vec<_>>();
         let (guests, trained) = (crowd(0), crowd(1));
         assert!((trained.len() as f64 / 4000.0 - 0.7).abs() < 0.03);

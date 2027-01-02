@@ -3,6 +3,7 @@
 pub mod bridge;
 pub mod faults;
 pub mod people;
+pub mod teams;
 
 use mechanics::compartments::{Room, Rooms, FUEL_DENSITY, NORMAL, OUTSIDE, WATER_DENSITY};
 use mechanics::crew::{Body, Cause, State};
@@ -15,6 +16,7 @@ use mechanics::chance::Chance;
 use mechanics::minds::{Mind, Urge};
 use mechanics::control::{turn, Computer};
 use mechanics::ducts::share;
+use mechanics::duty::News;
 use mechanics::plug::Plug;
 use mechanics::trained::{Job, Trained};
 use mechanics::steady::{brakes, spin, twist};
@@ -43,6 +45,8 @@ pub enum Kind {
     EngineStopped,
     ReactorHot,
     ReactorOff,
+    ReactorOn,
+    FansOff,
     TankTorn,
     DoorsClosed,
     DoorsOpened,
@@ -68,6 +72,8 @@ pub enum Kind {
     DoorByHand,
     DoorStuck,
     Doused,
+    /// A cable or pipe works again. Which net.
+    Mended,
     /// Somebody has dressed a wound (1 it holds, 0 it still bleeds), or brought somebody to a bed.
     Dressed,
     Bedded,
@@ -256,7 +262,7 @@ impl Content {
                 Some(("job", name)) => jobs.push(Job {
                     name: name.into(),
                     knows: e.text("knows")?.split_whitespace().filter_map(|w| w.parse().ok()).collect::<Vec<f64>>().try_into()
-                        .map_err(|_| format!("[{}] 'knows' must be four numbers", e.name))?,
+                        .map_err(|_| format!("[{}] 'knows' must be five numbers", e.name))?,
                     share: e.above_zero("share")?,
                     rooms: e.text("rooms").unwrap_or("").split_whitespace().map(str::to_string).collect(),
                 }),
@@ -294,11 +300,16 @@ struct Gap {
     way: V3,
 }
 
+/// How many times its length a loose cable or hose around a cut can bridge.
+const DANGLES: f64 = 1.5;
+
 #[derive(Clone)]
 struct Line {
     net: Network,
     /// The bar under each stretch and the room it runs through.
     bars: Vec<(u32, u32)>,
+    /// Stretches with a loose cable or hose around the cut.
+    spliced: BTreeSet<u32>,
     source_room: u32,
 }
 
@@ -324,8 +335,10 @@ pub struct Timing {
     pod_speed: f64,
     suit_on: f64,
     patch: f64,
+    mend: f64,
     duct: f64,
     sprinkler: f64,
+    pump: f64,
     radiators: f64,
     jet_push: f64,
     astern: f64,
@@ -415,15 +428,27 @@ pub struct Vessel {
     live: Vec<(u32, u32, f64)>,
     pub airing: Vec<bool>,
     pub holding: Vec<bool>,
-    /// Rooms that the medics have been sent to, and free beds per room.
+    /// Rooms that the player has sent the medics to, and the repair crews. And free beds per room.
     pub tending: Vec<bool>,
+    pub mending: Vec<bool>,
+    /// Rooms whose floor is pumped dry, and rooms that the computer has taken the current from.
+    pub pumping: Vec<bool>,
+    pub unplugged: Vec<bool>,
+    /// What the teams have heard, and for each the way to where it is needed: first aid, fire, holes, cables and pipes.
+    news: [News; 4],
+    ways_to: [Vec<(f64, u32)>; 4],
+    ordered: bool,
+    /// Who has the watch on the bridge: rooms that are reported to lose air, and whether they stopped the ventilation for it.
+    losing: News,
+    watch_stopped: bool,
+    /// Cuts worth mending as of the last look.
+    found_cuts: Vec<(usize, u32, u32)>,
     pub beds: Vec<usize>,
     /// Speed of every room a moment ago.
     before: Vec<V3>,
     looked_for_beds: u32,
-    /// The way to the nearest bed, and to where the medics have been sent.
+    /// The way to the nearest bed.
     to_bed: Vec<(f64, u32)>,
-    to_tend: Vec<(f64, u32)>,
     /// What is flying at it, and the cables and pipes that a shot has cut.
     pub strike: Strike,
     severed: BTreeSet<u32>,
@@ -552,7 +577,7 @@ impl Vessel {
         let e = &content.ship;
         v.timing = Timing {
             thinks: e.above_zero("thinks")?, backup_thinks: e.above_zero("backup_thinks")?, doors: e.above_zero("door_moves")?,
-            valve: e.above_zero("valve_moves")?, pod_speed: e.above_zero("pod_speed")?, suit_on: e.above_zero("suit_on")?, patch: e.above_zero("patch")?, duct: e.above_zero("duct")?, sprinkler: e.above_zero("sprinkler")?,
+            valve: e.above_zero("valve_moves")?, pod_speed: e.above_zero("pod_speed")?, suit_on: e.above_zero("suit_on")?, patch: e.above_zero("patch")?, mend: e.above_zero("mend")?, duct: e.above_zero("duct")?, sprinkler: e.above_zero("sprinkler")?, pump: e.above_zero("pump")?,
             radiators: e.above_zero("radiators_needed")?, jet_push: e.above_zero("jet_push")?,
             astern: e.above_zero("astern")?, answers: e.above_zero("engine_answers")?, most_turn: e.above_zero("most_turn")?, slips: if e.text("slips").is_ok() { 1.0 } else { 0.0 },
         };
@@ -675,7 +700,7 @@ impl Vessel {
             middle: 0.0,
             homes: built.shell.joints.iter().map(|j| j.at).collect(),
             built, kinds, rooms, carries, ways: BTreeMap::new(), gaps: vec![], loads: vec![], kicks: vec![], holds: vec![], jets: vec![],
-            low: ZERO, things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], minds: vec![], helping: vec![], followed: vec![None; n], was_like: vec![(1.0, 0); n], patched: BTreeMap::new(), skills: vec![], futile: BTreeSet::new(), kits: vec![[2, 1]; n], agent: vec![EMPTIES; n], deeds: Deeds::default(), sensors: (0..n as u64).map(Sensor::new).collect(), cameras, live: vec![], airing: vec![false; n], holding: vec![false; n], tending: vec![false; n], beds: vec![0; n], before: vec![], looked_for_beds: 0, to_bed: vec![], to_tend: vec![], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, ducts: None, main: None, fans: true, sprinklers: vec![false; n], radiators: vec![], cooled: true, steering: vec![], spin: ZERO, powered: vec![true; n],
+            low: ZERO, things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], minds: vec![], helping: vec![], followed: vec![None; n], was_like: vec![(1.0, 0); n], patched: BTreeMap::new(), skills: vec![], futile: BTreeSet::new(), kits: vec![[2, 1]; n], agent: vec![EMPTIES; n], deeds: Deeds::default(), sensors: (0..n as u64).map(Sensor::new).collect(), cameras, live: vec![], airing: vec![false; n], holding: vec![false; n], tending: vec![false; n], mending: vec![false; n], pumping: vec![false; n], unplugged: vec![false; n], news: Default::default(), ways_to: Default::default(), ordered: false, losing: News::default(), watch_stopped: false, found_cuts: vec![], beds: vec![0; n], before: vec![], looked_for_beds: 0, to_bed: vec![], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, ducts: None, main: None, fans: true, sprinklers: vec![false; n], radiators: vec![], cooled: true, steering: vec![], spin: ZERO, powered: vec![true; n],
             obeys: vec![true; n], computers: vec![], data: None, battery_power: vec![true; n], batteries: usize::MAX, ajar: vec![], hatch_ajar: vec![0.0; n], valve_open: 1.0,
             timing: Timing::default(), alarm: false, pods: vec![], lockers: vec![], suit_kind: 0, flown: 0, recoils: vec![], passages: vec![], doors_shut: false, valves_shut: false,
             engines: true, engine_runs: true, reactor_heat: 600.0, reactor_on: true, engine_push: 0.0, throttle: 1.0, bridge: None,
@@ -860,6 +885,7 @@ impl Vessel {
         }
         self.ventilate(seconds);
         self.sprinkle(seconds);
+        self.pump(seconds);
         let any = self.working().is_some();
         for n in 0..self.computers.len() {
             let c = &mut self.computers[n];
@@ -1254,7 +1280,7 @@ impl Vessel {
             let users: Vec<u32> = to.iter().map(|r| hub(*r)).collect();
             let net = Network::lay(shell.joints.len(), &ways, sources.iter().map(|r| hub(*r)).collect(), &users);
             let bars = bars_of(&net);
-            sources.first().map(|&source_room| Line { net, bars, source_room })
+            sources.first().map(|&source_room| Line { net, bars, spliced: BTreeSet::new(), source_room })
         };
         let (mut power, fuel, coolant) =
             (line("reactor", all), line("fuel", self.rooms_of("engine").collect()), line("water", self.rooms_of("reactor").collect()));
@@ -1268,7 +1294,7 @@ impl Vessel {
             p.net.refresh();
             p.bars = bars_of(&p.net);
         }
-        let data = data.map(|net| Line { bars: bars_of(&net), net, source_room: computers[0] });
+        let data = data.map(|net| Line { bars: bars_of(&net), net, spliced: BTreeSet::new(), source_room: computers[0] });
         (self.power, self.fuel, self.coolant, self.data, self.ducts, self.main) = (power, fuel, coolant, data, ducts, main);
     }
 
@@ -1504,7 +1530,7 @@ impl Vessel {
         for (which, line) in [&mut self.power, &mut self.data, &mut self.fuel, &mut self.coolant, &mut self.ducts, &mut self.main].into_iter().enumerate() {
             let Some(line) = line else { continue };
             let mut changed = false;
-            for (s, (bar, room)) in line.net.stretches.iter_mut().zip(&line.bars) {
+            for (i, (s, (bar, room))) in line.net.stretches.iter_mut().zip(&line.bars).enumerate() {
                 if s.cut {
                     continue;
                 }
@@ -1512,7 +1538,14 @@ impl Vessel {
                 let bent = (b.rest / b.made - 1.0).abs();
                 let hot = rooms.rooms.get(*room as usize).is_some_and(|r| r.burning && r.heat > 900.0);
                 // Cables burn through; pipes only break when the metal around them does.
-                if b.stiff <= 0.0 || bent > 0.12 || self.severed.contains(bar) || (hot && which <= 1) {
+                let torn = if !line.spliced.is_empty() && line.spliced.contains(&(i as u32)) {
+                    // A loose cable or hose does not mind bent metal, only ends that drift apart.
+                    (shell.joints[s.a as usize].at - shell.joints[s.b as usize].at).length() > DANGLES * b.made
+                } else {
+                    b.stiff <= 0.0 || bent > 0.12 || self.severed.contains(bar)
+                };
+                if torn || (hot && which <= 1) {
+                    line.spliced.remove(&(i as u32));
                     s.cut = true;
                     changed = true;
                     cut_in.push((which, *room));
@@ -1549,7 +1582,7 @@ impl Vessel {
                 line.net.refresh();
             }
             for r in 0..self.powered.len() {
-                self.powered[r] = line.net.fed[hub(r)];
+                self.powered[r] = line.net.fed[hub(r)] && !self.unplugged[r];
             }
             // The same cables, but fed by the batteries that still have charge.
             let batteries: Vec<u32> = self.computers.iter().filter(|c| c.battery > 0.0 && !c.racks.is_empty()).map(|c| hubs[c.room as usize]).collect();
@@ -1564,7 +1597,7 @@ impl Vessel {
                 line.net.refresh();
             }
             for r in 0..self.obeys.len() {
-                self.obeys[r] = (self.powered[r] || self.battery_power[r]) && self.data.as_ref().is_some_and(|d| d.net.fed[hub(r)]);
+                self.obeys[r] = (self.powered[r] || self.battery_power[r] && !self.unplugged[r]) && self.data.as_ref().is_some_and(|d| d.net.fed[hub(r)]);
             }
         }
         // Without cooling water the reactor heats up and shuts itself down.

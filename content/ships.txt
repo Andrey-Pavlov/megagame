@@ -340,31 +340,31 @@ colour = 1.0 1.0 1.0
 # What people have learned: fighting fire, closing holes, doors and machines,
 # first aid, 0 to 1. share: of everybody. rooms: where most of them work.
 [job deckhand]
-knows = 0.35 0.3 0.3 0.2
+knows = 0.35 0.3 0.3 0.2 0.1
 share = 5
 
 [job engineer]
-knows = 0.5 0.8 0.9 0.2
+knows = 0.5 0.8 0.9 0.2 1.0
 share = 2
 rooms = engine reactor computer plain
 
 [job damage control]
-knows = 0.95 0.95 0.8 0.5
+knows = 0.95 0.95 0.8 0.5 0.4
 share = 2
 rooms = hall
 
 [job gunner]
-knows = 0.6 0.4 0.4 0.3
+knows = 0.6 0.4 0.4 0.3 0.3
 share = 1
 rooms = guns
 
 [job medic]
-knows = 0.3 0.1 0.1 1.0
+knows = 0.3 0.1 0.1 1.0 0.0
 share = 1
 rooms = sick
 
 [job new recruit]
-knows = 0.05 0.05 0.05 0.1
+knows = 0.05 0.05 0.05 0.1 0.0
 share = 2
 
 # The crew. Where they are at the start stands with the rooms ("crew").
@@ -414,6 +414,8 @@ jet_lasts = 25
 # the sprinklers in a room.
 duct = 0.015
 sprinkler = 20
+# Kilograms per second that the pumps suck off the floor of one room. An estimate.
+pump = 150
 # Height of the beams behind the plates.
 rib_height = 0.25
 bulkheads = 12 20 28 36 44 52
@@ -460,6 +462,8 @@ suits = 2
 suit_on = 8
 # Seconds that somebody of the crew needs to cover a hole from a shot. An estimate.
 patch = 6
+# Seconds that an engineer needs to lay a cable or a hose around a cut. An estimate, far quicker than today.
+mend = 8
 
 # Deck 1
 deck1 = ............................................................

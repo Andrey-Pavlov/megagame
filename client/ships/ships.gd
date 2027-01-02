@@ -39,7 +39,7 @@ const NEWS := {"hit": "Collision at %d m/s", "no_air_left": "no air left", "fire
 	"reactor_loses_cooling": "reactor loses its cooling water", "reactor_shuts_down": "reactor shuts down, no power",
 	"tank_torn_open": "torn open", "machine_breaks_loose": "%d kg machine breaks loose", "drum_bursts": "drum bursts, no air around it", "pierced": "shot through, %.1f m hole", "shell_explodes": "SHELL EXPLODES, %d kg", "computer_stops": "A COMPUTER STOPS", "no_computer": "NO COMPUTER LEFT, nothing obeys",
 	"alarm": "alarm: everybody to the pods", "pod_leaves": "pod leaves with %d people", "pod_lost": "escape pod destroyed, %d inside", "person_lost": "PERSON LOST", "doors_closed": "doors closed", "doors_opened": "doors open", "hole_covered": "somebody covers a hole", "oxygen_store_empty": "oxygen store is empty", "electric_shock": "electric shock",
-	"duct_cut": "air duct cut", "water_main_cut": "water main cut", "radiators_gone": "radiators torn off, the reactor cannot cool", "fire_put_out": "crew puts out the fire", "wound_dressed": "a wound is dressed", "in_bed": "a wounded person lies in the sick bay", "door_stuck": "somebody pulls at a door, the air holds it shut", "jet_stuck": "STEERING JET STUCK, it fires until its tank is empty",
+	"duct_cut": "air duct cut", "water_main_cut": "water main cut", "radiators_gone": "radiators torn off, the reactor cannot cool", "fire_put_out": "crew puts out the fire", "watch_stops_fans": "the watch on the bridge stops the ventilation", "mended": "engineers mend a line", "reactor_runs_again": "the reactor runs again", "wound_dressed": "a wound is dressed", "in_bed": "a wounded person lies in the sick bay", "door_stuck": "somebody pulls at a door, the air holds it shut", "jet_stuck": "STEERING JET STUCK, it fires until its tank is empty",
 	"engine_does_not_answer": "\"The engine does not answer!\"", "helm_cut_off": "the bridge is cut off from the engine", "captain_freezes": "the captain stands frozen",
 	"captain_gone": "THE CAPTAIN IS GONE", "takes_over": "the next officer takes over", "more_comes": "MORE IS ON ITS WAY: %d", "missed": "the rest went past, %d m away"}
 ## News that is shown large for a moment.
@@ -399,7 +399,7 @@ func _take(w: PackedStringArray) -> void:
 		"tips":
 			_bridge.set_tips(_floats(w[1]), _reasons)
 			var advice: Array = _bridge.advice
-			_inside[-1].advised = PackedInt32Array([advice[1]] if advice[0] in [-2, 1, 2, 6, 7, 8, 10] else [])
+			_inside[-1].advised = PackedInt32Array([advice[1]] if advice[0] in [-2, 1, 2, 6, 7, 8, 10, 11, 12, 13] else [])
 			if _bridge.training.now >= 0 and _bridge.training.here >= 0:
 				_inside[-1].advised.append(_bridge.training.here)
 			_marks.advised_wall = advice[1] if advice[0] == 0 else -1
@@ -407,6 +407,10 @@ func _take(w: PackedStringArray) -> void:
 			_inside[-1].cameras = _floats(w[1])
 		"wounded":
 			_inside[-1].wounded = _floats(w[1])
+		"teams":
+			_inside[-1].teams = _floats(w[1])
+		"reactor":
+			_bridge.reactor = [w[1] == "1", float(w[2]), w[3] == "1"]
 		"sensed":
 			_inside[-1].sensed = _floats(w[1])
 			_bridge.calls.sensed = _inside[-1].sensed
@@ -558,14 +562,14 @@ func _play_lesson() -> void:
 		return
 	_solve_wait = 20
 	var which: int = t.next[1]
-	var button: String = {0: "", 1: "doors", 2: "hatch", 6: "pods", 7: "air", 8: "water", 3: "valve", 4: "abandon", 9: "fans", 10: "medics"}.get(t.next[0], "")
+	var button: String = {0: "", 1: "doors", 2: "hatch", 6: "pods", 7: "air", 8: "water", 3: "valve", 4: "abandon", 9: "fans", 10: "medics", 11: "repairs", 12: "pump", 13: "power", 14: "reactor"}.get(t.next[0], "")
 	match int(t.next[0]):
 		0: _mouse(_marks.handle(which))
 		-2: _bridge.choose(which)
 		5: _bridge.calls.press_order(5, which)
 		-1: pass
 		_:
-			if t.next[0] in [1, 2, 6, 7, 8, 10] and _bridge.chosen != which:
+			if t.next[0] in [1, 2, 6, 7, 8, 10, 11, 12, 13] and _bridge.chosen != which:
 				_bridge.choose(which)
 			else:
 				_press(_bridge.room_button(button))
@@ -1108,7 +1112,7 @@ func _key(key: int) -> void:
 		KEY_N: _bridge.next_tip()
 		KEY_H: _bridge.hint()
 		KEY_ENTER, KEY_KP_ENTER: _bridge.take_advice()
-		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7: _bridge.do(["doors", "section", "water", "air", "hatch", "pods", "medics"][key - KEY_1])
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9: _bridge.do(["doors", "section", "water", "air", "hatch", "pods", "medics", "repairs", "pump"][key - KEY_1])
 
 
 func _cut() -> void:

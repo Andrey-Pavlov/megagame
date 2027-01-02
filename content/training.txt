@@ -44,7 +44,7 @@ set = hole S5 1.6
 set = hole S5 1.6
 goal = contained S5
 solve = doors S5
-lasts = 20
+lasts = 11
 lose = 1
 slower = 6
 
@@ -52,7 +52,7 @@ slower = 6
 title = Many holes at once
 learn = Bulkheads cut the whole ship in parts. But the ventilation runs through them, so one leaking part still empties the others until you stop it.
 task = The whole part of the ship around the green room leaks. Seal it at both sides, and stop the ventilation.
-hint = Press "Seal section" for the room, or click the white handles above the ship. Then "Stop the ventilation".
+hint = Press "Seal section" for the room, or click the white handles above the ship. Then "Ventilation off".
 done = Three orders, and one part is lost instead of the whole ship. With one hole, doors are better. With many, bulkheads are faster.
 wrong = Too late. The air of the other parts ran out through the holes.
 here = h20
@@ -203,18 +203,20 @@ slower = 8
 
 [lesson fuel]
 title = Fuel sprays
-learn = One pipe feeds the engine. Cut, it sprays fuel until you shut the valve. Then the engine stops.
+learn = One pipe feeds the engine. Cut, it sprays fuel until you shut the valve. Then the engine stops. Engineers put a hose around the cut by themselves, but until then the floor is full of fuel.
 task = The fuel pipe is cut in the engine room. Stop the flow, before something lights it.
 hint = "Shut the fuel valve" on the right, under "Whole ship".
 done = No flow, no fire. But without the engine the ship cannot dodge: see the next lesson.
-wrong = The fuel has caught fire, or the tanks ran out.
+wrong = Too much fuel lies on the floor already, or it has caught fire.
 here = E1
 net = fuel
 set = cut fuel E1
 goal = fuel stopped
 solve = valve shut
-lasts = 25
+hold = 1
+lasts = 7
 lose = 0
+slower = 8
 
 [lesson captain]
 title = The captain needs the engine
@@ -234,19 +236,87 @@ slower = 1
 
 [lesson wounded]
 title = Somebody bleeds
-learn = Splinters, blasts, burns and hard blows wound people. Others in the room press on a wound, but few know how to dress it well. Medics do. They also bring the badly wounded to the sick bay: four beds on each side, which need air and power.
-task = Two people bleed in the marked quarters, and no medic is there. Send the medics.
+learn = Splinters, blasts, burns and hard blows wound people. Others in the room press on a wound, but few know how to dress it well. Medics do, and they come by themselves once they hear of it. But that takes time, and you know at once. They also bring the badly wounded to the sick bay: four beds on each side, which need air and power.
+task = Two people bleed in the marked quarters, and no medic is there. Do not wait until somebody calls: send the medics.
 hint = Click the marked room, then press "Send medics".
 done = A medic has reached them. A badly wounded person bleeds to death within an hour, or within minutes, so the report at the end counts who would pull through.
-wrong = Nobody who knows first aid got there in time.
+wrong = The medics heard of it too late.
 here = Q7
 set = hurt Q7 2 0.8
 goal = tended Q7
 solve = medics Q7
 hold = 1
-lasts = 60
+lasts = 15
 lose = 1
-slower = 3
+slower = 6
+
+[lesson repairs]
+title = The crew mends its ship
+learn = Damage control closes holes and puts out fires, and engineers lay new cables and hoses around cuts. They go there by themselves when they hear of it. From a room with a dead cable nobody can call, so you have to tell them.
+task = The cable to the marked quarters is cut: it does not obey you. Get it back quickly.
+hint = Click the marked room, then press "Send repairs".
+done = The room obeys again. Without you it would have been mended too, only later.
+wrong = They heard of it too late.
+here = Q6
+net = computers
+set = cut computers Q6
+goal = mended Q6
+solve = repairs Q6
+hold = 1
+lasts = 30
+lose = 1
+slower = 6
+
+[lesson pumps]
+title = Fuel on the floor
+learn = Cut pipes and sprinklers leave fuel and water on the floor. Fuel waits for a spark, and water carries current. The pumps throw both out of the ship.
+task = Half a tonne of fuel lies in the marked room. One spark is enough. Pump it out.
+hint = Click the marked room, then press "Pump out".
+done = Nothing left to burn. Pumps need power and a cable, as doors do.
+wrong = The fuel is still there.
+here = P5
+set = puddle P5 0 500
+goal = dry P5
+solve = pump P5
+hold = 1
+lasts = 20
+lose = 1
+slower = 4
+
+[lesson live wire]
+title = A cable that kills
+learn = A cut power cable stays live until a breaker trips. You do that by yourself, but only in rooms that you reach. Elsewhere the cable stays live, and who comes near is struck down. In water it kills.
+task = A live cable hangs in the marked quarters, and your line to the breaker there is cut. Take the current from the whole room.
+hint = Click the marked room, then press "Cut the power". That switch is outside the room, so it works.
+done = No current, no danger. Without power nothing else in there works either, until you give it back.
+wrong = The cable stayed live too long.
+here = Q6
+net = power computers
+set = cut computers Q6
+set = live Q6
+goal = dead wire Q6
+solve = power off Q6
+hold = 1
+lasts = 12
+lose = 1
+slower = 6
+
+[lesson reactor]
+title = Start the reactor again
+learn = The reactor shuts itself down when it gets too hot. Once the cooling works again and it is below 530 degrees, you can start it. Until then the batteries feed you, and not for long.
+task = The reactor is off, its cooling works again, and the batteries last 15 seconds. Start it as soon as it is cool enough.
+hint = "Reactor on" on the right. It only works when the reactor has cooled down.
+done = Light, doors and sprinklers live again. If the cooling fails again, so does the reactor.
+wrong = The batteries were empty before the reactor ran, and now nobody can start it.
+here = R1
+net = cooling power
+set = battery 15
+goal = power
+solve = reactor on
+hold = 1
+lasts = 25
+lose = 1
+slower = 2
 
 [lesson laws]
 title = The three laws
@@ -262,7 +332,7 @@ set = hole Q7 1.6
 set = hole Q7 1.6
 goal = contained Q7
 solve = doors h20
-lasts = 20
+lasts = 11
 lose = 3
 slower = 6
 

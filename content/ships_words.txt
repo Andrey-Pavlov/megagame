@@ -106,6 +106,22 @@ title wounded = Wounded, and no medic there: {room}
 tip wounded = Bleeding, or in need of a bed: {helps} people. Others press on a wound, but medics dress it well, and bring the badly wounded to a bed.
 price wounded = The medics leave the sick bay, and walk into danger if it comes there.
 
+title broken = Nobody mends it yet: {room}
+tip broken = A hole, a small fire, or a cut cable or pipe. The repair crew would go there, but has not heard of it. You can tell them.
+price broken = They leave other places alone for it, and may walk into danger.
+
+title puddle = Fuel or water on the floor: {room}
+tip puddle = Fuel waits for a spark, and in water a cut cable kills. The pumps throw it out of the ship.
+price puddle = What is pumped out is gone.
+
+title live = Live cable: {room}
+tip live = The computer does not reach the breaker there. Who comes near is struck down. Cut the power of the whole room.
+price live = Nothing in that room works until you give the power back.
+
+title restart = The reactor can run again
+tip restart = It has cooled down and the cooling works. Without it the batteries run empty, and then nothing obeys.
+price restart = None.
+
 title forbidden = The law forbids what helps: {room}
 tip forbidden = That order would harm {risks} people at once, so the First Law stops you. Look for a way around it, such as the doors of the rooms next to it.
 

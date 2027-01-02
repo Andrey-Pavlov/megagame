@@ -102,6 +102,10 @@ static func words(orders: PackedFloat32Array, names: Dictionary) -> String:
 			8: text = "%s the sprinklers in the %s" % ["start" if on else "stop", room]
 			9: text = "stop the ventilation" if on else "start the ventilation"
 			10: text = "send the medics to the %s" % room if on else "call the medics back"
+			11: text = "send the repair crew to the %s" % room if on else "let the repair crew go where it likes"
+			12: text = "%s the %s" % ["pump out" if on else "stop pumping", room]
+			13: text = "%s the %s" % ["cut the power in" if on else "give the power back to", room]
+			14: text = "stop the reactor" if on else "start the reactor"
 			7: text = "send oxygen to the %s" % room if on else "stop the oxygen to the %s" % room
 		if not text in out:
 			out.append(text)
