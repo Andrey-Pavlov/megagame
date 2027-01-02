@@ -71,7 +71,7 @@ func advise(s) -> Dictionary:
 		if s.party.all(func(p): return not p.alive or p.hp > p.max_hp * 0.6):
 			return {text = "Walk next to the enemy, your strikes work only there"}
 	if advice.is_empty():
-		return {text = "Everyone is fine. Wait, and save your mana"}
+		return {text = "Nobody needs a bottle now. Let them ripen" if s.own.has("belt") else "Everyone is fine. Wait, and save your mana"}
 	return advice
 
 

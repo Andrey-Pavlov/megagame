@@ -54,6 +54,8 @@ func _run() -> void:
 	main = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	await _wait(3)
+	main.teach = false
+	await _lessons()
 	await _journal()
 	_hours()
 	_bottles()
@@ -142,7 +144,7 @@ func _run() -> void:
 			if id == "bard":
 				main.sim.own.notes = ["warm", "ward", "sharp"]
 			if id == "alchemist":
-				main.sim.own.belt = ["draught", "steam"]
+				main.sim.own.belt = ["draught", "steam", "sap", "powder", "glass", "haze"].map(func(x): return {id = x, age = 0.0}) if sp.has("bottle") or sp.id == "uncork" else []
 				main.sim.own.mix = ""
 			if id == "hourkeeper":
 				main.sim.own.sand = 500.0
@@ -233,7 +235,7 @@ func _run() -> void:
 		s.party[3].magic = {name = "Grave Mark", left = 9.0, tick = 1.0, damage = 1.0, grow = 0.0}
 		s.holy = 5
 		if id == "alchemist":
-			s.own.belt = ["steam"]
+			s.own.belt = [{id = "steam", age = 0.0}]
 		for kind in ["tank", "all"]:
 			s.foe.cast = {name = "Blow", left = 2.0, total = 2.0, target = s.party[0] if kind == "tank" else null, damage = 10, kind = kind}
 			var rows: Array = main.alerts()
@@ -700,12 +702,49 @@ func _bottles() -> void:
 	s.start()
 	var u = s.party[3]
 	u.hp = 100.0
-	for id in ["dew", "dew", "ember", "ember", "throw"]:
+	for id in ["dew", "dew", "ember", "ember", "draught"]:
 		s.press(id, u)
-	_ok("Five presses at once all count, the fresh bottle is thrown", u.hp > 400 and s.own.belt == ["glass"])
-	for i in 6:
+	_ok("Five presses at once all count, and you choose the bottle", u.hp > 400 and s.own.belt.size() == 1 and s.own.belt[0].id == "glass")
+	_ok("A bottle you don't have says what to mix", "Ember + Dew" in s.can_cast(s.spell("steam"), s.me) or "Dew + Ember" in s.can_cast(s.spell("steam"), s.me))
+	for i in 7:
 		s.press("moss")
-	s.press("moss")
 	_ok("Ten ingredients, then the pouch is empty", s.own.pouch < 1 and s.own.belt.size() == 4)
-	s.press("turn")
-	_ok("Next Bottle brings the one behind to the front", s.own.belt[-1] == "sap")
+	var fresh: float = s.own.belt[0].age
+	s.healer.tick(s, 7.0)
+	s.press("glass", u)
+	_ok("A bottle that waited is stronger", fresh < 1 and u.shield > 340 * s.strength * 1.4)
+
+
+## The first time something happens, the fight stops until the right key is pressed.
+func _lessons() -> void:
+	main.teach = true
+	main.class_id = "hourkeeper"
+	main._play("Relaxed")
+	var s = main.sim
+	s.start()
+	s.party[3].hp = 500.0
+	s.party[3].took = [[s.fight_time, 400.0]]
+	await _wait(3)
+	_ok("A lesson stops the fight", main.lesson.get("id", "") == "hrewind" and main.lesson.target == s.party[3])
+	var t: float = s.fight_time
+	await _wait(10)
+	await _key(KEY_2)
+	_ok("Time stands still, and other keys do nothing", s.fight_time == t and main.lesson.get("id", "") == "hrewind" and s.casting.is_empty())
+	await _key(KEY_1)
+	_ok("The right key finds the friend and goes on", main.lesson.is_empty() and s.party[3].hp > 750)
+	await _wait(3)
+	_ok("Each lesson comes once, and time goes on", s.fight_time > t and "hourkeeper:rewind" in main.loot.taught)
+	s.party[2].hp = s.party[2].max_hp * 0.5
+	s.party[2].took = []
+	await _wait(100)
+	_ok("An old wound is the next lesson", main.lesson.get("id", "") == "mend")
+	await _key(KEY_SPACE)
+	_ok("Space skips a lesson", main.lesson.is_empty() and not main.paused)
+	# Every lesson has a key that exists, and says it in a few words.
+	for id in main.Sim.HEALERS:
+		for sp in main.Sim.HEALERS[id].SPELLS:
+			if sp.get("since", 0) == 0 and sp.has("bottle") and main.Sim.HEALERS[id].recipe(sp.id).is_empty():
+				_ok("%s has a recipe" % sp.name, false)
+	main.teach = false
+	main.class_id = "disc"
+	main._home()

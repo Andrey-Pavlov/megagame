@@ -72,8 +72,8 @@ func _need(s: Sim, sp: Dictionary, friend) -> void:
 			s.own.notes = ["warm", "ward", "sharp"]
 		"dissonance":
 			s.foe.cast = {name = "Smash", left = 2.0, total = 2.0, target = s.party[0], damage = 800, kind = "tank"}
-		"throw", "uncork", "turn":
-			s.own.belt = ["draught", "glass"]
+		"draught", "steam", "sap", "powder", "glass", "haze", "uncork":
+			s.own.belt = ["draught", "steam", "sap", "powder", "glass", "haze"].map(func(x): return {id = x, age = 0.0})
 		"vent":
 			s.own.heat = 60.0
 		"payback":
@@ -107,7 +107,7 @@ func _kit(id: String) -> void:
 	for what in ["heavy", "all", "last", "bolt", "other"]:
 		_ok("%s: has a hint for %s" % [id, what], h.HINTS.get(what, "") != "")
 	_ok("%s: three sets of tips" % id, h.TIPS.size() == 3)
-	_ok("%s: something can be done in the first fight" % id, h.SPELLS.filter(func(x): return x.get("since", 0) == 0).size() >= 4)
+	_ok("%s: something can be done in the first fight" % id, h.SPELLS.filter(func(x): return x.get("since", 0) == 0).size() >= 3)
 
 
 ## Every spell can be cast, costs what it says, has to wait as long as it says, and changes something.

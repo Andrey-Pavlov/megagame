@@ -29,7 +29,7 @@ const COLORS := {
 	knot = Color("f0a0d0"), stitch = Color("ffd0e8"), tug = Color("d890e0"), needle = Color("d0d8e8"), web = Color("e8b0ff"),
 	silk = Color("ff90c8"), lifeline = Color("a0c8ff"), cut = Color("ff78a8"),
 	ember = Color("ff7040"), dew = Color("50b0ff"), moss = Color("70c850"), throw = Color("e8e0d0"), uncork = Color("ffd070"),
-	antidote = Color("8fd8ff"), turn = Color("c0c0c8"), philo = Color("ff5080"), draught = Color("ff4848"), glass = Color("b0e0ff"),
+	antidote = Color("8fd8ff"), draught = Color("ff4848"), glass = Color("b0e0ff"),
 	sap = Color("90d840"), steam = Color("f0e0ff"), haze = Color("60d0a0"), powder = Color("ffa030"),
 	hare = Color("e8d0b0"), tortoise = Color("90b070"), owl = Color("c8a888"), stroke = Color("ffe0c0"), herd = Color("d8c080"),
 	lick = Color("8fd8ff"), fox = Color("ff8840"), shell = Color("80a860"), bear = Color("b08058"),
@@ -49,9 +49,9 @@ const KIND := {
 	protect = ["shield", "suppress", "barrier", "guardian", "ironbark", "blessing", "stone", "cocoon", "dilation", "anchor", "stasis", "slow", "scab", "brother",
 		"ward", "lullaby", "dissonance", "lifeline", "dew", "glass", "tortoise", "shell", "tower", "hanged", "plating", "generator"],
 	attack = ["penance", "smite", "mindblast", "hammer", "dwrath", "bolt", "kick", "palm", "drain", "sharp", "needle", "fox", "swords", "omen", "rivet", "powder", "payback", "holyfire"],
-	magic = ["purify", "cure", "cleanse", "spirit", "hpurify", "detox", "natural", "undo", "draw"],
+	magic = ["purify", "cure", "cleanse", "spirit", "hpurify", "detox", "natural", "undo", "draw", "sap"],
 	boost = ["evangelism", "apotheosis", "flourish", "beacon", "wrath", "swift", "tea", "roll", "echo", "drop", "fermata", "encore", "silk",
-		"turn", "philo", "overdrive", "coolant", "shuffle", "twice", "wheel"],
+		"overdrive", "coolant", "shuffle", "twice", "wheel"],
 }
 const PARTY := ["hpurify", "spirit", "radiance", "barrier", "sanctify", "prayer", "hymn", "growth", "tranquility", "dawn", "chain", "rain", "tide", "wave", "revival", "breath",
 	"blossom", "flight", "back", "hour", "even", "brain", "chorus", "lullaby", "slow", "web", "cut", "uncork", "herd", "bear", "cups", "fortune",
@@ -418,7 +418,7 @@ static func _picture(c: CanvasItem, id: String, m: Vector2, s: float, col: Color
 			for k in 6:
 				_leaf(c, m + Vector2.from_angle(k * TAU / 6) * 9 * s, s, 0.5, k * TAU / 6 + PI / 2, col)
 			c.draw_circle(m, 4 * s, Color("fff0a0"))
-		"wheel", "turn", "reversion", "hrewind", "rewind":
+		"wheel", "reversion", "hrewind", "rewind":
 			c.draw_arc(m, 12 * s, -PI * 0.5, PI * 1.1, 24, col, 3 * s)
 			c.draw_colored_polygon(_at(m, s, [0, -19, 0, -6, -9, -12]), col)
 			if id in ["hrewind", "rewind"]:
@@ -469,9 +469,6 @@ static func _picture(c: CanvasItem, id: String, m: Vector2, s: float, col: Color
 		"uncork":
 			for k in 3:
 				c.draw_circle(m + Vector2(-10 + k * 10, 6 - 8 * (k % 2)) * s, 6 * s, [Color("ff4848"), Color("f0e0ff"), Color("90d840")][k])
-		"philo":
-			c.draw_colored_polygon(_at(m, s, [0, -17, 14, -4, 0, 17, -14, -4]), col)
-			c.draw_line(m + Vector2(-14, -4) * s, m + Vector2(14, -4) * s, col.darkened(0.5), 2 * s)
 		"knot", "silk", "web", "cut":
 			if id == "web":
 				for k in 6:

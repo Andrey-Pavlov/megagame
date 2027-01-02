@@ -15,9 +15,9 @@ const BAD := "damage to everyone, slow purple magic"
 ## How this class deals with purple magic.
 const CURE := "Hurry (Q) makes all its time pass at once: it hurts, then it is over. Rewind (1) the wound."
 const TIPS := [
-	["1.  Somebody was hit? Rewind (1) them within 4 s. This is your main heal: the bigger the hit, the more it heals.", "2.  The number on a party frame shows what Rewind gives back now. When it turns gold, Rewind is free: a Deep Rewind.", "3.  Is the wound older than 4 s? Rewind can't help any more. Use Mend (2).", "4.  Is a big hit coming? Anchor (3) the friend before it. After two or three heals, Past Self (4) does them all again."],
-	["New: Stasis (R): nothing can hurt the friend for 3 s. Use it in the last second of a Smash.", "New: Payback (E): every Rewind fills your hourglass with sand. In a quiet moment, pour it over the enemy."],
-	["New: Shared Hour (5) is a Rewind for everyone at once. Use it right after Toll.", "New: Turn Back (F): everyone returns to the health of 5 s ago. Whoever died since then lives again!", "New: Slow Time (T): enemies act at half speed for 6 s."],
+	["1.  Somebody was hit? Rewind (1) them within 4 s. This is your main heal: the bigger the hit, the more it heals.", "2.  The bright part of a health bar is what Rewind gives back. It runs out quickly, so be fast!", "3.  No bright part left? Then the wound is too old. Use Mend (2).", "That is all you need for this fight."],
+	["New: Past Self (4) casts your last 6 s again. The tape on the right shows what that would be.", "New: Anchor (3) before a big hit: 6 s later the friend has the health from before it.", "New: Payback (E): every Rewind puts sand into your hourglass. Pour it over the enemy."],
+	["New: Shared Hour (5) is a Rewind for everyone at once. Use it right after Toll.", "New: Turn Back (F): everyone returns to the health of 5 s ago. Whoever died since then lives again!", "New: Slow Time (T) makes enemies slow for 6 s. Stasis (R): nothing can hurt the friend for 3 s."],
 ]
 const HINTS := {
 	heavy = "It shows on the party frame before it lands. Anchor (3) the tank, or use Stasis (R) in the last second.",
@@ -44,9 +44,9 @@ const SPELLS := [
 		text = "Gives back 85% of the damage this friend took in the last 4 s. The sand on their frame shows how much that is now.\nDeep Rewind: when that is 35% of their health or more, it is free and gives twice the sand."},
 	{id = "mend", name = "Mend", key = KEY_2, on = "friend", cast = 1.3, mana = 29, cd = 0.0,
 		text = "Heals {185} now, and {185} again after 3 s. For wounds that are too old to rewind."},
-	{id = "anchor", name = "Anchor", key = KEY_3, on = "friend", cast = 0.0, mana = 22, cd = 13.0,
+	{id = "anchor", name = "Anchor", key = KEY_3, since = 1, on = "friend", cast = 0.0, mana = 22, cd = 13.0,
 		text = "Remembers how much health this friend has now. After 6 s they return to it, or earlier if they would die."},
-	{id = "repeat", name = "Past Self", key = KEY_4, on = "self", cast = 0.0, mana = 18, cd = 16.0, off_gcd = true,
+	{id = "repeat", name = "Past Self", key = KEY_4, since = 1, on = "self", cast = 0.0, mana = 18, cd = 16.0, off_gcd = true,
 		text = "A ghost of you appears and does your healing of the last 6 s again, at 75%, while you go on casting. It repeats Rewind, Mend, Shared Hour and Payback.\nSo heal as much as you can first, then press this."},
 	{id = "hour", name = "Shared Hour", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 34, cd = 20.0,
 		text = "Gives everyone back 35% of the damage they took in the last 4 s."},
@@ -54,7 +54,7 @@ const SPELLS := [
 		text = "Ends a purple effect at once. The friend takes 30% of the damage that was still to come, but can't die from it. You can rewind that damage."},
 	{id = "payback", name = "Payback", key = KEY_E, since = 1, on = "foe", cast = 0.0, mana = 0, cd = 0.0,
 		text = "Pours your sand over the enemy: 125 damage for every 100 sand. Rewind and Shared Hour fill the hourglass."},
-	{id = "stasis", name = "Stasis", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 40.0, off_gcd = true,
+	{id = "stasis", name = "Stasis", key = KEY_R, since = 2, on = "friend", cast = 0.0, mana = 0, cd = 40.0, off_gcd = true,
 		text = "Nothing can hurt the friend for 3 s."},
 	{id = "back", name = "Turn Back", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 20, cd = 70.0,
 		text = "Everyone returns to the health they had 5 s ago, if that was more. Friends who died in those 5 s live again.\nThe golden lines on the party frames show that health."},
@@ -240,15 +240,48 @@ static func face(sim, s: Dictionary) -> Array:
 	return [s.id, s.name, text]
 
 
+static func back_now(sim, u) -> float:
+	return minf(sim.recent(u, WINDOW) * 0.85, u.max_hp - u.hp)
+
+
+static func prompt(sim, u) -> String:
+	if not u.alive:
+		return ""
+	if back_now(sim, u) > u.max_hp * 0.12:
+		return "hrewind"
+	return "mend" if u.hp < u.max_hp * 0.65 and not sim.own.ahead.any(func(a): return a.unit == u) else ""
+
+
+static func lessons(sim, knows: Callable) -> Array:
+	var list := []
+	var fresh: Array = sim.party.filter(func(p): return p.alive and back_now(sim, p) > p.max_hp * 0.2)
+	for p in sim.party:
+		if not p.alive:
+			continue
+		if back_now(sim, p) > p.max_hp * 0.15:
+			list.append({name = "rewind", id = "hrewind", target = p, text = "%s was just hit. The bright part of the health bar is what you can take back, and it runs out within 4 s."})
+		elif p.hp < p.max_hp * 0.7 and back_now(sim, p) < p.max_hp * 0.08:
+			list.append({name = "mend", id = "mend", target = p, text = "%s is hurt, but there is little or nothing bright on the health bar: this wound is too old to take back. Mend heals it."})
+		if p.magic and knows.call(p.magic.name) and sim.clear(p):
+			list.append({name = "hurry", id = "undo", target = p, text = "Purple magic eats %s's health. Hurry ends it at once. It hurts a little, and that you can rewind."})
+	for f in sim.foes:
+		if f.alive and f.cast and f.cast.kind == "tank" and f.cast.target.alive and knows.call(f.cast.name) and f.cast.target.hp > f.cast.target.max_hp * 0.6:
+			list.append({name = "anchor", id = "anchor", target = f.cast.target, text = "A heavy hit is coming for %s. Anchor remembers how healthy they are now, and brings that back 6 s later."})
+	if again(sim) > 450 and sim.party.filter(func(p): return p.alive and p.hp < p.max_hp * 0.9).size() > 0:
+		list.append({name = "past", id = "repeat", target = sim.me, text = "You healed a lot. The tape on the right shows your last 6 s. Your past self casts all of it again, while you go on."})
+	if sim.own.sand > 400:
+		list.append({name = "payback", id = "payback", target = sim.foe, text = "Your hourglass is filling up. Everything you took back can hit the enemy instead."})
+	if fresh.size() >= 3:
+		list.append({name = "hour", id = "hour", target = sim.me, text = "Everybody was just hit. Shared Hour rewinds all of them at once."})
+	if sim.party.any(func(p): return not p.alive and p.died > sim.fight_time - 4):
+		list.append({name = "back", id = "back", target = sim.me, text = "A friend just died. Turn Back brings everyone to where they were 5 s ago, and they live again!"})
+	return list
+
+
 static func badge(sim, id: String) -> String:
 	if id == "repeat" and not sim.own.log.is_empty():
 		return str(roundi(again(sim) / 10) * 10)
 	return ""
-
-
-static func pips(sim) -> Dictionary:
-	var full := int(sim.own.sand / SAND * 5)
-	return {name = "%d sand" % sim.own.sand, most = 5, colors = range(full).map(func(_i): return Color("e8c890"))}
 
 
 static func marks(sim, u) -> Array:

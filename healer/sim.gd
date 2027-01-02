@@ -508,7 +508,7 @@ func _let_go() -> void:
 func _effect(s: Dictionary, u: Unit) -> void:
 	events.append({t = "spell", id = s.id, unit = u})
 	healer.effect(self, s.id, u)
-	if relic == "grimoire" and not s.has("channel") and (not s.get("off_gcd", false) or s.id == "throw"):
+	if relic == "grimoire" and not s.has("channel") and (not s.get("off_gcd", false) or s.has("bottle")):
 		cast_count += 1
 		if cast_count >= 8 and u.alive and healer.blocked(self, s.id, u) == "" and holy >= s.get("power", 0):
 			cast_count = 0

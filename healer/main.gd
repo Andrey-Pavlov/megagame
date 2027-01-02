@@ -56,6 +56,9 @@ var coach := true     ## Shows what a good healer would do now. H switches it.
 var coach_bot := Bot.new()
 var advice := {}
 var advice_t := 0.0
+var lesson := {}       ## What is being taught right now, from lessons() of the class. Time stands still.
+var lesson_at := 0.0
+var teach := true
 var paused := false
 var hover: Sim.Unit
 var mouse := Vector2.ZERO
@@ -227,6 +230,8 @@ func _clear() -> void:
 	lunge.clear()
 	advice = {}
 	advice_t = 0.0
+	lesson = {}
+	lesson_at = 0.0
 	paused = false
 	banner_t = 0.0
 
@@ -239,7 +244,7 @@ func _notification(what: int) -> void:
 
 
 func _physics_process(dt: float) -> void:
-	if sim and not paused:
+	if sim and not paused and lesson.is_empty():
 		if bot:
 			bot.play(sim, dt)
 		else:
@@ -257,6 +262,27 @@ func _physics_process(dt: float) -> void:
 			advice_t = 0.2
 			advice = coach_bot.advise(sim) if coach else {}
 		_read_events()
+		_teach()
+
+
+## The first time something happens that a class is about, everything stops until the player did the right thing.
+func _teach() -> void:
+	if bot or not teach or not coach or sim.phase != "fight" or sim.gcd > 0 or sim.casting or not sim.me.alive:
+		return
+	for l in sim.healer.lessons(sim, journal.knows):
+		if sim.class_id + ":" + l.name in loot.taught or sim.fight_time < lesson_at:
+			continue
+		if l.id == "" or sim.can_cast(sim.spell(l.id), l.target) == "":
+			lesson = l
+			sounds.play("warn", 1.4)
+			return
+
+
+func _taught() -> void:
+	loot.taught.append(sim.class_id + ":" + lesson.name)
+	lesson = {}
+	lesson_at = sim.fight_time + 1.5
+	_save()
 
 
 func _process(dt: float) -> void:
@@ -363,6 +389,9 @@ func _input(e: InputEvent) -> void:
 			return
 		if paused:
 			return
+		if lesson and k == KEY_SPACE:
+			_taught()
+			return
 		if k == KEY_SPACE:
 			if sim.phase == "fight":
 				sim.stop_cast()
@@ -373,6 +402,7 @@ func _input(e: InputEvent) -> void:
 			sim.selected = sim.party[k - KEY_F1]
 		if k == KEY_H:
 			coach = not coach
+			lesson = {}
 			advice = {}
 		if k == KEY_TAB and not e.alt_pressed:
 			var i := sim.foes.find(sim.foe)
@@ -389,6 +419,13 @@ func _input(e: InputEvent) -> void:
 
 
 func _cast(id: String, on_me := false) -> void:
+	if lesson:
+		# Only the key that is being taught works, and it always finds the right friend.
+		if id == lesson.id:
+			var target = lesson.target
+			_taught()
+			sim.press(id, target if target is Sim.Unit and target.friend else null)
+		return
 	# On the spell bar the mouse points at a button, so the selected friend is used.
 	sim.press(id, sim.me if on_me else hover)
 
@@ -562,7 +599,7 @@ func _spell_look(e: Dictionary) -> void:
 					_burst(p.pos, c, 5)
 			if e.id != "chorus":
 				sounds.play("power", 1.3)
-		"suppress", "ironbark", "blessing", "evangelism", "hands", "stone", "guardian", "cocoon", "dilation", "scab", "steady", "drop", "lullaby", "slow", "back", "stasis", "barrier", "lifeline", "shell", "bear", "plating", "overdrive", "philo", "flourish", "wrath", "apotheosis", "swift", "silk", "fortune", "tea", "twice":
+		"suppress", "ironbark", "blessing", "evangelism", "hands", "stone", "guardian", "cocoon", "dilation", "scab", "steady", "drop", "lullaby", "slow", "back", "stasis", "barrier", "lifeline", "shell", "bear", "plating", "overdrive", "flourish", "wrath", "apotheosis", "swift", "silk", "fortune", "tea", "twice":
 			rings.append({pos = at, r = 54.0, color = c, age = 0.0})
 			_burst(at, c, 20)
 			sounds.play("clock" if e.id in ["slow", "back", "stasis"] else "power")
@@ -667,7 +704,9 @@ func _draw() -> void:
 		_button(Rect2(540, 436, 200, 46), "Leave dungeon", func():
 			journal.learn()
 			_home())
-	if tipped and not paused:
+	if lesson and not paused:
+		_lesson()
+	elif tipped and not paused:
 		_tooltip(tipped)
 
 
@@ -1171,7 +1210,7 @@ func _cast_bar() -> void:
 
 
 func _coach() -> void:
-	if sim.phase != "fight":
+	if sim.phase != "fight" or lesson:
 		return
 	if coach and sim.casting and sim.casting.spell.has("hold"):
 		var ripe: bool = sim.casting.left < 0.65
@@ -1236,6 +1275,8 @@ func _party_frame(i: int) -> void:
 		var from := maxf(0, part - loss)
 		deadly = part - loss <= 0
 		draw_rect(Rect2(h.position + Vector2(h.size.x * from, 0), Vector2(h.size.x * (part - from), h.size.y)), Color(1, 0.2, 0.1, 0.4 + 0.2 * sin(clock * 12)))
+	if sim.healer.NAME == "Hourkeeper" and not hidden:
+		_take_back(u, h, part)
 	if u.shield > 0:
 		var w: float = minf(1, u.shield / u.max_hp) * h.size.x
 		draw_rect(Rect2(h.position + Vector2(h.size.x - w, 0), Vector2(w, 9)), Color("fff0b0"))
@@ -1301,14 +1342,7 @@ func _party_frame(i: int) -> void:
 			# Turn Back would bring them to this line.
 			var x2: float = h.position.x + h.size.x * u.past[0] / u.max_hp
 			draw_line(Vector2(x2, h.position.y), Vector2(x2, h.position.y + 31), Icons.COLORS.back, 3)
-		# The sand: what Rewind would give back now.
-		var sand: float = clampf(sim.recent(u, sim.healer.WINDOW) * 0.85 / u.max_hp, 0, 1 - u.hp / u.max_hp)
-		draw_rect(Rect2(r.position + Vector2(4, 77), Vector2(r.size.x - 8, 5)), Color("24262d"))
-		draw_rect(Rect2(r.position + Vector2(4, 77), Vector2((r.size.x - 8) * sand, 5)), Icons.COLORS.hrewind)
-		if sand * u.max_hp >= 20 and u.alive and not hidden:
-			# A free, deep Rewind is counted like the spell does it: by the damage, not by what is missing now.
-			var deep: bool = sim.recent(u, sim.healer.WINDOW) * 0.85 >= u.max_hp * sim.healer.DEEP
-			_text(h.position + Vector2(0, 48), "%d" % (roundi(sand * u.max_hp / 10) * 10), 17 if deep else 15, GOLD if deep else Color("d8d4cc"), h.size.x - 8, HORIZONTAL_ALIGNMENT_RIGHT)
+	_prompt(u, h)
 	if u == sim.beacon:
 		_text(Vector2(h.position.x, h.position.y + 18), "Beacon", 13, GOLD, h.size.x - 6, HORIZONTAL_ALIGNMENT_RIGHT)
 	if sim.healer.NAME != "Discipline Priest":
@@ -1360,18 +1394,21 @@ func _spell_bar() -> void:
 		for i in pips.most:
 			var d := Vector2(left - 128 + i * 25, 664)
 			if pips.has("icons"):
-				var q := Rect2(d - Vector2(11, 13), Vector2(23, 23))
-				if i == 0 and pips.icons:
-					# The front one is what you throw next.
-					q = q.grow(5)
-					q.position -= Vector2(6, 0)
-					draw_rect(q.grow(2), GOLD)
+				var q := Rect2(left - 154 + i * 36, 646, 30, 30)
+				var ripe: bool = i < pips.icons.size() and pips.parts[i] >= 1
+				draw_rect(q.grow(3 if ripe else 1), GOLD if ripe else Color("3a3e4a"))
 				draw_rect(q, PANEL)
 				if i < pips.icons.size():
 					Icons.draw(self, pips.icons[i], q)
+					# It fills up with gold until it is ripe.
+					draw_rect(Rect2(q.position.x, q.end.y + 5, q.size.x * pips.parts[i], 4), GOLD)
 				continue
 			draw_colored_polygon(Icons._at(d, 0.62, [0, -17, 14, 0, 0, 17, -14, 0]), pips.colors[i] if i < pips.get("colors", []).size() else Color("2b2618"))
-		_text(Vector2(left - 142, 696), pips.name, 13, DIM)
+		_text(Vector2(left - 154, 704) if pips.has("icons") else Vector2(left - 142, 696), pips.name, 13, DIM)
+	if sim.healer.NAME == "Hourkeeper":
+		_hourglass()
+		if sim.learned >= sim.spell("repeat").since:
+			_tape()
 	var cures := {}       ## Friend -> the spell that helps against the purple effect now.
 	for p in sim.party:
 		if p.alive and p.magic and journal.knows(p.magic.name):
@@ -1401,6 +1438,18 @@ func _spell_bar() -> void:
 		if advice.get("id", "") == s.id:
 			draw_rect(r.grow(4 + sin(clock * 8)), COACH, false, 3)
 		var wait: float = sim.cds[s.id] if sim.charges[s.id] < 1 else 0.0
+		if s.has("bottle"):
+			if sim.healer.ripe(sim, s.id):
+				draw_rect(r.grow(2), GOLD, false, 3)
+			elif not sim.healer.has(sim, s.id):
+				# No such bottle: the key shows how to mix it.
+				draw_rect(r, Color(0.05, 0.05, 0.07, 0.72))
+				_middle(r.position.y + 39, "+".join(sim.healer.recipe(s.id).map(func(h): return keys.of(sim.spell(h).key, true))), 18, INK, r.position.x, BUTTON)
+		elif sim.phase == "fight" and wait <= 0 and sim.me.alive:
+			# A key that would do nothing now is dark.
+			var on = sim.foe if s.on == "foe" else sim.me if s.on == "self" else hover if hover else sim.selected
+			if on and on.alive and sim.healer.blocked(sim, s.id, on) != "":
+				draw_rect(r, Color(0.05, 0.05, 0.07, 0.62))
 		if sim.mana < s.mana or s.has("herb") and sim.own.pouch < 1 or s.has("blood") and not sim.free_blood and sim.me.hp <= s.blood:
 			draw_rect(r, Color(0.1, 0.15, 0.5, 0.6))
 		if wait > 0:
@@ -1438,6 +1487,152 @@ func _tip_box(s: Dictionary) -> Rect2:
 	var size := Vector2(wide + 32, high + 50)
 	var x: float = sim_left() + sim.healer.SPELLS.find(s) * (BUTTON + 8) + BUTTON / 2.0 - size.x / 2
 	return Rect2(Vector2(clampf(x, 12, 1268 - size.x), FRAMES_Y - 32 - size.y), size)
+
+
+## The damage that can still be rewound, bright, right after the health that is left.
+## Every hit is its own piece. The oldest is last, and it drains away and blinks before it is lost.
+func _take_back(u: Sim.Unit, h: Rect2, part: float) -> void:
+	var x: float = h.position.x + h.size.x * part
+	var sum := 0.0
+	for i in range(u.took.size() - 1, -1, -1):
+		var left: float = sim.healer.WINDOW - (sim.fight_time - u.took[i][0])
+		var w: float = minf(u.took[i][1] * 0.85 / u.max_hp * h.size.x, h.end.x - x)
+		if left <= 0 or w <= 0:
+			break
+		sum += u.took[i][1] * 0.85
+		var c := Color("ffe3a0")
+		if left < 1.2 and fmod(clock, 0.24) < 0.12:
+			c = Color("c9883c")
+		draw_rect(Rect2(x, h.position.y, w, h.size.y), Color(c, 0.34))
+		# The time that is left: the piece empties from the top.
+		var high: float = h.size.y * left / sim.healer.WINDOW
+		draw_rect(Rect2(x, h.end.y - high, w, high), Color(c, 0.85))
+		draw_rect(Rect2(x + w - 1, h.position.y, 1, h.size.y), Color(0, 0, 0, 0.5))
+		x += w
+	if sum >= u.max_hp * sim.healer.DEEP:
+		draw_rect(h, GOLD, false, 3)
+
+
+## The key this friend needs, big on their frame. The coach's own choice pulses, other needs are quiet.
+func _prompt(u: Sim.Unit, h: Rect2) -> void:
+	# Purple magic has its own key on the frame already.
+	if not coach or sim.phase != "fight" or u.magic:
+		return
+	var first: bool = advice.get("target") == u and advice.get("id", "") != "" and sim.spell(advice.id).on in ["friend", "both"]
+	var id: String = advice.id if first else sim.healer.prompt(sim, u)
+	if id == "" or sim.spell(id).get("since", 0) > sim.learned or sim.charges[id] < 1:
+		return
+	var size := 34.0 + 3.0 * sin(clock * 9) if first else 24.0
+	var at := h.position + Vector2(h.size.x - (50 if u.guard > 0 else 24), 37)
+	_keycap(at, size, sim.spell(id), COACH if first else Color("8a8f9c"))
+
+
+## The picture of a spell with its key on it.
+func _keycap(at: Vector2, size: float, s: Dictionary, edge: Color) -> void:
+	var r := Rect2(at - Vector2(size, size) / 2, Vector2(size, size))
+	draw_rect(r.grow(3), edge)
+	draw_rect(r, Color("14161c"))
+	_middle(at.y + size * 0.3, keys.of(s.key, true), int(size * 0.8), Color.WHITE, r.position.x, size)
+
+
+## Your last 6 s as a tape: what Past Self would cast again, and while it does, how far it is.
+func _tape() -> void:
+	var r := Rect2(sim_left() + sim.healer.SPELLS.size() * (BUTTON + 8) + 14, 640, 0, 46)
+	r.size.x = 1264 - r.position.x
+	var g: Dictionary = sim.own.ghost
+	var long: float = sim.healer.LOOP
+	draw_rect(r.grow(2), Color("bfe8ff") if g else Color("3a3e4a"))
+	draw_rect(r, PANEL)
+	var list: Array = g.todo.map(func(l): return [l.id, (l.at - g.age) / long]) if g else sim.own.log.map(func(l): return [l.id, 1.0 - (sim.fight_time - l.at) / long])
+	for i in range(1, 6):
+		draw_line(r.position + Vector2(r.size.x * i / 6, 38), r.position + Vector2(r.size.x * i / 6, 46), Color("3a3e4a"), 1)
+	for l in list:
+		if l[1] >= 0 and l[1] <= 1:
+			var q := Rect2(r.position + Vector2((r.size.x - 30) * l[1], 5), Vector2(30, 30))
+			Icons.draw(self, l[0], q)
+	var s: Dictionary = sim.spell("repeat")
+	var sum: float = sim.healer.again(sim)
+	if g:
+		draw_line(r.position, r.position + Vector2(0, 46), Color("bfe8ff"), 4)
+		_text(Vector2(r.position.x, 704), "Past you casts this now", 13, Color("bfe8ff"))
+	elif sim.cds.repeat > 0 and sim.charges.repeat < 1:
+		_text(Vector2(r.position.x, 704), "Your last 6 s", 13, DIM)
+	elif sum > 100:
+		_text(Vector2(r.position.x, 704), "%s does this again: %d" % [_key(s), roundi(sum / 10) * 10], 14, COACH if sum > 450 else INK)
+	else:
+		_text(Vector2(r.position.x, 704), "Your last 6 s: nothing yet", 13, DIM)
+
+
+## The sand you took back. Payback pours it out.
+func _hourglass() -> void:
+	var part: float = sim.own.sand / sim.healer.SAND
+	var m := Vector2(sim_left() - 72, 662)
+	var c: Color = Icons.COLORS.payback
+	draw_colored_polygon(Icons._at(m, 1.0, [-22, 30, 22, 30, 3, 0, -3, 0]), Color("23252d"))
+	draw_colored_polygon(Icons._at(m, 1.0, [-22, -30, 22, -30, 3, 0, -3, 0]), Color("23252d"))
+	if part > 0.02:
+		var high := 30 * part
+		var w := lerpf(22, 3, part)
+		draw_colored_polygon(Icons._at(m, 1.0, [-22, 30, 22, 30, w, 30 - high, -w, 30 - high]), c)
+	for y in [-32, 32]:
+		draw_line(m + Vector2(-26, y), m + Vector2(26, y), GOLD if part >= 0.4 else Color("6a6350"), 4)
+	var ready: bool = sim.own.sand >= 150 and sim.spell("payback").since <= sim.learned
+	_middle(712, "%d sand" % sim.own.sand if not ready else "%s: %d damage" % [_key(sim.spell("payback")), sim.own.sand * 1.25], 13, COACH if part >= 0.4 and ready else DIM, m.x - 80, 160)
+
+
+## Time stands still: everything is dark but the friend and the key it is about.
+func _lesson() -> void:
+	var holes := []
+	var target = lesson.target
+	var s: Dictionary = sim.spell(lesson.id) if lesson.id else {}
+	if s:
+		var n: int = sim.healer.SPELLS.find(s)
+		holes.append(Rect2(sim_left() + n * (BUTTON + 8), BAR_Y, BUTTON, BUTTON).grow(7))
+	if target is Sim.Unit and target.friend and (not s or s.on != "self"):
+		holes.append(_frame(sim.party.find(target)).grow(7))
+	if lesson.name == "past":
+		holes.append(Rect2(sim_left() + sim.healer.SPELLS.size() * (BUTTON + 8) + 6, 632, 1268 - sim_left() - sim.healer.SPELLS.size() * (BUTTON + 8), 80))
+	if lesson.name == "payback":
+		holes.append(Rect2(sim_left() - 156, 622, 148, 96))
+	if lesson.name in ["ripe", "second"]:
+		holes.append(Rect2(sim_left() - 160, 632, 150, 74) if lesson.name == "ripe" else Rect2(sim_left() - 7, BAR_Y - 7, 3 * (BUTTON + 8) + 6, BUTTON + 14))
+	_dark(holes)
+	for r in holes:
+		draw_rect(r, COACH.lerp(Color.WHITE, 0.3 + 0.3 * sin(clock * 6)), false, 3)
+	var text: String = lesson.text
+	if "%s" in text:
+		text = text % ("You" if target == sim.me else target.name)
+	text = text.replace("You was", "You were").replace("You is", "You are").replace("You's", "your")
+	var box := Rect2(330, 300, 620, 130)
+	draw_rect(box.grow(2), COACH)
+	draw_rect(box, PANEL)
+	draw_multiline_string(font, box.position + Vector2(20, 34), text, HORIZONTAL_ALIGNMENT_LEFT, 580, 19, -1, INK)
+	if s:
+		_keycap(box.position + Vector2(40, 101), 32, s, COACH)
+		_text(box.position + Vector2(70, 108), "Press %s:  %s" % [_key(s), s.name], 20, COACH)
+	_text(box.position + Vector2(0, 118), "Space: %s" % ("skip" if s else "go on"), 14, DIM if s else COACH, 604, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+## Darkens the window around some holes.
+func _dark(holes: Array) -> void:
+	var c := Color(0, 0, 0, 0.66)
+	var ys := [0.0, 720.0]
+	for r in holes:
+		ys.append_array([r.position.y, r.end.y])
+	ys.sort()
+	for i in ys.size() - 1:
+		if ys[i + 1] - ys[i] < 0.5:
+			continue
+		var y: float = (ys[i] + ys[i + 1]) / 2
+		var x := 0.0
+		var row: Array = holes.filter(func(r): return r.position.y < y and r.end.y > y)
+		row.sort_custom(func(a, b): return a.position.x < b.position.x)
+		for r in row:
+			if r.position.x > x:
+				draw_rect(Rect2(x, ys[i], r.position.x - x, ys[i + 1] - ys[i]), c)
+			x = maxf(x, r.end.x)
+		if x < 1280:
+			draw_rect(Rect2(x, ys[i], 1280 - x, ys[i + 1] - ys[i]), c)
 
 
 func _tooltip(s: Dictionary) -> void:
@@ -1799,9 +1994,37 @@ func _film() -> void:
 				await _shot(id + "_tip2", 0.1)
 			if id == "alchemist":
 				bot.style = "none"
-				sim.own.belt = ["draught", "steam", "glass"]
+				sim.own.belt = [{id = "draught", age = 9.0}, {id = "steam", age = 3.0}, {id = "glass", age = 9.0}]
 				sim.own.mix = "ember"
 				await _shot(id + "_half", 0.1)
+		get_tree().quit()
+	if "--lessons" in OS.get_cmdline_user_args():
+		# What a new player sees: the lessons, one after the other.
+		teach = true
+		for id in ["hourkeeper", "alchemist"]:
+			class_id = id
+			loot.taught = []
+			bot = null
+			_play("Normal")
+			sim.start()
+			for i in 6:
+				RenderingServer.render_loop_enabled = false
+				if i > 2 and sim.pull < 2:
+					sim.pull = 2
+					sim._prepare()
+					sim.start()
+				for k in 1200:
+					await get_tree().physics_frame
+					# Nobody heals in between, so that nobody may die.
+					for p in sim.party:
+						p.hp = maxf(p.hp, p.max_hp * 0.55)
+					if lesson:
+						break
+				await _shot("%s_lesson%d" % [id, i], 0.1)
+				if lesson and lesson.id:
+					_cast(lesson.id)
+				elif lesson:
+					_taught()
 		get_tree().quit()
 		return
 	if "--moon" in OS.get_cmdline_user_args():

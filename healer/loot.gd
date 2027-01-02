@@ -82,6 +82,7 @@ var bag := []          ## Items: {slot, level, rarity, fx, name}
 var worn := {}         ## slot -> item
 var relics := []       ## Ids you found.
 var active := {}       ## class -> relic id
+var taught := []       ## Lessons of a class that were shown, as "hourkeeper:rewind".
 var known := []        ## Dangers you met, see journal.gd.
 var luck := 0          ## Bosses since the last relic.
 var xp := {}           ## class -> experience
@@ -428,7 +429,7 @@ func clear_dungeon(dungeon: int, rung: int, name: String) -> void:
 # --- Saving ---
 
 func save(path: String) -> bool:
-	var text := JSON.stringify({version = 1, dust = dust, seals = seals, open = open, bag = bag, worn = worn, relics = relics, active = active, luck = luck, xp = xp, cleared = cleared, known = known, bounty = bounty}, "\t")
+	var text := JSON.stringify({version = 1, dust = dust, seals = seals, open = open, bag = bag, worn = worn, relics = relics, active = active, luck = luck, xp = xp, cleared = cleared, known = known, taught = taught, bounty = bounty}, "\t")
 	# First a new file, then swap, so that a crash never leaves half a save. The old one stays as a copy.
 	var f := FileAccess.open(path + ".new", FileAccess.WRITE)
 	if f == null:
@@ -487,6 +488,7 @@ func _take(d: Dictionary) -> void:
 	var c := _dict(d.get("cleared"))
 	for k in c:
 		cleared[k] = _dict(c[k])
+	taught = _list(d.get("taught"))
 	known = _list(d.get("known")).filter(func(x): return Dungeons.LESSONS.has(x))
 	if not d.has("known"):
 		# Saves from before the journal: you know what you already beat.

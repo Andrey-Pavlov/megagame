@@ -102,6 +102,15 @@ static func cast_time(_sim, s: Dictionary) -> float:
 static func face(_sim, s: Dictionary) -> Array:
 	return [s.id, s.name, s.text]
 
+## Shown big on a party frame: the spell this friend needs now, or nothing.
+static func prompt(_sim, _u) -> String:
+	return ""
+
+## The game stops for a moment the first time one of these happens, and shows what to press:
+## [{name, id, target, text}], id "" only explains. `knows` tells if the player has met a danger.
+static func lessons(_sim, _knows: Callable) -> Array:
+	return []
+
 ## A small number on a key, or nothing.
 static func badge(_sim, _id: String) -> String:
 	return ""
