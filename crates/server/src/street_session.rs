@@ -851,6 +851,19 @@ mod tests {
         assert!(times[400] < 16.0);
     }
 
+    /// The physics button reaches the simulation, and starting anew keeps the choice.
+    #[test]
+    fn the_physics_button_works_and_lasts() {
+        let (mut s, mut out) = (battle(), String::new());
+        assert!(s.world.rapier.is_some());
+        s.receive("rapier 0", &mut out);
+        assert!(s.world.rapier.is_none());
+        s.receive("reset", &mut out);
+        assert!(s.world.rapier.is_none());
+        s.receive("rapier 1", &mut out);
+        assert!(s.world.rapier.is_some());
+    }
+
     /// A whole battle, a minute of it, as the screen asks for it: 60 times per
     /// second. Later in a battle there is much more damage, blood and rubble, and
     /// it must not get slower then. Run by hand, it takes a while:
