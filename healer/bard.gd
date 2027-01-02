@@ -113,7 +113,7 @@ static func incoming(sim, _u, amount: float) -> float:
 
 
 static func effect(sim, id: String, u) -> void:
-	var strong := 1.4 if sim.own.on_beat else 1.0
+	var strong: float = (1.55 if sim.wears(2) else 1.4) if sim.own.on_beat else 1.0
 	if id in ["warm", "ward", "sharp", "chorus"]:
 		sim.events.append({t = "note", id = id, good = sim.own.on_beat, unit = u})
 	if id in COLORS:
@@ -136,6 +136,8 @@ static func effect(sim, id: String, u) -> void:
 			sim.mana = minf(sim.MANA, sim.mana + 11.0 * strong)
 		"chorus":
 			var notes: Array = sim.own.notes
+			if sim.wears(3) and COLORS.keys().all(func(n): return n in notes):
+				sim.heal_all(70.0 * strong, "Chorus")
 			if sim.relic == "golden_lute" and notes.count(notes[0]) == 3:
 				notes = notes + notes
 			if sim.own.twice:

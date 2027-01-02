@@ -96,6 +96,7 @@ static func tick(sim, dt: float) -> void:
 
 ## Every thread heals once.
 static func _pull(sim) -> void:
+	var more := 1.5 if sim.wears(3) and (sim.own.web > 0 or sim.own.silk > 0) else 1.0
 	var all := tied(sim)
 	for f in sim.foes:
 		var cuts := 0.0
@@ -105,7 +106,7 @@ static func _pull(sim) -> void:
 		if cuts > 0.1:
 			sim.my_damage(f, SAW * cuts)
 	for p in all:
-		sim.heal(p, lerpf(13.0, 65.0, tight(sim, p)), "Threads")
+		sim.heal(p, lerpf(13.0, 65.0, tight(sim, p)) * more, "Threads")
 	if all and sim.me.alive:
 		# You feel every thread a little.
 		sim.heal(sim.me, 10.0 * all.size(), "Threads")
@@ -136,6 +137,8 @@ static func effect(sim, id: String, u) -> void:
 			sim.heal(u, 110.0, "Knot")
 		"stitch":
 			sim.heal(u, lerpf(250.0, 450.0, tight(sim, u)), "Stitch")
+			if sim.wears(2):
+				_pull(sim)
 		"tug":
 			var much := lerpf(170.0, 380.0, tight(sim, u))
 			sim.events.append({t = "jump", from = sim.me, unit = u, id = id})

@@ -95,10 +95,16 @@ static func effect(sim, id: String, u) -> void:
 			sim.hot(u, id, "Regrowth", 8.0, 15.0)
 		"swiftmend":
 			sim.heal(u, 430.0, "Swiftmend")
+			if sim.wears(2):
+				sim.hot_weakest("rejuv", "Rejuvenation", 8.0, 34.0)
 		"lifebloom":
-			for p in sim.party:
-				if p != u:
-					p.hots.erase(id)
+			var others: Array = sim.party.filter(func(p): return p != u and p.hots.has(id))
+			if sim.wears(3):
+				# The fresher of the others may stay.
+				others.sort_custom(func(a, b): return a.hots[id].left > b.hots[id].left)
+				others = others.slice(1)
+			for p in others:
+				p.hots.erase(id)
 			if u.hots.has(id) and u.hots[id].left <= 4.0:
 				sim.heal(u, 260.0, "Lifebloom")
 				bloomed(sim, u)
@@ -147,6 +153,9 @@ static func plan(sim, bot, low, tank) -> void:
 		return
 	if tank.alive and (not tank.hots.has("lifebloom") or good and tank.hots.lifebloom.left < 2.5):
 		bot.do(sim, "lifebloom", tank)
+		return
+	if sim.wears(3) and low != tank and health < 0.85 and not sim.party.any(func(p): return p != tank and p.hots.has("lifebloom")):
+		bot.do(sim, "lifebloom", low)
 		return
 	for p in sim.party:
 		var wanted: bool = p.hp < p.max_hp * (0.88 if good else 0.7) or good and (coming[1] < 3 or p.magic)

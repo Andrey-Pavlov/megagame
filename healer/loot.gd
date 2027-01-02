@@ -70,6 +70,7 @@ const LADDER := ["Relaxed", "Normal", "Brutal"]
 const PER_RUNG := 38   ## Gear score that every step up the ladder asks for.
 
 const Dungeons := preload("res://dungeons.gd")
+const Sets := preload("res://sets.gd")
 
 const OPEN := 40       ## Seals to open an epic dungeon. It stays open until you beat it.
 const STAKE := 15      ## Seals for one try at The Wager.
@@ -82,6 +83,8 @@ var bag := []          ## Items: {slot, level, rarity, fx, name}
 var worn := {}         ## slot -> item
 var relics := []       ## Ids you found.
 var active := {}       ## class -> relic id
+var pieces := {}       ## class -> slots of its set that you found.
+var dry := {}          ## class -> dungeons it cleared since the last piece.
 var taught := []       ## Lessons of a class that were shown, as "hourkeeper:rewind".
 var known := []        ## Dangers you met, see journal.gd.
 var luck := 0          ## Bosses since the last relic.
@@ -192,7 +195,30 @@ func kit(who: String) -> Dictionary:
 		k[{staff = "heal", robe = "hp", ring = "crit"}[s]] += part(i)
 		if i.fx:
 			k.fx.append(i.fx)
+	k.pieces = found(who).size()
+	k.heal += Sets.EACH * k.pieces
 	return k
+
+
+func found(who: String) -> Array:
+	return pieces.get(who, [])
+
+
+## Slots of the set of this class that are still missing, and lie in this dungeon. The epic dungeon has them all.
+func missing(who: String, dungeon: int) -> Array:
+	if not Sets.SETS.has(who):
+		return []
+	var epic: bool = Dungeons.DUNGEONS[dungeon].get("epic", false)
+	return range(3).filter(func(i): return (epic or Sets.SETS[who].from[i] == dungeon) and SLOTS[i] not in found(who)).map(func(i): return SLOTS[i])
+
+
+## Chance that the last boss of a dungeon leaves a piece of the set. Every clear without one helps the next.
+func piece_chance(who: String, rung: int, dungeon: int) -> float:
+	if missing(who, dungeon).is_empty():
+		return 0.0
+	if Dungeons.DUNGEONS[dungeon].get("epic", false):
+		return 1.0
+	return minf(1.0, (0.35 + 0.2 * dry.get(who, 0) + 0.02 * rung) * (0.5 if rung == 0 else 1.0))
 
 
 func relic_of(who: String) -> String:
@@ -326,6 +352,8 @@ func reward(who: String, rung: int, dungeon: int, boss: bool, clean: bool, last 
 			if id:
 				luck = 0
 				_find_relic(id, who, got)
+	if last:
+		_roll_piece(who, rung, dungeon, got)
 	got.dust = roundi((3 + rung * 2) * (2 if boss else 1) * (4 if got.bounty else 1) * (1.0 + extra))
 	got.xp = roundi((30 if boss else 12) * (1.0 + 0.4 * rung) * (1.25 if clean else 1.0) * (1.0 + extra))
 	got.seals = earns(rung, boss, extra, hard)
@@ -334,6 +362,19 @@ func reward(who: String, rung: int, dungeon: int, boss: bool, clean: bool, last 
 	xp[who] = xp.get(who, 0) + got.xp
 	got.scrapped = _tidy()
 	return got
+
+
+func _roll_piece(who: String, rung: int, dungeon: int, got: Dictionary) -> void:
+	var left := missing(who, dungeon)
+	if left.is_empty():
+		return
+	if rng.randf() >= piece_chance(who, rung, dungeon):
+		dry[who] = dry.get(who, 0) + 1
+		return
+	dry[who] = 0
+	var slot: String = left[rng.randi() % left.size()]
+	pieces[who] = found(who) + [slot]
+	got.drops.append({piece = slot, who = who})
 
 
 ## A full bag turns its weakest items into dust.
@@ -429,7 +470,7 @@ func clear_dungeon(dungeon: int, rung: int, name: String) -> void:
 # --- Saving ---
 
 func save(path: String) -> bool:
-	var text := JSON.stringify({version = 1, dust = dust, seals = seals, open = open, bag = bag, worn = worn, relics = relics, active = active, luck = luck, xp = xp, cleared = cleared, known = known, taught = taught, bounty = bounty}, "\t")
+	var text := JSON.stringify({version = 1, dust = dust, seals = seals, open = open, bag = bag, worn = worn, relics = relics, active = active, luck = luck, xp = xp, cleared = cleared, known = known, pieces = pieces, dry = dry, taught = taught, bounty = bounty}, "\t")
 	# First a new file, then swap, so that a crash never leaves half a save. The old one stays as a copy.
 	var f := FileAccess.open(path + ".new", FileAccess.WRITE)
 	if f == null:
@@ -489,6 +530,17 @@ func _take(d: Dictionary) -> void:
 	for k in c:
 		cleared[k] = _dict(c[k])
 	taught = _list(d.get("taught"))
+	pieces = {}
+	dry = {}
+	var s := _dict(d.get("pieces"))
+	var t := _dict(d.get("dry"))
+	for who in Sets.SETS:
+		var have := _list(s.get(who))
+		var mine := SLOTS.filter(func(x): return x in have)
+		if mine:
+			pieces[who] = mine
+		if t.has(who):
+			dry[who] = maxi(0, int(_number(t[who])))
 	known = _list(d.get("known")).filter(func(x): return Dungeons.LESSONS.has(x))
 	if not d.has("known"):
 		# Saves from before the journal: you know what you already beat.

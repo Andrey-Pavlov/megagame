@@ -70,6 +70,14 @@ const SPELLS := [
 ]
 
 
+static func ripens(sim) -> float:
+	return 4.0 if sim.wears(2) else RIPE
+
+
+static func belt_size(sim) -> int:
+	return 5 if sim.wears(3) else BELT
+
+
 static func start(sim) -> void:
 	# belt: [{id, age}], the oldest first.
 	sim.own = {mix = "", belt = [], pouch = float(POUCH)}
@@ -97,12 +105,12 @@ static func has(sim, bottle: String) -> bool:
 
 
 static func ripe(sim, bottle: String) -> bool:
-	return sim.own.belt.any(func(b): return b.id == bottle and b.age >= RIPE)
+	return sim.own.belt.any(func(b): return b.id == bottle and b.age >= ripens(sim))
 
 
 static func blocked(sim, id: String, _u) -> String:
 	if id in HERBS:
-		if sim.own.belt.size() >= BELT:
+		if sim.own.belt.size() >= belt_size(sim):
 			return "Your belt is full: throw a bottle"
 		if sim.own.pouch < 1:
 			return "Your pouch is empty"
@@ -149,7 +157,7 @@ static func effect(sim, id: String, u) -> void:
 
 
 static func _use(sim, b: Dictionary, u, all: bool) -> void:
-	var strong := BETTER if b.age >= RIPE else 1.0
+	var strong := BETTER if b.age >= ripens(sim) else 1.0
 	sim.events.append({t = "jump", from = sim.me, unit = sim.foe if b.id == "powder" and sim.foe else u, id = b.id})
 	match b.id:
 		"steam":
@@ -180,7 +188,7 @@ static func cure(sim, _u) -> Dictionary:
 	if has(sim, "sap"):
 		return {id = "sap", left = 0.0}
 	# The belt is full of other things: one of them has to go.
-	return {id = sim.own.belt[0].id if sim.own.belt.size() >= BELT else "moss", left = 0.0}
+	return {id = sim.own.belt[0].id if sim.own.belt.size() >= belt_size(sim) else "moss", left = 0.0}
 
 
 static func cleanse(sim, bot, u) -> bool:
@@ -203,7 +211,7 @@ static func answers(sim, kind: String) -> Array:
 
 static func pips(sim) -> Dictionary:
 	return {name = "Your belt" if sim.own.belt else "Your belt is empty", icons = sim.own.belt.map(func(b): return b.id),
-		parts = sim.own.belt.map(func(b): return minf(1, b.age / RIPE)), most = BELT}
+		parts = sim.own.belt.map(func(b): return minf(1, b.age / ripens(sim))), most = belt_size(sim)}
 
 
 ## After the first ingredient, every ingredient shows the bottle it would make.
@@ -213,7 +221,7 @@ static func face(sim, s: Dictionary) -> Array:
 		return [bottle.id, "%s makes %s" % [s.name, bottle.name], bottle.text]
 	if s.has("bottle"):
 		var need: String = " + ".join(recipe(s.id).map(_name))
-		return [s.id, s.name, s.text + ("\nReady, and it gets ripe after 6 s on your belt." if has(sim, s.id) and not ripe(sim, s.id) else "\nReady and ripe!" if ripe(sim, s.id) else "\nMix it first: %s." % need)]
+		return [s.id, s.name, s.text + ("\nReady, and it gets ripe after %d s on your belt." % ripens(sim) + "" if has(sim, s.id) and not ripe(sim, s.id) else "\nReady and ripe!" if ripe(sim, s.id) else "\nMix it first: %s." % need)]
 	return [s.id, s.name, s.text]
 
 
@@ -234,7 +242,7 @@ static func lessons(sim, knows: Callable) -> Array:
 		list.append({name = "ripe", id = "", target = sim.me, text = "Your bottle turned gold: it is ripe, and half again as strong. That is why you mix before anyone is hurt. Four bottles fit on your belt."})
 	if has(sim, "draught") and low.hp < low.max_hp * 0.7:
 		list.append({name = "throw", id = "draught", target = low, text = "%s is hurt. Every bottle has its own key: throw the Red Draught."})
-	if sim.party.filter(func(p): return p.alive and p.hp < p.max_hp * 0.8).size() >= 3 and sim.own.mix == "" and belt.size() < BELT:
+	if sim.party.filter(func(p): return p.alive and p.hp < p.max_hp * 0.8).size() >= 3 and sim.own.mix == "" and belt.size() < belt_size(sim):
 		list.append({name = "steam", id = "ember", target = sim.me, text = "Several friends are hurt. Mix Ember and Dew into Steam: it heals everyone. The key of Steam shows its recipe."} if not has(sim, "steam") else
 			{name = "steam", id = "steam", target = sim.me, text = "Several friends are hurt. Steam heals everyone at once."})
 	for p in sim.party:
@@ -285,7 +293,7 @@ static func plan(sim, bot, low, tank) -> void:
 	if wish:
 		bot.do(sim, wish, sim.foe if wish == "powder" else target)
 		return
-	if belt.size() >= BELT:
+	if belt.size() >= belt_size(sim):
 		return
 	# Otherwise fill the belt with what is missing.
 	var count := func(id): return belt.filter(func(b): return b.id == id).size()

@@ -90,7 +90,7 @@ var rng := RandomNumberGenerator.new()
 var level := 1.0
 var rung := 1             ## Step on the ladder of difficulties, see loot.gd.
 var twists := []          ## What makes this depth different.
-var kit := {heal = 0.0, hp = 0.0, crit = 0.0, fx = [], relic = "", all = false}   ## Your gear.
+var kit := {heal = 0.0, hp = 0.0, crit = 0.0, fx = [], relic = "", all = false, pieces = 0}   ## Your gear.
 var relic := ""
 var phoenix := false      ## The feather was used in this fight.
 var warded := []          ## Friends whose first heavy hit was halved.
@@ -435,6 +435,11 @@ func press(id: String, point: Unit = null) -> void:
 	_begin(s, target)
 
 
+## Whether you wear this many pieces of your class's set, see sets.gd.
+func wears(many: int) -> bool:
+	return kit.pieces >= many
+
+
 func can_cast(s: Dictionary, target: Unit) -> String:
 	if target == null or not target.alive:
 		return "No target"
@@ -665,6 +670,16 @@ func _eat(u: Unit, amount: float) -> float:
 func hot(u: Unit, id: String, title: String, seconds: float, amount: float, bloom := 0.0, less := 0.0) -> void:
 	if u.alive:
 		u.hots[id] = {name = title, left = seconds, total = seconds, tick = 1.0, amount = amount, bloom = bloom, less = less}
+
+
+## The same for the weakest friend who doesn't have it yet.
+func hot_weakest(id: String, title: String, seconds: float, amount: float) -> void:
+	var to: Unit = null
+	for p in party:
+		if p.alive and not p.hots.has(id) and (to == null or p.hp / p.max_hp < to.hp / to.max_hp):
+			to = p
+	if to:
+		hot(to, id, title, seconds, amount)
 
 
 func clean(u: Unit) -> void:

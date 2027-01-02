@@ -109,20 +109,28 @@ static func tick(sim, dt: float) -> void:
 
 
 
+static func _next(sim, u, amount: float) -> void:
+	var next = sim.lowest(u)
+	if sim.wears(2) and sim.own.heat > 50 and next:
+		sim.heal(next, amount * 0.35, "Weld")
+
+
 static func effect(sim, id: String, u) -> void:
 	match id:
 		"weld":
 			sim.heal(u, 140.0, "Weld")
+			_next(sim, u, 140.0)
 			_warm(sim, 14.0)
 		"patch":
 			sim.heal(u, 240.0, "Big Patch")
+			_next(sim, u, 240.0)
 			_warm(sim, 19.0)
 		"vent":
 			sim.heal_all(3.2 * sim.own.heat, "Vent")
 			for f in sim.foes:
 				sim.my_damage(f, 2.2 * sim.own.heat)
 			if sim.own.drive <= 0:
-				sim.own.heat = 0.0
+				sim.own.heat = 25.0 if sim.wears(3) else 0.0
 		"rivet":
 			sim.my_damage(u, 80.0)
 			_warm(sim, -9.0)

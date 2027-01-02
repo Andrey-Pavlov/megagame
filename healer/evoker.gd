@@ -59,6 +59,10 @@ static func start(sim) -> void:
 	sim.own = {echo = [], stage = 1, flowers = [], later = null, later_t = 0.0, debts = []}
 
 
+static func cast_time(sim, s: Dictionary) -> float:
+	return s.cast * (0.75 if s.id == "breath" and sim.wears(2) else 1.0)
+
+
 static func blocked(sim, id: String, u) -> String:
 	return "Already has an Echo" if id == "echo" and u in sim.own.echo else ""
 
@@ -103,6 +107,10 @@ static func effect(sim, id: String, u) -> void:
 				sim.mana = minf(sim.MANA, sim.mana + sim.spell(id).mana)
 		"breath":
 			sim.heal_all([90.0, 220.0, 370.0][sim.own.stage - 1], "Dream Breath")
+			if sim.wears(3) and sim.own.stage == 3:
+				var weak: Array = sim.party.filter(func(p): return p.alive and p not in sim.own.echo)
+				weak.sort_custom(func(a, b): return a.hp / a.max_hp < b.hp / b.max_hp)
+				sim.own.echo.append_array(weak.slice(0, 2))
 		"echo":
 			sim.own.echo.append(u)
 		"blossom":

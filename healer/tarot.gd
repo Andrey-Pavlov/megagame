@@ -115,6 +115,12 @@ static func effect(sim, id: String, u) -> void:
 		var n := int(id[4]) - 1
 		var card: String = sim.own.hand[n]
 		sim.own.hand[n] = _draw(sim)
+		var again: bool = sim.wears(3) and sim.own.get("last", "") == card
+		# The third one in a row starts over.
+		sim.own.last = "" if again else card
+		if again and not sim.own.twice:
+			sim.own.twice = true
+			sim.events.append({t = "twice", unit = sim.me})
 		for i in 2 if sim.own.twice else 1:
 			_play(sim, card, u)
 		sim.own.twice = false
@@ -132,6 +138,8 @@ static func effect(sim, id: String, u) -> void:
 		"shuffle":
 			sim.own.hand = []
 			_fill(sim)
+			if sim.wears(2) and "sun" not in sim.own.hand and "cups" not in sim.own.hand:
+				sim.own.hand[0] = "sun" if sim.rng.randf() < 0.5 else "cups"
 		"fortune":
 			var worst := 0
 			for c in ["cups", "sun", "hanged", "tower", "star", "wheel", "swords"]:

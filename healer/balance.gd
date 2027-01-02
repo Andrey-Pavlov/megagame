@@ -37,6 +37,10 @@ func _init() -> void:
 		for r in Loot.RELICS:
 			if r in words or "relic" in words and Loot.RELICS[r].who == id:
 				kit = {relic = r}
+		# "set" wears all three pieces of the class, "pair" two of them.
+		if "set" in words or "pair" in words:
+			var n := 3 if "set" in words else 2
+			kit = {pieces = n, heal = n * Loot.Sets.EACH}
 		for x in Loot.FX:
 			if x in words:
 				kit = {fx = [x]}
@@ -44,7 +48,7 @@ func _init() -> void:
 		for w in words:
 			if w.is_valid_float():
 				strength = w.to_float()
-		var line := "%-12s %s strength %.2f breaks at" % [id, style, strength]
+		var line := "%-12s %s strength %.2f%s breaks at" % [id, style, strength, " with %d set pieces" % kit.pieces if kit.has("pieces") else ""]
 		for f in fights:
 			var low := 0.5
 			var high := 1.9

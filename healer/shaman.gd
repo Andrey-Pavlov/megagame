@@ -72,7 +72,11 @@ static func tick(sim, dt: float) -> void:
 		t.tick += t.every
 		match t.id:
 			"stream":
-				sim.heal(sim.lowest(), 80.0, "Healing Stream")
+				var low = sim.lowest()
+				sim.heal(low, 80.0, "Healing Stream")
+				var next = sim.lowest(low)
+				if sim.wears(2) and next:
+					sim.heal(next, 80.0, "Healing Stream")
 			"tide":
 				sim.heal_all(150.0, "Healing Tide")
 			"spirit":
@@ -123,7 +127,7 @@ static func effect(sim, id: String, u) -> void:
 			while at and done.size() < (5 if sim.own.swift else 4):
 				sim.heal(at, amount, "Chain Heal")
 				done.append(at)
-				amount *= 1.0 if sim.own.swift else 0.85
+				amount *= 1.05 if sim.wears(3) else 1.0 if sim.own.swift else 0.85
 				var next = null
 				for p in sim.party:
 					if p.alive and p not in done and (sim.own.swift or p.pos.distance_to(at.pos) < REACH):

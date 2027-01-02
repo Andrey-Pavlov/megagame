@@ -2,6 +2,7 @@ extends RefCounted
 ## Draws loot: the reveal after a fight, and the gear screen. `m` is main.gd, which has the drawing helpers.
 
 const Loot := preload("res://loot.gd")
+const Sets := preload("res://sets.gd")
 const Icons := preload("res://icons.gd")
 
 var m
@@ -42,7 +43,7 @@ func tick(dt: float) -> void:
 	while heard < got.drops.size() and age >= opens(heard):
 		var d: Dictionary = got.drops[heard]
 		heard += 1
-		if d.has("relic"):
+		if d.has("relic") or d.has("piece"):
 			m.sounds.play("legend")
 			m.shake = 9.0
 		else:
@@ -50,7 +51,7 @@ func tick(dt: float) -> void:
 
 
 func color_of(d: Dictionary) -> Color:
-	return Loot.RELIC_COLOR if d.has("relic") else Loot.item_color(d.item)
+	return Loot.RELIC_COLOR if d.has("relic") else Sets.COLOR if d.has("piece") else Loot.item_color(d.item)
 
 
 ## The cards of the last fight, in the middle of this space.
@@ -98,10 +99,10 @@ func _card(d: Dictionary, i: int, r: Rect2) -> void:
 	r = Rect2(r.get_center().x - wide / 2, r.position.y, wide, r.size.y)
 	var glow := 0.0 if c == Loot.RARITY_COLORS[0] else 1.0
 	if glow:
-		var strong := (0.13 if d.has("relic") else 0.07) * (1.0 + 2.5 * maxf(0, 1 - t))
+		var strong := (0.07 if d.has("item") else 0.13) * (1.0 + 2.5 * maxf(0, 1 - t))
 		for k in 7:
 			m.draw_rect(r.grow(5 + k * 5), Color(c, strong * (1 - k / 7.0)))
-		if d.has("relic"):
+		if not d.has("item"):
 			var mid := r.get_center()
 			for k in 14:
 				var a: float = k * TAU / 14 + m.clock * 0.35
@@ -112,6 +113,8 @@ func _card(d: Dictionary, i: int, r: Rect2) -> void:
 		return
 	if d.has("relic"):
 		_relic_card(d.relic, r)
+	elif d.has("piece"):
+		_piece_card(d, r)
 	else:
 		_item_card(d.item, r)
 
@@ -124,6 +127,41 @@ func _relic_card(id: String, r: Rect2) -> void:
 	_wrap(x.text, Rect2(r.position + Vector2(10, 90), Vector2(190, 60)), 13, m.INK)
 	var who: String = m.sim.class_id
 	m._middle(r.end.y - 9, "You carry it now" if loot.relic_of(who) == id else "For your " + m.Sim.HEALERS[x.who].NAME if x.who not in ["", who] else "Choose it under Gear", 13, m.COACH, r.position.x, r.size.x)
+
+
+func _piece_card(d: Dictionary, r: Rect2) -> void:
+	var set: Dictionary = Sets.SETS[d.who]
+	var have := loot.found(d.who).size()
+	m._middle(r.position.y + 20, "SET PIECE, %d OF 3" % have, 13, Sets.COLOR, r.position.x, r.size.x)
+	glyph(d.piece, Rect2(r.position + Vector2(10, 30), Vector2(40, 40)), Sets.COLOR)
+	_wrap(set.names[Loot.SLOTS.find(d.piece)], Rect2(r.position + Vector2(58, 46), Vector2(146, 40)), 16, Sets.COLOR)
+	_wrap("+2% healing. Find one more piece to change how you play." if have == 1 else m._numbers((set.two if have == 2 else set.three)[0]), Rect2(r.position + Vector2(10, 90), Vector2(190, 60)), 13, m.INK)
+	m._middle(r.end.y - 9, "You wear it now", 13, m.COACH, r.position.x, r.size.x)
+
+
+## The set of the class at the bottom of the gear screen: what you have, where the rest is, what it does.
+func _class_set(who: String) -> void:
+	var set: Dictionary = Sets.SETS[who]
+	var have := loot.found(who)
+	m._text(Vector2(92, 624), "%s, the set of your %s: %d of 3" % [set.name, m.Sim.HEALERS[who].NAME, have.size()], 16, Sets.COLOR)
+	for i in 3:
+		var r := Rect2(92 + i * 138, 634, 130, 66)
+		var on: bool = Loot.SLOTS[i] in have
+		m.draw_rect(r.grow(2), Sets.COLOR if on else Color("2b2e38"))
+		m.draw_rect(r, m.PANEL)
+		glyph(Loot.SLOTS[i], Rect2(r.position + Vector2(6, 8), Vector2(30, 30)), Sets.COLOR if on else Color("555965"))
+		_wrap(set.names[i], Rect2(r.position + Vector2(42, 20), Vector2(86, 36)), 12, m.INK if on else m.DIM)
+		m._text(r.position + Vector2(6, 60), "You wear it" if on else m.Sim.DUNGEONS[set.from[i]].name, 12, m.COACH if on else m.DIM)
+	var rows := [[1, "Each piece: +2% healing and shields, only for this class."], [2, set.two[0]], [3, set.three[0]]]
+	for i in 3:
+		var on: bool = have.size() >= rows[i][0]
+		m._text(Vector2(516, 648 + i * 23), "%d" % rows[i][0], 16, Sets.COLOR if on else m.DIM)
+		m._text(Vector2(534, 648 + i * 23), _plain(rows[i][1]), 15, m.INK if on else m.DIM)
+
+
+## Numbers in {braces} without a fight to scale them.
+func _plain(text: String) -> String:
+	return text.replace("{", "").replace("}", "")
 
 
 func _item_card(item: Dictionary, r: Rect2) -> void:
@@ -245,8 +283,7 @@ func screen() -> void:
 		if r.has_point(m.mouse):
 			look = id
 		m.clicks.append([r, _use.bind(id)])
-	m._middle(636, "A boss drops a relic with a chance of %d%% on %s. Every boss without one adds 5%%." % [roundi(loot.relic_chance(m.rung) * 100), Loot.rung_name(m.rung)], 15, Color("ffdca0"))
-	m._middle(662, "Dust makes the gear you like stronger, up to level %d. Clear a harder level to raise that." % loot.limit(), 15, m.DIM)
+	_class_set(who)
 	_details(look if look != null else picked)
 
 
@@ -285,7 +322,7 @@ func _details(what) -> void:
 	var r := Rect2(816, 116, 374, 248)
 	m.draw_rect(r, m.PANEL)
 	if what == null:
-		_wrap("Point at something to see what it does. Click it to wear it, make it stronger or turn it into dust.", Rect2(r.position + Vector2(16, 34), Vector2(342, 100)), 16, m.DIM)
+		_wrap("Point at something to see what it does. Click it to wear it, make it stronger or turn it into dust.\n\nDust makes the gear you like stronger, up to level %d. Clear a harder level to raise that.\n\nRelics come from bosses. Every boss without one raises the chance, now %d%%." % [loot.limit(), roundi(loot.relic_chance(m.rung) * 100)], Rect2(r.position + Vector2(16, 34), Vector2(342, 200)), 15, m.DIM)
 		return
 	var at := r.position + Vector2(16, 30)
 	if what is String:

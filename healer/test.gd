@@ -5,6 +5,7 @@ extends SceneTree
 ## check.gd plays the real game with keys and mouse, balance.gd measures how hard it is.
 
 const Sim := preload("res://sim.gd")
+const Sets := preload("res://sets.gd")
 const Bot := preload("res://bot.gd")
 const Dungeons := preload("res://dungeons.gd")
 const Loot := preload("res://loot.gd")
@@ -20,6 +21,7 @@ func _init() -> void:
 	var ids: Array = Sim.HEALERS.keys().filter(func(id): return words.is_empty() or id in words)
 	for id in ids:
 		_kit(id)
+		_sets(id)
 		_casts(id)
 		_numbers(id)
 		_nonsense(id)
@@ -53,6 +55,43 @@ func _fight(id: String, number := 1) -> Sim:
 	return s
 
 
+## Two and three pieces of a set both change what happens, and the words for them are there.
+func _sets(id: String) -> void:
+	var set: Dictionary = Sets.SETS[id]
+	var ids: Array = Sim.HEALERS[id].SPELLS.map(func(x): return x.id)
+	_ok("%s: three pieces with names and places" % id, set.names.size() == 3 and set.from.size() == 3 and set.from.all(func(d): return d in [0, 1, 2]))
+	_ok("%s: the set lies in two dungeons" % id, set.from.min() != set.from.max())
+	for x in [set.two, set.three]:
+		_ok("%s: the set names real spells" % id, x[1].all(func(n): return n in ids or n.begins_with("card")))
+	var sums := []
+	for n in [0, 2, 3]:
+		var s := Sim.new(5, "Normal", id, 1, {pieces = n, all = true})
+		s.pull = 2
+		s._prepare()
+		s.level = 1.1
+		s.start()
+		var bot := preload("res://bot.gd").new()
+		while s.phase == "fight" and s.fight_time < 70:
+			bot.play(s, 1.0 / 20)
+			s.step(1.0 / 20)
+			s.events.clear()
+		sums.append(s.stats.healing + s.stats.absorbed + s.stats.damage)
+	_ok("%s: two pieces change the fight" % id, sums[0] != sums[1])
+	if id == "bard":
+		# The automatic healer never mixes its notes, so this one is tried by hand.
+		sums = [0.0, 0.0, 0.0]
+		for n in [2, 3]:
+			var s := Sim.new(5, "Normal", id, 1, {pieces = n, all = true})
+			s.start()
+			s.own.notes = ["warm", "ward", "sharp"]
+			for p in s.party:
+				p.hp = p.max_hp * 0.3
+			s.press("chorus")
+			sums[n - 1] = s.stats.healing
+		_ok("bard: a mixed Chorus heals more", sums[2] > sums[1] * 1.3)
+	_ok("%s: the third piece changes it again" % id, sums[1] != sums[2])
+
+
 ## Brings about what a spell needs.
 func _need(s: Sim, sp: Dictionary, friend) -> void:
 	s.gcd = 0.0
@@ -78,8 +117,11 @@ func _need(s: Sim, sp: Dictionary, friend) -> void:
 			s.own.heat = 60.0
 		"payback":
 			s.own.sand = 500.0
-		"repeat":
-			s.healer.effect(s, "mend", friend)
+		"anchor":
+			# The second press, which brings the friend back.
+			s.own.anchor = friend
+			s.own.health = friend.hp + 300
+			s.own.left = 9.0
 		"silk", "cut":
 			s.own.tied = [s.party[0], s.party[3]]
 

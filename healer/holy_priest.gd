@@ -58,13 +58,25 @@ const SPELLS := [
 
 
 static func start(sim) -> void:
-	sim.own = {on = null, jumps = 0, angel = null, totems = []}
+	sim.own = {on = null, jumps = 0, angel = null, totems = [], word = false}
 
 
 static func blocked(sim, id: String, _u) -> String:
 	if id == "hpurify" and not sim.party.any(func(p): return p.alive and p.magic and sim.clear(p)):
 		return "Nothing to remove"
 	return ""
+
+
+static func cast_time(sim, s: Dictionary) -> float:
+	return 0.0 if s.id in ["hflash", "prayer"] and sim.own.word else s.cast
+
+
+## After Flash Heal and Prayer of Healing, for the set.
+static func _both(sim) -> void:
+	sim.own.word = false
+	if sim.wears(2):
+		sim.sooner("serenity", 2.0)
+		sim.sooner("sanctify", 2.0)
 
 
 static func effect(sim, id: String, u) -> void:
@@ -77,6 +89,7 @@ static func effect(sim, id: String, u) -> void:
 			sim.sooner("sanctify", 2.0)
 		"serenity":
 			sim.heal(u, 480.0, "Serenity")
+			sim.own.word = sim.wears(3)
 			if sim.relic == "echoing_word":
 				var others: Array = sim.party.filter(func(p): return p.alive and p != u)
 				others.sort_custom(func(a, b): return a.hp / a.max_hp < b.hp / b.max_hp)
@@ -86,14 +99,17 @@ static func effect(sim, id: String, u) -> void:
 		"hflash":
 			sim.heal(u, 270.0, "Flash Heal")
 			sim.sooner("serenity", 5.0)
+			_both(sim)
 		"mending":
 			sim.own.on = u
 			sim.own.jumps = 5
 		"prayer":
 			sim.heal_all(190.0, "Prayer of Healing")
 			sim.sooner("sanctify", 6.0)
+			_both(sim)
 		"sanctify":
 			sim.heal_all(350.0, "Sanctify")
+			sim.own.word = sim.wears(3)
 		"hpurify":
 			for p in sim.party:
 				sim.wash(p)

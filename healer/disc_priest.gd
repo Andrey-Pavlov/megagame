@@ -67,9 +67,10 @@ static func blocked(_sim, id: String, u) -> String:
 
 
 static func damaged(sim, amount: float) -> void:
+	var more := 1.25 if sim.wears(3) and sim.party.filter(func(p): return p.alive and p.atonement > 0).size() >= 4 else 1.0
 	for p in sim.party:
 		if p.alive and p.atonement > 0:
-			sim.heal(p, amount * ATONEMENT * (1.5 if sim.evangelism > 0 else 1.0), "Atonement")
+			sim.heal(p, amount * ATONEMENT * (1.5 if sim.evangelism > 0 else 1.0) * more, "Atonement")
 
 
 static func _atone(u, seconds: float) -> void:
@@ -103,6 +104,8 @@ static func effect(sim, id: String, u) -> void:
 				if bare:
 					_atone(bare[0], 10.0)
 			sim.my_damage(u, 115.0)
+			if sim.wears(2):
+				sim.sooner("penance", 1.5)
 		"radiance":
 			for p in sim.party:
 				if p.alive:

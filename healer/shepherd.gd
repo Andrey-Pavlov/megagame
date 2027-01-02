@@ -95,6 +95,9 @@ static func tick(sim, dt: float) -> void:
 		return
 	own.tick += 1.0
 	sim.heal(own.hare, lerpf(30.0, 105.0, size(sim, "hare")), "Hare")
+	var next = sim.lowest(own.hare)
+	if sim.wears(3) and own.age.hare >= GROWN and next:
+		sim.heal(next, 52.0, "Hare")
 	if own.fox > 0:
 		own.fox -= 1.0
 		if sim.foe and sim.foe.alive:
@@ -137,6 +140,9 @@ static func effect(sim, id: String, u) -> void:
 			sim.heal(u, 310.0, "Stroke")
 			for a in with(sim, u):
 				sim.own.age[a] = minf(GROWN, sim.own.age[a] + 4.0)
+			if sim.wears(2):
+				for a in sim.own.age:
+					sim.own.age[a] = minf(GROWN, sim.own.age[a] + 2.0)
 		"herd":
 			sim.heal_all(80.0 + 130.0 * (size(sim, "hare") + size(sim, "tortoise") + size(sim, "owl")) / 3.0, "Herd Call")
 		"fox":

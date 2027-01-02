@@ -72,6 +72,10 @@ static func blocked(sim, id: String, u) -> String:
 	return ""
 
 
+static func power(sim, u, _from: String) -> float:
+	return 1.0 + 0.3 * (1.0 - sim.me.hp / sim.me.max_hp) if sim.wears(3) and u != sim.me else 1.0
+
+
 static func tick(sim, dt: float) -> void:
 	sim.own.left -= dt
 	sim.own.drop -= dt
@@ -121,6 +125,8 @@ static func effect(sim, id: String, u) -> void:
 			sim.heal(u, pay * 2.0, "Sacrifice")
 		"transfuse":
 			sim.heal(u, 390.0, "Transfuse")
+			if sim.wears(2):
+				sim.me.hp = minf(sim.me.max_hp, sim.me.hp + 20)
 		"drain":
 			sim.own.bites = mini(5, sim.own.bites + 1) if sim.own.bitten == u else 0
 			sim.own.bitten = u

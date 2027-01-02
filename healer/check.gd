@@ -160,6 +160,7 @@ func _run() -> void:
 			var target = main.sim.foe if sp.on == "foe" else friend if sp.on != "self" else main.sim.me
 			_ok("%s: %s can be cast" % [id, sp.name], main.sim.can_cast(sp, target) == "")
 			main.sim.press(sp.id, friend)
+			main.sim.kit.pieces = 3
 			var box: Rect2 = main._tip_box(sp)
 			var words: Array = main._tip_words(sp)
 			var need: Vector2 = main.font.get_multiline_string_size(words[1], HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 32, 16)
@@ -313,17 +314,33 @@ func _progress() -> void:
 	_ok("A bounty gives an epic item", paid.bounty and paid.drops[0].item.rarity == 2)
 	_ok("No bounty in the middle of a dungeon", not l.reward("bard", 1, 2, true, true).bounty)
 
+	# Sets: three pieces for every class, each from its own dungeon.
+	var owner = Loot.new()
+	owner.rng.seed = 9
+	_ok("No piece in the wrong dungeon", owner.missing("hourkeeper", 2).is_empty() and owner.piece_chance("hourkeeper", 1, 2) == 0)
+	var runs := 0
+	while owner.found("hourkeeper").size() < 3 and runs < 40:
+		runs += 1
+		owner.reward("hourkeeper", 1, 1 if owner.missing("hourkeeper", 1) else 0, true, true, true)
+	_ok("A set takes some runs, but not forever (%d)" % runs, runs >= 3 and runs <= 12)
+	_ok("Only its own class wears it", owner.kit("hourkeeper").pieces == 3 and owner.kit("disc").pieces == 0)
+	owner.reward("disc", 1, 3, true, true, true)
+	_ok("The epic dungeon always has a piece", owner.found("disc").size() == 1)
+	owner.reward("disc", 1, 0, true, true)
+	_ok("Only the last boss carries pieces", owner.found("disc").size() == 1)
+	l.pieces = owner.pieces
+
 	# Saving, and a save that broke.
 	var path := "user://test_progress.json"
 	_ok("Saves", l.save(path) and l.save(path))
 	var b = Loot.new()
-	_ok("Loads the same again", b.load_from(path) and b.score() == l.score() and b.bag == l.bag and b.relics == l.relics and b.xp == l.xp and b.cleared == l.cleared and b.dust == l.dust and b.bounty == l.bounty and b.active == l.active)
+	_ok("Loads the same again", b.load_from(path) and b.score() == l.score() and b.bag == l.bag and b.relics == l.relics and b.xp == l.xp and b.cleared == l.cleared and b.dust == l.dust and b.bounty == l.bounty and b.active == l.active and b.found("hourkeeper").size() == 3)
 	FileAccess.open(path, FileAccess.WRITE).store_string("{\"dust\": 3, \"ba")
 	var c = Loot.new()
 	_ok("A broken save falls back to the copy", c.load_from(path) and c.score() == l.score())
-	FileAccess.open(path, FileAccess.WRITE).store_string(JSON.stringify({dust = "x", bag = [3, {slot = "hat"}, {slot = "ring", level = -4, rarity = 99, fx = "nope"}], worn = [], relics = ["valve", "junk", 7], xp = 5, cleared = {"0": 1}, bounty = {who = 3}, active = {bard = 4}}))
+	FileAccess.open(path, FileAccess.WRITE).store_string(JSON.stringify({dust = "x", bag = [3, {slot = "hat"}, {slot = "ring", level = -4, rarity = 99, fx = "nope"}], worn = [], relics = ["valve", "junk", 7], pieces = {hourkeeper = ["hat", "ring", "ring"], disc = 3}, dry = [], xp = 5, cleared = {"0": 1}, bounty = {who = 3}, active = {bard = 4}}))
 	var e = Loot.new()
-	_ok("Nonsense in a save is left out", e.load_from(path) and e.dust == 0 and e.bag.size() == 1 and e.bag[0].level == 1 and e.bag[0].rarity == 2 and e.relics == ["valve"] and e.highest() == 2)
+	_ok("Nonsense in a save is left out", e.load_from(path) and e.dust == 0 and e.bag.size() == 1 and e.bag[0].level == 1 and e.bag[0].rarity == 2 and e.relics == ["valve"] and e.found("hourkeeper") == ["ring"] and e.found("disc").is_empty() and e.highest() == 2)
 	for p in [path, path + ".old"]:
 		DirAccess.remove_absolute(p)
 
@@ -675,11 +692,26 @@ func _hours() -> void:
 	s.press("hrewind", u)
 	_ok("A Rewind fills the hourglass, a deep one twice", s.own.sand > 800)
 	var deep: float = u.hp
-	u.hp = 100.0
 	s.press("repeat")
-	for i in 30:
+	u.hp = 100.0
+	u.took = [[s.fight_time, 500.0]]
+	s.gcd = 0.0
+	s.press("hrewind", u)
+	var once: float = u.hp
+	for i in 40:
 		s.healer.tick(s, 1.0 / 30)
-	_ok("The past self rewinds again", u.hp > 250 and deep > 400)
+	_ok("The past self heals along, one second later", u.hp > once + 150 and deep > 400)
+	u.hp = 900.0
+	s.press("anchor", u)
+	_ok("Anchor saves a moment and costs no wait yet", s.own.anchor == u and s.charges.anchor == 1)
+	u.hp = 300.0
+	s.press("anchor", s.party[2])
+	_ok("Pressed again it brings the saved friend back, wherever you point", u.hp > 890 and s.own.anchor == null and s.charges.anchor == 0)
+	s.cds.anchor = 0.0
+	s.charges.anchor = 1
+	s.press("anchor", u)
+	s._hurt(u, 9999.0, "a test")
+	_ok("It saves from death by itself", u.alive and u.hp > 800)
 	u.past = [700.0]
 	s._die(u, "a test")
 	s.gcd = 0.0

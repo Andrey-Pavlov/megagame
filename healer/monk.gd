@@ -102,6 +102,8 @@ static func effect(sim, id: String, u) -> void:
 					sim.heal(p, 110.0 * strong, "Vivify")
 		"kick":
 			sim.my_damage(u, 300.0)
+			if sim.wears(2):
+				sim.hot_weakest("mist", "Renewing Mist", 8.0, 25.0)
 			for p in sim.party:
 				if p.hots.has("mist"):
 					if sim.relic == "jade_serpent":
@@ -111,6 +113,10 @@ static func effect(sim, id: String, u) -> void:
 		"palm":
 			sim.my_damage(u, 80.0)
 			sim.heal(sim.lowest(), 140.0, "Tiger Palm")
+			if sim.wears(3):
+				for p in sim.party:
+					if p.hots.has("mist"):
+						sim.heal(p, 30.0, "Tiger Palm")
 		"wave":
 			sim.heal_all(70.0, "Jade Wave")
 			for p in sim.party:

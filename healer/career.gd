@@ -51,7 +51,7 @@ func _init() -> void:
 		line += "%s%d%s " % ["RNB"[rung] if rung < 3 else "D", maxi(0, rung - 2), "" if lost < 3 else "x"]
 	print(line)
 	var rates := tries.keys().map(func(r): return "%s %d/%d" % [Loot.rung_name(r), wins.get(r, 0), tries[r]])
-	print("   %d min, score %d, level %d, relics %d, dust %d, seals earned %d | fights won: %s" % [time / 60, loot.score(), loot.level_of(who), loot.relics.size(), loot.dust, loot.seals, ", ".join(rates)])
+	print("   %d min, score %d, level %d, relics %d, set %d of 3, dust %d, seals earned %d | fights won: %s" % [time / 60, loot.score(), loot.level_of(who), loot.relics.size(), loot.found(who).size(), loot.dust, loot.seals, ", ".join(rates)])
 	quit()
 
 

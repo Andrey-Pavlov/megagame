@@ -856,7 +856,7 @@ func _ghost() -> void:
 	var c := Color("bfe8ff")
 	draw_circle(g.pos, sim.me.radius, Color(c, 0.35))
 	draw_arc(g.pos, sim.me.radius, 0, TAU, 32, Color(c, 0.8), 2, true)
-	draw_arc(g.pos, sim.me.radius + 6, -PI / 2, -PI / 2 + TAU * (1 - g.age / sim.healer.LOOP), 32, Color(Icons.COLORS.hrewind, 0.9), 2.5, true)
+	draw_arc(g.pos, sim.me.radius + 6, -PI / 2, -PI / 2 + TAU * maxf(0, g.left / sim.healer.LOOP), 32, Color(Icons.COLORS.hrewind, 0.9), 2.5, true)
 	Icons._cross(self, g.pos - Vector2(0, 2), 9, 3, Color(1, 1, 1, 0.7))
 	_middle(g.pos.y - 24, "Past you", 12, c, g.pos.x - 50, 100)
 
@@ -1338,6 +1338,13 @@ func _party_frame(i: int) -> void:
 		draw_rect(Rect2(q.position, Vector2(19, 19 * (1 - clampf(k.part, 0, 1)))), Color(0, 0, 0, 0.65))
 		x -= 22
 	if sim.healer.NAME == "Hourkeeper":
+		if u == sim.own.anchor:
+			# The saved moment, and what it would bring back.
+			var x3: float = h.position.x + h.size.x * sim.own.health / u.max_hp
+			var blue := Color("7fc8ff")
+			if sim.own.health > u.hp:
+				draw_rect(Rect2(h.position.x + h.size.x * part, h.end.y - 9, x3 - h.position.x - h.size.x * part, 9), blue)
+			draw_line(Vector2(x3, h.position.y - 3), Vector2(x3, h.end.y + 3), blue, 4)
 		if sim.learned >= 2 and u.past and (u.past[0] > u.hp + 20) and (u.alive or sim.fight_time - u.died < 5):
 			# Turn Back would bring them to this line.
 			var x2: float = h.position.x + h.size.x * u.past[0] / u.max_hp
@@ -1394,7 +1401,7 @@ func _spell_bar() -> void:
 		for i in pips.most:
 			var d := Vector2(left - 128 + i * 25, 664)
 			if pips.has("icons"):
-				var q := Rect2(left - 154 + i * 36, 646, 30, 30)
+				var q := Rect2(left - 10 - pips.most * 36 + i * 36, 646, 30, 30)
 				var ripe: bool = i < pips.icons.size() and pips.parts[i] >= 1
 				draw_rect(q.grow(3 if ripe else 1), GOLD if ripe else Color("3a3e4a"))
 				draw_rect(q, PANEL)
@@ -1404,11 +1411,9 @@ func _spell_bar() -> void:
 					draw_rect(Rect2(q.position.x, q.end.y + 5, q.size.x * pips.parts[i], 4), GOLD)
 				continue
 			draw_colored_polygon(Icons._at(d, 0.62, [0, -17, 14, 0, 0, 17, -14, 0]), pips.colors[i] if i < pips.get("colors", []).size() else Color("2b2618"))
-		_text(Vector2(left - 154, 704) if pips.has("icons") else Vector2(left - 142, 696), pips.name, 13, DIM)
+		_text(Vector2(left - 10 - pips.most * 36, 704) if pips.has("icons") else Vector2(left - 142, 696), pips.name, 13, DIM)
 	if sim.healer.NAME == "Hourkeeper":
 		_hourglass()
-		if sim.learned >= sim.spell("repeat").since:
-			_tape()
 	var cures := {}       ## Friend -> the spell that helps against the purple effect now.
 	for p in sim.party:
 		if p.alive and p.magic and journal.knows(p.magic.name):
@@ -1476,7 +1481,17 @@ func _tip_words(s: Dictionary) -> Array:
 	var kind: String = Icons.kind(face[0])
 	var what: String = Icons.KIND_NAMES[kind].to_lower() + (" everyone" if face[0] in Icons.PARTY and kind in ["heal", "protect"] else "")
 	var price: String = "%d Holy Power" % s.power if s.has("power") else "%d of your health" % s.blood if s.has("blood") else "one ingredient" if s.has("herb") else "free" if s.mana == 0 else "%d mana" % s.mana
-	return ["%s   %s, %s%s" % [face[1], what, price, "   every %d s" % s.cd if s.cd else ""], keys.text(_numbers(face[2]))]
+	return ["%s   %s, %s%s" % [face[1], what, price, "   every %d s" % s.cd if s.cd else ""], keys.text(_numbers(face[2] + _set_tip(s.id)))]
+
+
+## What your set does for this spell.
+func _set_tip(id: String) -> String:
+	var set: Dictionary = Loot.Sets.SETS[sim.class_id]
+	var text := ""
+	for x in [[2, set.two], [3, set.three]]:
+		if sim.wears(x[0]) and id in x[1][1]:
+			text += "\nYour set: " + x[1][0]
+	return text
 
 
 ## As big as its words need, above the party frames so that they stay visible, and always inside the window.
@@ -1495,7 +1510,7 @@ func _take_back(u: Sim.Unit, h: Rect2, part: float) -> void:
 	var x: float = h.position.x + h.size.x * part
 	var sum := 0.0
 	for i in range(u.took.size() - 1, -1, -1):
-		var left: float = sim.healer.WINDOW - (sim.fight_time - u.took[i][0])
+		var left: float = sim.healer.window(sim) - (sim.fight_time - u.took[i][0])
 		var w: float = minf(u.took[i][1] * 0.85 / u.max_hp * h.size.x, h.end.x - x)
 		if left <= 0 or w <= 0:
 			break
@@ -1505,7 +1520,7 @@ func _take_back(u: Sim.Unit, h: Rect2, part: float) -> void:
 			c = Color("c9883c")
 		draw_rect(Rect2(x, h.position.y, w, h.size.y), Color(c, 0.34))
 		# The time that is left: the piece empties from the top.
-		var high: float = h.size.y * left / sim.healer.WINDOW
+		var high: float = h.size.y * left / sim.healer.window(sim)
 		draw_rect(Rect2(x, h.end.y - high, w, high), Color(c, 0.85))
 		draw_rect(Rect2(x + w - 1, h.position.y, 1, h.size.y), Color(0, 0, 0, 0.5))
 		x += w
@@ -1535,34 +1550,6 @@ func _keycap(at: Vector2, size: float, s: Dictionary, edge: Color) -> void:
 	_middle(at.y + size * 0.3, keys.of(s.key, true), int(size * 0.8), Color.WHITE, r.position.x, size)
 
 
-## Your last 6 s as a tape: what Past Self would cast again, and while it does, how far it is.
-func _tape() -> void:
-	var r := Rect2(sim_left() + sim.healer.SPELLS.size() * (BUTTON + 8) + 14, 640, 0, 46)
-	r.size.x = 1264 - r.position.x
-	var g: Dictionary = sim.own.ghost
-	var long: float = sim.healer.LOOP
-	draw_rect(r.grow(2), Color("bfe8ff") if g else Color("3a3e4a"))
-	draw_rect(r, PANEL)
-	var list: Array = g.todo.map(func(l): return [l.id, (l.at - g.age) / long]) if g else sim.own.log.map(func(l): return [l.id, 1.0 - (sim.fight_time - l.at) / long])
-	for i in range(1, 6):
-		draw_line(r.position + Vector2(r.size.x * i / 6, 38), r.position + Vector2(r.size.x * i / 6, 46), Color("3a3e4a"), 1)
-	for l in list:
-		if l[1] >= 0 and l[1] <= 1:
-			var q := Rect2(r.position + Vector2((r.size.x - 30) * l[1], 5), Vector2(30, 30))
-			Icons.draw(self, l[0], q)
-	var s: Dictionary = sim.spell("repeat")
-	var sum: float = sim.healer.again(sim)
-	if g:
-		draw_line(r.position, r.position + Vector2(0, 46), Color("bfe8ff"), 4)
-		_text(Vector2(r.position.x, 704), "Past you casts this now", 13, Color("bfe8ff"))
-	elif sim.cds.repeat > 0 and sim.charges.repeat < 1:
-		_text(Vector2(r.position.x, 704), "Your last 6 s", 13, DIM)
-	elif sum > 100:
-		_text(Vector2(r.position.x, 704), "%s does this again: %d" % [_key(s), roundi(sum / 10) * 10], 14, COACH if sum > 450 else INK)
-	else:
-		_text(Vector2(r.position.x, 704), "Your last 6 s: nothing yet", 13, DIM)
-
-
 ## The sand you took back. Payback pours it out.
 func _hourglass() -> void:
 	var part: float = sim.own.sand / sim.healer.SAND
@@ -1590,8 +1577,6 @@ func _lesson() -> void:
 		holes.append(Rect2(sim_left() + n * (BUTTON + 8), BAR_Y, BUTTON, BUTTON).grow(7))
 	if target is Sim.Unit and target.friend and (not s or s.on != "self"):
 		holes.append(_frame(sim.party.find(target)).grow(7))
-	if lesson.name == "past":
-		holes.append(Rect2(sim_left() + sim.healer.SPELLS.size() * (BUTTON + 8) + 6, 632, 1268 - sim_left() - sim.healer.SPELLS.size() * (BUTTON + 8), 80))
 	if lesson.name == "payback":
 		holes.append(Rect2(sim_left() - 156, 622, 148, 96))
 	if lesson.name in ["ripe", "second"]:
@@ -1892,6 +1877,11 @@ func _menu() -> void:
 			for k in 3:
 				_match_mark(r.position + Vector2(160 + k * 18, 77), Matches.of(about, i, k))
 		clicks.append([r, func(): dungeon = i])
+		if not wager:
+			# Where the set of this class still has pieces.
+			var n2: int = loot.missing(about, i).size()
+			if n2:
+				_middle(537, "Set: %d piece%s here" % [n2, "" if n2 == 1 else "s"], 13, Loot.Sets.COLOR, r.position.x, r.size.x)
 	_ladder()
 	if notice_t > 0:
 		_text(Vector2(480, 64), notice, 17, DANGER, 376, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -1981,13 +1971,14 @@ func _film() -> void:
 				sim.cds.repeat = 0.0
 				sim.charges.repeat = 1
 				sim.press("repeat")
-				sim.own.ghost.todo[-1].at = 3.0
+				sim.own.anchor = sim.party[0]
+				sim.own.health = 1700.0
+				sim.own.left = 9.0
+				sim.healer._note(sim, "hrewind", [[sim.party[0], 600.0]])
+				sim.own.ghost.todo[-1].wait = 0.1
 				sim.me.pos += Vector2(0, 120)
 				await _shot(id + "_ghost", 0.15)
 				sim.press("mend", sim.party[1])
-				sim.cds.repeat = 0.0
-				sim.charges.repeat = 1
-				sim.healer._note(sim, "hrewind", [[sim.party[0], 600.0]])
 				mouse = Vector2(sim_left() + 3 * (BUTTON + 8) + 20, BAR_Y + 20)
 				await _shot(id + "_tip", 0.1)
 				mouse = Vector2(sim_left() + 20, BAR_Y + 20)
@@ -2179,6 +2170,7 @@ func _film_loot() -> void:
 		if Loot.item_score(i) > Loot.item_score(loot.worn[i.slot]):
 			loot.wear(i)
 	loot.clear_dungeon(0, 2, "Discipline Priest")
+	loot.pieces = {disc = ["staff", "ring"], hourkeeper = ["staff"]}
 	_fit(true)
 	await _shot("loot_menu", 0.3)
 	rung = 3
@@ -2217,10 +2209,10 @@ func _film_loot() -> void:
 	await _shot("loot_ready", 0.2)
 	sim.phase = "won"
 	var got := loot.reward("disc", 3, 0, true, true)
-	got.drops = [{item = loot.bag[-1]}, {item = loot.bag[-2]}, {relic = "phoenix"}]
+	got.drops = [{item = loot.bag[-1]}, {item = loot.bag[-2]}, {relic = "phoenix"}, {piece = "ring", who = "disc"}]
 	treasure.show(got)
 	await _shot("loot_won_a", 1.5)
-	await _shot("loot_won_b", 1.3)
+	await _shot("loot_won_b", 2.2)
 	sim.pull = 2
 	await _shot("loot_summary", 1.5)
 	get_tree().quit()
