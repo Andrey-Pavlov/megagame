@@ -46,6 +46,7 @@ fn running_looks_like_running() {
             count += (0..2).filter(|&k| on[k] && !stood[k]).count();
             air += usize::from(!on[0] && !on[1]);
             stood = on;
+            if std::env::var("T").is_ok() { print!("{:.3}/{:.3} ", part(11, true).y - ground, part(12, true).y - ground); }
             let hip = part(0, false).y - ground;
             (low, high) = (low.min(hip), high.max(hip));
             for t in 0..=5 {
@@ -55,8 +56,8 @@ fn running_looks_like_running() {
             }
         }
         let pace = count as f64 / 3.0 * 60.0;
+        if std::env::var("T").is_ok() { println!("\nahead {ahead} at {:.2} m/s, {:.1} kg: {low} {high} {pace} {near} {air}", w.player.body.speed.length(), w.player.going.mass); }
         assert!(steps.contains(&pace), "{pace} steps a minute");
-        if std::env::var("T").is_ok() { println!("ahead {ahead}: {low} {high} {pace} {near} {air}"); }
         assert!(bounce.contains(&(high - low)), "bounce {}", high - low);
         assert!(near > 0.07, "legs {near} m apart");
         assert!(if sprint { air > 15 } else { air < 15 }, "{air} looks of 150 without a foot on the ground");
@@ -241,3 +242,4 @@ fn last_words_and_curses() {
     println!("prayers {}, family {}, cold {}", count(Shout::Pray), count(Shout::Family), count(Shout::Dying));
     assert!(count(Shout::Pray) > 2 && count(Shout::Family) > 2 && count(Shout::Dying) > 0);
 }
+

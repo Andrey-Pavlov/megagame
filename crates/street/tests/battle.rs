@@ -8,7 +8,7 @@ fn text(n: &str) -> String {
 /// The city with these people, "kind x z turn, ...". The player is first.
 fn city(west: &str, east: &str) -> World {
     let mut w = World::with_city(&text("materials"), &text("ammo"), &text("weapons"), &text("holds"), &text("street_car"), &text("street_house"), &text("city")).unwrap();
-    let teams = format!("{}\n[team one]\nside = 0\npeople = {west}\n[team two]\nside = 1\npeople = {east}\n", text("folk"));
+    let teams = format!("{}\n[team one]\nalike = 1\nside = 0\npeople = {west}\n[team two]\nside = 1\npeople = {east}\n", text("folk"));
     w.populate(&text("body"), &teams).unwrap();
     w.folk.calm = true;
     wait(&mut w, 0.1);

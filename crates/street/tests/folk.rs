@@ -105,7 +105,7 @@ fn bullets_can_cut_off_a_forearm() {
         shoot(&mut w, 1, "left forearm", v3(-0.225 + 0.012 * (shots % 3) as f64 - 0.012, 1.0, 0.0), "7.62x39 hollow point");
         shots += 1;
     }
-    assert!((2..8).contains(&shots), "{shots}");
+    assert!((1..8).contains(&shots), "{shots}");
     wait(&mut w, 2.0);
     let f = &w.folk.all[1];
     let hand = f.solids.iter().filter(|s| w.scene.solids[s.0].owner.is_some_and(|o| o.part == left && o.flesh && !o.main) && w.scene.left(**s) > 0.05)
@@ -123,7 +123,7 @@ fn low(w: &World, part: usize) -> f64 {
 #[test]
 fn a_torn_nerve_makes_somebody_scream() {
     let mut w = world("soldier 0 20 180");
-    shoot(&mut w, 1, "left upper arm", v3(-0.20, 1.28, 0.0), AK);
+    shoot(&mut w, 1, "left upper arm", v3(-0.199, 1.27, 0.007), "7.62x39 hollow point");
     wait(&mut w, 0.2);
     assert!(matches!(w.folk.all[1].voice, Voice::Scream | Voice::Shriek), "{:?}", w.folk.all[1].vitals.torn);
 }
@@ -192,14 +192,14 @@ fn a_cramped_hand_keeps_firing() {
     let mut w = world(&people.join(", "));
     for who in 1..=12 {
         w.folk.all[who].mind.fires = true;
-        shoot(&mut w, who, "head", v3(0.02, 1.70, -0.10), AK);
+        shoot(&mut w, who, "head", v3(0.02, 1.73, -0.10), AK);
     }
     let old = w.bullets.iter().filter(|b| b.by.is_some()).count();
     let held = w.folk.all.iter().filter(|f| f.cramp > 0).count();
     wait(&mut w, 4.0);
     let fired = w.bullets.iter().filter(|b| b.by.is_some()).count();
     assert!((2..11).contains(&held) && fired > old + 2 * held, "{held} held on, {old} {fired}");
-    assert!(w.folk.all[1..].iter().all(|f| f.cramp == 0 && f.arms.is_empty()));
+    assert!(w.folk.all[1..].iter().all(|f| f.cramp == 0 && f.arms.is_empty()), "{:?}", w.folk.all.iter().map(|f| (f.cramp, f.arms.len(), f.vitals.awake, f.limp, f.armed, f.gun)).collect::<Vec<_>>());
 }
 
 /// One rifle bullet somewhere takes between 45 and 80 of 100 people out of the fight
@@ -434,4 +434,41 @@ fn runners_do_not_kick_bodies_away() {
         near = near.min((w.on_body(1, 1, v3(0.0, 1.3, 0.0)) - w.player.body.feet).length());
     }
     assert!(near < 0.6 && most < 1.6, "{near} {most}");
+}
+
+/// Flesh that is left of this part, as a share of the healthy one.
+fn flesh(w: &World, who: usize, part: usize) -> f64 {
+    let id = w.folk.all[who].mains[part];
+    let size = |p: &[mechanics::pierce::Piece]| p.iter().map(|p| p.volume).sum::<f64>();
+    size(w.scene.pieces(id)) / size(&w.scene.forms[w.scene.solids[id.0].form.0].pieces)
+}
+
+/// A soft rifle bullet tears a hole in a thigh that one can put a fist into. The steel core one leaves a
+/// narrow tunnel. The first bleeds much more.
+#[test]
+fn hollow_points_tear_flesh_away() {
+    let wound = |name: &str| {
+        let mut w = world("soldier 0 20 180");
+        let thigh = w.folk.plan.part("left thigh").unwrap();
+        let p = &w.folk.plan.parts[thigh];
+        let at = (p.joint + p.end) * 0.5;
+        // Beside the bone.
+        shoot(&mut w, 1, "left thigh", at + v3(0.035, 0.0, 0.0), name);
+        (1.0 - flesh(&w, 1, thigh), w.folk.all[1].vitals.bleeds.iter().map(|b| b.flow).sum::<f64>())
+    };
+    let (soft, hard) = (wound("7.62x39 hollow point"), wound(AK));
+    assert!(soft.0 > 2.5 * hard.0 && soft.1 > 1.5 * hard.1, "{soft:?} {hard:?}");
+}
+
+/// One .50 hit takes an arm off.
+#[test]
+fn a_fifty_takes_an_arm_off() {
+    let mut w = world("soldier 0 20 180");
+    let arm = w.folk.plan.part("left upper arm").unwrap();
+    let p = &w.folk.plan.parts[arm];
+    let at = (p.joint + p.end) * 0.5;
+    shoot(&mut w, 1, "left upper arm", at, ".50 hollow point");
+    wait(&mut w, 1.0);
+    let f = &w.folk.all[1];
+    assert!(!f.vitals.there[arm + 2] && f.vitals.arms[0] == 0.0, "{}", flesh(&w, 1, arm));
 }

@@ -285,6 +285,14 @@ pub fn between(a: V3, b: V3, c: V3, d: V3) -> f64 {
     (a + u * s - c - v * t).length()
 }
 
+/// How far around its path a bullet really tears the flesh away (m), not only stretches it.
+/// What it leaves there per metre has to be more than flesh can take: about 4.5 joules per cubic
+/// centimetre. Flesh springs back from a smooth bullet, but not from one that has opened, because
+/// the edges cut it first. `opened`: 0 smooth, 1 wide open.
+pub fn torn_away(energy: f64, long: f64, opened: f64) -> f64 {
+    (energy.max(0.0) / long.max(0.02) / (crate::math::PI * 4.5e6)).sqrt() * (0.38 + 0.62 * opened.clamp(0.0, 1.0))
+}
+
 impl Vitals {
     pub fn new(plan: &Plan) -> Vitals {
         Vitals {
@@ -988,5 +996,13 @@ mod tests {
         let i = p.organs.iter().position(|o| o.name == "jaw").unwrap();
         v.torn[i] = 1.0;
         assert!(v.speech(&p) < 0.2 && v.awake);
+    }
+
+    /// A rifle bullet that opens tears a hole as wide as a fist, a smooth one of the same energy
+    /// less than half of that, and a pistol bullet that opens about two fingers.
+    #[test]
+    fn open_bullets_tear_flesh_away() {
+        let (soft, hard, pistol) = (torn_away(1900.0, 0.22, 1.0), torn_away(1900.0, 0.22, 0.1), torn_away(450.0, 0.25, 1.0));
+        assert!((0.021..0.033).contains(&soft) && hard < 0.5 * soft && (0.008..0.015).contains(&pistol), "{soft} {hard} {pistol}");
     }
 }

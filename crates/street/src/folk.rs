@@ -1226,8 +1226,9 @@ impl World {
             let down_to = |to: V3| leg.then(swing(-UP, to));
             // A bent leg is much easier to swing than the straight one that these numbers are
             // made for, and the faster somebody runs the more it is bent.
+            // Long and heavy legs have more muscle: strength goes with what they have to turn.
             let swings = if f.steps.ready() && !stands[k] { 1.0 + 1.6 * (speed / 3.0).min(1.0) } else { 1.0 + 0.5 * run };
-            m.pull(frame, thigh, down_to((knee - top).unit()), 260.0 * swings * firm * f64::from(f.vitals.there[thigh]), None, dt);
+            m.pull(frame, thigh, down_to((knee - top).unit()), 62.3 * frame.turning(thigh) * swings * firm * f64::from(f.vitals.there[thigh]), None, dt);
             on_floor(m, frame, thigh);
             let knee = m.joint(frame, shin);
             let along = (foot - knee).unit();
@@ -1235,7 +1236,7 @@ impl World {
             let above = (knee - top).unit();
             let over = along.dot((bend - above * bend.dot(above)).unit());
             let along = if over > 0.03 { (along - (bend - above * bend.dot(above)).unit() * (over - 0.03)).unit() } else { along };
-            m.pull(frame, shin, down_to(along), 220.0 * swings.min(1.8) * firm * f64::from(f.vitals.there[shin]), None, dt);
+            m.pull(frame, shin, down_to(along), 331.0 * frame.turning(shin) * swings.min(1.8) * firm * f64::from(f.vitals.there[shin]), None, dt);
             on_floor(m, frame, shin);
             // The sole lies flat, rolls over the ball, or hangs from the shin in the air.
             let Some(part) = f.mains.get(11 + k).map(|_| 11 + k) else { continue };
@@ -1283,9 +1284,11 @@ impl World {
             let wide = self.rounds[b.round.0].bodies[b.stage].radius;
             let long = (h.exit - h.entry).length().max(0.01);
             // A bullet that turns over tears wider than it is.
-            let radius = wide + (energy / long / (PI * 6e6)).sqrt() * 0.5;
+            let opened = (wide / self.rounds[b.round.0].bodies[0].radius - 1.0) / 0.6;
+            let torn_away = mechanics::vitals::torn_away(energy, long, opened);
+            let radius = wide + torn_away * (1.0 + 0.5 * opened.clamp(0.0, 1.0));
             let f = &mut self.folk.all[o.who];
-            let mut burst = None;
+            let (mut burst, mut wound) = (None, None);
             let mut clench = 0.0f64;
             if o.main && f.vitals.there[o.part] {
                 use mechanics::vitals::{Job, Kind};
@@ -1306,6 +1309,11 @@ impl World {
                     burst = Some((to - inner * 0.02, 0.042 * mechanics::math::cube_root(energy / 900.0).min(1.5)));
                 } else if energy > 250.0 && !h.stuck && job != Job::Trunk && torn.iter().any(|&i| self.folk.plan.organs[i].kind == Kind::Bone && f.vitals.torn[i] > 0.8) {
                     burst = Some((to, 0.018 * mechanics::math::cube_root(energy / 300.0).min(1.6)));
+                }
+                // More than the flesh can take: it is torn out, where the bullet leaves or,
+                // when it stays inside, where it came in.
+                if torn_away > 0.011 && torn_away > burst.map_or(0.0, |b: (V3, f64)| b.1) {
+                    wound = Some(if h.stuck { (from, -inner, torn_away * 0.8) } else { (to, inner, torn_away) });
                 }
                 if self.folk.plan.parts[o.part].job == mechanics::vitals::Job::Head {
                     f.vitals.smeared = (f.vitals.smeared + 0.6).min(1.0);
@@ -1335,6 +1343,13 @@ impl World {
                 self.bleed_event(h.exit, way, 40.0);
                 self.spatter(h.exit, way, 60.0, 2.2, 6);
             }
+            if let Some((at, out, r)) = wound {
+                self.tear_open(o.who, o.part, h.solid, at, out, r);
+                let at = if h.stuck { h.entry } else { h.exit };
+                let (way, much) = (if h.stuck { h.facing } else { way }, (r / 0.025).powi(2));
+                self.bleed_event(at, way, (35.0 * much).min(90.0));
+                self.spatter(at, way, 50.0 * much.min(3.0), 2.6, 6);
+            }
             let ml = (energy / 60.0).clamp(1.0, 25.0);
             self.bleed_event(h.entry, h.facing, ml * 0.4);
             if !h.stuck {
@@ -1347,6 +1362,32 @@ impl World {
                 self.spatter(h.exit, way, ml * 1.5, 2.6, 5);
             }
         }
+    }
+
+    /// A ragged hole in somebody, this wide, where the body was built: flesh, bone and
+    /// cloth go, and what was there flies off in pieces.
+    fn tear_open(&mut self, who: usize, part: usize, hit: SolidId, at: V3, out: V3, r: f64) {
+        let mut luck = Chance::new(self.time ^ (hit.0 as u64) << 18 ^ 0x7ea5);
+        let hole = mechanics::pierce::crater(at, out, 1.7 * r, 1.15 * r, 7, &mut luck);
+        let body = self.scene.solids[hit.0].body;
+        let all: Vec<SolidId> = self.folk.all[who].solids.iter().copied().filter(|s| {
+            let s = &self.scene.solids[s.0];
+            !s.gone && s.body == body && s.owner.is_some_and(|q| q.part == part) && !s.name.ends_with("armour")
+        }).collect();
+        for s in all {
+            let shift = self.scene.solids[s.0].at;
+            let tool: Tool = hole.iter().map(|(n, l)| (*n, l - n.dot(shift))).collect();
+            let (mut pieces, mut bits) = (self.scene.pieces(s).to_vec(), vec![]);
+            if mechanics::pierce::cut_out(&mut pieces, &tool, mechanics::pierce::DUST, &mut bits).is_none() {
+                continue;
+            }
+            self.scene.reshape(s, pieces);
+            self.touch_up(s);
+            self.blows.push(crate::fall::Blow { solid: s, at: ZERO, push: ZERO, shatter: false, lost: None });
+            let way = self.scene.solids[s.0].body.map_or(out, |b| self.loose.bodies[b].table.of(out));
+            self.flake_off(s, &bits, 5, way * (3.0 + 60.0 * r), 2.0, &mut luck);
+        }
+        self.folk.touched.push(who);
     }
 
     /// What the body does by itself in the first moment. Trained people go on with

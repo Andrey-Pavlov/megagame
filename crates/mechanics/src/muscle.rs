@@ -57,6 +57,12 @@ impl Frame {
         let beyond = (0..limbs.len()).map(|on| (on..limbs.len()).filter(|&i| hangs_on(i, on)).collect()).collect();
         Frame { beyond, limbs, loads }
     }
+
+    /// How hard a limb is to turn around its joint when it is stretched out, with all that hangs on
+    /// it (kg m2). Healthy muscles grow with it.
+    pub fn turning(&self, i: usize) -> f64 {
+        self.loads[i].turning
+    }
 }
 
 /// How quickly a muscle corrects (1/s), and what joints rub.
