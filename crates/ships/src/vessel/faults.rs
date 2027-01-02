@@ -82,6 +82,11 @@ impl Vessel {
         (s.shown, s.fault) = (shown, Fault::Stuck);
     }
 
+    /// The end of a cable hangs there and carries current.
+    pub fn wire(&mut self, room: u32) {
+        self.live.push((self.built.spaces[room as usize].hub, room, BREAKER));
+    }
+
     /// The reactor is off, and the batteries last this many seconds.
     pub fn run_down(&mut self, battery: f64) {
         self.reactor_heat = 1001.0;

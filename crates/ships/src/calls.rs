@@ -124,7 +124,7 @@ fn look(s: &Vessel) -> Vec<Found> {
             }
         }
         let bleeding = s.wounded(r)[0] as u32;
-        if s.bleeds_out(r) < URGENT && awake[i] > 0 && safe[i] > SAFE && obeys(r) && !s.tending[i] && !s.medic_in(r) {
+        if s.bleeds_out(r) < URGENT && awake[i] > 0 && safe[i] > SAFE && obeys(r) && !s.tending[i] && !s.heard(0, r) && !s.medic_in(r) {
             found.push((Ask::Hurt, r, r, bleeding, 0, vec![(Order::Medics(r), true)]));
         }
         if s.alarm && s.kinds[i].kind == "pods" && !s.holding[i] && obeys(r) && safe[i] < SAFE {

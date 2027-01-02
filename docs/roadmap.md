@@ -26,6 +26,7 @@ The playable space ship demo, where you are the ship's computer.
 
 - [x] Wounded people and medics: wounds, first aid, a sick bay that works, sending medics
 - [x] The three laws of Asimov for the computer, and how they clash
+- [x] The crew looks after the ship by itself: medics, damage control, engineers; the computer supports them and reaches reactor, pumps and the current of every room
 - [ ] Mode "Rogue computer"
 - [ ] Mode "Aliens aboard"
 

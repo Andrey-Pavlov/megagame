@@ -64,6 +64,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `sensors` | Sensors that break by heat, blasts and holes: they go silent, stick at an old value or drift off | instruments of ships, cars, power stations, alarms | yes |
 | `ducts` | Ventilation that joins many rooms: air, smoke and heat go through it, and one hole can empty them all | ships, mines, tower blocks, submarines | yes |
 | `plug` | Plates, hardening foam and balloons in a hole; size, pressure, heat and care decide whether they hold | ships, submarines, pipes, dykes, tyres | yes |
+| `duty` | Teams that look after things by themselves: news of trouble reaches them sooner or later, they go where hands are missing, and an order from above only spares them the wait | crews, fire brigades, town workers, maintenance, guards | yes |
 | `trained` | Jobs, training, experience and courage: who dares what, how fast and how well | crews, rescue teams, soldiers, workers | yes |
 | `trial` | A task to solve: goals that must all stay true for a while, a time limit, and mistakes that end it | lessons, missions, driving tests, checks of machines | yes |
 | `steady` | Measures the spin of a body and picks the steering jets that brake it | space ships, satellites, drones | yes |

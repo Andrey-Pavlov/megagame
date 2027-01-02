@@ -58,6 +58,8 @@ const LEGEND := [
 const HARD := ["Light", "Medium", "Heavy"]
 
 var marks: Control
+## Runs, kelvin, and whether the order would work now.
+var reactor := [true, 600.0, true]
 var rooms := PackedFloat32Array()
 var sensed := PackedFloat32Array()
 var bulkheads := PackedFloat32Array()
@@ -520,7 +522,7 @@ func next_tip() -> void:
 
 
 const PAINTS := {"fuel_leak": Marks.FIRE, "burns": Marks.FIRE, "vent": Marks.FIRE, "sprinkle": Marks.FIRE, "lost": BAD, "leaks": BAD, "suffocate": BAD, "ducts": BAD,
-	"spreads": WARN, "engine": WARN, "brace": WARN, "wounded": WARN, "forbidden": WARN, "no_line": SOFT, "done": SOFT, "silent": SOFT}
+	"spreads": WARN, "engine": WARN, "brace": WARN, "wounded": WARN, "broken": WARN, "puddle": WARN, "live": BAD, "restart": WARN, "forbidden": WARN, "no_line": SOFT, "done": SOFT, "silent": SOFT}
 
 
 ## The same list on the left: what is wrong, and what to do about it. One line per room.
@@ -596,8 +598,8 @@ func _build_right() -> void:
 	grid.add_theme_constant_override("v_separation", 5)
 	inner.add_child(grid)
 	var keys := 1
-	for what in ["doors", "section", "water", "air", "hatch", "pods", "medics"]:
-		var a := _act(grid, str(keys), func(): do(what))
+	for what in ["doors", "section", "water", "air", "hatch", "pods", "medics", "repairs", "pump", "power"]:
+		var a := _act(grid, str(keys) if keys < 10 else "", func(): do(what))
 		a.button.custom_minimum_size.y = 34
 		a.about.visible = false
 		a.title.add_theme_font_size_override("font_size", 14)
@@ -609,8 +611,18 @@ func _build_right() -> void:
 	inner.add_theme_constant_override("separation", 6)
 	whole.add_child(inner)
 	_label(inner, "WHOLE SHIP", 13, SOFT)
-	for what in ["fans", "valve", "abandon"]:
-		_ship_acts[what] = _act(inner, "", func(): do(what))
+	var pair := GridContainer.new()
+	pair.columns = 2
+	pair.add_theme_constant_override("h_separation", 5)
+	inner.add_child(pair)
+	for what in ["fans", "reactor", "valve", "abandon"]:
+		var small: bool = what in ["fans", "reactor"]
+		var a := _act(pair if small else inner, "", func(): do(what))
+		if small:
+			a.button.custom_minimum_size.y = 34
+			a.about.visible = false
+			a.title.add_theme_font_size_override("font_size", 14)
+		_ship_acts[what] = a
 
 
 func _walls_of(r: int) -> Array:
@@ -641,6 +653,10 @@ func do(what: String) -> void:
 		"water": order.emit(8, chosen)
 		"pods": order.emit(6, chosen)
 		"medics": order.emit(10, chosen)
+		"repairs": order.emit(11, chosen)
+		"pump": order.emit(12, chosen)
+		"power": order.emit(13, chosen)
+		"reactor": order.emit(14, 0)
 		"section":
 			var walls := _walls_of(chosen)
 			var shut := not _all_shut(walls)
@@ -687,7 +703,7 @@ func write_card() -> void:
 	var people: int = inside.people(r)
 	var dark: bool = inside.dark(r)
 	_card_state.text = _what_we_know(r, dark)
-	var hints := {1: "doors", 2: "hatch", 6: "pods", 7: "air", 8: "water", 10: "medics"}
+	var hints := {1: "doors", 2: "hatch", 6: "pods", 7: "air", 8: "water", 10: "medics", 11: "repairs", 12: "pump", 13: "power"}
 	var hint: String = hints.get(advice[0], "") if advice[1] == r and _marks_orders() else ""
 	var shut := f & 1 != 0
 	_say(_card_acts.doors, "Open doors" if shut else "Shut doors", "Lets people through again" if shut else "Keeps the air in, and the people too", f & 5 != 0 and not dark, shut, TEXT, hint == "doors")
@@ -704,7 +720,13 @@ func write_card() -> void:
 	_say(_card_acts.pods, "Let pods go" if f & 256 else "Pods wait", "Pods leave when they like again" if f & 256 else "They only leave when every seat is taken", not dark, f & 256 != 0, TEXT, hint == "pods")
 	var hurt: PackedInt32Array = inside.hurt(r)
 	_card_acts.medics.button.visible = hurt[0] + hurt[1] > 0 or hurt[3] > 0
-	_say(_card_acts.medics, "Medics back" if hurt[3] else "Send medics", "They walk there, dress wounds, and bring the worst to a bed", not dark, hurt[3] > 0, TEXT, hint == "medics")
+	_say(_card_acts.medics, "Medics later" if hurt[3] else "Send medics", "They come first here, without waiting until somebody calls them", true, hurt[3] > 0, TEXT, hint == "medics")
+	var work: int = inside.work(r)
+	_card_acts.repairs.button.visible = work & 9 != 0
+	_say(_card_acts.repairs, "Repairs later" if work & 1 else "Send repairs", "They close holes, fight small fires and mend cables and pipes here first", work & 9 != 0, work & 1 != 0, TEXT, hint == "repairs")
+	_card_acts.pump.button.visible = work & 18 != 0
+	_say(_card_acts.pump, "Stop the pumps" if work & 2 else "Pump out", "Water and fuel on the floor go out into space", work & 18 != 0, work & 2 != 0, TEXT, hint == "pump")
+	_say(_card_acts.power, "Give power back" if work & 4 else "Cut the power", "No current, no shocks. But nothing in there works", work & 36 != 0, work & 4 != 0, TEXT, hint == "power")
 	if f & 10 == 0 and not dark:
 		_card_acts.hatch.button.tooltip_text = "This room has no hatch that works"
 
@@ -731,7 +753,13 @@ func _what_we_know(r: int, dark: bool) -> String:
 			parts.append("[color=#ff5d6c]%d bleeding[/color]" % hurt[0])
 		if hurt[1] > 0:
 			parts.append("%d need a bed" % hurt[1])
-		out.append(head % "Wounded" + ", ".join(parts) + (", medics are on their way" if hurt[3] else ""))
+		out.append(head % "Wounded" + ", ".join(parts) + (", medics sent" if hurt[3] else ""))
+	var does: String = inside.crew_work(r)
+	if does != "":
+		out.append(head % "Crew" + does)
+	var work: int = inside.work(r)
+	if work & 64:
+		out.append("[color=#ff5d6c]A cut cable there is live.[/color]")
 	if hurt[2] >= 0:
 		out.append(head % "Beds" + ("%d free" % hurt[2] if hurt[2] > 0 else "none free, or no air or power"))
 	var said := calls.said(r)
@@ -1236,8 +1264,9 @@ const PAGE := """[b]New here?[/b]   Menu, then Training: short lessons for every
 [color=#ff5d6c]No air, but no hole[/color]: send oxygen, or open a door to a room with air.
 [color=#ffb347]Something is coming[/color]: keep the fuel valve open, shut the bulkheads near the place where it will hit.
 [color=#ffb347]Fuel sprays[/color]: shut the fuel valve, unless the captain has to dodge.
-[color=#ffb347]Somebody is wounded[/color]: send the medics, and keep the sick bay in air and power.
-[color=#9fb3bf]A room does not obey[/color]: shut the bulkheads around it.
+[color=#ffb347]Something is broken, or somebody is wounded[/color]: the crew comes by itself once it hears of it. Send them, and they come at once. Keep the sick bay in air and power.
+[color=#ffb347]Fuel or water on the floor[/color]: pump it out.   [color=#ffb347]Live cable[/color]: cut the power of that room.
+[color=#9fb3bf]A room does not obey[/color]: shut the bulkheads around it, and send the repair crew to the cut.
 [color=#ff9a50]Less than 60% of the air left[/color]: abandon ship.
 
 [b]Colours[/b]   [color=#3f9ccc]Blue[/color]: good air.   [color=#c2455a]Red[/color]: air is leaving.   Black: no air.   [color=#ff7a1a]Flames[/color]: fire.   Grey with ?: no signal.
@@ -1256,7 +1285,7 @@ The crew also acts by itself, sometimes badly. Callers and sensors can be wrong.
 
 [b]Mouse[/b]   Drag: turn.   Wheel: closer.   Right button, or Shift and drag: move the view.
 [b]Keys[/b]   Arrows or W A S D: move the view.   C: back to the middle.   M: dragging turns or moves.
-Space: pause.   1 to 7: orders for the room.   Enter: do what the green card says.   N: next problem.   H: hint.   Tab: outside view.   F: fast."""
+Space: pause.   1 to 9: orders for the room.   Enter: do what the green card says.   N: next problem.   H: hint.   Tab: outside view.   F: fast."""
 
 
 func _build_pages() -> void:
@@ -1546,8 +1575,10 @@ func state(c: Dictionary, since_hit: float) -> void:
 		_now.text = _fill("title", _tip_now)
 	else:
 		_now.text = "Now: " + _order_words(_tip_now)
-	_say(_ship_acts.fans, "Start the ventilation" if c.fans else "Stop the ventilation", "Air moves between the rooms again" if c.fans else "So one hole does not empty every room", true, c.fans, TEXT, advice[0] == 9 and _marks_orders())
+	_say(_ship_acts.fans, "Ventilation on" if c.fans else "Ventilation off", "Air moves between the rooms again" if c.fans else "So one hole does not empty every room", true, c.fans, TEXT, advice[0] == 9 and _marks_orders())
 	_say(_ship_acts.valve, "Open the fuel valve" if c.valve else "Shut the fuel valve", ("The captain needs the engine!" if helm.visible and helm.soonest >= 0.0 else "The engine can run again") if c.valve else ("Then the captain cannot dodge" if helm.visible and helm.soonest >= 0.0 else "Less to burn, but the engine stops"), true, c.valve, TEXT, advice[0] == 3 and _marks_orders())
+	_say(_ship_acts.reactor, "Reactor off" if reactor[0] else "Reactor on", "Then only the batteries feed the ship" if reactor[0] else ("The batteries do not last" if reactor[2] else "Too hot, or without cooling: %d °C" % roundi(reactor[1] - 273)),
+		reactor[2], not reactor[0], TEXT, advice[0] == 14 and _marks_orders())
 	_say(_ship_acts.abandon, "Everybody goes to the pods" if c.alarm else "Abandon ship", "This cannot be undone" if c.alarm else "All walk to the pods, 20 to 60 seconds", not c.alarm, c.alarm, PODS, advice[0] == 4 and _marks_orders())
 
 

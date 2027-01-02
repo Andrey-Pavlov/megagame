@@ -41,10 +41,18 @@ pub enum Order {
     Fans,
     /// Sends the medics to the wounded in a room, or calls them off.
     Medics(u32),
+    /// Sends those who put out fires, close holes and mend cables and pipes, or lets them go where they like.
+    Repairs(u32),
+    /// Pumps water and fuel off the floor of a room.
+    Pump(u32),
+    /// Takes the current from a room, or gives it back. The switch is elsewhere, so it works where the room itself does not obey.
+    Power(u32),
+    /// Stops the reactor, or starts it again.
+    Reactor,
 }
 
 /// An order together with what it should become: true is shut for doors and
-/// bulkheads and the fuel valve, open for hatches and for a single door, stopped for the ventilation, on for the rest.
+/// bulkheads and the fuel valve, off for the reactor and the current in a room, open for hatches and for a single door, stopped for the ventilation, on for the rest.
 pub type Wish = (Order, bool);
 
 #[derive(Clone, Debug)]
@@ -128,7 +136,12 @@ impl Rescue {
             Order::Door(d) => s.built.doors.get(d as usize).is_some_and(|b| s.built.shell.plates[b.plate as usize].alive && (ok(b.a) || ok(b.b))),
             Order::Water(r) => ok(r) && !s.kinds[r as usize].is_tank(),
             Order::Fans => s.obeys.contains(&true),
-            Order::Medics(r) => ok(r) && !s.kinds[r as usize].is_tank() && (s.tending[r as usize] || s.wounded(r) != [0, 0]),
+            // This reaches the teams, wherever they are, not the room.
+            Order::Repairs(r) => s.obeys.contains(&true) && !s.kinds[r as usize].is_tank() && (s.mending[r as usize] || s.broken(r)),
+            Order::Pump(r) => ok(r) && (s.pumping[r as usize] || s.puddle(r) > 5.0),
+            Order::Power(r) => s.obeys.contains(&true) && !s.kinds.get(r as usize).is_none_or(|k| k.is_tank()) && s.reactor_on,
+            Order::Reactor => s.obeys.contains(&true) && (s.reactor_on || s.restarts()),
+            Order::Medics(r) => s.obeys.contains(&true) && !s.kinds[r as usize].is_tank() && (s.tending[r as usize] || s.wounded(r) != [0, 0]),
             Order::Hold(r) => ok(r) && s.kinds[r as usize].kind == "pods",
             Order::Air(r) => ok(r) && !s.kinds[r as usize].is_tank() && (s.airing[r as usize] || s.store().is_some()),
         }
@@ -149,6 +162,10 @@ impl Rescue {
             Order::Water(r) => s.sprinklers.get(r as usize) == Some(&true),
             Order::Fans => !s.fans,
             Order::Medics(r) => s.tending.get(r as usize) == Some(&true),
+            Order::Pump(r) => s.pumping.get(r as usize) == Some(&true),
+            Order::Power(r) => s.unplugged.get(r as usize) == Some(&true),
+            Order::Reactor => !s.reactor_on,
+            Order::Repairs(r) => s.mending.get(r as usize) == Some(&true),
         };
         let coming = self.waiting.iter().filter(|w| w.0 == order).last().map(|w| w.1);
         (order, !coming.unwrap_or(now))
@@ -194,7 +211,11 @@ impl Rescue {
             Order::Air(r) => s.airing[r as usize] = on,
             Order::Water(r) => s.sprinklers[r as usize] = on,
             Order::Fans => s.fans = !on,
-            Order::Medics(r) => s.tending[r as usize] = on,
+            Order::Medics(r) => s.send(true, r, on),
+            Order::Pump(r) => s.pumping[r as usize] = on,
+            Order::Power(r) => s.unplug(r, on),
+            Order::Reactor => s.run_reactor(!on),
+            Order::Repairs(r) => s.send(false, r, on),
         }
     }
 

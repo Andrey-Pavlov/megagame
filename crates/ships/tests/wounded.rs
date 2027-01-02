@@ -19,20 +19,34 @@ fn run(w: &mut World, g: &mut Rescue, seconds: f64) {
     }
 }
 
-/// Medics who are sent to a room with wounded people walk there and help, and without the order they stay where they are.
-#[test]
-fn medics_go_where_they_are_sent() {
-    for sent in [true, false] {
-        let (mut w, mut g) = quiet();
-        let r = w.ships[0].named("Q7").unwrap();
-        w.ships[0].wound(r, 2, 0.8);
-        assert!(g.can(&w, Order::Medics(r)) && !w.ships[0].medic_in(r));
-        if sent {
-            g.order(&w, Order::Medics(r));
-        }
-        run(&mut w, &mut g, 25.0);
-        assert_eq!(w.ships[0].tended(r), sent);
+/// Seconds until the wounded in Q7 are in the hands of a medic.
+fn waits(sent: bool, no_line: bool) -> f64 {
+    let (mut w, mut g) = quiet();
+    let r = w.ships[0].named("Q7").unwrap();
+    w.ships[0].wound(r, 2, 0.8);
+    if no_line {
+        w.ships[0].cut(0, r);
     }
+    assert!(g.can(&w, Order::Medics(r)) && !w.ships[0].medic_in(r));
+    if sent {
+        g.order(&w, Order::Medics(r));
+    }
+    for _ in 0..120 {
+        run(&mut w, &mut g, 0.5);
+        if w.ships[0].tended(r) {
+            return w.time();
+        }
+    }
+    f64::INFINITY
+}
+
+/// Medics come to the wounded without any order. Your order makes them come sooner, and most of all where the cable is cut and nobody can call.
+#[test]
+fn medics_come_by_themselves_and_sooner_when_sent() {
+    let [alone, sent, cut, cut_sent] = [(false, false), (true, false), (false, true), (true, true)].map(|(s, c)| waits(s, c));
+    println!("{alone} {sent} {cut} {cut_sent}");
+    assert!(alone < 40.0 && sent + 4.0 < alone, "{sent} and {alone}");
+    assert!(cut < 60.0 && cut_sent + 14.0 < cut, "{cut_sent} and {cut}");
 }
 
 /// Nobody can send medics to a room where nobody is wounded.
@@ -77,21 +91,23 @@ fn the_report_counts_who_will_die_of_wounds() {
     assert!(alone.dying > helped.dying, "{} and {}", alone.dying, helped.dying);
 }
 
-/// Sending medics in time saves people who bleed badly in a room where nobody else can help. Without the order the others hear of them too late.
+/// When the cables are cut nobody can call the medics. If you send them, the wounded lose far less blood.
 #[test]
-fn medics_in_time_save_lives() {
-    let dying = |sent: bool| {
+fn medics_in_time_save_blood() {
+    let lost = |sent: bool| {
         let (mut w, mut g) = quiet();
-        for name in ["Q7", "Q3"] {
+        for name in ["Q6", "Q10"] {
             let r = w.ships[0].named(name).unwrap();
-            w.ships[0].wound(r, 9, 0.95);
+            w.ships[0].wound(r, 9, 1.0);
+            w.ships[0].cut(0, r);
             if sent {
                 g.order(&w, Order::Medics(r));
             }
         }
-        run(&mut w, &mut g, 30.0);
-        w.ships[0].outcome().dying
+        run(&mut w, &mut g, 60.0);
+        w.ships[0].crew.iter().map(|b| b.wound.lost).sum::<f64>()
     };
-    let (sent, not) = (dying(true), dying(false));
-    assert!(sent < not, "{sent} die with medics, {not} without");
+    let (sent, not) = (lost(true), lost(false));
+    println!("{sent:.2} {not:.2} litres");
+    assert!(sent < 0.8 * not, "{sent} litres lost with medics sent, {not} without");
 }

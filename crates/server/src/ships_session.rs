@@ -99,6 +99,8 @@ fn word(kind: Kind) -> &'static str {
         Kind::EngineStopped => "engine_stops",
         Kind::ReactorHot => "reactor_loses_cooling",
         Kind::ReactorOff => "reactor_shuts_down",
+        Kind::FansOff => "watch_stops_fans",
+        Kind::ReactorOn => "reactor_runs_again",
         Kind::TankTorn => "tank_torn_open",
         Kind::DoorsClosed => "doors_closed",
         Kind::DoorsOpened => "doors_opened",
@@ -124,6 +126,7 @@ fn word(kind: Kind) -> &'static str {
         Kind::DoorByHand => "door_by_hand",
         Kind::DoorStuck => "door_stuck",
         Kind::Doused => "fire_put_out",
+        Kind::Mended => "mended",
         Kind::Dressed => "wound_dressed",
         Kind::Bedded => "in_bed",
         Kind::Panic => "panic",
@@ -190,6 +193,10 @@ fn code((order, on): &Wish) -> [f64; 3] {
         Order::Water(r) => (8, r),
         Order::Fans => (9, 0),
         Order::Medics(r) => (10, r),
+        Order::Repairs(r) => (11, r),
+        Order::Pump(r) => (12, r),
+        Order::Power(r) => (13, r),
+        Order::Reactor => (14, 0),
     };
     [what as f64, which as f64, *on as u8 as f64]
 }
@@ -455,6 +462,15 @@ impl ShipsSession {
             let beds = if s.kinds[n].beds == 0 { -1.0 } else if s.ward(r) { s.beds[n] as f64 } else { 0.0 };
             [bleed as f64, lie as f64, beds, s.tending[n] as u8 as f64]
         })));
+        // Per room and team: 0 nothing to do, 1 they do not know yet, 2 they know. Then what is switched, and what can be ordered.
+        let needs = s.troubles();
+        let _ = writeln!(out, "teams {}", floats((0..s.kinds.len() as u32).flat_map(|r| {
+            let n = r as usize;
+            let team = |t: usize| if needs[n][t] == 0 || t < 3 && !s.obeys[n] && !s.heard(t, r) { 0.0 } else { 1.0 + s.heard(t, r) as u8 as f64 };
+            let flags = [s.mending[n], s.pumping[n], s.unplugged[n], game.can(world, Order::Repairs(r)), game.can(world, Order::Pump(r)), game.can(world, Order::Power(r)), s.live_in(r)];
+            [team(0), team(1), team(2), team(3), flags.iter().enumerate().map(|(n, f)| (1 << n) as f64 * *f as u8 as f64).sum()]
+        })));
+        let _ = writeln!(out, "reactor {} {:.0} {}", s.reactor_on as u8, s.reactor_heat, game.can(world, Order::Reactor) as u8);
         let tips = game.tips(world);
         let _ = writeln!(out, "tips {}", floats(tips.iter().take(MOST_TIPS).flat_map(|t| {
             let c = t.order.map_or([-1.0, 0.0, 0.0], |o| code(&game.wish(world, o)));
@@ -686,6 +702,10 @@ impl crate::Scene for ShipsSession {
                     8 => Order::Water(which),
                     9 => Order::Fans,
                     10 => Order::Medics(which),
+                    11 => Order::Repairs(which),
+                    12 => Order::Pump(which),
+                    13 => Order::Power(which),
+                    14 => Order::Reactor,
                     _ => return,
                 };
                 self.give(order, out);

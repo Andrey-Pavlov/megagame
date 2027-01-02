@@ -26,7 +26,7 @@ fn living(s: &Vessel) -> u32 {
 
 /// Everybody in the crew is brave and has this training, 0 to 1.
 fn all(s: &mut Vessel, knows: f64, courage: f64) {
-    let job = mechanics::trained::Job { knows: [knows; 4], share: 1.0, ..Default::default() };
+    let job = mechanics::trained::Job { knows: [knows; 5], share: 1.0, ..Default::default() };
     s.skills = (0..s.crew.len() as u64).map(|n| Trained { courage, years: 1.0, ..Trained::new(n, mechanics::minds::Nature::Calm, std::slice::from_ref(&job), "") }).collect();
 }
 

@@ -277,7 +277,7 @@ func find(at: Vector2, room: int) -> Dictionary:
 			return {title = "Escape pods", room = r, text = about("room", "pods")}
 		var hurt: PackedInt32Array = inside.hurt(r)
 		if (hurt[0] + hurt[1] > 0 or hurt[2] >= 0) and _bedside(r).distance_to(at) < 11.0:
-			var beds := "%d free beds. They only help with air and power." % hurt[2] if hurt[2] >= 0 else "Click the room, then \"Send medics\"." if not hurt[3] else "Medics are on their way."
+			var beds := "%d free beds. They only help with air and power." % hurt[2] if hurt[2] >= 0 else "Medics come once they hear of it. \"Send medics\" is quicker." if not hurt[3] else "Medics are on their way."
 			return {title = "%s: %s" % [ship.place_name(r), "%d bleeding, %d need a bed" % [hurt[0], hurt[1]] if hurt[0] + hurt[1] > 0 else "sick bay"], room = r, text = beds}
 	if _helm().distance_to(at) < 11.0:
 		return {title = "The captain", room = room, text = about("bridge", "captain"), ring = 9.0, place = world.transform.affine_inverse() * camera.project_position(at, 50.0)}

@@ -31,6 +31,14 @@ enum Goal {
     FuelStopped,
     /// Somebody takes care of everybody who bleeds there, or it has stopped.
     Tended(String),
+    /// Nothing there is left for a repair crew.
+    Mended(String),
+    /// Almost nothing on the floor.
+    Dry(String),
+    /// No cut cable there carries current.
+    DeadWire(String),
+    /// The reactor runs.
+    Power,
     /// What came has gone past.
     Missed,
     /// So many people left in pods.
@@ -94,6 +102,10 @@ impl Training {
                     ["out", r] => Goal::Out(r.into()),
                     ["breathes", r] => Goal::Breathes(r.into()),
                     ["tended", r] => Goal::Tended(r.into()),
+                    ["mended", r] => Goal::Mended(r.into()),
+                    ["dry", r] => Goal::Dry(r.into()),
+                    ["dead", "wire", r] => Goal::DeadWire(r.into()),
+                    ["power"] => Goal::Power,
                     ["fuel", "stopped"] => Goal::FuelStopped,
                     ["missed"] => Goal::Missed,
                     ["escaped", n] => Goal::Escaped(n.parse().map_err(|_| format!("[{}] '{line}'", e.name))?),
@@ -126,6 +138,10 @@ fn deed(s: &Vessel, line: &[String]) -> Result<Deed, String> {
         ["air", r] => (Order::Air(place(s, r)?), true),
         ["water", r] => (Order::Water(place(s, r)?), true),
         ["medics", r] => (Order::Medics(place(s, r)?), true),
+        ["repairs", r] => (Order::Repairs(place(s, r)?), true),
+        ["pump", r] => (Order::Pump(place(s, r)?), true),
+        ["power", "off", r] => (Order::Power(place(s, r)?), true),
+        ["reactor", "on"] => (Order::Reactor, false),
         ["hold", r] => (Order::Hold(place(s, r)?), true),
         ["bulkhead", n] => (Order::Bulkhead(n.parse().map_err(|_| format!("no bulkhead '{n}'"))?), true),
         ["valve", "shut"] => (Order::FuelValve, true),
@@ -169,6 +185,10 @@ fn set(s: &mut Vessel, line: &[String]) -> Result<(), String> {
             let r = place(s, r)?;
             s.lie(r, [number(air)? / 100.0, number(heat)? + 273.0, number(fire)?, number(people)?, 0.0])
         }
+        // kilograms of water and of fuel on the floor
+        ["puddle", r, water, fuel] => { let r = place(s, r)? as usize; (s.rooms.rooms[r].water, s.rooms.rooms[r].fuel) = (number(water)?, number(fuel)?) }
+        // the end of a cut cable that still carries current
+        ["live", r] => { let r = place(s, r)?; s.wire(r) }
         ["battery", left] => s.run_down(number(left)?),
         ["gone", bay] => { let r = place(s, bay)?; s.without_pods(r) }
         ["valve", "shut"] => s.was_closed(),
@@ -211,7 +231,7 @@ impl Drill {
         let here = l.here.as_ref().map(|h| place(s, h)).transpose().map_err(note)?;
         let solve = l.solve.iter().map(|d| deed(s, d)).collect::<Result<_, _>>().map_err(note)?;
         for g in &l.goals {
-            if let Goal::Looked(r) | Goal::Contained(r, _) | Goal::Out(r) | Goal::Breathes(r) | Goal::Tended(r) = g {
+            if let Goal::Looked(r) | Goal::Contained(r, _) | Goal::Out(r) | Goal::Breathes(r) | Goal::Tended(r) | Goal::Mended(r) | Goal::Dry(r) | Goal::DeadWire(r) = g {
                 place(s, r).map_err(note)?;
             }
         }
@@ -244,6 +264,10 @@ impl Drill {
                 s.rooms.rooms[here].breathable() && s.crew.iter().filter(|b| !b.lost() && s.things[b.thing as usize].room as usize == here).all(|b| b.state == State::Well)
             }
             Goal::Tended(r) => s.tended(at(r) as u32),
+            Goal::Mended(r) => !s.broken(at(r) as u32),
+            Goal::Dry(r) => s.puddle(at(r) as u32) < 5.0,
+            Goal::DeadWire(r) => !s.live_in(at(r) as u32),
+            Goal::Power => s.reactor_on,
             Goal::FuelStopped => s.fuel_stopped(),
             Goal::Missed => world.missed,
             Goal::Escaped(n) => s.crew.iter().filter(|b| b.state == State::Away).count() as f64 >= *n,
