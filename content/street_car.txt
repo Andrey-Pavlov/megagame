@@ -234,7 +234,7 @@ hollow = 0.003
 mirror = yes
 [rear arm]
 material = dark steel
-box = -1.305,0.273,0.40 -1.255,0.33,0.69
+box = -1.305,0.2115,0.40 -1.255,0.2685,0.69
 hollow = 0.003
 mirror = yes
 [engine mount]

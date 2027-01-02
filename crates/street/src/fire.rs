@@ -385,7 +385,9 @@ impl World {
             let share = self.fire.flames.feed(&mut self.air.haze, at.array(), burns * gives * size, burns * soot * size, dt);
             f.empty(0, i, burns / 745.0 * dt * share);
             next.push(i as u32);
-            for j in [i + 1, i - 1, i + nx, i - nx] {
+            // The map of the ground ends somewhere, and so does the fire.
+            let (x, all) = (i % nx, f.depth[0].len());
+            for j in [(x + 1 < nx).then_some(i + 1), (x > 0).then(|| i - 1), (i + nx < all).then_some(i + nx), i.checked_sub(nx)].into_iter().flatten() {
                 if f.depth[0][j] > least * 3.0 && !std::mem::replace(&mut self.fire.lit[j], true) {
                     next.push(j as u32);
                 }

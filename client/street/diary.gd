@@ -1,6 +1,6 @@
 extends Node
-## Keeps a diary of pictures that came late, and why, in "speed.txt" next to the
-## game. So a slow laptop can tell what it is slow at. Costs next to nothing.
+## Keeps a diary of pictures that came late, and why, in the logs of this run
+## (see journal.gd). So a slow laptop can tell what it is slow at. Costs next to nothing.
 
 const LATE := 25.0
 const SAVE_EVERY := 15.0
@@ -19,6 +19,7 @@ var _last := 0
 var _since := 0.0
 var _view: RID
 var _task := -1
+var _place := ""
 
 
 func _ready() -> void:
@@ -80,7 +81,9 @@ func save() -> void:
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 	var all := text()
-	var place := OS.get_executable_path().get_base_dir().path_join("speed.txt") if not OS.has_feature("editor") else "user://speed.txt"
+	if _place.is_empty():
+		_place = Journal.speed_file()
+	var place := _place
 	_task = WorkerThreadPool.add_task(func() -> void:
 		var f := FileAccess.open(place, FileAccess.WRITE)
 		if f:

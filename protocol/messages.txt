@@ -66,21 +66,31 @@ up teleport metres_from_car
 # The numbers follow the order in content/holds.txt.
 up gun number
 up load number
+# A grenade of one's own, or the live one within reach. kick: whatever lies in front, a live grenade first.
 up throw
+up kick
+# The grenade key: 1 pressed (a live one within reach is thrown back, else one's own is held ready), 0 let go: throws,
+# 2 lets the lever go and cooks it, 3 puts it away, if it does not burn yet.
+up grenade step
 # A grenade that goes off at this place at once. For pictures and tests.
 up wreck x y z
 # May things burn; may smoke, dust and steam hang in the air. 1 or 0.
 up fire on
 up fog on
+up rapier on
 up slow times_slower
+# The same, but only while the player's own bullet flies. 1: off
+up follow times_slower
 up reset
+# What the player wears: 0 light, 1 medium, 2 heavy. Begins a new battle.
+up outfit set
 # From now on time only passes by this much for each such line. For recording films.
 up film seconds
 # Only in a battle ("ship-sim <port> <content> battle").
 up prone on
 # A quick jump aside, the way one walks.
 up dodge
-# Into the nearest cover, and out of it. Aiming leans out.
+# Runs to cover where the player looks, around obstacles; again: stops. Aiming leans out.
 up cover
 # A new magazine, or a jam cleared.
 up reload
@@ -88,6 +98,8 @@ up reload
 up swap weapon
 # First aid for as long as it is on: a wounded friend at one's feet, or else oneself.
 up aid on
+# The player is unhurt again at once, lost limbs and armour too. For trying things out.
+up mend
 # The weapon on the ground here.
 up take
 # Feel danger coming, and slow down for it?
@@ -144,12 +156,16 @@ down round id x y z ax ay az speed energy fate kind stage flank base sx sy sz
 # Which weapon, what is loaded, and whether its cutting beam is on.
 down holds number weapon round beam
 down trail bullet x y z speed
+# This one was fired by the player
+down mine bullet
 down hit bullet solid ex ey ez lx ly lz nx ny nz before after stuck
 # free: how far a leak sprays before it hits something and runs down.
 # what: shot chips broke ground, size in cubic centimetres; struck (a bullet came
 # back and hit the player), size in joules; landed, size in kilograms; burned (a
 # beam cuts here); blast, size in grams of explosive. In a battle also blood (it sprays, millilitres),
-# splat (it lands), dropped, jammed, handled, clang (a weapon was hit) and crater.
+# splat (it lands), pool (drops ran together here: millilitres in all so far, a later one in the same place is the same
+# pool grown), smear (a bleeding body was pulled over the ground; w is from end to end), print (a bloody footprint, w is where
+# the foot points, size is how wet it is, 0 to 1), dropped, jammed, handled, clang (a weapon was hit) and crater.
 down spot what stuff solid x y z wx wy wz size
 down leak id stuff x y z wx wy wz speed flow free
 # Liquid on the ground: a block of squares from x0 z0 on, four bytes each:
@@ -173,24 +189,32 @@ down limb body fighter part
 # Per person, per part, eight 4-byte numbers: a place, 1 when it exists, and a turn x y z w.
 # A point goes to place + turn of where it was built.
 down parts packed
-# Per person twelve: muzzle x y z, weapon (-1: none in the hands), barrel x y z, 0 awake 1 out 2 dead,
-# feet x y z, glow of the barrel.
+# Per person thirteen: muzzle x y z, weapon (-1: none in the hands), barrel x y z, 0 awake 1 out 2 dead,
+# feet x y z, glow of the barrel, how pale from lost blood (0 to 1).
 down people packed
 # A place that bleeds, where the body was built; litres per minute; artery; bound up.
 down wound fighter number part x y z flow artery dressed
-# How somebody sounds: calm grunt moan scream shriek cough gasp whimper gurgle rattle silent; clear: 1, or less with a broken jaw or throat.
+# How somebody sounds: calm grunt moan strain (through the teeth) scream shriek cough wheeze (half a lung) gasp sob whimper gurgle rattle silent; clear: 1, or less with a broken jaw or throat.
 down voice fighter sound clear
 # contact flank grenade throwing reload covering pinned advance helping hit man_down medic,
-# and where it hurts: arm leg belly eyes limb (one is gone) dying agony
-down shout fighter what
+# and where it hurts: arm leg belly chest neck back (no legs any more) eyes limb (one is gone) dying agony; notice (a wound
+# that was not felt before), fine (bound up and back in the fight). how: calm (a report) or raw (a scream).
+down shout fighter what how
 # What is about to hurt the player, ten numbers each: x y z, 0 bullet 1 somebody aims 2 fuse, seconds left,
-# metres it will miss by, joules, and which way it goes. "-": nothing.
+# metres it will miss by, joules (for a fuse: 1 when a hand can reach it), and which way it goes. "-": nothing.
 down danger packed
+# The grenade of the player: 0 none, 1 in the hand with the lever held, 2 it burns in the hand, 3 the hand reaches for a
+# live one; and for how many whole seconds it burns already. Nobody knows when it goes off, or where a throw will land.
+down arc state seconds
 # state: 0 awake 1 out 2 dead. All others: 1 is well, except pain, smeared (1 is blind), ringing and stunned (seconds),
 # outside and inside (litres per minute lost). aids: who gets first aid now, or -1.
 down health state blood oxygen pain sight smeared hearing ringing stunned left_arm right_arm left_leg right_leg outside inside aids
+# What the wounds of the player do: torn belly, air that gets in (1 is all), open throat, 1 when the spine is cut, how clear
+# the head is, how much it reels, a fifth of the heartbeats per minute, 1 when a wound was not noticed yet.
+down ails guts breath throat back clear reels beats numb
 down gear weapon rounds magazine spares degrees jammed broken busy grenades other
-# How many of each side are still awake, the weapon at one's feet, 1 in cover,
+# How many of each side are still awake, the weapon at one's feet, 1 in cover (2 on the
+# way there, 3: none that way),
 # and how much of the slowed time for danger is left (0 to 1).
 down sides west east near cover focus
 # Light bits that broke off, each with its whole flight. Packed numbers per bit:
@@ -220,10 +244,17 @@ up save_ship speed other_speed angle aim height fine
 # Something else than a ship hits. which: 0 meteor, 1 shells, 2 rail shots, 3 explosive shells
 # 4 cannon shells (content/ships.txt). level: 0 to 2. game 1: the player is the computer of the ship, number 0.
 up attack which level other_speed angle aim height fine game
+# 5 a giant rock in the way of the ship, which then has its own speed.
+# Who commands the ship in the next attacks with game 1: the same number is the same person, -1 is nobody. With a captain
+# the ship can dodge, and the attack goes on after the first hit.
+up captain number
 # what: 0 bulkhead, 1 doors of a room, 2 hatch to space of a room, 3 fuel valve. The same order again undoes it.
 # 4 sounds the alarm: everybody to the escape pods. 5 one door, 6 the pods of this bay wait until they
 # are full, 7 gas from the oxygen store into this room, 8 sprinklers in a room, 9 stops the ventilation.
 up order what which
+# Training: starts lesson number. look: the player reads what is known about a room, which counts in some lessons.
+up train number
+up look room
 # An answer to a radio call: number of the call and of the answer.
 up answer call which
 # Less slow motion in the game.
@@ -236,7 +267,12 @@ up tick seconds
 
 # What a kind of room, an item, a system or an attack is for, in words for the player (content/ships_words.txt).
 down words what name text
-# what: ships, can or game
+# The training (content/training.txt). net: number of the pipes or cables worth a look, as in "system", or -1. wrong: what to say when it failed.
+down lesson number net title learn task hint done wrong
+# A lesson that runs. state: 0 busy, 1 solved, 2 failed. held: 0 to 1, how long its goals have been true. here: the room it is about, or -1.
+# what, which, on: the next order on one way to solve it, numbered as in "order"; -2 is looking at a room, -1 nothing.
+down drill number state held seconds_left here what which on
+# what: ships, can, game or lesson
 down begin what ships seconds_per_step
 # x y z and size count squares and decks, not metres
 down room ship id name kind tank x y z size_x size_y size_z
@@ -268,22 +304,51 @@ down shots values
 down holes ship values
 # A net of the ship that is hit, sent when something changes. which: 0 control cables, 1 power, 2 fuel,
 # 3 cooling water, 4 air ducts, 5 water main. Per stretch both ends in squares from the stern, decks from
-# below and squares across; then 0 cut, 1 fed (control: reached by a computer), 2 not fed.
+# below and squares across; then 0 cut, 1 fed (control: reached by a computer), 2 not fed;
+# then how many stretches the first end lies behind the source. It flows from the first end to the other.
 down system ship which values
-# Escape pods of all ships: x y z, direction x y z, speed x y z, 0 docked 1 away 2 lost, people, seats.
+# All doors and hatches of the ship that is hit, sent when one changes. Nine values each: 0 door or 1 hatch to space, its
+# room, the room behind it (-1 is space), its middle (squares from the stern, decks from below, squares across), what it faces
+# (0 along the ship, 1 up: a door in the floor, 2 across), how far it is open (0 to 1), and 1 if it obeys + 2 if it is still there.
+down openings ship values
+# Damage to the walls, decks and hull of the ship that is hit, sent when it changes. Eight values each: 0 torn away, 1 shot
+# through, 2 hole that the crew closed, 3 bent; its room, the room behind it (-1 is space), its middle (squares from the
+# stern, decks from below, squares across), what it faces as for openings, and how wide it is in squares (holes: radius in metres).
+down damage ship values
+# Escape pods of all ships: x y z, direction x y z, speed x y z, 0 docked 1 away 2 lost, people, seats,
+# its room, and where it hangs (squares from the stern, decks from below, squares across).
 down pods values
 # New explosions: x y z, kilograms of explosive.
 down bursts values
 down tell ship what room time value
 down ship ship air fuel water reactor_kelvin reactor_on engine_on pieces speed overboard
-# The game. rooms: per room people with air, people without (as the sensors say), and 1 sealed + 2 hatch open + 4 doors obey + 8 hatch obeys
-# + 16 a computer reaches it + 32 its doors are moving + 64 oxygen flows in + 128 sprinklers run. waiting: orders the computer is still working on.
+# The bridge. person: the object that is the captain, -1 nobody. state: 0 nobody, 1 steers, 2 stands frozen or panics, 3 cannot breathe.
+# years: 0 first command, 1 has seen it all. nature: 0 calm, 1 helps others, 2 follows others, 3 nervous. order: throttle + 3 turn + 9 up
+# + 27 sideways, each 0 to 2, where 1 is nothing (throttle 2 ahead, turn 2 and sideways 2 to starboard). throttle: where it is, -1 to 1.
+# cable: 1 when orders from the bridge reach the engine room. lasts: seconds that the game lasts after the hit.
+down helm person name state years nature stress order throttle engine cable lasts
+# What comes, seen from the ship (ahead, up, starboard, in metres), and where it ends if nothing changes. Per thing: place, speed,
+# radius, seconds until it is here, metres between (less than 0: hit), where along the ship (-1 stern, 1 bow), 1 if it hits.
+down danger values
+# After the game: an order of a captain, seconds since the start, and the best order by the computer's estimate. harm: 0 a wide miss, 1 and more a hit.
+down helm_choice time given harm best best_harm
+# The game. rooms: per room people with air, people without (as the camera says, or else the sensors), and 1 sealed + 2 hatch open + 4 doors obey + 8 hatch obeys
+# + 16 a computer reaches it + 32 its doors are moving + 64 oxygen flows in + 128 sprinklers run + 256 its pods wait until they are full. waiting: orders the computer is still working on.
 # outside: people in spacesuits outside. lockers: per suit locker its room and the suits left.
 # escaped: left in pods. aboard: sit in pods, gone or not. computers: per computer its room, works, seconds of battery.
 # bulkheads: per bulkhead square from the stern, shut (0.5 while moving), obeys.
 down controls ship waiting seconds_left with_air lost people valve_shut escaped aboard alarm outside lockers computers rooms bulkheads fans_off
 # What the built-in computer would order now, numbered as in "order"; what is -1 when it has nothing to say.
 down advice what which
+# The names of all reasons for tips, in order, with commas. Their words come as "title", "tip" and "price" of that name.
+down reasons names
+# What to do now, the most urgent first. Per tip: the order as in "order" and 1 on or 0 off (-1 0 0: no order helps there),
+# the number of the reason, the room in trouble (-1 none), people it helps, people who stay with the trouble.
+down tips values
+# What the cameras tell. Per room: 0 has none, 1 sees well, 2 blinded by smoke, 3 broken, 4 no cable or power; people on their feet,
+# fainted, dead; of those on their feet out of their mind, closing a hole, fighting a fire; metres of hole to space, megawatt of fire;
+# and what the sources contradict each other about: 1 fire + 2 people + 4 the number a caller says + 8 whether a caller has air.
+down cameras values
 # What the sensors of the player's ship say, right or wrong. Per room: pressure, kelvin, megawatt of fire,
 # people with air, people without, 1 if there is no signal.
 down sensed values

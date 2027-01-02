@@ -27,6 +27,7 @@ pub struct Beam {
 /// Something with a burning fuse.
 pub struct Fuse {
     pub body: usize,
+    pub lit: u64,
     pub ends: u64,
 }
 
@@ -36,6 +37,8 @@ pub struct Grenade {
     pub shell: f64,
     pub filling: f64,
     pub fuse: f64,
+    /// Seconds that one fuse can burn longer than another.
+    pub spread: f64,
     pub throw: f64,
     pub fragment: RoundId,
     pub fragments: usize,
@@ -43,6 +46,10 @@ pub struct Grenade {
 
 /// How far a blast is followed, in metres.
 const REACH: f64 = 9.0;
+/// How far it is still loud enough to numb the ears (m).
+const DEAFENS: f64 = 30.0;
+/// Fragments that fly towards somebody closer than this are all followed (m).
+const FOLLOWED: f64 = 30.0;
 /// What the fireball gives to things close by, in joules per square metre.
 const FIREBALL: f64 = 9e4;
 
@@ -222,30 +229,41 @@ impl World {
     // ---- grenades ----
 
     pub(crate) fn throw(&mut self) {
-        if self.folk.all.first().is_some_and(|f| f.mind.grenades == 0 || !f.vitals.awake || f.limp || f.vitals.arms[0].max(f.vitals.arms[1]) < 0.3) {
+        if self.folk.all.first().is_some_and(|f| !f.vitals.awake || f.limp || f.vitals.arms[0].max(f.vitals.arms[1]) < 0.3) {
             return;
         }
-        if let Some(f) = self.folk.all.first_mut() {
-            f.mind.grenades -= 1;
+        // One that lies here already goes first: back where it came from.
+        if !self.folk.all.is_empty() && self.start_toss(0) {
+            return;
+        }
+        if !self.folk.all.is_empty() {
+            self.take_out(0, self.player.body.feet, false);
+            return;
         }
         let v = self.view();
         let hand = v.shoulder + v.look * 0.35 + v3(0.0, 0.25, 0.0);
-        self.hurl(hand, (v.look + v3(0.0, 0.22, 0.0)).unit() * self.grenade.throw + self.player.body.speed);
+        self.hurl(hand, (v.look + v3(0.0, 0.22, 0.0)).unit() * (self.grenade.throw * 0.8) + self.player.body.speed);
     }
 
     /// A grenade with a burning fuse, from this hand with this speed.
-    pub(crate) fn hurl(&mut self, hand: V3, speed: V3) {
+    pub fn hurl(&mut self, hand: V3, speed: V3) {
+        let n = self.new_grenade(hand);
+        self.loose.bodies[n].put(hand, speed, speed.unit().cross(v3(0.0, 1.0, 0.0)).unit() * -9.0);
+        self.light(n);
+    }
+
+    pub(crate) fn new_grenade(&mut self, at: V3) -> usize {
         let id = self.scene.add("grenade", self.grenade_form, ZERO);
         self.scene.solids[id.0].grounded = false;
         let w = self.scene.weigh(id);
         let mut b = Body::new(vec![id.0 as u32], w, &self.scene);
         b.keep = true;
-        b.put(hand, speed, speed.unit().cross(v3(0.0, 1.0, 0.0)).unit() * -9.0);
+        b.put(at, ZERO, ZERO);
         let n = self.loose.add(b);
         self.scene.solids[id.0].body = Some(n);
         self.moved_to.push((n, id));
         self.touch_up(id);
-        self.fuses.push(Fuse { body: n, ends: self.time + (self.grenade.fuse * 1e3) as u64 * TICK });
+        n
     }
 
     pub(crate) fn burn_fuses(&mut self) {
@@ -264,6 +282,11 @@ impl World {
         }
     }
 
+    /// Kilograms of explosive in one grenade, as TNT.
+    pub fn charge(&self) -> f64 {
+        self.grenade.charge
+    }
+
     pub fn explode(&mut self, at: V3, speed: V3) {
         let (charge, shell) = (self.grenade.charge, self.grenade.shell);
         let at = v3(at.x, at.y.max(0.03), at.z);
@@ -279,6 +302,21 @@ impl World {
         let quick = blast::fragment_speed(charge, shell, self.grenade.filling);
         let mut luck = Chance::new(self.time ^ 0x5eed);
         let count = self.grenade.fragments;
+        // Everybody near enough to be hit: a line from the feet to the top of the head.
+        let people: Vec<(V3, f64)> = if self.folk.all.is_empty() { vec![self.player.body.feet] } else { self.folk.all.iter().map(|f| f.body.feet).collect() }
+            .into_iter().map(|f| (f, ((f - at).length()))).filter(|f| f.1 < FOLLOWED)
+            // Nobody behind a wall: the one in five that hit the wall are enough there.
+            .filter(|f| f.1 < 1.0 || [0.25, 0.9, 1.5].iter().any(|h| {
+                let (from, to) = (at + v3(0.0, 0.15, 0.0), f.0 + v3(0.0, *h, 0.0));
+                let far = (to - from).length();
+                self.scene.look(from, (to - from) * (1.0 / far), far - 0.35).is_none()
+            })).collect();
+        let aimed = |way: V3| people.iter().any(|&(feet, _)| {
+            let to = feet - at;
+            let along = (v3(to.x, 0.0, to.z).dot(v3(way.x, 0.0, way.z)) / (way.x * way.x + way.z * way.z).max(1e-6)).max(0.0);
+            let p = way * along - to;
+            p.x * p.x + p.z * p.z < 0.45 && p.y > -0.3 && p.y < 2.2
+        });
         for i in 0..count {
             // Evenly over a ball, with some disorder.
             let up = 1.0 - 2.0 * (i as f64 + luck.next()) / count as f64;
@@ -286,6 +324,9 @@ impl World {
             let flat = (1.0 - up * up).max(0.0).sqrt();
             let way = v3(flat * c, up, flat * s);
             let turn = v3(luck.next() - 0.5, luck.next() - 0.5, luck.next() - 0.5);
+            if i % 5 != 0 && !aimed(way) {
+                continue;
+            }
             let t = Tumbler {
                 at: at + way * 0.03,
                 speed: way * (quick * (0.8 + 0.3 * luck.next())) + speed,
@@ -293,6 +334,9 @@ impl World {
                 turn: turn * 8000.0,
             };
             self.launch(self.grenade.fragment, t, true);
+            if let Some(b) = self.bullets.last_mut() {
+                b.spare = i % 5 != 0;
+            }
         }
     }
 
@@ -387,6 +431,15 @@ impl World {
         let sides = [v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0), v3(0.0, 1.0, 0.0)];
         let closed = sides.iter().filter(|w| self.scene.look(at + v3(0.0, 1.0, 0.0), **w, 5.0).is_some()).count();
         let echo = 1.0 + 0.35 * closed.saturating_sub(1) as f64;
+        for who in 0..self.folk.all.len() {
+            let head = self.on_body(who, 2, self.folk.plan.parts[2].joint);
+            let far = (head - at).length();
+            if (REACH..DEAFENS).contains(&far) {
+                let way = (head - at) * (1.0 / far);
+                let wall = self.scene.look(at + way * 0.02 + v3(0.0, 0.3, 0.0), way, far - 0.3).is_some();
+                self.folk.all[who].vitals.blast(&self.folk.plan, echo * blast::pressure(charge, far) * if wall { 0.3 } else { 1.0 });
+            }
+        }
         let mut loose: Vec<(f64, usize)> = self.loose.bodies.iter().enumerate().filter(|(_, b)| b.alive)
             .map(|(i, b)| ((b.at - at).length(), i)).filter(|b| b.0 < REACH).collect();
         loose.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)));
@@ -494,6 +547,7 @@ impl World {
                 v.blast(&self.folk.plan, kpa);
                 // Dirt in the face.
                 v.smeared = (v.smeared + (kpa - 20.0).max(0.0) / 160.0).min(1.0);
+                self.folk.all[o.who].resolve.bear((kpa / 90.0).min(0.8));
             }
             if push / self.loose.bodies[i].mass < 0.1 {
                 return;

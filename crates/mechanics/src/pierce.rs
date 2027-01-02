@@ -27,6 +27,20 @@ const ROW: usize = 12;
 /// Fewer pieces than this are quicker to go through one by one.
 const WORTH_ROWS: usize = 24;
 
+/// Neighbours next to each other in the list: then the boxes of `Rows` are small, also
+/// in something that is full of holes. Goes along a curve that fills space.
+pub fn in_rows(pieces: &mut [Piece], low: V3, high: V3) {
+    if pieces.len() < 2 * WORTH_ROWS {
+        return;
+    }
+    let size = high - low;
+    let cell = (size.x.max(size.y).max(size.z) / 32.0).max(1e-6);
+    pieces.sort_by_cached_key(|p| {
+        let m = ((p.low + p.high) * 0.5 - low).array().map(|v| (v / cell).clamp(0.0, 31.0) as u32);
+        (0..5).fold(0u32, |k, bit| m.iter().enumerate().fold(k, |k, (axis, v)| k | (v >> bit & 1) << (3 * bit + axis as u32)))
+    });
+}
+
 impl Rows {
     pub fn of(pieces: &[Piece]) -> Rows {
         if pieces.len() < WORTH_ROWS {
@@ -154,7 +168,7 @@ fn minus(shape: &Shape, tool: &Tool) -> Option<(Vec<Shape>, Shape)> {
 
 /// Where the way from a to b first gets into these pieces: how far along, which
 /// way that surface faces, and how deep b lies below it.
-pub fn entry(pieces: &[Piece], a: V3, b: V3) -> Option<(f64, V3, f64)> {
+pub fn entry<'a>(pieces: impl IntoIterator<Item = &'a Piece>, a: V3, b: V3) -> Option<(f64, V3, f64)> {
     let mut best: Option<(f64, V3, f64)> = None;
     for p in pieces {
         let Some((from, _)) = p.within(a, b) else { continue };
@@ -383,7 +397,7 @@ pub fn exposed(pieces: &[Piece], face: &Face) -> bool {
 pub fn facing<'a>(pieces: impl IntoIterator<Item = &'a Piece>, at: V3, way: V3) -> V3 {
     let mut best = (f64::MAX, -way);
     for p in pieces.into_iter().filter(|p| p.near(at)) {
-        for f in p.shape.faces.iter().filter(|f| f.normal.dot(way) < -0.05) {
+        for f in p.shape.faces.iter().filter(|f| f.normal.dot(way) < -1e-3) {
             let d = (f.normal.dot(at) - f.limit).abs();
             if d < best.0 {
                 best = (d, f.normal);

@@ -2,6 +2,9 @@
 //! ship or truck. MECHANICS.md lists them in plain words. Nothing is deleted
 //! when a game stops using it.
 
+pub mod resolve;
+pub mod steps;
+pub mod ails;
 pub mod axle;
 pub mod balance;
 pub mod bend;
@@ -10,6 +13,8 @@ pub mod blast;
 pub mod breakable;
 pub mod build;
 pub mod bump;
+pub mod camera;
+pub mod captain;
 pub mod carve;
 pub mod cavity;
 pub mod cells;
@@ -35,12 +40,14 @@ pub mod gang;
 pub mod governor;
 pub mod grains;
 pub mod haze;
+pub mod helm;
 pub mod hindsight;
 pub mod hull;
 pub mod lattice;
 pub mod leak;
 pub mod loose;
 pub mod muscle;
+pub mod makeup;
 pub mod math;
 pub mod minds;
 pub mod network;
@@ -64,6 +71,7 @@ pub mod tactics;
 pub mod timber;
 pub mod touch;
 pub mod trained;
+pub mod trial;
 pub mod tumble;
 pub mod tumble_simple;
 pub mod vitals;

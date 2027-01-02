@@ -28,6 +28,11 @@ bounce = 0.35
 #            this line it is held by bolts or nails
 # bolt       what one bolt, nail or clip in it carries (newton)
 # cracks     how many cracks run out from a hole
+# rind       how hard its outermost layer is against the rest (1 if left out): brittle
+#            things chip away under a flat hit. Chosen so that a 7.62x39 bullet with a
+#            steel core no longer bounces off concrete above about 11 degrees, as measured
+#            (kar.kent.ac.uk/id/document/3285660)
+# rough      how far its surface leans here and there, in degrees: ricochets scatter
 # lands      it breaks when it lands faster than this (metres per second)
 # splinter   outline of a sharp bit that a hit throws off it (metres)
 # splinters  how many of those a hard hit throws, each with real flight and holes
@@ -43,6 +48,8 @@ splinter = 0:0.001 0.002:0.0025 0.006:0.0025 0.008:0.001
 splinters = 2
 density = 1800
 toughness = 230000000
+rind = 0.3
+rough = 3
 spring = 0
 bounce = 0
 tension = 2200000
@@ -57,6 +64,8 @@ splinter = 0:0.001 0.002:0.0025 0.006:0.0025 0.008:0.001
 splinters = 2
 density = 1900
 toughness = 260000000
+rind = 0.3
+rough = 2.5
 spring = 0
 bounce = 0
 tension = 2600000
@@ -69,6 +78,8 @@ look = 0.80 0.79 0.74 1
 [mortar]
 density = 1800
 toughness = 100000000
+rind = 0.3
+rough = 3
 spring = 0
 bounce = 0
 tension = 1000000
@@ -81,6 +92,8 @@ splinter = 0:0.001 0.002:0.0025 0.006:0.0025 0.008:0.001
 splinters = 2
 density = 2350
 toughness = 450000000
+rind = 0.16
+rough = 2
 spring = 0
 bounce = 0
 tension = 3000000
@@ -94,6 +107,8 @@ splinter = 0:0.001 0.002:0.0022 0.006:0.0022 0.008:0.001
 splinters = 3
 density = 2000
 toughness = 260000000
+rind = 0.3
+rough = 2
 spring = 0
 bounce = 0
 tension = 5000000
@@ -115,6 +130,7 @@ stiff = 10000000000
 tears = 0.007
 density = 520
 toughness = 80000000
+rough = 1.5
 spring = 0
 bounce = 0
 bolt = 2000
@@ -132,6 +148,7 @@ stiff = 10000000000
 tears = 0.007
 density = 520
 toughness = 80000000
+rough = 1.5
 spring = 0
 bounce = 0
 bolt = 2000
@@ -188,6 +205,7 @@ splinter = 0:0.0004 0.001:0.0012 0.003:0.0012 0.0045:0.0004
 splinters = 2
 density = 7850
 toughness = 3000000000
+rough = 0.6
 spring = 0
 bounce = 0
 look = 0.13 0.40 0.50 1
@@ -197,6 +215,7 @@ splinter = 0:0.0004 0.001:0.0014 0.004:0.0014 0.0055:0.0004
 splinters = 2
 density = 7850
 toughness = 3000000000
+rough = 0.6
 spring = 0
 bounce = 0
 look = 0.16 0.17 0.18 1
@@ -206,6 +225,7 @@ splinter = 0:0.0006 0.0015:0.0018 0.005:0.0018 0.0065:0.0006
 splinters = 3
 density = 7200
 toughness = 3000000000
+rough = 0.6
 spring = 0
 bounce = 0
 look = 0.30 0.30 0.31 1
@@ -215,6 +235,7 @@ splinter = 0:0.0004 0.001:0.0014 0.004:0.0014 0.005:0.0004
 splinters = 2
 density = 2700
 toughness = 1300000000
+rough = 0.6
 spring = 0
 bounce = 0
 look = 0.68 0.70 0.72 1
@@ -294,6 +315,7 @@ look = 0.07 0.07 0.075 1
 [soil]
 density = 1700
 toughness = 20000000
+rough = 6
 spring = 0
 bounce = 0
 # How an explosion digs it: how wide (1 kg of TNT, metres), how deep against
@@ -306,6 +328,8 @@ look = 0.42 0.40 0.36 1
 [asphalt]
 density = 2300
 toughness = 90000000
+rind = 0.6
+rough = 4
 spring = 0
 bounce = 0
 crater = 0.40 0.17 0.16
@@ -314,6 +338,8 @@ look = 0.30 0.30 0.31 1
 [paving]
 density = 2350
 toughness = 400000000
+rind = 0.18
+rough = 2
 spring = 0
 bounce = 0
 crater = 0.28 0.075 0.10
@@ -503,6 +529,7 @@ look = 0.92 0.84 0.66 1
 [white steel]
 density = 7850
 toughness = 3000000000
+rough = 0.6
 spring = 0
 bounce = 0
 splinter = 0:0.0004 0.001:0.0012 0.003:0.0012 0.0045:0.0004
@@ -511,6 +538,7 @@ look = 0.88 0.89 0.90 1
 [red steel]
 density = 7850
 toughness = 3000000000
+rough = 0.6
 spring = 0
 bounce = 0
 splinter = 0:0.0004 0.001:0.0012 0.003:0.0012 0.0045:0.0004
@@ -528,6 +556,7 @@ stiff = 10000000000
 tears = 0.007
 density = 700
 toughness = 110000000
+rough = 1.5
 spring = 0
 bounce = 0
 bolt = 2000
@@ -623,6 +652,7 @@ look = 0.35 0.01 0.01 1
 [armor steel]
 density = 7850
 toughness = 8500000000
+rough = 0.6
 spring = 0
 bounce = 0
 splinter = 0:0.0004 0.001:0.0012 0.003:0.0012 0.0045:0.0004
@@ -631,6 +661,7 @@ look = 0.20 0.21 0.19 1
 [helmet steel]
 density = 7850
 toughness = 5000000000
+rough = 0.6
 spring = 0
 bounce = 0
 splinter = 0:0.0004 0.001:0.0012 0.003:0.0012 0.0045:0.0004
@@ -644,6 +675,13 @@ bounce = 0
 closes = 0.55
 bursts = 6000000
 look = 0.13 0.13 0.15 1
+[aramid]
+density = 1250
+toughness = 340000000
+spring = 0
+bounce = 0
+closes = 0.6
+look = 0.24 0.26 0.20 1
 [vest]
 density = 1100
 toughness = 260000000

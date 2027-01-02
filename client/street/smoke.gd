@@ -43,8 +43,10 @@ func _whirls() -> ImageTexture3D:
 func space(w: PackedStringArray) -> void:
 	low = Vector3(float(w[1]), float(w[2]), float(w[3]))
 	cell = float(w[4])
-	count = Vector3i(int(w[5]), int(w[6]), int(w[7]))
-	_blank = Image.create(count.x, count.z, false, Image.FORMAT_RGB8)
+	var size := Vector3i(int(w[5]), int(w[6]), int(w[7]))
+	# First this: `unpack` runs next to it.
+	_blank = Image.create(size.x, size.z, false, Image.FORMAT_RGB8)
+	count = size
 	_air = ImageTexture3D.new()
 	var layers: Array[Image] = []
 	for y in count.y:
@@ -72,7 +74,8 @@ func unpack(w: PackedStringArray) -> Array[Image]:
 	var a := Vector3i(int(w[1]), int(w[2]), int(w[3]))
 	var n := Vector3i(int(w[4]), int(w[5]), int(w[6]))
 	var layers: Array[Image] = []
-	if n.x <= 0:
+	# The first air can be here before its space is known: `fill` does it then.
+	if n.x <= 0 or _blank == null:
 		return layers
 	var bytes := Marshalls.base64_to_raw(w[7])
 	var layer := n.x * n.z * 3

@@ -33,6 +33,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `flood` | Thin liquid that runs downhill, fills hollows, joins and leaves a film | rain, leaking trucks, flooded decks, lava | yes |
 | `skin` | The outside of a solid that has been cut, without gaps or hidden seams | everything that is drawn | yes |
 | `loose` | Loose solid objects that fall, turn, hit things, slide, pile up and come to rest. Joints between them can have muscles that pull towards a pose with limited strength | cargo, furniture, wreckage, thrown items | yes |
+| `rigid` (own folder, `crates/rigid`) | The same loose things as `loose`, but moved by the library Rapier: stacks stand, piles pile up. Takes over at any moment and hands back; `loose` keeps every fact, and does it alone when this is off | every game with crates, cargo, wrecks or rubble | yes, AK demo and battle |
 | `dent` | How a round body loses its shape: blunt tip, flat and bent side, flared base, from the pressure and energy of every hit. A lopsided body then flies crooked | bullets, meteorites, shells, pipes | yes |
 | `tumble` | A round body that flies, slows, turns over and gets stuck in 3D | shells, debris, thrown tools | yes |
 | `leak` | A tank that leaks through real holes, by weight and pressure | fuel lines, air out of a hull breach, water | yes |
@@ -40,7 +41,11 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `recoil` | A kick that moves a tool, the arms and the body | any weapon, drills, fire hoses | yes |
 | `roads` | Finds the way for people around walls, and prefers ways where nobody can see them | crews, crowds, animals, robots | yes |
 | `tactics` | Makes a plan from actions with needs and results (the idea behind F.E.A.R.), and works out how to throw something so that it lands on a spot | enemies, crews, helpers | yes |
-| `vitals` | A body with organs, bones, nerves and blood: bleeding, pain, shock, breath, fainting, first aid, blast injury, blows that break bones, hearing, sight and a voice that fits the wounds. The body itself is a text file | crews, soldiers, animals, accidents | yes |
+| `vitals` | A body with organs, bones, nerves and blood: bleeding, pain, shock, breath, fainting, seizures, weakness after losing blood, first aid, blast injury, blows that break bones, hearing, sight and a voice that fits the wounds. The body itself is a text file | crews, soldiers, animals, accidents | yes |
+| `ails` | How wounds show from outside: doubled over, short of breath, pale, reeling, confused, with pulse and breathing by the classes of blood loss that hospitals teach | crews, patients, animals, medics' instruments | yes |
+| `resolve` | How much somebody can bear: pain, fear and sights add up until they freeze, run or give up, and some come round | soldiers, crews in danger, passengers, animals | yes |
+| `makeup` | What a body is made of: strength, staying power and weight differ per person, and strong ones are mostly heavier | crews, soldiers, athletes, animals | yes |
+| `steps` | Feet that stay planted and only step when the body would fall or moves on; weak legs limp | people, animals, walking machines | yes |
 | `climb` | Getting over something by force: a jump, arms that pull, a foot on the edge. It fails when the forces do not lift the weight | every game with people | yes |
 | `effort` | Getting tired: muscles keep up some power for ever, the rest comes out of a store that empties in a minute and fills with rest and breath | crews, sports, animals, batteries | yes |
 | `walker` | A person on foot, moved by forces: grip, weight, slopes, steps, pushes from others, and losing balance | every game with people | yes |
@@ -50,10 +55,14 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `evacuate` | The quickest way out of every room round fire and vacuum, and pods that leave when full or in danger | escape pods, lifeboats, burning buildings, mines | yes |
 | `minds` | Character, nerves and fright of people in danger: they think, freeze, follow others or run anywhere | crews, passengers, crowds, city people | yes |
 | `hindsight` | Keeps a copy of a game at every decision and plays it again with other choices, to show what would really have happened | reports after a mission, training, hints, computer players | yes |
+| `helm` | Looks ahead: where something heavy and slow ends up with an order to engine and rudder, and whether it then misses what is coming | ships in space and at sea, submarines, lorries, warnings for drivers | yes |
+| `captain` | Somebody in command who notices late, misjudges, has few ideas when afraid and sticks to a choice; so mistakes come by themselves | captains, drivers, pilots, commanders, computer players that are not perfect | yes |
+| `camera` | Cameras that tell facts instead of giving a picture: seen well, blinded by smoke, broken or without a cable | ships, banks, stealth games, bases, alarms | yes |
 | `sensors` | Sensors that break by heat, blasts and holes: they go silent, stick at an old value or drift off | instruments of ships, cars, power stations, alarms | yes |
 | `ducts` | Ventilation that joins many rooms: air, smoke and heat go through it, and one hole can empty them all | ships, mines, tower blocks, submarines | yes |
 | `plug` | Plates, hardening foam and balloons in a hole; size, pressure, heat and care decide whether they hold | ships, submarines, pipes, dykes, tyres | yes |
 | `trained` | Jobs, training, experience and courage: who dares what, how fast and how well | crews, rescue teams, soldiers, workers | yes |
+| `trial` | A task to solve: goals that must all stay true for a while, a time limit, and mistakes that end it | lessons, missions, driving tests, checks of machines | yes |
 | `steady` | Measures the spin of a body and picks the steering jets that brake it | space ships, satellites, drones | yes |
 | `strike` | Shells, rail shots, splinters and rocks that hit thin metal: they go through or stay, leave holes, explode behind a wall, and rocks break up | battles, meteorites, accidents, blasting | yes |
 | `stowed` | Solid objects that do not bend: stand on a floor, break loose from a knock, are dragged along and out by escaping air, bump into walls, and burst if they are sealed and the air around them is gone | cargo, furniture, machines, supply crates | yes |
@@ -103,11 +112,12 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `hold.rs` | What holds what: mortar, glue and bolts, the way down to the ground, and balance | yes |
 | `fall.rs` | After a hit: solids split, joints give way, and what is not held falls | yes |
 | `crumbs.rs` | Turns light broken bits into flakes, and takes real corners off heavy brittle things that land hard | yes |
-| `folk.rs` | People made of real solids: they walk, aim, crouch and lie, get wounds from what really goes through them, lose limbs, fall over and pile up | yes |
+| `folk.rs` | People made of real solids: they walk, aim, crouch and lie, get wounds from what really goes through them, lose limbs, fall over, get up again by force, and pile up | yes |
 | `eye.rs` | The camera behind somebody: closer under a roof, over the other shoulder when there is no room, never in or behind a wall | yes |
 | `feet.rs` | Forces on people on foot: weight of gear, slippery ground, pushing chairs and boxes aside, running somebody over, finding an edge to climb | yes |
-| `brain.rs` | What people see, remember and decide: cover, flanking, moving up while others shoot, grenades, first aid, calls. Training is set in `content/folk.txt` | yes |
-| `kit.rs` | Magazines, hot barrels, jams, broken weapons, sidearms, weapons on the ground | yes |
+| `brain.rs` | What people see, remember and decide: cover, flanking, moving up while others shoot, grenades, first aid, calls. Training and temper are set in `content/folk.txt` | yes |
+| `kit.rs` | Magazines, hot barrels, jams, broken weapons, sidearms, weapons on the ground, hands that fail, and cramped hands that keep firing | yes |
+| `toss.rs` | Picking up a live grenade and throwing it away again, or kicking it, or trying to; aiming a throw through an opening, cooking and putting away. Hand and foot have to get there by their muscles | yes |
 | `sense.rs` | Danger just ahead, the slow time it asks for, dodging, and cover that works by standing near it, without a mode | yes |
 | `crowd.gd`, `person.gdshader`, `splat.gdshader` | Draws twenty wounded people cheaply: one drawing per person, placed by the graphics card. Blood on clothes, stains, sprays, calls | yes |
 | `senses.gd`, `overlay.gdshader`, `blur.gdshader` | Marks danger; blood in the eyes, a lost eye, fainting, seeing double | yes |

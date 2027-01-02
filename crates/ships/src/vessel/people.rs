@@ -531,6 +531,10 @@ impl Vessel {
             }
             _ => {}
         }
+        // Who commands stays at the helm as long as something comes and there is air.
+        if self.commands(n) && self.rooms.rooms[here].breathable() {
+            return;
+        }
         if t.floor.is_some() && self.help(n, body, seconds) {
             return;
         }

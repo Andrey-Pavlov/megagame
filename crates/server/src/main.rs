@@ -1,9 +1,10 @@
 //! The invisible simulation server. It listens only on this PC.
-//!   ship-sim <port> <content folder> [scene]
+//!   ship-sim <port> <content folder> [scene] [folder for its log]
 //! Scenes: gel (the default), crash, street, slice and ships.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod crash_session;
+mod journal;
 mod session;
 mod ships_session;
 mod slice_session;
@@ -49,6 +50,16 @@ impl Scene for CrashSession {
     }
 }
 
+/// Breaks at once, to check that the log tells about it.
+struct Broken;
+
+impl Scene for Broken {
+    fn receive(&mut self, _: &str, _: &mut String) {
+        panic!("this scene always breaks");
+    }
+    fn advance(&mut self, _: f64, _: &mut String) {}
+}
+
 fn load(folder: &str, scene: &str) -> Result<Box<dyn Scene>, String> {
     let file = |n: &str| {
         let path = format!("{folder}/{n}.txt");
@@ -64,7 +75,7 @@ fn load(folder: &str, scene: &str) -> Result<Box<dyn Scene>, String> {
             let texts = street_session::FILES.iter().chain(&street_session::BATTLE).map(|n| file(n)).collect::<Result<Vec<_>, _>>()?;
             Ok(Box::new(street_session::StreetSession::new(texts)?))
         }
-        "ships" => Ok(Box::new(ships_session::ShipsSession::new(ships::Content::load(&file("ships")?)?, &file("ships_words")?))),
+        "ships" => Ok(Box::new(ships_session::ShipsSession::new(ships::Content::load(&file("ships")?)?, &file("ships_words")?, ships::drill::Training::load(&file("training")?)?))),
         "crash" => {
             let content = crash::Content::load(&file("solids")?, &file("structures")?, &file("vehicles")?)?;
             Ok(Box::new(CrashSession::new(&content)))
@@ -73,6 +84,7 @@ fn load(folder: &str, scene: &str) -> Result<Box<dyn Scene>, String> {
             let content = sword::Content::load(&file("materials")?, &file("slicing_car")?, &file("slicing")?, &file("handbook")?)?;
             Ok(Box::new(slice_session::SliceSession::new(content)))
         }
+        "break_on_purpose" => Ok(Box::new(Broken)),
         _ => Err(format!("there is no scene called {scene}")),
     }
 }
@@ -81,6 +93,22 @@ fn main() -> std::io::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let port = args.get(1).and_then(|p| p.parse::<u16>().ok()).unwrap_or(47103);
     let folder = args.get(2).map_or("content", String::as_str);
+    let scene = args.get(3).map_or("", String::as_str);
+    if let Some(place) = args.get(4).filter(|p| !p.is_empty()) {
+        journal::open(place, scene);
+    }
+    let played = play(port, folder, scene);
+    journal::note(&match &played {
+        Ok(()) => "Ended normally.".to_string(),
+        // The screen closed while something was still on its way to it.
+        Err(e) if matches!(e.kind(), ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted) => "Ended normally: the screen closed.".to_string(),
+        Err(e) => format!("ERROR: ended by {e}"),
+    });
+    played
+}
+
+/// Waits for the screen, then runs the scene until the screen goes away.
+fn play(port: u16, folder: &str, scene: &str) -> std::io::Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
     listener.set_nonblocking(true)?;
     let start = Instant::now();
@@ -98,10 +126,10 @@ fn main() -> std::io::Result<()> {
     };
     client.set_nodelay(true)?;
     client.set_nonblocking(false)?;
-    let scene = args.get(3).map_or("", String::as_str);
     match load(folder, scene) {
         Ok(session) => serve(client, session),
         Err(problem) => {
+            journal::note(&format!("ERROR: {problem}"));
             let mut client = client;
             // Spaces separate values, so the text travels with underscores.
             client.write_all(format!("problem {}\n", problem.replace(' ', "_")).as_bytes())
@@ -147,18 +175,23 @@ fn serve(mut client: TcpStream, mut session: Box<dyn Scene>) -> std::io::Result<
                     // Whatever came in while the last frame was worked out is old.
                     while let Ok(line) = lines.try_recv() {
                         if !line.starts_with("beat ") {
+                            journal::command(&line);
                             session.receive(&line, &mut out);
                         }
                     }
                     break;
                 }
-                Ok(line) => session.receive(&line, &mut out),
+                Ok(line) => {
+                    journal::command(&line);
+                    session.receive(&line, &mut out);
+                }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
                 Err(_) => return Ok(()),
             }
         }
         let now = Instant::now();
         session.advance(beat.unwrap_or((now - last).as_secs_f64()), &mut out);
+        journal::step(now.elapsed().as_secs_f64() * 1000.0);
         last = now;
         client.write_all(out.as_bytes())?;
     }

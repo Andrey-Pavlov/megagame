@@ -1,0 +1,276 @@
+# The training mission: short lessons, each with one real trouble in a whole ship.
+# The simulation checks the goals itself, so every way that works counts.
+#
+# Rooms are named by their letter in ships.txt and a number: Q7 is the seventh room with a Q.
+# here     the room it is about, marked on the ship. Left out where finding it is the task
+# set      how it begins: hole ROOM metres, fire ROOM kg_of_fuel percent_in_flames, air ROOM share, shut ROOM,
+#          cut NET ROOM (computers power fuel cooling air water), silent ROOM,
+#          lie ROOM percent_air degrees megawatt_fire people, battery seconds, gone BAY (its pods),
+#          valve shut
+# goal     looked ROOM, contained ROOM [section], out ROOM, breathes ROOM, fuel stopped, missed, escaped NUMBER
+# solve    one way to do it, for the hint and the automatic test
+# hold     seconds that all goals must stay true. lasts: seconds before it is too late
+# lose     so many people may die. slower: times slower than real
+# net      pipes or cables it is about; the first one is shown
+
+[lesson look]
+title = Look at a room
+learn = Every glass box is a room, every light figure a person. Drag to turn the ship, use the wheel to come closer, and the right button or the arrow keys to move the view. A click on a room only tells you about it.
+task = Somewhere on deck 4 people have no air. Find the dark room and click it.
+hint = A room without air is black, and its people are red.
+done = The card on the right shows what sensors, camera and radio say about the room. Read it before you act.
+wrong = The people there ran out of air.
+set = air Q10 0.45
+set = shut Q10
+goal = looked Q10
+solve = look Q10
+hold = 0
+lasts = 60
+lose = 9
+slower = 8
+
+[lesson doors]
+title = Air is leaving
+learn = A hole pulls the air out of its room, and then out of every room that is open to it. Shut doors stop that. They also close the air duct of the room.
+task = The room marked green has a hole. Keep its neighbours alive: shut its doors.
+hint = Click the room, then press "Shut doors" on the right.
+done = The room is lost, but the air stays in all others. Act fast: a corridor empties in seconds.
+wrong = Too late. The hole emptied the rooms around it too.
+here = S5
+set = hole S5 1.6
+set = hole S5 1.6
+set = hole S5 1.6
+goal = contained S5
+solve = doors S5
+lasts = 20
+lose = 1
+slower = 6
+
+[lesson bulkheads]
+title = Many holes at once
+learn = Bulkheads cut the whole ship in parts. But the ventilation runs through them, so one leaking part still empties the others until you stop it.
+task = The whole part of the ship around the green room leaks. Seal it at both sides, and stop the ventilation.
+hint = Press "Seal section" for the room, or click the white handles above the ship. Then "Stop the ventilation".
+done = Three orders, and one part is lost instead of the whole ship. With one hole, doors are better. With many, bulkheads are faster.
+wrong = Too late. The air of the other parts ran out through the holes.
+here = h20
+net = air
+set = hole h20 1.6
+set = hole Q7 1.6
+set = hole Q7 1.6
+set = hole K1 1.6
+set = hole M1 1.6
+set = hole M2 1.6
+goal = contained h20 section
+solve = bulkhead 3
+solve = bulkhead 4
+solve = fans
+lasts = 25
+lose = 30
+slower = 8
+
+[lesson sprinklers]
+title = Fire with people inside
+learn = Water takes the heat away, and the people stay alive. Shut doors keep smoke and flames in.
+task = The machine room marked green burns, and people are inside. Put the fire out.
+hint = Click the burning room, then press "Sprinklers".
+done = Out. Water also carries current, so mind rooms with a cut cable.
+wrong = The fire took the people in there.
+here = P5
+net = water
+set = fire P5 150 5
+goal = out P5
+goal = breathes P5
+solve = water P5
+lasts = 30
+lose = 0
+slower = 6
+
+[lesson hatch]
+title = Fire, and no water
+learn = Without air nothing burns. A hatch to space ends any fire in seconds, and kills everybody inside. Look first who is there.
+task = The green room burns, nobody is inside, and its water pipe is cut. Shut its doors, then open its hatch.
+hint = First "Shut doors", or the ship loses air through the hatch. Then "Open hatch".
+done = Dark, cold and out. Shut the hatch again before you open the doors.
+wrong = The fire or the open hatch cost lives in the other rooms.
+here = N2
+net = water
+set = cut water N2
+set = fire N2 300 10
+goal = out N2
+goal = contained N2
+solve = doors N2
+solve = hatch N2
+lasts = 30
+lose = 0
+slower = 8
+
+[lesson oxygen]
+title = No air, but no hole
+learn = A room can be without air long after the danger is gone. The oxygen stores can fill it again. Never do this with a burning room.
+task = The people in the sick bay marked green faint, and there is no air outside their door either. Send them oxygen.
+hint = Click the room, then press "Send oxygen". Keep the door shut.
+done = They breathe again. The store is not endless, and it empties for nothing into a room with a hole.
+wrong = They had no air for too long.
+here = M1
+net = air
+set = air M1 0.35
+set = shut M1
+set = air h14 0.05
+set = shut h14
+goal = breathes M1
+solve = air M1
+lasts = 40
+lose = 0
+
+[lesson radio]
+title = People call you
+learn = People ask by radio for what they hope will help. They only know their own room, not what is behind the door. You do.
+task = Two rooms have no air, and both want their door open. Behind one door is good air, behind the other there is none. Save both.
+hint = Click both rooms and the corridors beside them. Where the corridor is black, send oxygen instead.
+done = Same question, two different answers. A call is a wish, not a fact.
+wrong = Somebody suffocated. Look at the corridor behind the door before you open it.
+set = air M1 0.35
+set = shut M1
+set = air h14 0.05
+set = shut h14
+set = air Q10 0.35
+set = shut Q10
+radio = yes
+goal = breathes M1
+goal = breathes Q10
+solve = air M1
+solve = door Q10 h20
+lasts = 40
+lose = 0
+
+[lesson contradiction]
+title = Who is right?
+learn = Sensors break and keep showing old values. A camera with a clear view is right. Smoke blinds it. Compare them before you do something deadly.
+task = Green room. The sensors say: fire, and nobody inside. Is that so? Put the fire out without killing anybody.
+hint = Read the camera line on the card. There are people. So no hatch, but sprinklers.
+done = An open hatch would have killed them all. Always compare before you open one.
+wrong = There were people inside. The sensor had been stuck, and the camera showed them.
+here = P3
+set = fire P3 150 5
+set = lie P3 100 60 3 0
+goal = out P3
+goal = breathes P3
+solve = water P3
+lasts = 30
+lose = 0
+slower = 8
+
+[lesson no line]
+title = A room that does not obey
+learn = Your orders travel through cables from the computers. Cut: striped floor, and no door or sprinkler there listens. Rooms beside it still do.
+task = The room marked green has a hole, and its cable is cut. Use the corridor next to it instead.
+hint = Click the corridor beside the room and press "Shut doors" there.
+done = If you cannot reach a room, work around it: shut what is next to it.
+wrong = Too late. The air of the other rooms ran out through the hole.
+here = Q7
+net = computers
+set = cut computers Q7
+set = hole Q7 1.6
+set = hole Q7 1.6
+set = hole Q7 1.6
+goal = contained Q7 section
+solve = doors h20
+lasts = 20
+lose = 4
+slower = 8
+
+[lesson power]
+title = The batteries run down
+learn = The reactor makes all electricity, and needs cooling water. Without it only batteries are left. When they are empty, nothing obeys any more.
+task = The reactor is off. You have five seconds of battery. Shut the leaking room before the lights go out.
+hint = Find the room that loses air, and shut its doors now. Everything else can wait.
+done = Just in time. With little power left, doors come first: they stay shut without it.
+wrong = The batteries are empty, and the doors stay open.
+net = cooling power
+set = cut cooling R1
+set = battery 5
+set = hole S8 1.6
+set = hole S8 1.6
+goal = contained S8
+solve = doors S8
+hold = 1
+lasts = 8
+lose = 1
+slower = 8
+
+[lesson fuel]
+title = Fuel sprays
+learn = One pipe feeds the engine. Cut, it sprays fuel until you shut the valve. Then the engine stops.
+task = The fuel pipe is cut in the engine room. Stop the flow, before something lights it.
+hint = "Shut the fuel valve" on the right, under "Whole ship".
+done = No flow, no fire. But without the engine the ship cannot dodge: see the next lesson.
+wrong = The fuel has caught fire, or the tanks ran out.
+here = E1
+net = fuel
+set = cut fuel E1
+goal = fuel stopped
+solve = valve shut
+lasts = 25
+lose = 0
+
+[lesson captain]
+title = The captain needs the engine
+learn = The captain steers, not you. The small radar shows what comes: red will hit, green goes past. Without fuel the captain can turn the wheel, and nothing happens.
+task = A giant rock lies ahead, and the fuel valve is shut. Let the captain dodge.
+hint = "Open the fuel valve" on the right. The sooner, the wider the turn.
+done = It went past. Nothing leaked here. In a real game you choose between fire and dodging.
+wrong = Without the engine in time, no captain can dodge that.
+net = fuel
+captain = 1
+set = valve shut
+goal = missed
+solve = valve open
+hold = 0
+lasts = 60
+slower = 1
+
+[lesson abandon]
+title = Leave the ship
+learn = When most of the air is going, the ship cannot be saved, but the people can. They walk to the pod bays (P), or take a spacesuit (S). Doors must be open for them.
+task = Holes everywhere. Sound the alarm while people can still walk.
+hint = "Abandon ship" on the right. Leave the doors open.
+done = Every pod that left is people saved. Too early costs the ship, too late costs the crew.
+wrong = Too late: people fainted before they reached the pods.
+set = hole Q7 1.6
+set = hole S3 1.6
+set = hole P5 1.6
+set = hole C1 1.6
+set = hole K4 1.6
+set = hole P3 1.6
+set = hole Q12 1.6
+goal = escaped 60
+solve = abandon
+hold = 0
+lasts = 30
+lose = 60
+slower = 3
+
+[lesson pods]
+title = The last seats
+learn = A pod leaves as soon as the air in its bay gets bad, even half empty. Pods that are told to wait only leave when every seat is taken.
+task = Only one pod bay is left, with 24 seats, and its air is going. Tell its pods to wait, then sound the alarm.
+hint = Click the marked pod bay, then "Pods wait". After that "Abandon ship".
+done = All 24 seats taken. Waiting saves those who still run, and risks those who already sit.
+wrong = Pods left with empty seats.
+here = L2
+set = gone L1
+set = gone L3
+set = gone L4
+set = gone L5
+set = gone L6
+set = hole L2 1.6
+set = hole L2 1.6
+set = hole L2 1.6
+goal = escaped 24
+solve = hold L2
+solve = abandon
+hold = 0
+lasts = 30
+lose = 24
+slower = 3

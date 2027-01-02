@@ -51,7 +51,7 @@ const CUT_EVERY: f64 = 0.04;
 const CONE: f64 = 1.25;
 const FLAKE: f64 = 2.2;
 /// Share of the closing speed that is left when a surface throws a bullet back.
-const SPRING_BACK: f64 = 0.35;
+const SPRING_BACK: f64 = 0.45;
 /// Sheets thinner than this dent and tear open like petals.
 const SHEET: f64 = 0.0032;
 /// A solid with more pieces than this only gets plain holes.
@@ -88,6 +88,10 @@ pub enum Command {
     Gun(usize),
     Load(usize),
     Throw,
+    /// The grenade key: 1 pressed, 0 let go, 2 cooks it, 3 puts it away.
+    Grenade(u8),
+    /// At whatever lies in front.
+    Kick,
     Prone(bool),
     /// A quick jump aside.
     Dodge,
@@ -98,6 +102,8 @@ pub enum Command {
     Swap(usize),
     /// First aid, as long as the key is held.
     Aid(bool),
+    /// Heals the player completely, for trying things out.
+    Mend,
     /// Takes the weapon at one's feet.
     Take,
     /// Warn of danger and slow time down for it?
@@ -105,6 +111,8 @@ pub enum Command {
     /// May things burn, and may smoke and dust hang in the air?
     Fire(bool),
     Fog(bool),
+    /// Loose things moved by the library Rapier, or by our own `loose`.
+    Rapier(bool),
 }
 
 /// A kind of bullet. Soft ones flatten: then the later bodies count.
@@ -141,6 +149,8 @@ pub struct Rifle {
     /// From the shoulder to the muzzle.
     pub reach: f64,
     pub cycle: u64,
+    /// A sidearm: one shot for every pull, and made for one hand.
+    pub single: bool,
     /// Rounds in one magazine.
     pub magazine: u32,
     /// Degrees per shot, and the chance of a jam while it is cool.
@@ -175,19 +185,26 @@ pub struct Player {
     pub down: f64,
     down_rate: f64,
     pub prone: bool,
+    /// Got up from the belly only as far as the knees, and stays there.
+    pub kneels: bool,
     jump: bool,
     pub trigger: bool,
     pub automatic: bool,
-    fresh: bool,
-    ready_at: u64,
+    pub(crate) fresh: bool,
+    pub(crate) ready_at: u64,
     pub recoil: Recoil,
-    kicks: Vec<(u64, f64)>,
+    pub(crate) kicks: Vec<(u64, f64)>,
     pub dodge_at: u64,
     pub dodging: u64,
     /// Hidden behind this now, without having asked for it.
     pub cover: Option<crate::brain::Spot>,
     /// On the way to this cover, because the player asked for it.
     pub run_to: Option<crate::brain::Spot>,
+    pub(crate) run_way: Vec<[f64; 2]>,
+    /// Until when it is worth telling that there is no cover that way.
+    pub(crate) none_there: u64,
+    /// What is in front as cover, its height, and until when that is not looked up again.
+    pub(crate) nook: (u64, Option<(crate::brain::Spot, f64)>),
     /// Where the body stood before it leaned out to aim.
     pub home: Option<[f64; 2]>,
     /// Seconds since the player went slowly.
@@ -208,6 +225,7 @@ pub struct View {
     pub shoulder: V3,
     pub muzzle: V3,
     pub barrel: V3,
+    pub target: V3,
     /// From just before the shooter to what they look at.
     pub far: f64,
     /// Distance from the muzzle to what the player looks at.
@@ -237,6 +255,8 @@ struct Contact {
     /// Speed straight at the surface when it arrived, and depth of material there.
     closing: f64,
     thick: f64,
+    /// Which way the little bit of surface faces that it met.
+    grain: V3,
     /// The box in which it has lost material so far, where it was built.
     lost: (V3, V3),
 }
@@ -255,12 +275,16 @@ pub struct Bullet {
     /// Where it went into the ground.
     under: Option<V3>,
     struck: bool,
-    /// Speed straight down when it hit the ground.
+    /// Speed straight down when it hit the ground, and which way the ground faces there.
     dug: f64,
+    slope: V3,
     pub fate: Fate,
     /// Who fired it.
     pub by: Option<usize>,
     pub born: u64,
+    /// One of many small ones: it counts for people, and for everything else the others
+    /// of its kind do the damage.
+    pub(crate) spare: bool,
     /// It has touched something, so spin no longer holds it straight.
     pub upset: bool,
     pub start: V3,
@@ -273,6 +297,31 @@ pub struct Bullet {
     pub(crate) cloth_from: V3,
     /// Where it has been, and how fast it was there.
     pub trail: Vec<(V3, f64)>,
+}
+
+impl Bullet {
+    /// It is in something solid or in the ground right now.
+    pub fn touches(&self) -> bool {
+        self.under.is_some() || !self.contacts.is_empty()
+    }
+}
+
+/// No road and no wall is smooth: a bullet always meets the near side of some bump, so the
+/// surface leans towards it a little and sometimes aside. Without this all ricochets would
+/// stay close to the surface.
+fn grainy(facing: V3, way: V3, rough: f64, luck: &mut Chance) -> V3 {
+    let along = way - facing * way.dot(facing);
+    if rough <= 0.0 || along.length() < 1e-6 {
+        return facing;
+    }
+    let along = along.unit();
+    (facing - along * (rough * luck.next()) + facing.cross(along) * (rough * (luck.next() - 0.5))).unit()
+}
+
+/// How fast something leaves a surface that it came at with `closing` metres per second,
+/// when the little bit that it met faces along `grain`.
+fn rebound(facing: V3, grain: V3, closing: f64, speed: V3) -> f64 {
+    SPRING_BACK * closing.max(0.0) + speed.length() * (1.0 - facing.dot(grain).powi(2)).max(0.0).sqrt()
 }
 
 /// One solid that one bullet went into: for the debug lines.
@@ -309,6 +358,13 @@ pub enum Happening {
     Blood,
     /// Blood landed here; `way` is the way the surface faces. Size: millilitres.
     Splat,
+    /// Blood that ran together here. Size: millilitres in all so far.
+    Pool,
+    /// A bleeding body was pulled over the ground: `at` is the middle, `way` from
+    /// one end to the other. Size: millilitres.
+    Smear,
+    /// A bloody footprint; `way` is where the foot points. Size: how wet, 0 to 1.
+    Print,
     /// Somebody let go of a weapon. Size: which one.
     Dropped,
     /// A weapon that stopped working, and one that was handled.
@@ -360,6 +416,8 @@ pub struct World {
     splinters: Vec<Option<RoundId>>,
     /// Everything that has come loose.
     pub loose: Loose,
+    /// Moves `loose` when it is there. Otherwise that moves itself.
+    pub rapier: Option<rigid::Rigid>,
     pub(crate) blows: Vec<Blow>,
     pub(crate) unsettled: Vec<crate::fall::Unsettled>,
     /// Wood that breaks across: where, and how fast the ends are thrown.
@@ -372,7 +430,7 @@ pub struct World {
     pub beam: Option<Beam>,
     pub grenade: Grenade,
     pub(crate) grenade_form: FormId,
-    pub(crate) fuses: Vec<Fuse>,
+    pub fuses: Vec<Fuse>,
     pub(crate) liquids: Vec<SolidId>,
     /// Solids that joined a loose body since the screen last looked.
     pub moved_to: Vec<(usize, SolidId)>,
@@ -386,6 +444,8 @@ pub struct World {
     pub fire: crate::fire::Fire,
     pub folk: crate::folk::Folk,
     pub dangers: Vec<crate::sense::Danger>,
+    /// Where the grenade in the player's hand would fly, while they aim.
+    pub arc: Vec<V3>,
     pub senseless: bool,
     /// How far away the thing is that the player aims at, seen a moment ago.
     far_ahead: Option<f64>,
@@ -479,7 +539,7 @@ fn read_guns(holds: &str, ammo: &str, air: f64) -> Result<(Vec<Rifle>, Vec<Round
             rounds.push(read_round(kind, name, 0.0)?);
             grenade = Some(Grenade {
                 charge: e.above_zero("charge")?, shell: e.above_zero("shell")?, filling: e.above_zero("filling")?,
-                fuse: e.above_zero("fuse")?, throw: e.above_zero("throw")?, fragment: RoundId(rounds.len() - 1),
+                fuse: e.above_zero("fuse")?, spread: e.number("spread")?, throw: e.above_zero("throw")?, fragment: RoundId(rounds.len() - 1),
                 fragments: e.number("fragments")? as usize,
             });
             continue;
@@ -528,6 +588,7 @@ fn read_guns(holds: &str, ammo: &str, air: f64) -> Result<(Vec<Rifle>, Vec<Round
             speed_scatter: e.number("speed_scatter")?,
             beam,
             sway: e.number("sway")?,
+            single: e.number("single").is_ok_and(|n| n > 0.0),
         });
     }
     Ok((guns, rounds, grenade.ok_or("holds has no [grenade]")?))
@@ -568,6 +629,7 @@ impl World {
             gun: 0,
             rounds,
             loose: Loose::default(),
+            rapier: Some(rigid::Rigid::default()),
             blows: vec![],
             unsettled: vec![],
             waves: vec![],
@@ -589,16 +651,16 @@ impl World {
                 eye: Default::default(),
                 body: Walker { grounded: true, ..Default::default() },
                 yaw: 0.0, pitch: 0.0, ahead: 0.0, side: 0.0,
-                sprint: false, crouch: false, aim: false, low: 0.0, low_rate: 0.0, down: 0.0, down_rate: 0.0, prone: false, jump: false,
+                sprint: false, crouch: false, aim: false, low: 0.0, low_rate: 0.0, down: 0.0, down_rate: 0.0, prone: false, kneels: false, jump: false,
                 trigger: false, automatic: true, fresh: false, ready_at: 0,
-                recoil: Recoil::default(), kicks: vec![], dodge_at: 0, dodging: 0, cover: None, run_to: None, home: None, slow: 0.0, tuck: (0.0, 0.0), going: Default::default(), aiding: false,
+                recoil: Recoil::default(), kicks: vec![], dodge_at: 0, dodging: 0, cover: None, run_to: None, run_way: vec![], none_there: 0, nook: (0, None), home: None, slow: 0.0, tuck: (0.0, 0.0), going: Default::default(), aiding: false,
             },
             bullets: vec![],
             live: vec![],
             hits: vec![],
             fire,
             folk: Default::default(),
-            dangers: vec![],
+            dangers: vec![], arc: vec![],
             senseless: false, far_ahead: None,
             drapes,
             resting: vec![],
@@ -628,15 +690,23 @@ impl World {
                 p.yaw = ok(yaw).clamp(-1e4, 1e4);
                 p.pitch = ok(pitch).clamp(-1.4, 1.4);
             }
-            Command::Stance { sprint, crouch, aim } => (p.sprint, p.crouch, p.aim) = (sprint, crouch, aim),
-            Command::Jump => (p.jump, p.prone, p.cover) = (!p.prone, false, None),
-            Command::Prone(on) => (p.prone, p.cover) = (on, None),
+            Command::Stance { sprint, crouch, aim } => {
+                if crouch && !p.crouch {
+                    // From the belly to the knees, and from there up again.
+                    (p.kneels, p.prone) = (p.prone, false);
+                }
+                p.kneels &= !sprint;
+                (p.sprint, p.crouch, p.aim) = (sprint, crouch, aim);
+            }
+            Command::Jump => (p.jump, p.prone, p.kneels, p.cover) = (!p.prone, false, false, None),
+            Command::Prone(on) => (p.prone, p.kneels, p.cover) = (on, false, None),
             Command::Dodge => self.dodge(),
             Command::Cover => self.take_cover(),
             Command::Reload if !self.folk.all.is_empty() => self.reload(0),
             Command::Swap(n) if !self.folk.all.is_empty() => self.swap(0, n),
             Command::Reload | Command::Swap(_) => {}
             Command::Aid(on) => p.aiding = on,
+            Command::Mend => self.mend(0),
             Command::Take => {
                 let feet = p.body.feet;
                 if let Some(l) = self.lying_near(feet, 2.2).filter(|_| !self.folk.all.is_empty()) {
@@ -661,8 +731,13 @@ impl World {
             }
             Command::Gun(_) | Command::Load(_) => {}
             Command::Throw => self.throw(),
+            Command::Grenade(n) => self.grenade_key(n),
+            Command::Kick => {
+                self.start_kick(0);
+            }
             Command::Fire(on) => self.allow_fire(on),
             Command::Fog(on) => self.allow_fog(on),
+            Command::Rapier(on) => if on != self.rapier.is_some() { self.rapier = on.then(rigid::Rigid::default) },
             Command::Teleport(d) => {
                 p.body = Walker { feet: v3(0.0, 0.0, ok(d).clamp(3.0, 400.0)), speed: ZERO, grounded: true, ..Default::default() };
                 (p.yaw, p.pitch) = (0.0, 0.0);
@@ -681,8 +756,12 @@ impl World {
     /// shot in the air to look at.
     pub fn waits_to_fire(&self) -> bool {
         let p = &self.player;
-        let watching = || self.live.iter().any(|&i| !self.is_splinter(BulletId(i)));
-        !self.guns[self.gun].beam && self.time < p.ready_at && (p.fresh || p.trigger && p.automatic && !watching())
+        !self.guns[self.gun].beam && self.time < p.ready_at && (p.fresh || p.trigger && p.automatic && self.own_bullet().is_none())
+    }
+
+    /// The player's newest bullet that still flies.
+    pub fn own_bullet(&self) -> Option<BulletId> {
+        self.live.iter().rev().map(|&i| BulletId(i)).find(|&i| self.bullets[i.0].by == Some(0) && !self.is_splinter(i))
     }
 
     /// Where a bullet is now. Its own place can be a moment ahead of the clock.
@@ -693,10 +772,15 @@ impl World {
 
     /// A bullet is close to the shooter or to something it can hit.
     pub fn close(&self) -> bool {
-        self.live.iter().any(|&i| {
-            let b = &self.bullets[i];
-            (b.t.at - b.start).length() < 4.0 || self.scene.covers(b.t.at + b.t.speed * 0.004) || self.scene.covers(b.t.at)
-        })
+        self.live.iter().any(|&i| self.near_something(BulletId(i)))
+    }
+
+    /// Worth a slow look: just fired, about to hit, or going through something.
+    pub fn near_something(&self, id: BulletId) -> bool {
+        let b = &self.bullets[id.0];
+        let ahead = b.t.at + b.t.speed * 0.003;
+        (b.t.at - b.start).length() < 2.5 || self.scene.covers(ahead) || self.scene.covers(b.t.at)
+            || self.folk.all.iter().skip(1).any(|f| mechanics::vitals::between(b.t.at, ahead, f.body.feet, f.body.feet + v3(0.0, 1.7, 0.0)) < 0.8)
     }
 
     pub fn rifle(&self) -> &Rifle {
@@ -815,7 +899,11 @@ impl World {
         // Somebody who fell sees the world from where the head is.
         match self.folk.all.first().filter(|f| f.limp) {
             Some(_) => self.on_body(0, 2, v3(0.0, 1.6, 0.0)) + v3(0.0, 0.25, 0.0),
-            None => p.body.feet + v3(0.0, 1.62 * height, 0.0),
+            None => {
+                let (sy, cy) = sin_cos(p.yaw);
+                let lean = self.folk.all.first().map_or(0.0, |f| crate::blind::LEAN * 1.15 * f.lean);
+                p.body.feet + v3(cy * lean, 1.62 * height, -sy * lean)
+            }
         }
     }
 
@@ -852,16 +940,17 @@ impl World {
         let ground = if steady.y < -1e-4 { (camera.y / -steady.y - skip).max(0.0) } else { 400.0 };
         let target = camera + steady * (skip + far.min(ground));
 
-        let shoulder = p.body.feet + v3(0.0, 1.43 * height, 0.0) + right * 0.17;
+        let shoulder = p.body.feet + v3(0.0, 1.43 * height, 0.0) + right * 0.17 + self.folk.all.first().map_or(ZERO, |f| f.blind.at + right * (crate::blind::LEAN * f.lean));
+        let unseen = self.unseen(0);
         let (up, side, back) = p.recoil.tool();
         let (sway_up, sway_side) = self.sway();
         let line = (target - shoulder).unit();
         let level = line.cross(v3(0.0, 1.0, 0.0)).unit();
         let above = level.cross(line);
-        let barrel = (line + above * (self.round().map_or(0.0, |r| r.rise) + up + sway_up + p.tuck.1) + level * (side + sway_side)).unit();
+        let barrel = (line + above * (self.round().map_or(0.0, |r| r.rise) + up + sway_up + unseen.0 + p.tuck.1) + level * (side + sway_side + unseen.1)).unit();
         let shoulder = shoulder - above * (p.tuck.0 * 0.3);
         let muzzle = shoulder + barrel * (self.rifle().reach - back - p.tuck.0);
-        View { camera, look, shoulder, muzzle, barrel, reach: (target - muzzle).length(), far }
+        View { target, camera, look, shoulder, muzzle, barrel, reach: (target - muzzle).length(), far }
     }
 
     /// Looks again how far away the thing is that the player aims at.
@@ -883,7 +972,7 @@ impl World {
         let t = self.time as f64 * 1e-6;
         let s = |rate: f64, shift: f64| sin_cos(2.0 * PI * rate * t + shift).0;
         let pace = p.body.speed.length();
-        let size = self.rifle().sway * self.folk.all.first().map_or(1.0, |f| f.vitals.shaking()) * (1.0 + 1.6 * pace) * (1.0 + 1.3 * (1.0 - p.going.effort.fresh())) * if p.aim { 0.45 } else { 1.0 } * (1.0 - 0.4 * p.low);
+        let size = self.rifle().sway * self.folk.all.first().map_or(1.0, |f| f.vitals.shaking() * f.unsettled()) * (1.0 + 1.6 * pace) * (1.0 + 1.3 * (1.0 - p.going.effort.fresh())) * if p.aim { 0.45 } else { 1.0 } * (1.0 - 0.4 * p.low);
         (size * (s(0.27, 0.0) + 0.45 * s(1.13, 1.0) + 0.2 * s(3.1, 2.0)),
          size * (0.7 * s(0.19, 2.0) + 0.45 * s(0.91, 0.5) + 0.2 * s(2.7, 4.0)))
     }
@@ -892,27 +981,48 @@ impl World {
         let dt = TICK as f64 * 1e-6;
         let cover = self.covered(dt);
         let me = self.folk.all.first();
-        let left = me.map_or(1.0, |f| if f.aids.is_some() || f.limp { 0.0 } else { f.vitals.pace() });
+        // Who binds a friend can walk along, slowly; for a wound of one's own one stays.
+        let helps = me.and_then(|f| f.aids).map(|a| a.0).filter(|&o| o > 0);
+        let left = me.map_or(1.0, |f| if f.aids.is_some() && helps.is_none() || f.limp { 0.0 } else { f.vitals.pace() });
+        // On the belly the arms pull: that still works with broken legs.
+        let crawl = me.map_or(1.0, |f| if f.aids.is_some() || f.limp { 0.0 } else { f.vitals.crawl() });
         let falls = me.is_some_and(|f| !f.vitals.can_stand());
         let me_up = me.map_or(true, |f| !f.limp && f.aids.is_none());
         let who = (!self.folk.all.is_empty()).then_some(0);
         let (mut body, mut g) = (self.player.body, self.player.going);
         if self.time % FEET_TICK == 0 {
             body.floor = self.support(body.feet, &mut vec![]);
-            (g.legs, body.tilt) = self.legs(&g, body.feet, left);
+            (g.legs, body.tilt) = self.legs(&g, body.feet, if self.player.down > 0.4 { crawl } else { left });
             g.roof = if self.player.low > 0.15 { self.roof(body.feet) } else { 0.0 };
         }
+        let lunge = if self.folk.all.is_empty() { None } else { self.lunge(0) };
         let p = &mut self.player;
         let (sy, cy) = sin_cos(p.yaw);
         let wish = v3(-sy, 0.0, -cy) * p.ahead + v3(cy, 0.0, -sy) * p.side;
         let l = wish.length();
-        let pace = left * g.quick() * if p.down > 0.4 { 0.55 } else if p.crouch || p.aim || g.roof > 0.5 { 1.6 } else if cover.is_some_and(|c| c.1 > 0.3) { 2.3 } else if p.sprint { 6.2 } else { 3.4 };
+        let pace = if p.down > 0.4 { crawl } else { left } * g.quick() * if p.down > 0.4 { 0.6 } else if p.crouch || p.kneels || p.aim || g.roof > 0.5 { 1.6 } else if cover.is_some_and(|c| c.1 > 0.3) { 2.3 } else if p.sprint { 6.2 } else { 3.4 };
         let mut wish = if l > 1.0 { wish * (pace / l) } else { wish * pace };
-        let mut low = f64::from(p.crouch).max(g.roof);
+        let mut low = f64::from(p.crouch || p.kneels).max(g.roof);
         if let Some((go, how)) = cover {
             wish = go.map_or(wish, |g| g * left);
             low = low.max(how);
         }
+        if let Some(o) = helps {
+            // Hands full: next to them by itself, as long as no key says otherwise.
+            let to = self.folk.all[o].body.feet - body.feet;
+            let to = v3(to.x, 0.0, to.z);
+            wish = if l > 0.1 { wish * (1.9 / wish.length().max(1.9)) } else { to.unit() * ((to.length() - 0.75) * 4.0).clamp(0.0, 2.0) * left };
+            let other = &self.folk.all[o];
+            low = low.max(if other.limp || other.down > 0.4 { 1.1 } else { 0.45 + 0.5 * other.low.min(1.0) });
+        }
+        // Towards a grenade that the hand can't reach yet.
+        if let Some((w, l)) = lunge {
+            (wish, low) = (w, low.max(l));
+        }
+        if who.is_some() {
+            wish = self.reel(0, wish);
+        }
+        let p = &mut self.player;
         // A dodge: both legs push aside as hard as they can, and then it carries on.
         if self.time < p.dodging {
             wish = body.speed;
@@ -942,14 +1052,15 @@ impl World {
         // A body has weight: it needs about half a second to crouch, and more than a
         // second to lie down or get up.
         let before = p.low;
-        crate::folk::ease(&mut p.low, &mut p.low_rate, low, 9.0, dt);
+        let heavy = self.folk.all.first().map_or(1.0, |f| f.weary());
+        crate::folk::ease(&mut p.low, &mut p.low_rate, low, 9.0 / heavy, dt);
         p.low = p.low.clamp(0.0, 1.8);
         if !body.grounded {
             // In the air it is the feet that come up, not the head that goes down.
             body.feet.y += (p.low - before) * 0.42;
         }
         let flat = p.prone || falls;
-        crate::folk::ease(&mut p.down, &mut p.down_rate, f64::from(flat), if falls { 7.0 } else if flat { 3.8 } else { 3.0 }, dt);
+        crate::folk::ease(&mut p.down, &mut p.down_rate, f64::from(flat), if falls { 7.0 } else if flat { 3.8 / heavy.sqrt() } else { 3.0 / heavy }, dt);
         if self.time % FEET_TICK == 0 {
             let top = 1.75 - 0.5 * p.low;
             let lies = (p.down > 0.05).then(|| v3(-sy, 0.0, -cy) * p.down);
@@ -973,9 +1084,10 @@ impl World {
             }
         }
         let able = self.player_able();
+        let out = self.folk.all.first().map_or(true, |f| f.blind.ready());
         let p = &mut self.player;
         // Recoil: every push that is due, then the arms and the body answer.
-        let firm = 1.0 + 0.25 * p.low + if p.aim { 0.1 } else { 0.0 };
+        let firm = (1.0 + 0.25 * p.low + if p.aim { 0.1 } else { 0.0 }) * self.folk.all.first().map_or(1.0, |f| f.grasp(self.guns[self.gun].single) * (1.0 - (1.0 - crate::blind::LOOSE) * f.blind.share()));
         let now = self.time;
         for k in p.kicks.iter().filter(|k| k.0 <= now) {
             p.recoil.kick(&self.guns[self.gun].hold, k.1);
@@ -994,7 +1106,7 @@ impl World {
             } else if now % BEAM_TICK == 0 {
                 self.burn();
             }
-        } else if wants && now >= p.ready_at && p.tuck.1 < 0.3 {
+        } else if wants && now >= p.ready_at && p.tuck.1 < 0.3 && out {
             self.beam = None;
             p.fresh = false;
             p.ready_at = now + self.guns[self.gun].cycle;
@@ -1057,9 +1169,11 @@ impl World {
             under: None,
             struck: false,
             dug: 0.0,
+            slope: ZERO,
             fate: Fate::Flying,
             by: None,
             born: self.time,
+            spare: false,
             upset,
             free: 0.0,
             rest: 0,
@@ -1319,6 +1433,22 @@ impl World {
                 b.trail.push((lead, 0.0));
                 return;
             }
+            if b.spare && s.owner.is_none() && s.liquid_of.is_none() {
+                self.events.push(Event { what: Happening::Chips, at: lead, way: -way, size: 0.05, stuff: self.scene.forms[s.form.0].stuff, solid: Some(solid) });
+                b.fate = Fate::Gone;
+                b.trail.push((lead, 0.0));
+                return;
+            }
+            // A slow bit does not get through the skin. Measured with small shot and steel
+            // balls: the more surface for its weight, the faster it has to be.
+            if round.muzzle_speed <= 0.0 && s.owner.is_some_and(|o| o.flesh) && b.contacts.is_empty() {
+                let wide = body.radius * (0.5 * PI * body.radius + body.length);
+                if b.t.speed.length() < 22.0 + 1247.0 * wide / body.mass {
+                    b.fate = Fate::Gone;
+                    b.trail.push((lead, 0.0));
+                    return;
+                }
+            }
             let mut known = None;
             if let Some(t) = s.liquid_of {
                 if built(lead).y > self.scene.vessels[t.0].tank.level {
@@ -1334,12 +1464,17 @@ impl World {
                 let inward = loose.map_or(way, |l| l.way_to_built(way));
                 let e = v3(0.003, 0.003, 0.003);
                 let flat = pierce::facing(rows.near(pieces, built(lead) - e, built(lead) + e), built(lead), inward);
-                let deep = 0.03 * rows.share(pieces, built(lead) + flat * 1e-4, built(lead) - flat * 0.03);
+                // Also a little further on: a line exactly along a joint finds nothing.
+                let on = (built(next) - built(lead)).unit() * 0.002;
+                let deep = [ZERO, on, -on].iter().map(|&m| 0.03 * rows.share(pieces, built(lead) + m + flat * 1e-4, built(lead) + m - flat * 0.03)).fold(0.0, f64::max);
                 let facing = loose.map_or(flat, |l| l.table.of(flat));
                 known = Some(b.contacts.len());
+                let mut luck = Chance::new((id.0 as u64) << 20 ^ b.trail.len() as u64);
+                let grain = grainy(facing, way, m.rough, &mut luck);
                 b.contacts.push(Contact {
+                    grain,
                     solid, facing, entry: lead, last: next, cut_to: lead, energy, front_done: false, seen: true, away: 0.0,
-                    push: ZERO, closing: -b.t.speed.dot(facing), thick: deep, lost: (v3(1e9, 1e9, 1e9), v3(-1e9, -1e9, -1e9)),
+                    push: ZERO, closing: -b.t.speed.dot(grain), thick: deep, lost: (v3(1e9, 1e9, 1e9), v3(-1e9, -1e9, -1e9)),
                 });
             }
             touched = true;
@@ -1349,11 +1484,12 @@ impl World {
             // only tears and folds back, which takes far less.
             let sheet = known.filter(|_| m.tension <= 0.0 && m.toughness > 1e9)
                 .map_or(1.0, |k| (b.contacts[k].thick / (2.0 * body.radius)).clamp(THIN, 1.0));
-            stopped |= b.t.push(body, m.density, m.toughness, share * sheet, fine);
+            let sunk = known.map_or(1.0, |k| { let c = &b.contacts[k]; b.t.sunk(body, c.facing, (c.entry - lead).dot(c.facing), c.thick) });
+            stopped |= b.t.push(body, m.density, m.toughness, share * sheet * sunk, fine);
             if let Some(k) = known {
                 if !stopped && m.toughness > 0.0 {
                     let c = &b.contacts[k];
-                    b.t.throw_back(body, m.toughness, c.facing, (c.entry - lead).dot(c.facing), c.thick, SPRING_BACK * c.closing, share, fine);
+                    b.t.throw_back(body, m.toughness * m.rind, c.grain, (c.entry - lead).dot(c.facing), c.thick, SPRING_BACK * c.closing, share, fine);
                 }
                 let k = &mut b.contacts[k];
                 k.push += (before - b.t.speed) * body.mass;
@@ -1377,19 +1513,22 @@ impl World {
                     what: Happening::Ground, at: v3(lead.x, 0.0, lead.z), way: v3(way.x * 0.5, 1.0, way.z * 0.5).unit(),
                     size: energy * -way.y / m.toughness * 1e6, stuff: land, solid: None,
                 });
-                b.dug = -b.t.speed.y;
+                let mut luck = Chance::new((id.0 as u64) << 20 ^ b.trail.len() as u64);
+                b.slope = grainy(v3(0.0, 1.0, 0.0), way, m.rough, &mut luck);
+                b.dug = -b.t.speed.dot(b.slope);
             }
             touched = true;
             b.upset = true;
             squeeze = m.toughness + 0.5 * m.density * b.t.speed.dot(b.t.speed);
             against = pressed(way, v3(0.0, 1.0, 0.0), -lead.y, body.radius);
-            stopped |= b.t.push(body, m.density, m.toughness, 1.0, fine);
+            stopped |= b.t.push(body, m.density, m.toughness, b.t.sunk(body, v3(0.0, 1.0, 0.0), -lead.y, 1.0), fine);
             if !stopped {
-                b.t.throw_back(body, m.toughness, v3(0.0, 1.0, 0.0), -lead.y, 1.0, SPRING_BACK * b.dug, 1.0, fine);
+                b.t.throw_back(body, m.toughness * m.rind, b.slope, -lead.y, 1.0, SPRING_BACK * b.dug, 1.0, fine);
             }
             stopped |= b.t.speed.length() < STUCK;
         } else if b.under.is_some() && next.y > 0.002 {
             b.under = None;
+            b.t.bounce_off(body, v3(0.0, 1.0, 0.0), b.dug, rebound(v3(0.0, 1.0, 0.0), b.slope, b.dug, b.t.speed));
             b.trail.push((lead, b.t.speed.length()));
         }
         if !touched {
@@ -1441,6 +1580,14 @@ impl World {
             k.away = if seen { 0.0 } else { k.away + b.t.speed.length() * fine };
             let left = k.away > LEFT_BEHIND || (stuck && !seen);
             let done = left || stuck;
+            let round = &self.rounds[b.round.0];
+            let body = &round.bodies[b.stage];
+            let c = b.t.straightness().abs();
+            let front = body.length * 0.5 * c + body.radius * (1.0 - c * c).max(0.0).sqrt();
+            // Out on the side where it came in, or through?
+            if left && !stuck && (k.entry - b.t.at - b.t.speed.unit() * front).dot(k.facing) < 0.5 * k.thick.min(2.0 * body.radius) {
+                b.t.bounce_off(body, k.facing, k.closing, rebound(k.facing, k.grain, k.closing, b.t.speed));
+            }
             // In something that is full of holes already, longer straight ones will do.
             let every = if self.scene.pieces(k.solid).len() > FULL { CUT_EVERY * 5.0 } else { CUT_EVERY };
             if done || (k.last - k.cut_to).length() > every {

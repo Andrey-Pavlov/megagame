@@ -6,6 +6,8 @@ signal line_received(words: PackedStringArray)
 signal failed(reason: String)
 
 const TRY_FOR := 10.0
+## Silence of the simulation that is worth a line in the log (seconds).
+const SILENT := 3.0
 
 ## Which scene the simulation should run. Empty is the gel test.
 @export var scene := ""
@@ -15,6 +17,9 @@ var _port := 0
 ## Most milliseconds per picture for reading. The rest waits for the next one, in
 ## order, so that no picture has to wait long. Zero: no limit.
 @export var most_time := 0.0
+## For tests: takes a break before every message of this kind, as happens on a busy PC.
+var break_before := ""
+var _broke := false
 
 ## Asks for one fresh state per picture, but not more often than this (seconds).
 @export var beat := 0.0
@@ -35,6 +40,8 @@ var _online := false
 ## Milliseconds spent on the last batch of lines.
 var spent := 0.0
 var _waited := 0.0
+var _program := -1
+var _heard := 0           # when something last came in (milliseconds)
 var _next_try := 0.0
 
 
@@ -47,7 +54,8 @@ func _ready() -> void:
 		return
 	# Films and trials may bring content of their own.
 	var content := OS.get_environment("CONTENT") if OS.has_feature("editor") else ""
-	if OS.create_process(program, [str(_port), content if content else folder.path_join("content"), scene]) < 0:
+	_program = OS.create_process(program, [str(_port), content if content else folder.path_join("content"), scene, Journal.folder])
+	if _program < 0:
 		_stop.call_deferred("Windows did not allow the simulation program to start: " + program)
 
 
@@ -70,6 +78,7 @@ func _process(delta: float) -> void:
 		_waited += delta
 		if status == StreamPeerTCP.STATUS_CONNECTED:
 			_online = true
+			_heard = Time.get_ticks_msec()
 			_socket.set_no_delay(true)
 			connected.emit()
 		elif _waited > TRY_FOR:
@@ -95,6 +104,11 @@ func _process(delta: float) -> void:
 
 func _read() -> void:
 	var size := _socket.get_available_bytes()
+	var now := Time.get_ticks_msec()
+	if size > 0 or beat <= 0.0:
+		if now - _heard > SILENT * 1000.0 and beat > 0.0:
+			Journal.note("The simulation was silent for %.1f s." % ((now - _heard) / 1000.0))
+		_heard = now
 	if size > 0:
 		_held.append_array(_socket.get_data(size)[1])
 		var end := _held.rfind(10)
@@ -108,6 +122,8 @@ func _read() -> void:
 				_left.append_array(fresh)
 			_next_line = 0
 			for line in fresh:
+				if line.begins_with("problem "):
+					Journal.note("ERROR: the simulation reports " + line)
 				if line.length() > LONG and unpack.has(line.get_slice(" ", 0)) and not _tasks.has(line):
 					_start(line)
 	var begun := Time.get_ticks_usec()
@@ -116,6 +132,10 @@ func _read() -> void:
 	var most := most_time * 1000.0 * (1.0 if beat > 0.0 else 1.0 + (_left.size() - _next_line) / 1500.0)
 	while _next_line < _left.size():
 		var line := _left[_next_line]
+		if break_before != "" and line.begins_with(break_before):
+			_broke = not _broke
+			if _broke:
+				return
 		unpacked = null
 		if line.length() > LONG and _tasks.has(line):
 			var t: Dictionary = _tasks[line]
@@ -149,4 +169,7 @@ func _exit_tree() -> void:
 
 func _stop(reason: String) -> void:
 	set_process(false)
+	OS.delay_msec(100)  # until its exit code is known
+	Journal.note("ERROR: %s Exit code %d, silent for %.1f s before." % [reason, OS.get_process_exit_code(_program) if _program >= 0 else -1,
+		(Time.get_ticks_msec() - _heard) / 1000.0 if _online else _waited])
 	failed.emit(reason)

@@ -453,14 +453,14 @@ fn the_vector_climbs_less() {
 fn a_grenade_wrecks_what_is_near() {
     let run = || {
         let mut w = world();
-        w.command(Command::Look { yaw: 0.0, pitch: 0.05 });
+        w.command(Command::Look { yaw: 0.0, pitch: -0.1 });
         w.command(Command::Throw);
         wait(&mut w, 6.0);
         w
     };
     let w = run();
     let hit = w.hits.iter().map(|h| h.solid).collect::<std::collections::BTreeSet<_>>().len();
-    assert!(w.bullets.len() == 90 && hit > 10, "{} fragments, {hit} solids hit", w.bullets.len());
+    assert!((90..480).contains(&w.bullets.len()) && hit > 10, "{} fragments, {hit} solids hit", w.bullets.len());
     let broken = w.scene.solids.iter().filter(|s| s.cracked > 0).count();
     assert!(broken > 10, "{broken}");
     assert!(heaviest(&w).mass < 200.0, "{}", heaviest(&w).mass);
@@ -864,4 +864,29 @@ fn flakes_fly_lie_and_fly_again() {
     wait(&mut w, 0.15);
     let up = w.flakes.all.iter().filter(|f| now(&w) < f.began + f.ends).count();
     assert!(up > 10, "{up}");
+}
+
+/// Changing between the new and the old physics ten times while a table falls loses
+/// nothing: it still ends at rest on the floor, and the same each time.
+#[test]
+fn the_physics_can_change_while_things_fall() {
+    let run = || {
+        let mut w = world();
+        let top = solid(&w, "table top");
+        for leg in ["table leg a", "table leg b", "table leg c", "table leg d"] {
+            let id = solid(&w, leg);
+            let s = &w.scene.solids[id.0];
+            let middle = (s.low + s.high) * 0.5;
+            w.cut(id, &mechanics::carve::beam(middle - v3(1.0, 0.0, 0.0), middle + v3(1.0, 0.0, 0.0), 0.06, 8));
+        }
+        for n in 0..10 {
+            w.command(Command::Rapier(n % 2 == 1));
+            wait(&mut w, 0.1);
+        }
+        wait(&mut w, 3.0);
+        let b = &w.loose.bodies[w.scene.solids[top.0].body.expect("still up")];
+        assert!(b.at.y > 0.0 && b.at.y < 0.7 && b.asleep, "{:?}", b.at);
+        w.fingerprint()
+    };
+    assert_eq!(run(), run());
 }

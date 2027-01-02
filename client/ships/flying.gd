@@ -8,12 +8,17 @@ const COLOURS := [Color(1.0, 0.86, 0.55), Color(1.0, 0.45, 0.2), Color(1.0, 0.7,
 
 var _rocks := MultiMeshInstance3D.new()
 var _shots := MultiMeshInstance3D.new()
+var _stone := StandardMaterial3D.new()
 var _rock_list := PackedFloat32Array()
 var _shot_list := PackedFloat32Array()
 
 
 var _pods := MultiMeshInstance3D.new()
 var _pod_list := PackedFloat32Array()
+## Numbers per pod.
+const POD := 16
+## The rooms of the ship while it is drawn as a plan, else nothing.
+var rooms: Node3D
 
 
 func _ready() -> void:
@@ -54,10 +59,9 @@ func _lump() -> Mesh:
 		var p := points[i]
 		tool.add_vertex(p * (1.0 + 0.45 * noise.get_noise_3dv(p)))
 	tool.generate_normals()
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color("6e625a")
-	paint.roughness = 1.0
-	tool.set_material(paint)
+	_stone.albedo_color = Color("6e625a")
+	_stone.roughness = 1.0
+	tool.set_material(_stone)
 	return tool.commit()
 
 
@@ -92,6 +96,14 @@ func _streak() -> Mesh:
 	return box
 
 
+## Rocks turn to glass too, or a big one would hide the ship.
+func see_through(on: bool) -> void:
+	var mode := BaseMaterial3D.TRANSPARENCY_ALPHA if on else BaseMaterial3D.TRANSPARENCY_DISABLED
+	if _stone.transparency != mode:
+		_stone.transparency = mode
+		_stone.albedo_color.a = 0.38 if on else 1.0
+
+
 func clear() -> void:
 	_rock_list.clear()
 	_shot_list.clear()
@@ -113,6 +125,8 @@ func shots(list: PackedFloat32Array) -> void:
 ## `late` is how far the picture is behind the simulation, `long` how much time
 ## one picture takes: a fast shot is as long as its way in that time.
 func draw_at(time: float, late: float, long: float) -> void:
+	# The plan pulls the decks apart; that must not stretch what flies around it.
+	var back := (get_parent() as Node3D).transform.basis.inverse() if rooms != null else Basis.IDENTITY
 	var count := mini(_rock_list.size() / 10, MOST_ROCKS)
 	_rocks.multimesh.visible_instance_count = count
 	for n in count:
@@ -123,7 +137,7 @@ func draw_at(time: float, late: float, long: float) -> void:
 		var basis := Basis.IDENTITY
 		if turn.length() > 0.001:
 			basis = Basis(turn.normalized(), turn.length() * time)
-		_rocks.multimesh.set_instance_transform(n, Transform3D(basis.scaled(Vector3.ONE * _rock_list[i + 3]), at))
+		_rocks.multimesh.set_instance_transform(n, Transform3D(back * basis.scaled(Vector3.ONE * _rock_list[i + 3]), at))
 	count = mini(_shot_list.size() / 8, MOST_SHOTS)
 	_shots.multimesh.visible_instance_count = count
 	for n in count:
@@ -139,14 +153,21 @@ func draw_at(time: float, late: float, long: float) -> void:
 		_shots.multimesh.set_instance_transform(n, Transform3D(Basis.looking_at(way, up) * Basis.from_scale(Vector3(wide, wide, length)), at))
 		_shots.multimesh.set_instance_color(n, COLOURS[what])
 	count = 0
-	for i in range(0, _pod_list.size(), 12):
+	for i in range(0, _pod_list.size(), POD):
 		if _pod_list[i + 9] > 1.5 or count >= 60:
 			continue
 		var way := Vector3(_pod_list[i + 3], _pod_list[i + 4], _pod_list[i + 5])
 		var at := Vector3(_pod_list[i], _pod_list[i + 1], _pod_list[i + 2]) - Vector3(_pod_list[i + 6], _pod_list[i + 7], _pod_list[i + 8]) * late
 		if way.length() < 0.5:
 			continue
-		_pods.multimesh.set_instance_transform(count, Transform3D(Basis.looking_at(way, Vector3.UP if absf(way.y) < 0.95 else Vector3.RIGHT), at))
+		if rooms != null:
+			# A docked pod hangs on the outer wall of its room, as on the real ship.
+			var r := int(_pod_list[i + 12])
+			if _pod_list[i + 9] < 0.5 and rooms.has(r):
+				var berth: Array = rooms.berth(r, Vector3(_pod_list[i + 13], _pod_list[i + 14], _pod_list[i + 15]))
+				at = at.lerp(berth[0], rooms.straight)
+				way = way.slerp(berth[1], rooms.straight)
+		_pods.multimesh.set_instance_transform(count, Transform3D(back * Basis.looking_at(way, Vector3.UP if absf(way.y) < 0.95 else Vector3.RIGHT), at))
 		# Orange with people, white and empty while it waits.
 		_pods.multimesh.set_instance_color(count, Color("ff7a1a") if _pod_list[i + 10] > 0.0 else Color("b8a888"))
 		count += 1

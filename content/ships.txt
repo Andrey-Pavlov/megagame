@@ -95,13 +95,16 @@ necks = 0
 # crew      people in every room of this kind at the start
 # flags     tall: no floors inside. closed: a tank without doors.
 #           windows: outer walls are glass. hall: has doors to everything.
+#           camera: watched. Ships do this where everybody works or walks, and not
+#           where people sleep or are ill (46 U.S.C. 3507: common areas with no
+#           expectation of privacy). Which rooms have one here is a choice.
 
 [room E]
 name = engine room
 crew = 6
 kind = engine
 load = 350
-flags = tall
+flags = camera tall
 
 [room R]
 name = reactor
@@ -109,6 +112,7 @@ crew = 3
 kind = reactor
 wall = armour 0.03
 load = 500
+flags = camera
 
 [room F]
 name = fuel tank
@@ -142,12 +146,14 @@ name = cargo hold
 crew = 2
 kind = cargo
 load = 200
+flags = camera
 
 [room G]
 name = gun deck
 crew = 3
 kind = guns
 load = 220
+flags = camera
 
 [room N]
 name = bow
@@ -159,6 +165,7 @@ name = machine room
 crew = 3
 kind = plain
 load = 150
+flags = camera
 
 [room Q]
 name = quarters
@@ -193,7 +200,7 @@ name = bridge
 crew = 6
 kind = bridge
 load = 50
-flags = windows
+flags = camera windows
 
 # The ship's computers stand here, each with its own battery. The first is the
 # main one, the other the backup, at the other end and on the other side.
@@ -203,17 +210,19 @@ crew = 2
 kind = computer
 wall = armour 0.01
 load = 60
+flags = camera
 
 [room L]
 name = pod bay
 kind = pods
 load = 20
+flags = camera
 
 [room h]
 name = corridor
 kind = hall
 load = 15
-flags = hall
+flags = camera hall
 
 # Solid objects. They never bend.
 # holds   how hard a blow its fastening takes, in times its own weight on Earth
@@ -408,6 +417,17 @@ rib_height = 0.25
 bulkheads = 12 20 28 36 44 52
 # Metres per second, per second.
 engine = 0.8
+# How strong the engine is backwards, seconds from nothing to full, and the
+# quickest turn that the helm asks for (radians per second). Estimates.
+astern = 0.5
+engine_answers = 3
+most_turn = 0.06
+# With a line "slips = yes" the helm also uses the steering jets to push the ship
+# sideways, up and down. This ship only turns with them, and needs its engine for the rest.
+# Who may be in command.
+captains = Vega Okafor Lindqvist Marsh Tanaka Ruiz Novak Haddad Brandt Silva
+# What a captain wants to keep safe, by kind of room, next to the people.
+worth = fuel:1.5 reactor:1 engine:0.6 bridge:0.6 computer:0.5 oxygen:0.4 pods:0.2
 # Seconds the main computer and the slower backup need for one order: sensor,
 # decision and signal. Industrial control computers take 0.01 to 0.1 s.
 thinks = 0.02
@@ -519,12 +539,22 @@ deck6 = ............................................................
 # wide     metres across. charge: kg of explosive. fuse: seconds after the first wall
 # strength pressure at which a rock breaks up. over: seconds that the attack takes
 # spread   metres to each side of the aim, along the ship
+# With a captain on the bridge the attack goes on:
+# salvos   how many times it comes. every: seconds between them
+# flight   seconds that the next ones are under way. They are aimed at where the
+#          ship would be if it just flew on, so a ship that moves can dodge
+# same     yes: every time at the same place
+# ahead    it lies in the way of the ship, seen this many seconds before
+# ship_speed  the speed of the ship then, m/s
 [attack meteor]
 rock = yes
 levels = 4 9 20
 speed = 250
 mass = 3000
 strength = 8e6
+salvos = 2
+every = 1
+flight = 18
 
 [attack shells]
 levels = 4 12 30
@@ -533,6 +563,9 @@ mass = 220
 wide = 0.25
 over = 4
 spread = 30
+salvos = 2
+every = 1
+flight = 18
 
 [attack rail shots]
 levels = 3 8 20
@@ -541,6 +574,9 @@ mass = 15
 wide = 0.08
 over = 4
 spread = 35
+salvos = 2
+every = 1
+flight = 18
 
 [attack explosive shells]
 levels = 3 8 20
@@ -551,6 +587,9 @@ charge = 15
 fuse = 0.008
 over = 4
 spread = 30
+salvos = 2
+every = 1
+flight = 18
 
 # Shells of quick-firing guns: 40 mm, 1 kg. They pierce the plain hull but not the armour.
 [attack cannon shells]
@@ -562,6 +601,20 @@ charge = 0.12
 fuse = 0.004
 over = 4
 spread = 35
+salvos = 2
+every = 1
+flight = 18
+
+# A rock as big as a hill that lies in the way, like the iceberg of the Titanic.
+# That one was seen about 37 seconds before.
+[attack giant rock]
+rock = yes
+ahead = 27
+ship_speed = 55
+levels = 30 50 80
+speed = 1
+mass = 3000
+strength = 8e6
 
 # A drink can with a firecracker inside: the same metal rules, much smaller.
 # powder_heat is joule per kilogram of flash powder.

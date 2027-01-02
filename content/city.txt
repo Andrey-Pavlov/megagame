@@ -52,18 +52,12 @@ paint = body steel
 [barrier a]
 material = concrete
 box = -18.0,0,4.6 -17.5,0.9,6.8
-[barrier b]
-material = concrete
-box = -10.4,0,5.2 -9.9,0.9,7.4
 [barrier c]
 material = concrete
 box = -3.0,0,5.0 -2.5,0.9,7.2
 [barrier d]
 material = concrete
 box = 5.6,0,4.4 6.1,0.9,6.6
-[barrier e]
-material = concrete
-box = 10.6,0,2.0 11.1,0.9,4.2
 [barrier f]
 material = concrete
 box = 17.0,0,5.4 17.5,0.9,7.6
@@ -73,15 +67,6 @@ box = 25.6,0,3.4 26.1,0.9,5.6
 [barrier h]
 material = concrete
 box = -26.0,0,6.6 -25.5,0.9,8.8
-[barrier i]
-material = concrete
-box = -23.6,0,13.0 -21.4,0.9,13.5
-[barrier j]
-material = concrete
-box = 20.6,0,12.8 22.8,0.9,13.3
-[block a]
-material = concrete
-box = -4.6,0,13.0 -3.4,1.2,13.8
 [block b]
 material = concrete
 box = 1.0,0,13.4 2.2,1.2,14.2
@@ -126,29 +111,11 @@ copies = 5,0,0.2,0 4,0,0,0.5
 material = soil
 box = 24.0,0,8.4 24.6,0.197,8.897
 copies = 5,0,0.2,0 4,0,0,0.5
-[sand bags c]
-material = soil
-box = 8.4,0,7.6 9.0,0.197,8.097
-copies = 5,0,0.2,0 4,0,0,0.5
-[sand bags d]
-material = soil
-box = -13.4,0,7.8 -12.8,0.197,8.297
-copies = 5,0,0.2,0 4,0,0,0.5
 [crate one]
 material = wood
 box = -15.6,0,12.6 -14.6,0.95,13.6
 hollow = 0.02
 item = crate one
-[crate two]
-material = wood
-box = 11.4,0,13.2 12.4,0.95,14.2
-hollow = 0.02
-item = crate two
-[container three]
-material = body steel
-box = 1.0,0,7.6 7.0,2.5,10.0
-hollow = 0.003
-panels = 1.5,1.25,1.5
 [container four]
 material = red steel
 box = -20.5,0,9.4 -14.5,2.5,11.8
@@ -175,16 +142,6 @@ box = -30.0,0,9.6 -29.5,0.9,11.8
 [barrier l]
 material = concrete
 box = 27.4,0,5.0 27.9,0.9,7.2
-[barrier m]
-material = concrete
-box = -21.5,0,6.0 -21.0,0.9,8.2
-[barrier n]
-material = concrete
-box = 21.0,0,6.6 21.5,0.9,8.8
-[sand bags e]
-material = soil
-box = 0.6,0,3.8 1.2,0.197,4.297
-copies = 5,0,0.2,0 4,0,0,0.5
 [sand bags f]
 material = soil
 box = -26.6,0,-3.6 -26.0,0.197,-3.103

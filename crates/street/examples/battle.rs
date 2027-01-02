@@ -9,6 +9,7 @@ fn main() {
     let begun = Instant::now();
     let mut w = World::with_city(&t("materials"), &t("ammo"), &t("weapons"), &t("holds"), &t("street_car"), &t("street_house"), &t("city")).unwrap();
     println!("built in {:.0} ms: {} solids", begun.elapsed().as_secs_f64() * 1e3, w.scene.solids.len());
+    w.command(street::Command::Rapier(std::env::var("OURS").is_err()));
     let b = Instant::now();
     w.populate(&t("body"), &format!("{}\n{}", t("folk"), t("battle"))).unwrap();
     println!("people in {:.0} ms", b.elapsed().as_secs_f64() * 1e3);
@@ -64,7 +65,7 @@ fn main() {
         }
         if w.time / 3_000_000 >= next {
             next = w.time / 3_000_000 + 1;
-            let line: String = w.folk.all.iter().map(|f| format!("{}{} ", if f.side == 0 { "W" } else { "E" }, if !f.vitals.alive { "dead".into() } else if f.limp { "out".into() } else {
+            let line: String = w.folk.all.iter().map(|f| format!("{}{} ", if f.side == 0 { "W" } else { "E" }, if !f.vitals.alive { "dead".into() } else if !f.vitals.awake { "out".into() } else if let Some(b) = f.resolve.broken { format!("{b:?}({:.0}s,{:.1}/{:.1},{:.1})", f.resolve.since, f.resolve.strain, f.resolve.nerve, f.vitals.felt()) } else if f.limp { "down".into() } else {
                 format!("{:.0},{:.0}{}", f.body.feet.x, f.body.feet.z, if f.mind.sees { "!" } else { "" }) })).collect();
             println!("{:4.0} s: {line}", w.time as f64 * 1e-6);
             if args.get(2).is_some() {

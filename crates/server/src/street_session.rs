@@ -21,12 +21,23 @@ const SHAPES_PER_PICTURE: usize = 20;
 const PIECES_PER_PICTURE: usize = 300;
 /// For every so many pieces that a solid has, its shape waits one picture longer.
 const PIECES_PER_WAIT: usize = 40;
+/// Seconds of work after which the biggest shapes and the smoke wait for the next picture.
+const HEAVY: f64 = 0.006;
 /// Share of a picture's time that may go into work before the picture goes
 /// first, and the limits of that in seconds.
 const WORK_SHARE: f64 = 0.55;
 const MOST_WORK: [f64; 2] = [0.005, 0.03];
 const MOST_STEPS: u32 = 5_000;
 const BETWEEN: f64 = 15.0;
+/// After the followed bullet stopped, this many times slower for so many seconds.
+const AFTERMATH: f64 = 20.0;
+const LINGER: f64 = 1.6;
+/// Bullets slower than this (m/s) are followed with less slow motion, and all of
+/// them after so many seconds.
+const FAST: f64 = 450.0;
+const ENOUGH: f64 = 5.0;
+/// Time is never slower than this while the player handles a grenade or kicks.
+const HANDS: f64 = 4.0;
 /// So many real seconds of slowed time in a row, and how quickly they come back.
 const FOCUS: f64 = 5.0;
 const REST: f64 = 0.4;
@@ -53,6 +64,10 @@ pub struct StreetSession {
     first: usize,
     /// How many pictures there were, and when something full of holes was last shown.
     picture: u64,
+    /// Working out this picture took long, and for how many in a row: then what can be
+    /// shown a moment later waits.
+    busy: bool,
+    waited: u32,
     shown: std::collections::HashMap<usize, u64>,
     /// Solids and loose bodies the screen has heard of.
     solids: usize,
@@ -78,6 +93,14 @@ pub struct StreetSession {
     /// How much slower time is because of danger. Goes back gently.
     alarm: f64,
     /// Seconds of such slow time that are left. They come back by themselves.
+    /// How much slower while the player's own bullet flies, 1 is off; and how long
+    /// the slow look at the result still lasts.
+    follow: f64,
+    linger: f64,
+    /// Seconds spent with the same bullet.
+    watched: f64,
+    /// The bullet that was told last.
+    mine: Option<BulletId>,
     focus: f64,
 }
 
@@ -119,7 +142,7 @@ impl StreetSession {
         let crowd = Crowd::new(&world);
         Ok(StreetSession {
             texts, world, slower: 1.0, owed: 0.0, started: false, film: false, film_time: 0.0, hits: 0, events: 0, trails: vec![], ended: vec![],
-            first: 0, picture: 0, shown: Default::default(), solids: 0, bodies: vec![], leaks: vec![], tanks: vec![], reported: 0, me: String::new(), muscles: String::new(), failures: (0, false), holds: String::new(), hazed: 0, hazy: false, holes: vec![], draped: 0, lit: (0, false), crowd, craters: 0, alarm: 1.0, focus: FOCUS,
+            first: 0, picture: 0, busy: false, waited: 0, shown: Default::default(), solids: 0, bodies: vec![], leaks: vec![], tanks: vec![], reported: 0, me: String::new(), muscles: String::new(), failures: (0, false), holds: String::new(), hazed: 0, hazy: false, holes: vec![], draped: 0, lit: (0, false), crowd, craters: 0, alarm: 1.0, focus: FOCUS, follow: 1.0, linger: 0.0, watched: 0.0, mine: None,
         })
     }
 
@@ -128,6 +151,24 @@ impl StreetSession {
     }
 
     fn shown_pace(&self) -> f64 {
+        if self.world.folk.all.first().is_some_and(|f| f.toss.is_some() || f.kick.is_some()) {
+            // Hands and feet are far slower than bullets: in the slow motion for those
+            // they would seem to stand still.
+            return self.slower.min(HANDS);
+        }
+        if self.follow > 1.0 && !self.world.waits_to_fire() {
+            // The camera is on the player's own bullet, and after it on what it did.
+            if let Some(b) = self.world.own_bullet() {
+                // A spent bullet is slow by itself, and nobody wants to wait for it.
+                let b = (b, &self.world.bullets[b.0]);
+                let share = (b.1.t.speed.length() / FAST).min(1.0) * if self.watched > ENOUGH { 0.25 } else { 1.0 };
+                let slow = if self.world.near_something(b.0) { share } else { share / BETWEEN };
+                return (self.follow * slow).max(AFTERMATH.min(self.follow)).max(self.slower);
+            }
+            if self.linger > 0.0 {
+                return self.follow.min(AFTERMATH).max(self.slower);
+            }
+        }
         if !self.crowd.limbs.is_empty() {
             // Somewhere there is always a bullet in the air.
             self.slower
@@ -243,7 +284,7 @@ impl StreetSession {
             let many = self.world.scene.pieces(id).len();
             let full = now.len() >= SHAPES_PER_PICTURE || !now.is_empty() && size + many > PIECES_PER_PICTURE;
             let wait = (many / PIECES_PER_WAIT) as u64;
-            if full || wait > 0 && self.shown.get(&id.0).is_some_and(|n| self.picture < n + wait) {
+            if full || self.busy && many > PIECES_PER_WAIT || wait > 0 && self.shown.get(&id.0).is_some_and(|n| self.picture < n + wait) {
                 later.push(id);
                 continue;
             }
@@ -281,7 +322,7 @@ impl StreetSession {
         // Half as often as it is worked out, except while a blast moves it.
         let now = self.world.time / street::air::AIR_TICK;
         let now = if self.world.air.haze.gusty() { now } else { now / 2 * 2 };
-        if now == self.hazed {
+        if now == self.hazed || self.busy {
             return;
         }
         self.hazed = now;
@@ -433,6 +474,10 @@ impl StreetSession {
         let e = &w.engine;
         let _ = writeln!(out, "now {:.6} {} {} {} {:.1} {:.7} {:.7}", w.time as f64 * 1e-6, self.pace(),
             w.shooting() as u8, e.running as u8, e.heat, e.steam, e.smoke);
+        if let Some(b) = w.own_bullet().filter(|b| self.mine != Some(*b)) {
+            self.mine = Some(b);
+            let _ = writeln!(out, "mine {}", b.0);
+        }
         self.trails.resize(w.bullets.len(), 0);
         self.ended.resize(w.bullets.len(), false);
         for i in self.first..w.bullets.len() {
@@ -476,6 +521,9 @@ impl StreetSession {
                 Happening::Blast => "blast",
                 Happening::Blood => "blood",
                 Happening::Splat => "splat",
+                Happening::Pool => "pool",
+                Happening::Smear => "smear",
+                Happening::Print => "print",
                 Happening::Dropped => "dropped",
                 Happening::Jammed => "jammed",
                 Happening::Handled => "handled",
@@ -542,11 +590,14 @@ impl Scene for StreetSession {
             ("gun", &[n]) => Command::Gun(n.max(0.0) as usize),
             ("load", &[n]) => Command::Load(n.max(0.0) as usize),
             ("throw", []) => Command::Throw,
+            ("grenade", &[n]) => Command::Grenade(n.clamp(0.0, 3.0) as u8),
+            ("kick", []) => Command::Kick,
             ("prone", &[on]) => Command::Prone(on != 0.0),
             ("dodge", []) => Command::Dodge,
             ("cover", []) => Command::Cover,
             ("reload", []) => Command::Reload,
             ("swap", &[n]) => Command::Swap(n.max(0.0) as usize),
+            ("mend", []) => Command::Mend,
             ("aid", &[on]) => Command::Aid(on != 0.0),
             ("take", []) => Command::Take,
             ("sense", &[on]) => Command::Sense(on != 0.0),
@@ -557,9 +608,14 @@ impl Scene for StreetSession {
             }
             ("fire", &[on]) => Command::Fire(on != 0.0),
             ("fog", &[on]) => Command::Fog(on != 0.0),
+            ("rapier", &[on]) => Command::Rapier(on != 0.0),
             ("teleport", &[d]) => Command::Teleport(d),
             ("slow", &[n]) => {
                 self.slower = n.clamp(1.0, 10_000.0);
+                return;
+            }
+            ("follow", &[n]) => {
+                self.follow = n.clamp(1.0, 10_000.0);
                 return;
             }
             ("film", &[seconds]) => {
@@ -567,14 +623,26 @@ impl Scene for StreetSession {
                 self.film_time += seconds.clamp(0.0, 0.1);
                 return;
             }
+            ("outfit", &[n]) if !self.crowd.limbs.is_empty() => {
+                // Another set of gear, and a battle that begins anew with it.
+                let sets = ["light", "player", "heavy"];
+                let (text, n) = (self.texts.last_mut().unwrap(), (n.max(0.0) as usize).min(2));
+                if let Some(i) = text.find("people = ").map(|i| i + 9) {
+                    let end = text[i..].find(' ').map_or(text.len(), |e| i + e);
+                    if sets.contains(&&text[i..end]) {
+                        text.replace_range(i..end, sets[n]);
+                    }
+                }
+                return self.receive("reset", out);
+            }
             ("reset", []) => {
                 let (feet, senseless) = (self.world.player.body.feet, self.world.senseless);
                 let (gun, load) = (self.world.gun, self.world.rifle().loaded);
-                let (fire, fog) = (!self.world.fire.off, self.world.foggy());
+                let (fire, fog, rapier) = (!self.world.fire.off, self.world.foggy(), self.world.rapier.is_some());
                 if let Ok(fresh) = StreetSession::new(std::mem::take(&mut self.texts)) {
-                    let (slower, film) = (self.slower, self.film);
+                    let (slower, film, follow) = (self.slower, self.film, self.follow);
                     *self = fresh;
-                    (self.slower, self.film) = (slower, film);
+                    (self.slower, self.film, self.follow) = (slower, film, follow);
                     if self.crowd.limbs.is_empty() {
                         self.world.player.body.feet = feet;
                     }
@@ -583,7 +651,9 @@ impl Scene for StreetSession {
                     self.world.command(Command::Load(load));
                     self.world.command(Command::Fire(fire));
                     self.world.command(Command::Fog(fog));
+                    self.world.command(Command::Rapier(rapier));
                 }
+                self.mine = None;
                 *out += "clear\n";
                 return;
             }
@@ -605,6 +675,8 @@ impl Scene for StreetSession {
         // Danger slows time down at once, and lets it go again in a third of a second.
         let easing = (seconds * 6.0).min(1.0);
         let begun = std::time::Instant::now();
+        self.watched = if self.world.own_bullet().is_some() && self.world.own_bullet() == self.mine { self.watched + seconds } else { 0.0 };
+        self.linger = if self.world.own_bullet().is_some() { LINGER } else { (self.linger - seconds).max(0.0) };
         self.alarm += (1.0 - self.alarm) * easing;
         self.focus = (self.focus + if self.alarm > TIRED { -seconds } else { seconds * REST }).clamp(0.0, FOCUS);
         loop {
@@ -632,6 +704,9 @@ impl Scene for StreetSession {
             self.owed -= cost;
             self.world.step_within(most);
         }
+        // Up to three pictures (0.05 s) late: nobody sees that, but a late picture stutters.
+        self.busy = arrived.elapsed().as_secs_f64() > HEAVY && self.waited < 3;
+        self.waited = if self.busy { self.waited + 1 } else { 0 };
         self.report(out);
         let _ = writeln!(out, "work {:.1}", arrived.elapsed().as_secs_f64() * 1e3);
     }
@@ -711,7 +786,7 @@ mod tests {
             times.push(t.elapsed().as_secs_f64() * 1e3);
             sizes.push((out.len() - old) / 1024);
         }
-        check_lines(&out, &["fighter", "limb", "parts", "people", "wound", "voice", "shout", "health", "gear", "sides", "danger", "crater"]);
+        check_lines(&out, &["fighter", "limb", "parts", "people", "wound", "voice", "shout", "health", "ails", "gear", "sides", "danger", "crater"]);
         let lines: Vec<&str> = out.lines().filter(|l| l.starts_with("pose") || l.starts_with("limb")).collect();
         for limb in s.crowd.limbs.iter().flatten() {
             let last = |what: &str| lines.iter().rposition(|l| l.starts_with(&format!("{what} {limb} ")));
@@ -725,6 +800,23 @@ mod tests {
         println!("battle, {:.1} s of it: ms per picture middle {:.2}, 1 in 20 {:.2}, worst {:.2}; KB sent: middle {}, most {}", s.world.time as f64 * 1e-6, times[300], times[570], times[599], sizes[300], sizes[599]);
         s.receive("reset", &mut out);
         assert!(out.ends_with("clear\n") && s.world.time == 0 && s.world.folk.all.len() == 20);
+    }
+
+    /// Three sets of gear: the heavier one stops a rifle bullet in the back, and costs speed.
+    #[test]
+    fn gear_is_a_trade_off() {
+        let (mut s, mut out) = (battle(), String::new());
+        let mut mass = vec![];
+        for n in 0..3 {
+            s.receive(&format!("outfit {n}"), &mut out);
+            assert!(s.world.time == 0 && s.world.folk.all.len() == 20);
+            for _ in 0..10 {
+                s.advance(1.0 / 60.0, &mut out);
+            }
+            mass.push((s.world.player.going.mass, s.world.player.going.quick()));
+        }
+        println!("kilograms and share of the usual speed: {mass:.2?}");
+        assert!(mass.windows(2).all(|m| m[1].0 > m[0].0 + 3.0 && m[1].1 < m[0].1));
     }
 
     /// Slow motion only changes how fast you watch, never what the bullets do.
@@ -759,6 +851,19 @@ mod tests {
         assert!(times[400] < 16.0);
     }
 
+    /// The physics button reaches the simulation, and starting anew keeps the choice.
+    #[test]
+    fn the_physics_button_works_and_lasts() {
+        let (mut s, mut out) = (battle(), String::new());
+        assert!(s.world.rapier.is_some());
+        s.receive("rapier 0", &mut out);
+        assert!(s.world.rapier.is_none());
+        s.receive("reset", &mut out);
+        assert!(s.world.rapier.is_none());
+        s.receive("rapier 1", &mut out);
+        assert!(s.world.rapier.is_some());
+    }
+
     /// A whole battle, a minute of it, as the screen asks for it: 60 times per
     /// second. Later in a battle there is much more damage, blood and rubble, and
     /// it must not get slower then. Run by hand, it takes a while:
@@ -771,11 +876,13 @@ mod tests {
         s.receive("sense 0", &mut out);
         let mut all: Vec<(f64, usize, u64, f64, String)> = vec![];
         let seconds: f64 = std::env::var("SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(75.0);
+        // Another number is another battle.
+        let vary: f64 = std::env::var("VARY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
         let mut i = 0;
         while (s.world.time as f64) < seconds * 1e6 {
             i += 1;
             out.clear();
-            s.receive(&format!("look {:.4} -0.02", -1.57 + 0.5 * (i as f64 * 0.01).sin()), &mut out);
+            s.receive(&format!("look {:.4} -0.02", -1.57 + 0.5 * (i as f64 * (0.01 + 0.0007 * vary)).sin()), &mut out);
             if i % 90 == 0 || i % 90 == 20 {
                 s.receive(&format!("trigger {}", u8::from(i % 90 == 0)), &mut out);
             }
@@ -783,12 +890,17 @@ mod tests {
                 s.receive("reload", &mut out);
             }
             let before = s.world.time;
+            let spent = s.world.spent;
             let t = std::time::Instant::now();
             s.advance(1.0 / 60.0, &mut out);
             let ms = t.elapsed().as_secs_f64() * 1e3;
+            let parts: Vec<String> = s.world.spent.iter().zip(&spent).map(|(a, b)| format!("{:.0}", (a - b) * 1e3)).collect();
             let mut lines: Vec<&str> = out.lines().collect();
             lines.sort_by_key(|l| std::cmp::Reverse(l.len()));
-            let big = lines.iter().take(3).map(|l| format!("{} {}k", l.split(' ').take(2).collect::<Vec<_>>().join(" "), l.len() / 1024)).collect::<Vec<_>>().join(", ");
+            let big = lines.iter().take(3).map(|l| format!("{} {}k", l.split(' ').take(2).map(|w| &w[..w.len().min(12)]).collect::<Vec<_>>().join(" "), l.len() / 1024)).collect::<Vec<_>>().join(", ");
+            let moving = s.world.loose.bodies.iter().filter(|b| b.alive && !b.asleep).count();
+            let named = lines.iter().take(1).filter_map(|l| l.strip_prefix("mesh ")?.split(' ').next()?.parse::<usize>().ok()).map(|id| format!("{} of {} pieces", s.world.scene.solids[id].name, s.world.scene.pieces(SolidId(id)).len())).collect::<String>();
+            let big = format!("bullets, damage, falling, people, air {}, {moving} moving; {big} {named}", parts.join(" "));
             all.push((ms, out.len() / 1024, s.world.time / 1000, (s.world.time - before) as f64 / 16_667.0, big));
         }
         for part in all.chunks(all.len().div_ceil(5)) {
@@ -803,12 +915,57 @@ mod tests {
         }
         let mut worst: Vec<_> = all.iter().collect();
         worst.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for w in &worst[..8] {
+        for w in &worst[..30] {
             println!("  {:.1} ms at {:.2} s, {} KB: {}", w.0, w.2 as f64 * 1e-3, w.1, w.4);
         }
         let late = all.iter().filter(|a| a.0 > 16.7).count();
         println!("late: {late} of {}", all.len());
         assert!(late * 200 < all.len(), "{late} of {} pictures were late", all.len());
+    }
+
+    /// A grenade that isn't cooked goes back into the pocket at any moment before it leaves
+    /// the hand, also while the camera follows a bullet, and time never seems to stand still.
+    #[test]
+    fn a_grenade_goes_back_into_the_pocket() {
+        for (wait, release, ride) in [(1, false, false), (20, false, false), (60, true, false), (200, false, true), (30, false, true)] {
+            let (mut s, mut out) = (battle(), String::new());
+            s.receive("sense 0", &mut out);
+            s.receive(if ride { "follow 500" } else { "follow 0" }, &mut out);
+            let steps = |s: &mut StreetSession, n: usize| {
+                let from = s.world.time;
+                (0..n).for_each(|_| s.advance(1.0 / 60.0, &mut String::new()));
+                (s.world.time - from) as f64 * 1e-6 * 60.0 / n.max(1) as f64
+            };
+            steps(&mut s, 20);
+            if ride {
+                s.receive("trigger 1", &mut out);
+                steps(&mut s, 3);
+                s.receive("trigger 0", &mut out);
+                assert!(s.pace() > 20.0, "the camera should be on a bullet, {}", s.pace());
+            }
+            let had = s.world.folk.all[0].mind.grenades;
+            s.receive("grenade 1", &mut out);
+            let share = steps(&mut s, wait);
+            assert!(share > 0.2, "{wait} {ride}: time runs at {share:.3}");
+            assert!(s.world.folk.all[0].toss.is_some());
+            if release {
+                s.receive("grenade 0", &mut out);
+                steps(&mut s, 1);
+            }
+            s.receive("grenade 3", &mut out);
+            steps(&mut s, 60);
+            let f = &s.world.folk.all[0];
+            assert!(f.mind.grenades == had && f.toss.is_none(), "{wait} {release} {ride}: {} of {had}", f.mind.grenades);
+        }
+        // A cooked one can't be put away.
+        let (mut s, mut out) = (battle(), String::new());
+        let had = s.world.folk.all[0].mind.grenades;
+        for l in ["grenade 1", "grenade 2"] {
+            s.receive(l, &mut out);
+        }
+        (0..60).for_each(|_| s.advance(1.0 / 60.0, &mut out));
+        s.receive("grenade 3", &mut out);
+        assert!(s.world.folk.all[0].toss.is_some() && s.world.folk.all[0].mind.grenades == had - 1);
     }
 
     /// At 200 m a bullet needs about a third of a second, in real time as well.
@@ -859,6 +1016,36 @@ mod tests {
                     assert!(s.world.time > before, "{slow} times slower: time stands still");
                 }
             }
+        }
+    }
+
+    /// In the battle the player's bullet can be followed: time runs 500 times slower
+    /// while it is near somebody, and normally again after it stopped.
+    #[test]
+    fn a_bullet_is_followed_in_the_battle() {
+        let (mut s, mut out) = (battle(), String::new());
+        for l in ["sense 0", "follow 500", "automatic 0"] {
+            s.receive(l, &mut out);
+        }
+        for _ in 0..30 {
+            s.advance(1.0 / 60.0, &mut out);
+        }
+        assert!(s.pace() < 1.5);
+        for _ in 0..2 {
+            out.clear();
+            s.receive("trigger 1", &mut out);
+            s.receive("trigger 0", &mut out);
+            let mut paces = vec![];
+            for _ in 0..1800 {
+                s.advance(1.0 / 60.0, &mut out);
+                paces.push(s.pace());
+                if paces.len() > 30 && s.pace() < 1.5 {
+                    break;
+                }
+            }
+            assert!(out.contains("\nmine "), "not told whose bullet it is");
+            assert!(paces.contains(&500.0) && paces.last().unwrap() < &1.5, "{:?} {}", paces.last(), paces.len());
+            eprintln!("followed for {:.1} s", paces.len() as f64 / 60.0);
         }
     }
 }

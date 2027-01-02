@@ -77,6 +77,14 @@ func _check_battle() -> void:
 		return _end("the people are not drawn", 1)
 	if not await _until(func(): return s.sounds._voices.size() == s.sounds.LOUD.size() and not s.sounds._voices.shriek.is_empty()):
 		return _end("no voices", 1)
+	# Somebody shouts next to the player, and forty shots fall at once.
+	var near: Vector3 = s._camera.global_position + Vector3(2, 0, 0)
+	s.sounds.voice("shout", near, 1.0, 1.0, 1.0)
+	for i in 40:
+		s.sounds.shot_at(near, 1.0)
+	var heard: Array = s.sounds._groups.voices.filter(func(one): return one.p.playing and one.p.stream in s.sounds._voices.shout)
+	if heard.is_empty() or s.sounds._groups.around.filter(func(one): return one.p.playing).is_empty():
+		return _end("shots cut off a voice", 1)
 	s._script = {stance = [0, 0, 1]}
 	s.trigger(true)
 	if not await _until(func(): return g.call().rounds < 25):
@@ -106,9 +114,15 @@ func _check_battle() -> void:
 	s.link.send("cover")
 	if not await _until(func(): return s.senses.sides.cover):
 		return _end("no cover", 1)
+	# Somebody may have been hit by now.
+	s.link.send("mend")
+	if not await _until(func(): return s.senses.health.state == 0 and s.senses.health.blood > 0.99):
+		return _end("not healed", 1)
+	# The danger sense slows time near a burning grenade, and this waits in real seconds.
+	s.link.send("sense 0")
 	s.link.send("throw")
-	if not await _until(func(): return s.ground._bowls.size() > 0, 15.0):
-		return _end("no crater drawn", 1)
+	if not await _until(func(): return s.ground._bowls.size() > 0, 30.0):
+		return _end("no crater drawn; awake %d, arms %s, hand %d, %d grenades, me at %s, busy %s, time %.2f, slower %.1f" % [s.senses.health.state, s.senses.health.arms, s.senses.arc.state, s.senses.gear.grenades, s._me.feet, s.senses.gear.busy, s._now.time, s._now.slower], 1)
 	if not await _until(func(): return c.all.any(func(f): return not f.wounds.is_empty()) and c._next_splat > 0, 20.0):
 		return _end("nobody bleeds", 1)
 	# Something bad for the player.
@@ -139,9 +153,8 @@ func _check() -> void:
 	if s.effects._streams.is_empty():
 		return _end("no leak drawn", 1)
 	# Follow a bullet in slow motion, then fire again, at every speed.
-	s._ride = true
 	for pace in [2, 3, 4]:
-		s.set_slow(true, pace)
+		s.follow_bullets(true, pace)
 		for n in 2:
 			var before: int = s._latest
 			s.trigger(true)
@@ -149,10 +162,9 @@ func _check() -> void:
 			s.trigger(false)
 			if not await _until(func(): return s._latest > before, 2.0):
 				return _end("no new shot after a bullet was followed (slow motion %d)" % pace, 1)
-			if not await _until(func(): return s._camera.position.distance_to(s._bullets[s._latest].node.position) < 0.5, 2.0):
+			if not await _until(func(): return s._camera.position.distance_to(s._bullets[s._mine].node.position) < 0.5, 2.0):
 				return _end("the camera does not follow the bullet", 1)
-	s._ride = false
-	s.set_slow(false, 2)
+	s.follow_bullets(false, 3)
 	await _until(func(): return not s._now.flying)
 	# The other weapons.
 	s.gun(1)
@@ -185,6 +197,12 @@ func _check() -> void:
 			break
 	if s.effects.shake <= 0.0:
 		return _end("no blast", 1)
+	# While the pieces fly: to the old physics and back. The picture goes on.
+	for new in [false, true]:
+		s.physics(new)
+		await _frames(20)
+		if s.new_physics != new or s._now.is_empty():
+			return _end("no picture after the physics changed", 1)
 	s.teleport(2)
 	await _frames(20)
 	if absf(s._me.feet.z - 200.0) > 0.1:
@@ -214,11 +232,10 @@ func _play_film() -> void:
 	await _frames(50)
 	# One shot in slow motion, watched from behind the bullet.
 	s.automatic(false)
-	s.set_slow(true, 3)
-	s._ride = true
+	s.follow_bullets(true, 3)
 	await _tap(Vector3(0.2, 1.12, 0.73))
 	await _frames(20)
-	s._ride = false
+	s.follow_bullets(false, 3)
 	s.set_slow(true, 1)
 	await _tap(Vector3(1.38, 0.52, 0.82))
 	s.set_slow(false, 1)

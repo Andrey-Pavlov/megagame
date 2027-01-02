@@ -3,6 +3,7 @@ extends VBoxContainer
 ## other choices and sends how each would have ended; this only writes it down.
 
 const Calls := preload("res://ships/calls.gd")
+const Helm := preload("res://ships/helm.gd")
 const GOOD := Color("8fe388")
 const BAD := Color("ffb347")
 ## A difference this small is luck, not a better choice.
@@ -10,6 +11,8 @@ const LUCK := 1
 
 var _names := {}
 var _moments := []
+## Orders of the captain, in words.
+var _steered := []
 var _safe := 0
 var _done := 0
 var _total := 0
@@ -36,6 +39,7 @@ func _init() -> void:
 
 func forget() -> void:
 	_moments.clear()
+	_steered.clear()
 	_done = 0
 	_total = 0
 	_crew.text = ""
@@ -73,6 +77,22 @@ func moment(w: PackedStringArray, names: Dictionary) -> void:
 	_write()
 
 
+## An order of a captain, and the best one by the computer's estimate at that moment.
+func captain(w: PackedStringArray) -> void:
+	var given := float(w[3])
+	var best := float(w[5])
+	var line := "%.1f s   Captain: \"%s\"." % [float(w[1]), Helm.said(int(w[2]))]
+	var bad := given > best + 0.25 and given >= 1.0
+	if bad:
+		line += " %s: \"%s\"." % ["That would hit. This would have missed" if best < 1.0 else "This would have done less harm", Helm.said(int(w[4]))]
+	elif given < 1.0:
+		line += " Good: it should just miss."
+	else:
+		line += " It would hit anyway; nothing was much better."
+	_steered.append([line, BAD if bad else GOOD if given < 1.0 else Color("c3ccd3")])
+	_write()
+
+
 func tried(w: PackedStringArray, orders: PackedFloat32Array) -> void:
 	_moments[int(w[1])].tried.append({orders = orders, safe = int(w[3]) + int(w[4]), lost = int(w[5])})
 	_done = int(w[6])
@@ -82,6 +102,8 @@ func tried(w: PackedStringArray, orders: PackedFloat32Array) -> void:
 
 func text() -> String:
 	var out := "\n" + _crew.text + "\n" + _head.text
+	for s in _steered:
+		out += "\n" + s[0]
 	for m in _moments:
 		out += "\n" + _judge(m)[0]
 	return out
@@ -121,8 +143,8 @@ func _write() -> void:
 	for c in _list.get_children():
 		_list.remove_child(c)
 		c.queue_free()
-	for m in _moments:
-		var said := _judge(m)
+	for m in _steered.map(func(s): return {said = s, tried = []}) + _moments:
+		var said: Array = m.said if m.has("said") else _judge(m)
 		var label := Label.new()
 		label.text = said[0]
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -142,4 +164,5 @@ func _write() -> void:
 		if _done < _total or _total == 0:
 			_head.text += " (%d of %s done)" % [_done, str(_total) if _total > 0 else "?"]
 		_head.text += ".\n" + ("%d could have been better. The biggest one cost %s." % [mistakes, Calls.people(most)] if mistakes > 0 else "No better choice found so far." if _done < _total or _total == 0 else "None of the other choices would have saved more people.")
-	_scroll.custom_minimum_size.y = minf(_moments.size() * 48.0, 225.0)
+	_scroll.custom_minimum_size.y = minf(_moments.size() * 48.0 + _steered.size() * 26.0, 225.0)
+	_scroll.visible = not (_moments.is_empty() and _steered.is_empty())

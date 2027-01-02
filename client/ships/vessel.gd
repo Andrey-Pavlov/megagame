@@ -125,6 +125,12 @@ func plates() -> PackedInt32Array:
 	return _plates
 
 
+## Leaves out the metal and its splinters, when only the plan of the rooms counts.
+func bare(on: bool) -> void:
+	_body.visible = not on
+	_debris.visible = not on
+
+
 ## Draws the metal as thin glass, so that one can look inside.
 func see_through(on: bool) -> void:
 	_body.material_override = _glass if on else _material

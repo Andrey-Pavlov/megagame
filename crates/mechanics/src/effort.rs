@@ -10,13 +10,16 @@ pub struct Effort {
     /// The store, and what is left of it (joules).
     pub store: f64,
     pub left: f64,
+    /// What this body keeps up for ever (W), and its full strength against the average.
+    pub lasting: f64,
+    pub strong: f64,
     /// Spent since the last look (joules).
     used: f64,
 }
 
 impl Effort {
     pub fn new(store: f64) -> Effort {
-        Effort { store, left: store, used: 0.0 }
+        Effort { store, left: store, lasting: LASTING, strong: 1.0, used: 0.0 }
     }
 
     pub fn spend(&mut self, joules: f64) {
@@ -25,7 +28,7 @@ impl Effort {
 
     /// Some time passed. `supply` is how well blood and breath bring oxygen (0 to 1).
     pub fn rest(&mut self, supply: f64, dt: f64) {
-        self.left = (self.left + LASTING * supply * dt - std::mem::take(&mut self.used)).clamp(0.0, self.store);
+        self.left = (self.left + self.lasting * supply * dt - std::mem::take(&mut self.used)).clamp(0.0, self.store);
     }
 
     /// 1 rested, 0 exhausted.
@@ -33,9 +36,9 @@ impl Effort {
         self.left / self.store
     }
 
-    /// Share of the full strength that muscles can still give.
+    /// What the muscles can still give, against a rested average body.
     pub fn strength(&self) -> f64 {
-        0.55 + 0.45 * (self.fresh() / 0.6).min(1.0)
+        self.strong * (0.55 + 0.45 * (self.fresh() / 0.6).min(1.0))
     }
 }
 

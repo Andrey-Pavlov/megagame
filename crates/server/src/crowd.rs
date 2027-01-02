@@ -26,8 +26,9 @@ pub struct Crowd {
     is: Vec<bool>,
     wounds: Vec<Vec<(f32, bool)>>,
     voices: Vec<(Voice, i32)>,
-    lines: [String; 3],
+    lines: [String; 4],
     dangers: bool,
+    arc: bool,
 }
 
 impl Crowd {
@@ -80,7 +81,7 @@ impl Crowd {
             return;
         }
         let mut poses = Vec::with_capacity(self.limbs.len() * 88);
-        let mut people = Vec::with_capacity(self.limbs.len() * 12);
+        let mut people = Vec::with_capacity(self.limbs.len() * 13);
         for (who, (f, limbs)) in w.folk.all.iter().zip(&self.limbs).enumerate() {
             for &b in limbs {
                 // A point goes to: place + turn of where it was built.
@@ -91,13 +92,14 @@ impl Crowd {
                 poses.push(b.turn.w as f32);
             }
             let back = f.recoil.tool().2;
-            let gun = if f.armed && !f.limp { f.gun as f32 } else { -1.0 };
-            push(&mut people, if who == 0 { w.view().muzzle } else { f.shoulder + f.barrel * (w.guns[f.gun].reach - back - f.tuck.0) });
+            let gun = if f.armed && !f.limp || f.cramp > 0 { f.gun as f32 } else { -1.0 };
+            push(&mut people, if who == 0 && !f.limp { w.view().muzzle } else { f.shoulder + f.barrel * (w.guns[f.gun].reach - back - f.tuck.0) });
             people.push(gun);
             push(&mut people, f.barrel);
             people.push(if !f.vitals.alive { 2.0 } else if !f.vitals.awake { 1.0 } else { 0.0 });
             push(&mut people, f.body.feet);
             people.push(w.held(who).map_or(0.0, |a| ((a.warm - 150.0) / 250.0).clamp(0.0, 1.0)) as f32);
+            people.push(f.vitals.ails.pale as f32);
         }
         packed("parts", &poses, out);
         packed("people", &people, out);
@@ -119,6 +121,17 @@ impl Crowd {
             packed("danger", &d, out);
         }
         self.dangers = !d.is_empty();
+        // The grenade in the player's hand.
+        let toss = w.folk.all.first().and_then(|f| f.toss);
+        if let Some(t) = toss {
+            let state = if !t.held { 3 } else if !t.safe { 2 } else { 1 };
+            let burned = w.fuses.iter().find(|f| f.body == t.body).map_or(0.0, |f| w.time.saturating_sub(f.lit) as f64 * 1e-6);
+            // Only roughly: nobody has a clock for it, and `World::arc` stays a secret too.
+            *out += &format!("arc {state} {}\n", burned.floor());
+        } else if self.arc {
+            *out += "arc 0 0\n";
+        }
+        self.arc = toss.is_some();
     }
 
     /// Where somebody bleeds, how much, and what is bound up.
@@ -141,6 +154,9 @@ impl Crowd {
             Voice::Calm => "calm",
             Voice::Grunt => "grunt",
             Voice::Moan => "moan",
+            Voice::Strain => "strain",
+            Voice::Wheeze => "wheeze",
+            Voice::Sob => "sob",
             Voice::Scream => "scream",
             Voice::Gurgle => "gurgle",
             Voice::Shriek => "shriek",
@@ -175,11 +191,19 @@ impl Crowd {
                 Shout::Leg => "leg",
                 Shout::Belly => "belly",
                 Shout::Eyes => "eyes",
+                Shout::Chest => "chest",
+                Shout::Neck => "neck",
+                Shout::Back => "back",
+                Shout::Notice => "notice",
+                Shout::Fine => "fine",
                 Shout::Limb => "limb",
                 Shout::Dying => "dying",
                 Shout::Agony => "agony",
             };
-            let _ = writeln!(out, "shout {who} {what}");
+            // Training reports a wound; without it there is only the scream.
+            let f = &w.folk.all[who];
+            let calm = f.vitals.felt() < 0.25 + 1.1 * f.skill.training && f.resolve.broken.is_none();
+            let _ = writeln!(out, "shout {who} {what} {}", if calm { "calm" } else { "raw" });
         }
     }
 
@@ -199,8 +223,10 @@ impl Crowd {
         });
         let left = |s: u8| w.folk.all.iter().filter(|f| f.side == s && f.vitals.awake).count();
         let near = w.lying_near(w.player.body.feet, 2.2).map_or("-".into(), |l| w.guns[w.folk.lying[l].arm.gun].name.replace(' ', "_"));
-        let sides = format!("sides {} {} {near} {} {focus:.2}\n", left(0), left(1), w.player.cover.is_some() as u8);
-        for (old, new) in self.lines.iter_mut().zip([me, gear, sides]) {
+        let sides = format!("sides {} {} {near} {} {focus:.2}\n", left(0), left(1), w.sheltered());
+        let a = &v.ails;
+        let ails = format!("ails {:.1} {:.2} {:.1} {} {:.1} {:.1} {:.0} {}\n", a.guts, a.breath, a.throat, a.back as u8, a.clear, a.reels, a.pulse / 5.0, (v.numb > 0.0) as u8);
+        for (old, new) in self.lines.iter_mut().zip([me, gear, sides, ails]) {
             if *old != new {
                 *out += &new;
                 *old = new;

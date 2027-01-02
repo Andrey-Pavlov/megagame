@@ -93,11 +93,15 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Bits lighter than 250 g are flakes, not loose bodies. Their flight is worked out once and sent once. A bigger piece stays a real body, and loses corners in flakes when it lands hard.
 - Bullets in free air cover a whole millisecond in one go. Splinters that can no longer hurt or break anything end in the air.
 - In strong slow motion a step is shown in small parts, so time never stands still. Clicking again while a bullet is watched lets time run until the gun fires.
-- The game writes `speed.txt` next to itself: how smoothly it ran and why pictures came late.
+- Every run of a game writes its own folder of logs on the player's PC: errors and warnings, why the simulation broke and the last 200 commands before it, slow steps, and how smoothly it ran. Nothing is sent anywhere.
+- Windows place: `%APPDATA%\Godot\app_userdata\Engine tests\logs`, one folder per run, named by date and time.
+- Logs clean up after themselves at every start: the last 10 runs stay, nothing older than 14 days, and the error files stop at about 1 MB each.
 - The screen asks for one fresh state per picture. When the screen falls behind, it asks later, so the scene slows down instead of the picture.
 - Everything that can be drawn is drawn once behind a "Getting ready" cover, so nothing has to be prepared during play. The first picture level is measured there too.
 - Air is worked out in boxes of 35 cm, 20 times per second, only where there is something in it. Which sides are open comes from the real solids, so a new hole lets smoke through. Liquid on the ground is worked out in squares of 7 cm, only while it moves.
-- Furniture and loose items are ordinary solids from the content file. Known limit: a stack of light things can slide a few centimetres when it is touched.
+- Furniture and loose items are ordinary solids from the content file. Stacks stand still with the new physics below; with our older one a stack of light things can slide a few centimetres when it is touched.
+- Loose things in the street scene and the battle are moved by the library Rapier (decided by Chuxel on 2027-01-01, version 0.36.1, 125 steps per second, repeatable on every PC). Key O changes to our own older physics and back at any moment. Cutting, bullets, blasts, bending and the facts about every loose thing stay ours: `crates/rigid` only tells the library what there is and takes back where it went.
+- To keep that quick, something broken into many pieces counts as a few simple shapes when it bumps into things. Its holes and its weight stay exact for everything else.
 - Metal sheet thinner than the bullet only tears and folds, so it takes far less energy than thick metal. Spent bullets belong to what stopped them.
 - Bricks inside a whole wall are drawn with two sides only, until something next to them changes.
 - Cloth is a net of points held by threads, worked out 50 times per second and only while it moves. Bullets, blasts, the laser, fire and moving air all act on it.
@@ -125,22 +129,38 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Everyone in the crew has a character and nerves. Fright adds up from fire, bad air, bangs and deaths; calm people nearby bring it down. Too much of it and people freeze, follow others or do something stupid.
 - Radio calls are never written beforehand. Ten times per second the simulation looks for people who want something that puts others at risk.
 - The computer sees rooms only through sensors. Heat, blasts and holes break them. A broken one goes silent, sticks at an old value or drifts off. The built-in AI reads the same sensors as the player.
+- Rooms that everybody uses have a camera, rooms where people sleep or are ill do not (flag `camera` in ships.txt). A camera is text, not a picture: how many people stand, have fainted or died, what they do, fire and holes. It needs cable and power, smoke blinds it, heat and blasts break it. What a camera sees well counts as true; sensors, camera and radio are also sent apart, with a mark where they contradict each other.
 - Air ducts join all rooms, so one hole can empty them all. The water main feeds the sprinklers; water takes heat out of a fire and carries current. Radiators cool the reactor. Steering jets brake a spin, and one whose cable is cut fires until its tank is empty.
 - Solar wings (brittle), radiators (metal) and covers (cloth) are plates of the same kind as the hull with other numbers in the content file. No separate rules for soft and fragile things.
-- "Save the ship" has one picture: the real ship as glass. The simulation sends the corners of the metal; the screen fits a glass box into the corners of each room, so rooms bend and break with the ship. "Decks apart" only stretches the picture, never the simulation.
-- What rooms, machines, systems and attacks are for stands in content/ships_words.txt and is sent by the simulation program (`words`), as is the suggested order (`advice`). Another screen program gets the same words.
+- "Save the ship" has two pictures. "Outside" is the real, bent metal. Inside is a straight plan: every room as it was built, level, always lying the same way on the screen, with a nearly flat camera. The simulation sends the corners of the metal; the screen sees from them which rooms no longer hang together and draws those parts a little aside. People, machines and pods are drawn in their own room of the plan. "Decks apart" only changes the picture, never the simulation. A self-test fails when a room of the plan is not straight.
+- The captain lives in the simulation (`captain`, `helm`, `vessel/bridge.rs`). What comes is moved as a point until 0.4 seconds before it arrives, so a second attack that is 14 km away costs nothing. Until the first hit the ship moves as one solid body, driven by the same engine and jets; after it, the forces act on the metal. The captain decides at most twice a second from estimates that are wrong by a share of the distance. The server sends the true outlook (`danger`), because the computer knows more than the captain.
+- What rooms, machines, systems and attacks are for stands in content/ships_words.txt and is sent by the simulation program (`words`), as are the tips (`tips`): for every problem the order that helps, the reason, how many people it helps and how many it leaves behind, or why no order helps. Another screen program gets the same words.
+- The training stands in content/training.txt: per lesson how it starts, what counts as solved, one way to solve it, and the texts. crates/ships/src/drill.rs sets it up and checks the goals; it never decides how it goes. Messages: `lesson`, `drill` down; `train`, `look` up. As long as nothing strains the metal of a ship in a lesson, the metal is not worked out (`World::asleep`); the first overload or shot wakes it.
 - Leaking fuel mostly forms a puddle; only strong pressure sprays it into mist. Thin mist feeds flames, thick mist explodes. A puddle burns only as wide as the fuel can wet the floor. Hot gas loses heat to the steel walls, faster the hotter it is.
 - A fire starts on 2 percent of the spilled fuel and grows. In the first seconds one or two people can put it out.
 - Crew: job, training per kind of work, experience and courage decide who dares what. Whether foam, a balloon or a plate holds follows from the size of the hole, the pressure, the heat and the care.
 - A whole ship must be still: no spin and nobody falls over (test).
-- Libraries, looked at on 2026-12-30: Rapier is ready-made and repeatable for hard objects, and worth trying for debris that hits things. For metal that tears we keep our own code: the ready-made soft-body libraries found are very young.
+- Libraries, looked at on 2026-12-30: Rapier is ready-made and repeatable for hard objects, and is in use since 2027-01-01 for loose things in the street scene and the battle. For metal that tears we keep our own code: the ready-made soft-body libraries found are very young.
 - The report is not a guess. The whole ship is copied at every decision. After the game each decision is played again with other orders, everything else unchanged. "Best" means the best of what was tried, up to 3 other choices per decision.
 
 ## People in a battle
 
 - A person is eleven loose bodies made of the same solids as everything else: flesh, bone and armour. A bullet cuts them the way it cuts a wall. What the hole went through decides which organs, nerves, bones and vessels are hurt.
-- People walk and aim by rules; as soon as they faint or are thrown over, the same bodies fall by physics.
-- Feet, arms and blows are forces on a body with the real weight of its gear. Walking, climbing and being knocked over follow from those forces. How legs step and arms aim stays a rule, because balancing on simulated muscles costs too much and would make the controls vague.
+- There are no animation clips. The simulation decides where somebody wants a foot, a hand or the barrel; muscles with limited strength bring it there, and as soon as somebody faints, loses a leg or is thrown over, the same solids fall by physics.
+- Getting up is a push of arms and legs against the weight. Who is too weak tries, and stays down.
+- Feet, arms and blows are forces on a body with the real weight of its gear. Walking, climbing and being knocked over follow from those forces. Feet stay planted and step when the body would otherwise fall. Balance itself is not worked out from muscles: that costs too much and would make the controls vague.
+- Pain, fear, lost limbs and friends who die add up against the nerves of each person. Over the limit they freeze, run or give up, and some come round. The limit was set so that one rifle hit stops about 6 in 10 soldiers at once, as in one list of real shootings.
+- Hits in the brain, close blasts and fainting can set off seizures: muscles pull hard and in jerks, and a finger on the trigger pulls too.
+- Nobody in a battle is the same. Training (content) gives averages, a temper (content) changes them, and luck fixed at the start gives every person their own strength, stamina, weight, aim and nerve. The player is always exactly what was chosen.
+- What a wound does follows from what is torn, in two steps: `vitals` knows organs, blood and pain, `ails` turns that into what shows (bent, breathless, reeling, pale, confused, pulse). Movement, voices, aim and decisions only read those numbers, so there is no script per wound. Each person has one number for training (content) that decides how much the body does by itself: drop, hold, scream, or cover, report, bind.
+- Cover has no mode. Firing without aiming holds only the weapon out: where the edge is comes from the real shape of the wall, so a wall shot to pieces hides less. Aiming at an edge leans the body over and steps out only as far as the barrel needs.
+- People are not perfect, and the numbers for it follow from training, tiredness, pain and fear: reflex ducking, tripping over what lies there, fumbled magazines, slow answers to somebody close, turning too far, panic fire into their own side. The player is never tripped or startled, because losing control without a reason is no fun.
+- Bodies lean against every change of speed, worked out from the real acceleration.
+- "Heal at once" is a tool for trying things out. It builds a new body in the place of the old one.
+- Blood on the ground is part of the simulation: every square of the map knows its millilitres. Pools, smears and footprints come from that, and the screen only draws them.
+- The grenade in the hand is a real object moved by the arm. The simulation works out how to reach what the player looks at, but the screen shows neither the way nor the landing point, and no fuse times: only a rough feeling for a grenade in one's own hand. It goes back into the pocket at any moment before it leaves the hand, unless it burns. While a grenade is handled, time is never more than 4 times slower, because in the slow motion for bullets a hand seems frozen. The real throw then misses by nerves, pain, tiredness, running and hurry.
+- A kick is the real foot hitting a real object. Where the boot meets it decides where it goes.
+- Weight, tiredness and lost blood slow every action by the same factor, so no action needs its own rule.
 - Nobody is told in advance that a climb will fail. The enemies also learn it by trying, and then look for another way.
 - Enemies think one at a time, every fifth of a second, with a plan of actions. They only know what somebody on their side saw or heard.
 - Arms, legs and trunk are moved by muscles with limited strength. Where a limb should be is a rule; whether it gets there is physics: weight, hits, pain and broken bones decide. Somebody who falls is a set of solid parts with joints, and uses the same muscles to curl up and to get up again.
@@ -149,9 +169,12 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Weapons and lying people stay out of walls: the weapon is pulled in, then tilted up, and then it cannot fire.
 - What the ground is made of is content (`[ground ...]` in the house and city files). Soil gets craters, asphalt a flat dish, concrete a chipped scar.
 - Voices are 48 sound files made by `tools/voices.py`, partly from Freedoom recordings (BSD licence, its text must go with the game).
+- Sounds have three groups with room of their own: what the player hears in the head, what comes from a place, and voices. So twenty rifles never cut off a voice. When a group is full, the quietest sound makes room, and what nobody would hear is not played. Running sounds follow the slow motion smoothly.
+- Debris hurts by the energy it brings along itself. Heavy things that lie still, lean on somebody or are walked into do no harm. A helmet or plate takes 45 joules of a blow. Small bits need a certain speed to get through skin, and only nick a large vessel.
+- A leg that is hit lets go at once, and the other one helps only when the weight has moved over to it.
 - Danger slows time on the screen only. The simulation keeps its steps, so the same battle always ends the same way.
 - The screen gets one packed line per picture for all people, and the graphics card puts the parts in place.
-- Path finding, planning and body joints are our own code: a library would bring its own solids next to ours, and wounds, cuts and exact repeats have to work with ours.
+- Path finding, planning and the muscles of bodies are our own code, because wounds and cuts have to work with our solids. A body that has fallen is moved by Rapier like everything loose.
 
 ## Reusable mechanics
 
@@ -197,3 +220,6 @@ A fixed test with 1,000 rooms and 10,000 parts, run after every change to the si
 ## Security
 
 Before opening a public server, an experienced developer must review it.
+- Ricochets follow from the shape of the contact: only the part of a bullet that is inside the surface is braked, hard surfaces spring back, and every material has a thin crust and a roughness in the content file. Checked against measured critical angles (rifle on concrete about 11 to 13 degrees).
+- A hand grenade has 470 fragments of about 0.45 g. To save work, all that fly towards people are followed and one in five of the rest. Its pressure does four things by distance: tears organs (under 1 m), knocks out (under 1.5 m), breaks eardrums (some 3 m) and makes ears ring (30 m).
+- What is in front as cover is looked up in the real shapes 40 times a second, not in the walking map, because the squares of the map miss edges that stand at an angle. The map only makes the first choice when looking for cover further away.

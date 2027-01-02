@@ -6,19 +6,20 @@ Left mouse  fire      Right mouse  aim      X  automatic / single shots
 4  AK-103      5  KRISS Vector      6  endless laser, sets fire      G  throw a grenade
 B  change bullets: hard / soft hollow point
 Q  slow motion on / off      Mouse wheel  how slow
-F  debug lines      V  bullet camera
+F  debug lines      V  follow my bullets in slow motion
 1  nearby (12 m)      2  100 m      3  200 m
-T  fire on / off      Y  smoke and dust on / off
+T  fire on / off      Y  smoke and dust on / off      O  new / old physics
 R  repair everything      L  picture quality      H  hide this help      Esc  free the mouse, again: menu"""
 
-const BATTLE_HELP := """W A S D  walk      Shift  run      C  crouch      Ctrl  lie down
+const BATTLE_HELP := """W A S D  walk      Shift  run      C  crouch, or from lying to your knees      Ctrl  lie down
 Left mouse  fire      Right mouse  aim      X  automatic / single shots
-R  reload, clear a jam      1  rifle      2  pistol      U  take a weapon      G  grenade
-Cover works by itself near walls: aim to lean out.      E  run to the best cover
+R  reload, clear a jam      1  rifle      2  pistol      U  take a weapon      K  kick
+G  hold: aim a grenade, let go: throw. Left mouse: cook it. Right mouse: put it away (not once it is cooked). At a live one: throw it back
+Cover works by itself near walls: aim to lean out, fire without aiming to shoot blindly.      E  run to the cover you look at
 Space  jump, climb over what is ahead, or with A, S or D: dodge
-Z  hold: stop bleeding, yours or a friend's at your feet
-Q  slow motion      Mouse wheel  how slow      M  danger sense on / off
-N  new battle      L  picture quality      T  fire      Y  smoke      H  hide this      Esc  free the mouse, again: menu"""
+Z  hold: stop bleeding, yours or a friend's, also while the friend walks to cover      P  heal yourself completely
+Q  slow motion      V  follow my bullets      Mouse wheel  how slow      M  danger sense
+N  new battle      J  light, medium or heavy gear      L  picture quality      T  fire      Y  smoke      O  new / old physics      H  hide this      Esc  free the mouse, again: menu"""
 
 var help := HELP
 var aim := Vector2.ZERO

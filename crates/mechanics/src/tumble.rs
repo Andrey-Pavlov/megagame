@@ -67,6 +67,16 @@ impl Tumbler {
         false
     }
 
+    /// How much of its front is in a material that it comes into at a slant: what only
+    /// scrapes along is braked by what it scrapes, not by all of it. `deep` is how far its
+    /// point is under the surface, `thick` how much material there is.
+    pub fn sunk(&self, body: &Body, facing: V3, deep: f64, thick: f64) -> f64 {
+        let steep = self.speed.unit().dot(facing).abs();
+        let along = (1.0 - steep * steep).max(0.0).sqrt();
+        let scrapes = ((along - 0.8) / 0.2).clamp(0.0, 1.0);
+        1.0 - scrapes * (1.0 - (deep / (2.0 * body.radius).min(thick).max(1e-6)).clamp(0.0, 1.0))
+    }
+
     /// A surface pushes back while the body has not sunk in all the way: only its
     /// lower side is pressed. Shallow hits come off again, steep ones go in.
     /// `deep` is how far it has sunk in, `thick` how much material there is.
@@ -96,6 +106,25 @@ impl Tumbler {
         // It is pressed mostly near the leading end, which starts it tumbling.
         let arm = self.speed.unit() * (body.length * 0.08);
         self.turn += arm.cross(facing * (gain * body.mass)) * (1.0 / body.turn_inertia);
+        self.keep_within(body, had);
+    }
+
+    /// It comes off a surface that faces this way, on the side from which it came: that
+    /// springs back and gives it at least `most` metres per second outward. `closing` is
+    /// how fast it came in, which says how hard it was pressed and so what it rubbed off.
+    pub fn bounce_off(&mut self, body: &Body, facing: V3, closing: f64, most: f64) {
+        const RUBS: f64 = 0.4;
+        let (v, outward, had) = (self.speed.length(), self.speed.dot(facing), self.energy(body));
+        if v <= 0.0 {
+            return;
+        }
+        let along = self.speed - facing * outward;
+        let l = along.length();
+        let out = outward.max(most.min(0.5 * v));
+        // Rubbing ends as soon as it rolls: that takes two sevenths at most.
+        let slides = (v * v - out * out).max(0.0).sqrt().min(l);
+        let left = slides - (RUBS * (closing.max(0.0) + out)).min(slides * 2.0 / 7.0);
+        self.speed = along * (left / l.max(1e-9)) + facing * out;
         self.keep_within(body, had);
     }
 

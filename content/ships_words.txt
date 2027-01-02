@@ -1,7 +1,7 @@
 # What the things on a ship are for, in words for the player. Whatever draws the
 # game gets these from the simulation program, so they are written only here.
 #   what name = text
-# what: room (by kind), item, system, attack (the order of the attacks; 0 is another ship).
+# what: room (by kind), item, system, opening, damage, attack (the order of the attacks; 0 is another ship), bridge.
 
 room engine = Drives the ship. Keep it in one piece and fed with fuel.
 room reactor = Makes the electricity for everything. Armoured.
@@ -39,3 +39,73 @@ attack 2 = Solid shots, straight through
 attack 3 = Tiny, extremely fast
 attack 4 = Burst inside: fire and blast
 attack 5 = A rain of small ones
+attack 6 = Dead ahead, as on the Titanic
+
+bridge captain = Steers the ship, not you. Sees and knows less than you do, and gets frightened. Can be wrong.
+bridge radar = Seen from above, with the bow to the right. Red will hit if nothing changes, green goes past.
+bridge engine = Orders only count while the engine has fuel and power, and a cable from the bridge reaches it.
+
+opening door = Lets people, air, smoke and fire through. Shut it to keep them apart. The orders "Shut doors" and "Seal section" move it.
+opening floor = Stairs to the deck below. Shuts like any other door.
+opening hatch = Leads straight into space. Opening it empties the room in seconds: the fire dies, and so do the people inside.
+
+damage torn = The metal is gone. Air, fire and people go through. Too big for the crew to close.
+damage shot = Shot or cut through. Air goes out until the crew closes it; they only manage small holes.
+damage closed = Somebody put foam, a balloon or a plate on it. It can blow off again.
+
+# Why the computer suggests an order, and what is wrong where no order helps.
+# what: title (what is going on), tip (why this order helps), price (what it costs).
+# {room}: the room in trouble. {helps}: people it helps. {risks}: people who stay with the trouble.
+
+title lost = The ship is losing its air
+tip lost = Less than 60% of the air is left. In the escape pods there is air and a seat for everybody.
+price lost = The walk takes 20 to 60 seconds, and nobody can call them back.
+
+title engine = Something is coming
+tip engine = The captain can only dodge with the engine running, and the engine needs fuel.
+price engine = If the fuel pipe is cut, fuel sprays out.
+
+title fuel_leak = Fuel sprays from a cut pipe
+tip fuel_leak = It catches fire at the first spark. Without flow there is nothing to burn.
+price fuel_leak = The engine stops, and the captain can no longer dodge.
+
+title brace = It will hit near: {room}
+tip brace = Shut the bulkhead before the hit. Then one hole empties one part of the ship, not all of it.
+price brace = Nobody can walk through it until you open it again.
+
+title ducts = Hole in: {room}
+tip ducts = The ventilation links all rooms. Through one hole it would empty the rooms of {helps} others.
+price ducts = No fresh air. That only matters after minutes.
+
+title spreads = Spreads from: {room}
+tip spreads = On the other side of this bulkhead {helps} people still have good air.
+price spreads = {risks} people stay on the bad side.
+
+title leaks = Air is leaving: {room}
+tip leaks = It pulls the air out of the rooms next to it, with {helps} people. Shutting the doors stops that.
+price leaks = {risks} people are inside. They can still open a door by hand, if they are strong enough.
+
+title burns = Fire: {room}
+tip burns = Shut doors keep smoke and flames away from {helps} people next to it, and the fire runs out of air.
+price burns = {risks} people are inside.
+
+title vent = Fire, and nobody can stop it: {room}
+tip vent = Without air nothing burns. An open hatch ends the fire in seconds.
+price vent = {risks} people are inside. They lose their air too.
+
+title sprinkle = Fire: {room}
+tip sprinkle = Water cools the fire. It protects {helps} people in and around the room.
+price sprinkle = Water carries current: dangerous near a cut cable.
+
+title suffocate = No air, but no hole either: {room}
+tip suffocate = {helps} people cannot breathe. Oxygen from the store brings them back.
+price suffocate = The store is not endless, and oxygen feeds fire.
+
+title no_line = Out of your reach: {room}
+tip no_line = No cable or no power reaches it, so no order arrives there. Shut the bulkheads around it, and hope that the crew inside helps itself.
+
+title done = Nothing more to order: {room}
+tip done = Everything that could help there has been ordered. Keep its doors shut if it leaks, and go on with the next problem.
+
+title silent = Nobody knows: {room}
+tip silent = Its sensors are broken. Look at the rooms next to it, and listen to the radio.

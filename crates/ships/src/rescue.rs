@@ -3,7 +3,6 @@
 //! move. Orders reach a room only while a cable ties it to a working computer. What they do follows from the same rules as everything.
 
 use crate::{Vessel, World};
-use mechanics::compartments::OUTSIDE;
 use mechanics::control::Queue;
 use mechanics::crew::State;
 pub use crate::calls::{Ask, Call};
@@ -11,8 +10,13 @@ use crate::calls::LOOKS;
 
 /// Seconds after the first touch that the game lasts.
 pub const LASTS: f64 = 20.0;
+/// When the attack goes on and a captain tries to dodge it.
+pub const UNDER_FIRE: f64 = 28.0;
 /// And when the alarm is on, because people need time to walk.
 pub const EVACUATION: f64 = 45.0;
+
+/// The computer shuts bulkheads this many seconds before something big hits.
+const BRACES: f64 = 6.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Order {
@@ -49,6 +53,8 @@ pub struct Rescue {
     /// What people have asked by radio, and whether to listen at all.
     pub calls: Vec<Call>,
     pub listens: bool,
+    /// Seconds that it lasts, when the usual times do not count.
+    pub lasts: Option<f64>,
     looked: f64,
 }
 
@@ -67,7 +73,7 @@ pub struct Outcome {
 
 impl Rescue {
     pub fn new(ship: usize) -> Rescue {
-        Rescue { ship, waiting: Queue::default(), calls: vec![], listens: true, looked: 0.0 }
+        Rescue { ship, waiting: Queue::default(), calls: vec![], listens: true, lasts: None, looked: 0.0 }
     }
 
     /// Call after every step of the world. Gives the numbers of new radio calls.
@@ -84,11 +90,18 @@ impl Rescue {
 
     /// Seconds after the hit at which the game ends.
     pub fn length(&self, world: &World) -> f64 {
-        if world.ships[self.ship].alarm { EVACUATION } else { LASTS }
+        let s = &world.ships[self.ship];
+        if let Some(lasts) = self.lasts {
+            return lasts;
+        }
+        if s.alarm { EVACUATION } else if s.bridge.as_ref().is_some_and(|b| b.more) { UNDER_FIRE } else { LASTS }
     }
 
     pub fn left(&self, world: &World) -> f64 {
         let lasts = self.length(world);
+        if world.missed {
+            return 0.0;
+        }
         if world.cruising { lasts } else { (lasts - (world.time() - world.first_hit)).max(0.0) }
     }
 
@@ -168,75 +181,43 @@ impl Rescue {
 
     /// The built-in computer looks ten times per second and gives one order.
     pub fn advise(&mut self, world: &mut World) {
-        if !world.cruising && world.steps % 100 == 0 {
+        if self.looks(world) {
             if let Some(order) = self.advice(world) {
                 self.order(world, order);
             }
         }
     }
 
-    pub fn outcome(&self, world: &World) -> Outcome {
-        world.ships[self.ship].outcome()
+    /// Whether the built-in computer looks at this step. Before the hit there is
+    /// only something to do when somebody at the helm sees it coming.
+    pub fn looks(&self, world: &World) -> bool {
+        world.steps % 100 == 0 && (!world.cruising || world.ships[self.ship].bridge.is_some())
     }
 
-    /// What a careful computer would do now: cut off rooms that leak, starve
-    /// fires, and shut the valve of a leaking pipe.
-    pub fn advice(&self, world: &World) -> Option<Order> {
+    /// A bulkhead next to the place where something big is going to hit soon.
+    pub(crate) fn braces(&self, world: &World) -> Option<(u32, Option<u32>)> {
         let s = &world.ships[self.ship];
-        if !self.waiting.is_empty() {
-            return None;
-        }
-        let since = world.time() - world.first_hit;
-        if since > 1.0 && s.outcome().air < 0.6 && self.can(world, Order::Abandon) {
-            return Some(Order::Abandon);
-        }
-        if s.fuel_leaks() && !s.valves_shut && self.can(world, Order::FuelValve) {
-            return Some(Order::FuelValve);
-        }
-        // Through the ducts one hole empties every room.
-        if s.fans && self.can(world, Order::Fans) && (0..s.kinds.len()).any(|r| !s.kinds[r].is_tank() && s.rooms.openings.iter().any(|o| o.b == OUTSIDE && o.a as usize == r && o.area > 0.05)) {
-            return Some(Order::Fans);
-        }
-        // It reads the same sensors as the player, and believes them.
-        let seen = |r: usize| s.sensors[r].shown;
-        let mut best: Option<(f64, Order)> = None;
-        let holes = |r: usize| -> f64 { s.rooms.openings.iter().filter(|o| o.b == OUTSIDE && o.a as usize == r).map(|o| o.area).sum() };
-        // Bulkheads between a part that leaks or burns and a part that does not.
-        let last = s.sections.iter().copied().max().unwrap_or(0);
-        let part = |n: usize| {
-            let rooms = (0..s.kinds.len()).filter(move |r| s.sections[*r] == n && !s.kinds[*r].is_tank());
-            rooms.fold((false, 0.0), |(bad, air), r| (bad || holes(r) > 0.05 || seen(r)[2] > 0.5, air + seen(r)[0].min(1.0) * s.rooms.rooms[r].built))
-        };
-        let parts: Vec<(bool, f64)> = (0..=last).map(part).collect();
-        for n in 0..last {
-            if parts[n].0 == parts[n + 1].0 || s.parted(n) {
+        for (_, danger, pass) in s.outlook() {
+            if pass.parts == 0 || pass.when > BRACES || danger.radius < 2.0 {
                 continue;
             }
-            let behind: f64 = if parts[n].0 { parts[n + 1..].iter().take_while(|p| !p.0).map(|p| p.1).sum() } else { parts[..=n].iter().rev().take_while(|p| !p.0).map(|p| p.1).sum() };
-            if behind * 10.0 > best.map_or(1000.0, |b| b.0) && self.can(world, Order::Bulkhead(n as u32)) {
-                best = Some((behind * 10.0, Order::Bulkhead(n as u32)));
-            }
-        }
-        for r in 0..s.kinds.len() as u32 {
-            if s.kinds[r as usize].is_tank() {
-                continue;
-            }
-            let hole = holes(r as usize);
-            let next: f64 = s.doors_of(r).filter(|(_, n)| !s.sealed(*n)).map(|(_, n)| s.rooms.rooms[n as usize].built.min(400.0)).sum();
-            let (crew, burning) = (seen(r as usize)[3] + seen(r as usize)[4], seen(r as usize)[2] > 0.5);
-            let bad = if hole > 0.05 { 1.0 } else if burning { 0.8 } else { 0.0 };
-            let options = [
-                (bad * next * (1.0 - 0.08 * crew).max(0.1), Order::Doors(r), !s.sealed(r)),
-                (if burning && seen(r as usize)[0] > 1.3 && crew < 2.0 { 900.0 } else { 0.0 }, Order::Hatch(r), !s.hatches[r as usize]),
-                (if burning { 700.0 } else { 0.0 }, Order::Water(r), !s.sprinklers[r as usize]),
-            ];
-            for (worth, order, new) in options {
-                if new && worth > best.map_or(1.0, |b| b.0) && self.can(world, order) {
-                    best = Some((worth, order));
+            let square = (pass.along * 0.5 + 0.5) * s.built.length / 2.0;
+            let after = s.walls.iter().position(|w| *w as f64 > square).unwrap_or(s.walls.len());
+            for n in [after.checked_sub(1), Some(after)].into_iter().flatten().filter(|n| *n < s.walls.len()) {
+                if !s.parted(n) && self.can(world, Order::Bulkhead(n as u32)) {
+                    let hit = (0..s.kinds.len()).filter(|r| !s.kinds[*r].is_tank()).min_by(|a, b| {
+                        let off = |r: usize| s.sections[r].abs_diff(after);
+                        off(*a).cmp(&off(*b)).then(s.known(*b)[3].total_cmp(&s.known(*a)[3]))
+                    });
+                    return Some((n as u32, hit.map(|r| r as u32)));
                 }
             }
         }
-        best.map(|b| b.1)
+        None
+    }
+
+    pub fn outcome(&self, world: &World) -> Outcome {
+        world.ships[self.ship].outcome()
     }
 }
 
@@ -266,7 +247,7 @@ pub fn with_computer(mut world: World, ship: usize) -> Outcome {
 
 /// How the same crash ends after some seconds when nobody does anything.
 pub fn without_help(mut world: World, ship: usize, seconds: f64) -> Outcome {
-    while world.cruising || world.time() < world.first_hit + seconds {
+    while !world.missed && (world.cruising || world.time() < world.first_hit + seconds) {
         world.step();
     }
     world.ships[ship].outcome()

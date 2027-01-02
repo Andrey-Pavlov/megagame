@@ -15,6 +15,8 @@ fn world(people: &str) -> World {
     let folk = format!("{}\n[team one]\nside = 0\npeople = soldier 0 0 0\n[team two]\nside = 1\npeople = {people}\n", include_str!("../../../content/folk.txt"));
     w.populate(include_str!("../../../content/body.txt"), &folk).unwrap();
     w.folk.calm = true;
+    // What the mind makes of it is tested separately.
+    w.folk.all.iter_mut().for_each(|f| f.resolve.nerve = 99.0);
     wait(&mut w, 0.1);
     w
 }
@@ -64,7 +66,7 @@ fn a_deadly_hit_takes_seconds_and_then_the_body_falls() {
     let mut w = world("soldier 0 20 180");
     shoot(&mut w, 1, "chest", v3(-0.02, 1.30, -0.12), AK);
     wait(&mut w, 2.0);
-    assert!(w.folk.all[1].vitals.awake && !w.folk.all[1].limp, "{:?}", w.folk.all[1].vitals);
+    assert!(w.folk.all[1].vitals.awake && !w.folk.all[1].limp);
     wait(&mut w, 22.0);
     let f = &w.folk.all[1];
     assert!(f.limp && !f.vitals.awake);
@@ -90,10 +92,12 @@ fn armour_stops_what_would_have_killed() {
 }
 
 /// Expanding bullets across the forearm cut it off: the rest of the arm and the body
-/// stay, the hand lies on the ground, and the weapon is held with the other one.
+/// stay, the hand lies on the ground, and somebody well trained goes on holding the
+/// weapon with the other one.
 #[test]
 fn bullets_can_cut_off_a_forearm() {
     let mut w = world("soldier 0 20 180");
+    w.folk.all[1].skill.training = 1.0;
     let left = w.folk.plan.part("left forearm").unwrap();
     let whole = low(&w, left);
     let mut shots = 0;
@@ -177,4 +181,202 @@ fn a_rifle_bullet_bursts_a_skull() {
     shoot(&mut w, 1, "head", v3(0.03, 1.70, 0.0), "7.62x39 hollow point");
     wait(&mut w, 0.3);
     assert!(!w.folk.all[1].vitals.alive && whole(&w) < before * 0.97, "{} of {before}, {:?}", whole(&w), w.hits.iter().map(|h| (w.scene.solids[h.solid.0].name.clone(), h.before, h.after, h.entry, h.exit)).collect::<Vec<_>>());
+}
+
+/// Somebody who was firing when a bullet went through the head can keep the trigger
+/// pulled while falling: about half of them do, the shots go wide, and then the
+/// weapon drops.
+#[test]
+fn a_cramped_hand_keeps_firing() {
+    let people: Vec<String> = (0..12).map(|i| format!("soldier {} 20 180", -11 + 2 * i)).collect();
+    let mut w = world(&people.join(", "));
+    for who in 1..=12 {
+        w.folk.all[who].mind.fires = true;
+        shoot(&mut w, who, "head", v3(0.02, 1.70, -0.10), AK);
+    }
+    let old = w.bullets.iter().filter(|b| b.by.is_some()).count();
+    let held = w.folk.all.iter().filter(|f| f.cramp > 0).count();
+    wait(&mut w, 4.0);
+    let fired = w.bullets.iter().filter(|b| b.by.is_some()).count();
+    assert!((2..11).contains(&held) && fired > old + 2 * held, "{held} held on, {old} {fired}");
+    assert!(w.folk.all[1..].iter().all(|f| f.cramp == 0 && f.arms.is_empty()));
+}
+
+/// One rifle bullet somewhere takes between 45 and 80 of 100 people out of the fight
+/// at once, as in real shootings (58), and elite fighters less often than conscripts.
+#[test]
+fn not_everybody_fights_on() {
+    let out = |kind: &str| {
+        let people: Vec<String> = (0..40).map(|i| format!("{kind} {} {} 180", -20 + 2 * (i % 20), 20 + 4 * (i / 20))).collect();
+        let mut w = world(&people.join(", "));
+        let plan = w.folk.kinds[w.folk.all[1].kind].skill.fear;
+        for who in 1..=40 {
+            let mut luck = mechanics::chance::Chance::new(who as u64);
+            luck.next();
+            w.folk.all[who].resolve = mechanics::resolve::Resolve::new(street::folk::NERVE / plan.sqrt(), luck.next());
+        }
+        let mut luck = mechanics::chance::Chance::new(5);
+        for who in 1..=40 {
+            // Where bullets arrive: spread around the chest.
+            let at = w.folk.all[who].body.feet + v3(luck.bell() * 0.11, 1.12 + luck.bell() * 0.24, -1.1);
+            let (round, way) = (round(&w, AK), v3(0.0, 0.0, 1.0));
+            w.shoot_from(round, Tumbler { at, speed: way * 715.0, axis: way, turn: ZERO });
+        }
+        wait(&mut w, 1.0);
+        let hit: Vec<_> = w.folk.all[1..].iter().filter(|f| !f.vitals.bleeds.is_empty()).collect();
+        assert!(hit.len() > 30);
+        hit.iter().filter(|f| !f.vitals.awake || f.resolve.broken.is_some() || !f.armed).count() * 100 / hit.len()
+    };
+    let (green, elite) = (out("conscript"), out("elite"));
+    assert!((45..=80).contains(&green) && elite < green && elite > 20, "{green} {elite}");
+}
+
+/// A seizure moves the whole body while nobody is at the wheel, and it is over in
+/// under a minute.
+#[test]
+fn a_seizure_shakes_the_body() {
+    let mut w = world("soldier 0 20 180");
+    w.folk.all[1].vitals.luck = 0.02;
+    let plan = w.folk.plan.clone();
+    w.folk.all[1].vitals.bump(&plan, 2, 70.0);
+    wait(&mut w, 4.0);
+    assert!(w.folk.all[1].limp && !w.folk.all[1].vitals.awake);
+    let foot = |w: &World| w.on_body(1, 9, w.folk.plan.parts[9].end);
+    let (mut way, mut old) = (0.0, foot(&w));
+    for _ in 0..100 {
+        wait(&mut w, 0.02);
+        way += (foot(&w) - old).length();
+        old = foot(&w);
+    }
+    assert!(way > 0.4, "{way}");
+    for _ in 0..11 {
+        wait(&mut w, 5.0);
+    }
+    assert!(w.folk.all[1].vitals.awake);
+}
+
+/// With single shots a cramped finger fires once, and sometimes a few times more at
+/// random moments, but never like an automatic.
+#[test]
+fn a_cramp_on_a_pistol_fires_few_shots() {
+    let people: Vec<String> = (0..12).map(|i| format!("guard {} 20 180", -11 + 2 * i)).collect();
+    let mut w = world(&people.join(", "));
+    for who in 1..=12 {
+        w.swap(who, 1);
+    }
+    wait(&mut w, 1.5);
+    for who in 1..=12 {
+        w.folk.all[who].mind.fires = true;
+        shoot(&mut w, who, "head", v3(0.02, 1.67, -0.10), AK);
+    }
+    wait(&mut w, 4.0);
+    let shots: Vec<usize> = (1..=12).map(|i| (0..w.bullets.len()).filter(|&b| w.bullets[b].by == Some(i) && !w.is_splinter(street::scene::BulletId(b))).count()).collect();
+    assert!(shots.iter().any(|&n| n == 1) && shots.iter().all(|&n| n < 9) && shots.iter().sum::<usize>() > 2, "{shots:?}");
+}
+
+/// A live grenade that lands at your feet can be thrown back: it flies off again with
+/// what is left of its fuse and explodes far away. Too late, and it goes off in the hand.
+#[test]
+fn a_live_grenade_can_be_thrown_back() {
+    for (wait_first, saved) in [(1.0, true), (2.9, false)] {
+        let mut w = world("soldier 0 60 180");
+        // A fuse of 3.5 seconds, and not one of those that burn longer.
+        (w.grenade.fuse, w.grenade.spread) = (3.5, 0.0);
+        let fuse = w.grenade.fuse;
+        let feet = w.folk.all[0].body.feet;
+        w.hurl(feet + v3(0.5, 0.3, -0.5), v3(0.0, -0.5, 0.0));
+        let grenades = w.folk.all[0].mind.grenades;
+        wait(&mut w, fuse - 3.6 + wait_first);
+        assert!(w.live_grenade(feet, 1.45).is_some(), "rolled away");
+        w.command(street::world::Command::Throw);
+        let end = w.time + 1_000_000 * 4;
+        let mut boom = None;
+        while w.time < end && boom.is_none() {
+            w.step();
+            boom = w.events.iter().find(|e| matches!(e.what, street::world::Happening::Blast)).map(|e| (e.at, w.time));
+        }
+        let (at, _) = boom.expect("never went off");
+        let far = (at - feet).length();
+        println!("went off {far:.1} m away at {at:?}");
+        assert_eq!(far > 8.0, saved, "{far:.1} m away");
+        assert_eq!(w.folk.all[0].mind.grenades, grenades, "took one of their own");
+        wait(&mut w, 2.0);
+        let hurt: f64 = w.folk.all[0].vitals.torn.iter().sum();
+        assert_eq!(hurt < 0.1, saved, "{hurt}");
+    }
+}
+
+/// Somebody exhausted with heavy gear needs clearly longer to reload, to lie down and to
+/// pick something up than somebody fresh, and throws less far.
+#[test]
+fn weight_and_tiredness_slow_everything() {
+    let try_it = |mass: f64, left: f64| {
+        let mut w = world("soldier 0 20 180");
+        w.player.going.effort.spend(18e3 * (1.0 - left));
+        wait(&mut w, 0.01);
+        w.folk.all[0].going.mass = mass;
+        let (slow, throws) = (w.folk.all[0].heavy(), w.folk.all[0].throws());
+        w.command(street::world::Command::Prone(true));
+        let begin = w.time;
+        while w.player.down < 0.9 {
+            w.step();
+        }
+        (slow, throws, (w.time - begin) as f64 * 1e-6)
+    };
+    let (a, b) = (try_it(92.0, 1.0), try_it(125.0, 0.05));
+    println!("{a:?} {b:?}");
+    assert!(b.0 > a.0 * 1.4 && b.1 < a.1 * 0.7 && b.2 > a.2 * 1.15);
+}
+
+/// A hurried kick sends a live grenade forward by some metres, never twice the same way,
+/// and somebody with a broken leg can't kick at all.
+#[test]
+fn a_kick_sends_a_grenade_away() {
+    let (mut angles, mut speeds) = (vec![], vec![]);
+    for n in 0..8 {
+        let mut w = world("soldier 0 60 180");
+        (w.grenade.fuse, w.grenade.spread) = (4.0, 0.0);
+        wait(&mut w, 0.05 * n as f64);
+        let feet = w.folk.all[0].body.feet;
+        w.hurl(feet + v3(0.1, 0.1, -0.6), v3(0.0, -0.5, 0.0));
+        let g = w.loose.bodies.len() - 1;
+        if n == 7 {
+            w.folk.all[0].vitals.legs[0] = 0.0;
+        }
+        wait(&mut w, 0.5);
+        w.command(street::world::Command::Kick);
+        let (mut most, mut way, end) = (0.0, ZERO, w.time + 700_000);
+        while w.time < end {
+            w.step();
+            let s = w.loose.bodies[g].speed;
+            if s.length() > most {
+                (most, way) = (s.length(), s);
+            }
+        }
+        wait(&mut w, 1.0);
+        let b = &w.loose.bodies[g];
+        println!("{n}: {most:.1} m/s, {:.0} degrees aside, {:.0} up, lies {:.1} m away", way.x.atan2(-way.z).to_degrees(), (way.y / most.max(0.01)).asin().to_degrees(), (b.at - feet).length());
+        if n == 7 {
+            assert!(most < 0.5);
+        } else {
+            angles.push(way.x.atan2(-way.z).to_degrees());
+            speeds.push(most);
+        }
+    }
+    assert!(speeds.iter().filter(|s| **s > 3.0).count() >= 5 && speeds.iter().all(|s| *s < 16.0), "{speeds:?}");
+    let spread = |v: &[f64]| v.iter().cloned().fold(f64::MIN, f64::max) - v.iter().cloned().fold(f64::MAX, f64::min);
+    assert!(spread(&angles) > 8.0 && spread(&speeds) > 0.8 && angles.iter().all(|a| a.abs() < 80.0), "{angles:?}");
+}
+
+/// A kevlar helmet keeps a pistol bullet out of the brain, and not a rifle bullet.
+#[test]
+fn a_kevlar_helmet_stops_pistol_bullets() {
+    for (round, stopped) in [(".45 full jacket", true), (AK, false)] {
+        let mut w = world("elite 0 20 180");
+        shoot(&mut w, 1, "head", v3(0.0, 1.77, -0.11), round);
+        let f = &w.folk.all[1];
+        let brain = w.folk.plan.organs.iter().position(|o| o.name == "brain").unwrap();
+        println!("{round}: brain {:.2}", f.vitals.torn[brain]);
+        assert_eq!(f.vitals.torn[brain] < 0.02, stopped, "{round}");
+    }
 }

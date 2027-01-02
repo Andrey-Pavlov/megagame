@@ -2,13 +2,17 @@
 //! rest. Made for many small ones among a lot of scenery that stands still.
 //! What stands still, and the shapes, come from the game through `Place`.
 
-use crate::{gang::in_order, pierce::{entry, Piece}, space::{Turn, M3, V3, ZERO}};
+use crate::{gang::in_order, pierce::{entry, Piece, Rows}, space::{Turn, M3, V3, ZERO}};
 
 pub trait Place {
     /// Everything that stands still near this box.
     fn standing(&self, low: V3, high: V3, out: &mut Vec<u32>);
     /// The pieces of a part, and how far they are shifted.
     fn shape(&self, part: u32) -> (&[Piece], V3);
+    /// Helps to find the few pieces of a part that count, when it is full of holes.
+    fn rows(&self, _part: u32) -> Option<&Rows> {
+        None
+    }
     /// Parts of a big body near a box, where it was built. False: look at all.
     fn parts_near(&self, _body: usize, _low: V3, _high: V3, _out: &mut Vec<u32>) -> bool {
         false
@@ -19,6 +23,10 @@ pub trait Place {
     }
     /// The box around a part, where it was built.
     fn around(&self, part: u32) -> (V3, V3);
+    /// Another number whenever the shape of this part has changed.
+    fn stamp(&self, _part: u32) -> u32 {
+        0
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -78,8 +86,10 @@ pub struct Body {
     pub nudge: V3,
     /// How those pushes would turn it around its middle (newton metre seconds).
     pub twist: V3,
-    /// The hardest of them that came from something that fell on it.
-    pub knock: V3,
+    /// The hardest blow of something that flew or fell against it, in joules. Only what
+    /// that thing brought along counts: something heavy that lies still, leans on it or
+    /// is walked into does no harm.
+    pub knock: f64,
     /// Bodies of the same group (not 0) pass through each other.
     pub group: u32,
     /// Distance from the middle to the furthest point.
@@ -160,6 +170,8 @@ const FEW_FEELERS: usize = 8;
 const MOST_FEELERS: usize = 20;
 /// Two things that are both lighter than this do not feel each other.
 const LIGHT: f64 = 0.02;
+/// How much of a body goes along with a part that is hit, in weights of that part.
+const FOLLOWS: f64 = 1.5;
 /// Bodies with more parts than this are searched through the game's own index.
 pub const BIG: usize = 64;
 /// Heavier things (kg) are not caught by bumps this high (m): those crumble.
@@ -280,7 +292,7 @@ impl Body {
         let r = crate::space::v3(reach, reach, reach);
         Body {
             parts, mass: w.mass, middle: w.middle, at: w.middle, turn: Turn::NONE, table: M3::ONE,
-            speed: ZERO, spin: ZERO, asleep: false, alive: true, keep: false, led: false, nudge: ZERO, twist: ZERO, knock: ZERO, group: 0, reach,
+            speed: ZERO, spin: ZERO, asleep: false, alive: true, keep: false, led: false, nudge: ZERO, twist: ZERO, knock: 0.0, group: 0, reach,
             low: w.middle - r, high: w.middle + r,
             light: w.turning.unwrap_or(M3::ONE).undo(), feelers, still: 0.0,
             near: vec![], around: (ZERO, ZERO), seen: false,
@@ -339,6 +351,25 @@ impl Body {
         self.wake();
     }
 
+    /// How heavy it is for something that meets it at this point, from this side: a
+    /// corner of a long beam gives way more easily than its middle.
+    pub fn heft(&self, at: V3, way: V3) -> f64 {
+        let arm = (at - self.at).cross(way);
+        1.0 / (1.0 / self.mass + self.yields().of(arm).dot(arm))
+    }
+
+    /// Something else touches this led body. `mass` is all of it, `heft` what counts at
+    /// this point, and `comes` how fast it came by itself (m/s, 0 for what only lies there).
+    pub fn feel(&mut self, at: V3, push: V3, mass: f64, heft: f64, comes: f64) {
+        // It gives way, with what hangs on it: so a piece of a house does not hand over
+        // more than that can take.
+        let own = FOLLOWS * self.mass;
+        self.push(at, push * (own / (own + mass)));
+        if comes > 0.0 {
+            self.knock = self.knock.max(0.5 * heft * own / (heft + own) * comes * comes);
+        }
+    }
+
     /// Puts it exactly here. Its speed is only noted, for when it is let go.
     pub fn lead(&mut self, at: V3, turn: Turn, dt: f64) {
         self.speed = (at - self.at) * (1.0 / dt);
@@ -358,6 +389,21 @@ impl Body {
     pub fn wake(&mut self) {
         self.asleep = self.led;
         self.still = 0.0;
+    }
+
+    /// How easily it turns, as it was built (the inverse of its turning weight).
+    pub fn lightness(&self) -> M3 {
+        self.light
+    }
+
+    /// Where another way of working out the movement has brought it.
+    pub fn moved(&mut self, at: V3, turn: Turn, speed: V3, spin: V3, asleep: bool) {
+        (self.at, self.turn, self.table) = (at, turn, turn.table());
+        (self.speed, self.spin, self.asleep, self.still) = (speed, spin, asleep, 0.0);
+        for f in &mut self.feelers {
+            f.clear = self.at + self.table.of(f.at);
+        }
+        self.box_up();
     }
 
     fn box_up(&mut self) {
@@ -404,6 +450,11 @@ impl Loose {
     /// Call when something was added to what stands still, or went away there.
     pub fn scenery_changed(&mut self, low: V3, high: V3) {
         self.fresh.push((low, high));
+    }
+
+    /// Boxes where the scenery changed since somebody last asked.
+    pub fn take_changes(&mut self) -> Vec<(V3, V3)> {
+        std::mem::take(&mut self.fresh)
     }
 
     /// Living bodies whose box touches this one.
@@ -506,7 +557,12 @@ impl Loose {
         let yields: Vec<Option<M3>> = self.bodies.iter()
             .map(|b| (b.alive && !b.asleep).then(|| b.yields())).collect();
         // What muscles hold can't be pushed aside here, but it feels the push.
-        let felt: Vec<(usize, usize)> = contacts.iter().enumerate().filter_map(|(n, c)| c.b.filter(|&b| self.bodies[b].led).map(|b| (n, b))).collect();
+        let felt: Vec<(usize, usize, f64)> = contacts.iter().enumerate().filter_map(|(n, c)| {
+            c.b.filter(|&b| self.bodies[b].led).map(|b| {
+                let (a, b_) = (self.bodies[c.a].speed_at(c.at), self.bodies[b].speed_at(c.at));
+                (n, b, (-a.dot(c.normal)).min((b_ - a).dot(c.normal)))
+            })
+        }).collect();
         for c in &mut contacts {
             c.b = c.b.filter(|&b| {
                 // Something asleep stands still like scenery.
@@ -533,14 +589,11 @@ impl Loose {
             }
         }
         self.ties = ties;
-        for (n, b) in felt {
+        for (n, b, comes) in felt {
             let c = &contacts[n];
             let push = (c.normal * c.push + c.sides[0] * c.rub[0] + c.sides[1] * c.rub[1]) * -1.0;
-            let b = &mut self.bodies[b];
-            b.push(c.at, push);
-            if push.length() > b.knock.length() {
-                b.knock = push;
-            }
+            let (mass, heft) = (self.bodies[c.a].mass, 1.0 / c.turns[0].2);
+            self.bodies[b].feel(c.at, push, mass, heft, comes);
         }
         for c in &contacts {
             if c.wanted > 0.0 {
@@ -622,8 +675,7 @@ impl Loose {
                 if apart(l, h, bl, bh) {
                     continue;
                 }
-                let (pieces, shift) = place.shape(p);
-                if let Some((_, n, d)) = entry(pieces, from - shift, to - shift) {
+                if let Some((_, n, d)) = enter(place, p, from, to) {
                     if best.map_or(true, |b| d > b.1) {
                         best = Some((n, d, None));
                     }
@@ -643,8 +695,7 @@ impl Loose {
                     if apart(al, ah, bl, bh) {
                         continue;
                     }
-                    let (pieces, shift) = place.shape(p);
-                    if let Some((_, n, d)) = entry(pieces, a - shift, b - shift) {
+                    if let Some((_, n, d)) = enter(place, p, a, b) {
                         best = Some((o.table.of(n), d, Some(j)));
                         break;
                     }
@@ -679,6 +730,15 @@ impl Loose {
             }
         }
         Touch { around, clear, contacts: out }
+    }
+}
+
+fn enter(place: &impl Place, part: u32, a: V3, b: V3) -> Option<(f64, V3, f64)> {
+    let (pieces, shift) = place.shape(part);
+    let (a, b) = (a - shift, b - shift);
+    match place.rows(part) {
+        Some(r) => entry(r.near(pieces, a.min(b), a.max(b)), a, b),
+        None => entry(pieces, a, b),
     }
 }
 
@@ -827,6 +887,36 @@ mod tests {
         let y = Yard(vec![block(v3(-1.0, 0.7, -1.0), v3(0.08, 0.75, 1.0)), block(v3(0.0, 0.80, 0.0), v3(0.25, 0.865, 0.12))], 1);
         let b = &fall(&y, 4.0).bodies[0];
         assert!(b.asleep && b.at.y < 0.13, "{:?}", b.at);
+    }
+
+    /// Something heavy that leans on somebody, or that somebody runs into, does no harm.
+    /// The same lump falling from three metres is a hard blow, and throws nobody about
+    /// faster than it came itself.
+    #[test]
+    fn only_what_flies_hits_hard() {
+        let y = Yard(vec![block(v3(-0.4, 1.0, -0.4), v3(0.4, 1.1, 0.4)), block(v3(-0.25, 0.0, -0.25), v3(0.25, 0.5, 0.25))], 0);
+        let meet = |lift: f64, runs: V3| {
+            let mut l = Loose::default();
+            let mut who = Body::new(vec![0], Weight::of(&y.0[0], ZERO, 500.0), &y);
+            (who.led, who.asleep, who.keep, who.group) = (true, true, true, 1);
+            l.add(who);
+            l.add(Body::new(vec![1], Weight::of(&y.0[1], ZERO, 2300.0), &y));
+            l.bodies[1].at.y += lift;
+            let (mut blow, mut shove) = (0.0f64, 0.0f64);
+            for _ in 0..250 {
+                let b = &mut l.bodies[0];
+                let (to, turn) = (b.at + runs * 0.004, b.turn);
+                b.lead(to, turn, 0.004);
+                l.step(&y, 9.81, 0.004);
+                let b = &mut l.bodies[0];
+                blow = blow.max(std::mem::take(&mut b.knock));
+                shove = shove.max(std::mem::replace(&mut b.nudge, ZERO).length() / b.mass);
+            }
+            (blow, shove)
+        };
+        let (rests, walked, falls) = (meet(1.101, ZERO), meet(0.45, v3(0.0, -4.0, 0.0)), meet(4.3, ZERO));
+        assert!(rests.0 < 5.0 && walked.0 < 15.0, "{rests:?} {walked:?}");
+        assert!(falls.0 > 500.0 && falls.1 < 14.0, "{falls:?}");
     }
 
     /// A falling plate does not slip through a thin metal sheet, and loose

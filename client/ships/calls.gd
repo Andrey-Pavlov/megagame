@@ -27,6 +27,18 @@ func forget() -> void:
 		c.queue_free()
 
 
+## What somebody in this room says now, short.
+func said(room: int) -> String:
+	for c in _calls.values():
+		if c.open and c.room == room:
+			match c.ask:
+				"trapped": return "\"%d of us, we can't breathe!\"" % c.says
+				"cut": return "\"%d of us, the air is going!\"" % c.says
+				"vent": return "\"%d of us, fire!\"" % c.says
+				"wait": return "\"%d of us are coming, wait!\"" % c.says
+	return ""
+
+
 ## Rooms where somebody still waits for an answer.
 func places() -> PackedInt32Array:
 	var out := PackedInt32Array()
@@ -89,6 +101,10 @@ func _sensed(r: int) -> String:
 	return "air %d%%, %d °C, %s" % [roundi(sensed[r * 6] * 100), roundi(sensed[r * 6 + 1] - 273), people(roundi(sensed[r * 6 + 3] + sensed[r * 6 + 4]))]
 
 
+## How many more wait than there is place for.
+var others := 0
+
+
 func heard(w: PackedStringArray, names: Dictionary, _time: float) -> void:
 	var raw := PackedByteArray() if w[8] == "-" else Marshalls.base64_to_raw(w[8])
 	_calls[int(w[1])] = {ask = w[2], room = int(w[3]), other = int(w[4]), says = int(w[5]), open = w[6] == "1", answered = w[7] == "1", answers = raw.to_float32_array()}
@@ -117,10 +133,7 @@ func _show() -> void:
 		waiting.push_front(_front)
 	for n in waiting.slice(0, SHOWN):
 		_line(n, _calls[n], names)
-	if waiting.size() > SHOWN:
-		var more := Label.new()
-		more.text = "%d more: click a ! on the ship" % (waiting.size() - SHOWN)
-		add_child(more)
+	others = maxi(0, waiting.size() - SHOWN)
 
 
 func _line(n: int, c: Dictionary, names: Dictionary) -> void:
@@ -146,6 +159,7 @@ func _line(n: int, c: Dictionary, names: Dictionary) -> void:
 	text.custom_minimum_size.x = 274
 	rows.add_child(text)
 	var row := VBoxContainer.new()
+	row.add_theme_constant_override("separation", 1)
 	rows.add_child(row)
 	for k in c.answers.size() / 3:
 		var b := Button.new()
@@ -155,3 +169,13 @@ func _line(n: int, c: Dictionary, names: Dictionary) -> void:
 		b.add_theme_font_size_override("font_size", 13)
 		b.pressed.connect(func(): answer.emit(n, k))
 		row.add_child(b)
+
+
+## For the self-test: gives the answer that is this order.
+func press_order(what: int, which: int) -> void:
+	for n in _calls:
+		var a: PackedFloat32Array = _calls[n].answers
+		for k in a.size() / 3:
+			if _calls[n].open and int(a[k * 3]) == what and int(a[k * 3 + 1]) == which:
+				answer.emit(n, k)
+				return

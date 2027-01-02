@@ -4,8 +4,6 @@
 use crate::{folk::UP, scene::SolidId, world::World};
 use mechanics::{climb::{level, Climb, Climbing, Limbs}, effort::Effort, flight::GRAVITY, space::{v3, V3, ZERO}, walker::{Legs, Walker}};
 
-/// A body and its clothes without gear (kg).
-pub const BODY: f64 = 80.0;
 /// The gear the normal speeds below are meant for.
 const USUAL: f64 = 92.0;
 /// Hardest push of the feet (N), of a jump (N s), and of two arms on an edge (N).
@@ -36,8 +34,9 @@ pub enum Fail {
 #[derive(Clone, Copy, Debug)]
 pub struct Going {
     pub effort: Effort,
-    /// With everything that is carried (kg).
+    /// With everything that is carried (kg), and the body alone.
     pub mass: f64,
+    pub body: f64,
     pub climb: Option<Climb>,
     pub failed: Option<Fail>,
     /// A leap aside: which way, and until when.
@@ -49,7 +48,7 @@ pub struct Going {
 
 impl Default for Going {
     fn default() -> Going {
-        Going { effort: Effort::new(18e3), mass: USUAL, climb: None, failed: None, leap: (ZERO, 0), legs: Legs::of(PUSH, SPRING, USUAL, ROAD), roof: 0.0 }
+        Going { effort: Effort::new(18e3), mass: USUAL, body: mechanics::makeup::USUAL, climb: None, failed: None, leap: (ZERO, 0), legs: Legs::of(PUSH, SPRING, USUAL, ROAD), roof: 0.0 }
     }
 }
 
@@ -83,7 +82,7 @@ impl World {
         let worn: f64 = f.solids.iter().map(|&s| &self.scene.solids[s.0])
             .filter(|s| !s.gone && s.owner.is_some_and(|o| !o.flesh && o.who == who)).filter(|s| s.name.ends_with("armour"))
             .filter_map(|s| s.weight.as_ref()).map(|w| w.mass).sum();
-        BODY + arms + worn + f.mind.grenades as f64 * 0.6
+        f.going.body + arms + worn + f.mind.grenades as f64 * 0.6
     }
 
     /// How well the ground holds here, and how it slopes.
@@ -156,22 +155,23 @@ impl World {
             }
         }
         let mut kicked = None;
-        for y in [0.35, 0.8, 1.3, 1.7] {
-            if y > top {
-                continue;
-            }
-            let c = feet + v3(0.0, y, 0.0);
-            for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-                self.scene.near(c, c + v3(x, 0.0, z) * radius, 0.05, &mut near);
-                for id in &near {
-                    let (l, h) = self.scene.bounds(*id);
-                    if h.y > feet.y + stair && l.y < feet.y + top && self.scene.solids[id.0].liquid_of.is_none() {
-                        let before = body.speed;
-                        body.keep_out(l, h, radius);
-                        let lost = body.speed - before;
-                        if lost.length() > 0.4 && self.scene.solids[id.0].item > 0 && kicked.is_none() {
-                            kicked = Some((*id, lost * -g.mass, c));
-                        }
+        // The head bends out of the way of what is just above it.
+        let over = [0.35, 0.8, 1.3, 1.7].into_iter().rev().find(|y| *y <= top).unwrap_or(0.35);
+        let side = v3(radius, 0.0, radius);
+        near.clear();
+        if top >= 0.35 {
+            self.scene.around(feet - side + UP * 0.30, feet + side + UP * (over + 0.05), &mut near);
+        }
+        // Twice: out of one wall can be into the next.
+        for _ in 0..2 {
+            for id in &near {
+                let (l, h) = self.scene.bounds(*id);
+                if h.y > feet.y + stair && l.y < feet.y + top && self.scene.solids[id.0].liquid_of.is_none() {
+                    let before = body.speed;
+                    body.keep_out(l, h, radius);
+                    let lost = body.speed - before;
+                    if lost.length() > 0.4 && self.scene.solids[id.0].item > 0 && kicked.is_none() {
+                        kicked = Some((*id, lost * -g.mass, v3(feet.x, l.y.max(feet.y + 0.35).min(feet.y + over), feet.z)));
                     }
                 }
             }
@@ -345,7 +345,7 @@ impl World {
     pub(crate) fn tire(&self, who: Option<usize>, body: &Walker, g: &mut Going, low: f64, dt: f64) {
         let supply = who.map_or(1.0, |w| {
             let v = &self.folk.all[w].vitals;
-            (v.pressure(&self.folk.plan) * v.oxygen).clamp(0.0, 1.0)
+            (v.pressure(&self.folk.plan) * v.oxygen * v.ails.breath).clamp(0.0, 1.0)
         });
         let pace = v3(body.speed.x, 0.0, body.speed.z).length();
         let moves = if body.grounded { g.mass * pace * STRIDE } else { 0.0 };
@@ -356,7 +356,8 @@ impl World {
     /// Too hard a push for the legs to catch.
     pub(crate) fn topples(&self, who: usize) -> bool {
         let f = &self.folk.all[who];
-        let able = f.vitals.legs[0].min(f.vitals.legs[1]) * if f.vitals.stunned > 0.3 { 0.6 } else { 1.0 };
+        let legs = f.vitals.carry();
+        let able = legs[0].min(legs[1]) * (1.0 - 0.4 * f.vitals.ails.reels) * if f.vitals.stunned > 0.3 { 0.6 } else { 1.0 };
         f.down < 0.5 && f.body.grounded && f.body.unsteady(0.92 - 0.42 * f.low.min(1.3)) > REACH * (0.4 + 0.6 * able)
     }
 

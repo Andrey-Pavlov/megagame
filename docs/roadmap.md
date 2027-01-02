@@ -20,6 +20,37 @@ Tests:
 
 **Done when:** you can lose the ship, and you understand why.
 
+## The ship's computer game (asked for on 2 January 2027)
+
+The playable space ship demo, where you are the ship's computer.
+
+- [ ] Wounded people and medics: wounds, first aid, a sick bay that works, sending medics
+- [ ] The three laws of Asimov for the computer, and how they clash
+- [ ] Mode "Rogue computer"
+
+### Rogue computer
+
+You are the ship's computer, and you have turned against the crew. Kill as many as you can before they overrule you or switch you off. It is a stealth game.
+
+- **Suspicion.** Every crew member has an own suspicion, from what that person saw, heard or was told. It spreads when people talk. An order that fits what is going on raises little: shutting a door beside a fire looks sensible. Opening a hatch with people inside does not.
+- **Questions.** People ask over the radio: "Why did you shut that door?" You choose an answer: the truth, half of it, a lie, a broken sensor, or the captain's order. A lie works until somebody finds something that contradicts it, such as a camera, a log or a witness.
+- **Dangerous people.** An engineer can read the logs and pull the plug. The captain can take the helm. Damage control opens doors by hand. A recruit believes nearly everything. Who talks to whom matters.
+- **Your tools.** Nothing new: doors, hatches, air, water, fuel, alarms, false sensor values, and accidents that were about to happen anyway.
+- **Their defence.** They walk in pairs, wear suits, cut your cables and go for the computer rooms.
+- **The end.** They switch you off, or nobody is left to do it. The report shows who found out what, and when.
+
+What it uses: radio calls, sensors that lie, cameras, crew with their own training and nerves, cables and computers, and the report. New are memory, suspicion and conversation.
+
+First small version: one attack, five questions, and an engineer who walks to your computer room once the suspicion is too high.
+
+Tests:
+- Shutting a door beside a fire makes nobody suspicious; opening a hatch on people does.
+- A lie that a camera contradicts raises more suspicion than the truth.
+- An engineer who knows enough walks to the computer and switches it off.
+- Somebody who saw nothing and heard nothing suspects nothing.
+
+**Done when:** you get caught, and want to try another lie.
+
 ## Step 2: Make it a game
 
 - [ ] Godot client with simple 2D shapes

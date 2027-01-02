@@ -2,6 +2,8 @@
 # Builds dist/ak-demo-windows.zip. Needs the same tools as package.sh.
 set -e
 cd "$(dirname "$0")"
+# The log of every run says which version it was.
+export GAME_VERSION="$(git describe --always --dirty)"
 GODOT="${GODOT:-/opt/godot/Godot_v4.7.2-stable_linux.x86_64}"
 OUT="$PWD/dist/AK demo"
 rm -rf "$OUT"
@@ -14,5 +16,6 @@ cp target/x86_64-pc-windows-gnu/release/server.exe "$OUT/ship-sim.exe"
 cp content/*.txt "$OUT/content/"
 "$GODOT" --headless --path client --export-release "AK demo" "$OUT/AK demo.exe"
 cp client/street/voices/LICENSE-freedoom.txt "$OUT/"
+cp crates/rigid/LICENSES-libraries.txt "$OUT/"
 cd dist
 python3 -c "import shutil; shutil.make_archive('ak-demo-windows', 'zip', '.', 'AK demo')"

@@ -18,6 +18,7 @@ const Flakes := preload("res://street/flakes.gd")
 const Diary := preload("res://street/diary.gd")
 
 const PLACES := [12, 100, 200]
+const OUTFITS := ["Light", "Medium", "Heavy"]
 const SLOWNESS := [5, 20, 100, 500, 2000]
 const MOUSE := 0.0022
 
@@ -54,6 +55,7 @@ var _walk_sent := ""
 var _stance_sent := ""
 var _me := {}
 var _shown := {}
+var _outfit := 1
 var _muscles := {fresh = 1.0, mass = 92.0, climbs = false, failures = 0}
 var _failed := ""
 var _failed_for := 0.0
@@ -70,6 +72,8 @@ var _slow := false
 var _pace := 2
 var _automatic := true
 var _ride := false
+var _ride_pace := 2
+var _mine := -1
 var _ride_hold := 0.0
 var _online := false
 ## Milliseconds spent on the last picture, for the speed check.
@@ -91,6 +95,8 @@ var _patience := 10.0
 var _went_up := false
 var burns := true
 var foggy := true
+## Loose things moved by the new physics, or by the old ones?
+var new_physics := true
 var _by_itself := true
 var _holds := {gun = 0, name = "AK-103", round = "", beam = false}
 
@@ -130,7 +136,7 @@ func _ready() -> void:
 		$Layer.move_child(senses, 0)
 		hud.help = hud.BATTLE_HELP
 		sounds.prepare_battle()
-		crowd.called.connect(func(who: int, what: String, clear: float): sounds.voice({hit = "yelp", arm = "yelp", leg = "yelp", belly = "yelp", eyes = "scream", limb = "shriek", dying = "whimper", agony = "scream"}.get(what, "shout"), crowd.all[who].feet + Vector3.UP * 1.6, clear, crowd.all[who].pitch, _now.slower))
+		crowd.called.connect(func(who: int, what: String, clear: float, calm: bool): sounds.voice("shout" if calm else {hit = "yelp", arm = "yelp", leg = "yelp", belly = "yelp", chest = "gasp", neck = "gurgle", back = "scream", eyes = "scream", limb = "shriek", dying = "whimper", agony = "scream"}.get(what, "shout"), crowd.all[who].feet + Vector3.UP * 1.6, clear, crowd.all[who].pitch, _now.slower))
 		person.queue_free()
 		person = null
 	link.most_time = 2.5
@@ -277,6 +283,7 @@ func _on_line(w: PackedStringArray) -> void:
 			_bullets.clear()
 			_tanks.clear()
 			_latest = -1
+			_mine = -1
 			_last_hits.clear()
 		"me":
 			_me = {feet = at.call(1), low = float(w[4]), speed = float(w[5]), camera = at.call(6),
@@ -324,6 +331,7 @@ func _on_line(w: PackedStringArray) -> void:
 				person.hold(_holds.gun)
 			sounds.beam(_holds.beam)
 		"round": _on_round(w, at.call(2), at.call(5))
+		"mine": _mine = int(w[1])
 		"trail": lines.point(int(w[1]), at.call(2), float(w[5]))
 		"hit":
 			var h := {entry = at.call(3), exit = at.call(6), before = float(w[12]), after = float(w[13]), stuck = w[14] == "1",
@@ -394,6 +402,9 @@ func _on_spot(w: PackedStringArray, at: Vector3, way: Vector3) -> void:
 				sounds.shot_at(at, _now.slower)
 		"blood": crowd.spray(at, way, size)
 		"splat": crowd.splat(at, way, size, int(w[3]))
+		"pool": crowd.pool(at, size)
+		"smear": crowd.smear(at, way, size)
+		"print": crowd.footprint(at, way, size)
 		"clang":
 			sounds.clang_at(at, _now.slower)
 			effects.burst(at, way, 0.5, Color("ffcf70"))
@@ -461,12 +472,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			if event.pressed:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			return
-		if event.button_index == MOUSE_BUTTON_LEFT:
+		if battle and senses.arc.state > 0 and event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+			# With a grenade in the hand: let the lever go, or put it away.
+			link.send("grenade %d" % (2 if event.button_index == MOUSE_BUTTON_LEFT else 3))
+		elif event.button_index == MOUSE_BUTTON_LEFT:
 			trigger(event.pressed)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			set_slow(true, _pace + 1)
+			change_pace(1)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			set_slow(true, _pace - 1)
+			change_pace(-1)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_ESCAPE:
@@ -479,8 +493,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_F: lines.show_lines(not lines.on)
 			KEY_1 when battle: link.send("swap 0")
 			KEY_2 when battle: link.send("swap 1")
-			KEY_3, KEY_4, KEY_5, KEY_6, KEY_B, KEY_V when battle: pass
-			KEY_V: _ride = not _ride
+			KEY_3, KEY_4, KEY_5, KEY_6, KEY_B when battle: pass
+			KEY_V: follow_bullets(not _ride, _ride_pace)
 			KEY_X: automatic(not _automatic)
 			KEY_1: teleport(0)
 			KEY_2: teleport(1)
@@ -489,13 +503,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_5: gun(1)
 			KEY_6: gun(2)
 			KEY_B: load_other()
-			KEY_G: link.send("throw")
+			KEY_G: link.send("grenade 1" if battle else "throw")
+			KEY_J when battle: outfit((_outfit + 1) % OUTFITS.size())
+			KEY_K when battle: link.send("kick")
 			KEY_R when battle: link.send("reload")
 			KEY_N when battle: link.send("reset")
 			KEY_E when battle: link.send("cover")
 			KEY_U when battle: link.send("take")
 			KEY_Z when battle: link.send("aid 1")
+			KEY_P when battle: link.send("mend")
 			KEY_CTRL when battle: lie_down(not _prone)
+			# Up to the knees; the simulation knows that from the key itself.
+			KEY_C when battle: _prone = false
 			KEY_M when battle:
 				_senses_on = not _senses_on
 				link.send("sense %d" % int(_senses_on))
@@ -506,12 +525,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				quality(0 if _by_itself else (_quality + 1) % LEVELS.size())
 			KEY_T: allow_fire(not burns)
 			KEY_Y: allow_fog(not foggy)
+			KEY_O: physics(not new_physics)
 			KEY_H: hud.show_help = not hud.show_help
 			KEY_SPACE:
 				# Sideways or back: a dodge. Otherwise a jump.
 				var aside := Input.is_physical_key_pressed(KEY_A) != Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_S)
 				link.send("dodge" if battle and aside else "jump")
 				_prone = false
+	elif event is InputEventKey and not event.pressed and event.physical_keycode == KEY_G and battle:
+		link.send("grenade 0")
 	elif event is InputEventKey and not event.pressed and event.physical_keycode == KEY_Z and battle:
 		link.send("aid 0")
 
@@ -571,6 +593,14 @@ func trigger(on: bool) -> void:
 	link.send("trigger %d" % int(on))
 
 
+## Another set of gear. That starts a new battle.
+func outfit(n: int) -> void:
+	_outfit = n
+	link.send("outfit %d" % n)
+	_failed = "%s gear" % OUTFITS[n]
+	_failed_for = 3.0
+
+
 func gun(n: int) -> void:
 	link.send("gun %d" % n)
 
@@ -587,6 +617,12 @@ func allow_fog(on: bool) -> void:
 	link.send("fog %d" % int(on))
 
 
+## Everything loose goes on from where it is, moved by the other physics.
+func physics(new: bool) -> void:
+	new_physics = new
+	link.send("rapier %d" % int(new))
+
+
 ## The other kind of bullet for this weapon.
 func load_other() -> void:
 	link.send("load %d" % (0 if _holds.round.ends_with("hollow point") else 1))
@@ -601,6 +637,20 @@ func set_slow(on: bool, pace: int) -> void:
 	_slow = on
 	_pace = clampi(pace, 0, SLOWNESS.size() - 1)
 	link.send("slow %d" % (SLOWNESS[_pace] if on else 1))
+
+
+func change_pace(more: int) -> void:
+	if _ride and not _slow:
+		follow_bullets(true, _ride_pace + more)
+	else:
+		set_slow(true, _pace + more)
+
+
+## Every own bullet is followed, and time slows down while it flies.
+func follow_bullets(on: bool, pace: int) -> void:
+	_ride = on
+	_ride_pace = clampi(pace, 0, SLOWNESS.size() - 1)
+	link.send("follow %d" % (SLOWNESS[_ride_pace] if on else 1))
 
 
 func teleport(n: int) -> void:
@@ -648,6 +698,7 @@ func _process(delta: float) -> void:
 		link.send("film %.6f" % delta)
 	_keep_up(delta)
 	_send_controls()
+	sounds.follow(_now.slower, delta)
 	var begun := Time.get_ticks_usec()
 	solids.refresh()
 	var near := _nearer(delta)
@@ -703,7 +754,7 @@ func _people(delta: float) -> void:
 			continue
 		f.moan_at -= delta / _now.slower
 		if f.moan_at <= 0.0:
-			f.moan_at = {scream = 2.1, shriek = 2.6, moan = 2.6, grunt = 5.0, gurgle = 1.7, cough = 2.4, gasp = 1.3, whimper = 2.2, rattle = 3.4}[f.voice] * randf_range(0.7, 1.5)
+			f.moan_at = {scream = 2.1, shriek = 2.6, moan = 2.6, grunt = 5.0, strain = 2.0, wheeze = 1.5, sob = 2.3, gurgle = 1.7, cough = 2.4, gasp = 1.3, whimper = 2.2, rattle = 3.4}[f.voice] * randf_range(0.7, 1.5)
 			sounds.voice(f.voice, f.feet + Vector3.UP * 1.3, f.clear, f.pitch, _now.slower)
 
 
@@ -722,8 +773,8 @@ func _new_state() -> void:
 
 
 func _place_camera(delta: float) -> void:
-	var b: Dictionary = _bullets.get(_latest, {})
-	var riding: bool = _ride and _slow and not b.is_empty() and (b.fate == "flying" or _ride_hold > 0.0)
+	var b: Dictionary = _bullets.get(_mine, {})
+	var riding: bool = _ride and not b.is_empty() and (b.fate == "flying" or _ride_hold > 0.0) and not (battle and senses.arc.state)
 	# With the camera right behind the head there would be nothing to see but hair.
 	var head: Vector3 = _shown.feet + Vector3.UP * lerpf(1.62, 1.1, minf(_me.low, 1.0))
 	var close: bool = not riding and not _prone and _shown.camera.distance_to(head) < 0.62 and not (battle and senses.health.state)
@@ -732,13 +783,15 @@ func _place_camera(delta: float) -> void:
 	elif person:
 		person.see_through(close)
 	if riding:
-		_ride_hold = 1.2 if b.fate == "flying" else _ride_hold - delta
+		_ride_hold = 1.6 if b.fate == "flying" else _ride_hold - delta
 		var way: Vector3 = b.get("way", _me.barrel)
 		if b.node.position.distance_to(b.at) > 1e-4:
 			way = way.lerp((b.at - b.node.position).normalized(), 0.2).normalized()
 		b.way = way
 		var side := way.cross(Vector3.UP).normalized()
-		var spot: Vector3 = b.node.position - way * 0.20 + Vector3.UP * 0.055 + side * 0.07
+		# Once it is stuck, the camera goes back the way it came, to show what it did.
+		var far := 0.20 if b.fate == "flying" else lerpf(1.1, 0.20, clampf((_ride_hold - 0.9) / 0.7, 0.0, 1.0) ** 2)
+		var spot: Vector3 = b.node.position - way * far + Vector3.UP * (0.055 + (far - 0.2) * 0.25) + side * (0.07 + (far - 0.2) * 0.2)
 		spot.y = maxf(spot.y, 0.05)
 		_camera.position = spot
 		_camera.look_at(b.node.position + way * 0.35)
@@ -782,8 +835,8 @@ func _write_battle() -> void:
 	hud.aim = Vector2.ZERO if senses.health.state or crowd.all.is_empty() or crowd.all[0].gun < 0 else hud.aim
 	hud.info = "Your side %d      Enemies %d%s" % [senses.sides.west, senses.sides.east, senses.body_text() + _muscle_text()]
 	if not _film:
-		hud.info += "\n\n%d fps, picture %s" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality]]
-	hud.shot = senses.gear_text() + ("\nIn cover" if senses.sides.cover else "") + ("\nLying down" if _prone else "") + ("" if _senses_on else "\nDanger sense OFF")
+		hud.info += "\n\n%d fps, picture %s%s" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], "" if new_physics else "\nOld physics (O)"]
+	hud.shot = senses.gear_text() + ["", "\nIn cover", "\nRunning to cover", "\nNo cover that way"][senses.sides.shelter] + ("\nLying down" if _prone else "") + ("" if _senses_on else "\nDanger sense OFF")
 	if _over == "" and senses.sides.east == 0:
 		_over = "The other side is beaten.  N  fight again"
 	elif senses.health.state == 2:
@@ -794,6 +847,8 @@ func _write_battle() -> void:
 		return
 	if _over == "" and _now.slower > 1.5:
 		hud.banner = "Slow motion %d×" % roundi(_now.slower)
+	elif _over == "" and _ride:
+		hud.banner = "Your next bullet will be followed"
 
 
 func _write() -> void:
@@ -805,13 +860,15 @@ func _write() -> void:
 	for t in _tanks:
 		hud.info += "\n%s %d%%" % [{"fuel": "Petrol", "cooling": "Coolant", "oil": "Oil"}.get(t, t), roundi(_tanks[t] * 100)]
 	if not _film:
-		hud.info += "\n%d fps, picture %s%s\nFire %s, smoke and dust %s" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], " (chosen by itself)" if _by_itself else "", "on" if burns else "OFF", "on" if foggy else "OFF"]
+		hud.info += "\n%d fps, picture %s%s\nFire %s, smoke and dust %s\nPhysics %s (O)" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], " (chosen by itself)" if _by_itself else "", "on" if burns else "OFF", "on" if foggy else "OFF", "new" if new_physics else "OLD"]
 	hud.info += _muscle_text()
 	hud.banner = _failed if _failed_for > 0.0 else ""
 	if _slow:
 		hud.banner = "Slow motion %d×" % SLOWNESS[_pace]
 		if _now.flying and _now.slower < SLOWNESS[_pace]:
 			hud.banner += "  (bullet on its way)"
+	elif _ride:
+		hud.banner = "Slow motion %d×" % roundi(_now.slower) if _now.slower > 1.5 else "Your next bullet will be followed"
 	hud.shot = ""
 	if lines.on and _latest >= 0:
 		hud.shot = "Last bullet   %d J" % _shot_energy

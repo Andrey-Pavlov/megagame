@@ -30,7 +30,7 @@ func play() -> void:
 	s.automatic(true)
 	# What the player feels belongs in the player's own view only.
 	if OS.get_environment("TAKE") != "sense":
-		s.senses.visible = false
+		s.senses.visible = OS.get_environment("TAKE") == "nade"
 		s.link.send("sense 0")
 	await call("_" + OS.get_environment("TAKE"))
 	print("CUT end %.3f" % (Engine.get_process_frames() / FPS))
@@ -269,3 +269,106 @@ func _chips() -> void:
 	await _go(50)
 	s.set_slow(false, 0)
 	await _go(45, func(t, _s): _look(spot + Vector3(2.0, 0.5, 1.6).lerp(Vector3(1.6, 1.2, 3.2), t), spot + Vector3.DOWN * t * 0.8))
+
+
+## Somebody stands in the open, and the camera rides on the bullet.
+func _follow() -> void:
+	await _skip(0.4)
+	s.automatic(false)
+	s.follow_bullets(true, 3)
+	var who := 1
+	for k in range(1, s.crowd.all.size()):
+		if s.crowd.all[k].side == 1:
+			who = k
+			break
+	for i in 40:
+		var d: Vector3 = (_chest(who) - s._me.camera).normalized()
+		s.turn((atan2(-d.x, -d.z) - s._yaw) * 0.3, (asin(d.y) - s._pitch) * 0.3)
+		await s.get_tree().process_frame
+	await _begin("V: the camera follows your bullet, 100 times slower")
+	s.link.send("trigger 1")
+	await _go(2)
+	s.link.send("trigger 0")
+	await _go(330)
+
+
+## What is left after people were shot at from close by.
+func _hell() -> void:
+	_look(Vector3(-7, 2.4, 14.5), Vector3(-2, 0.8, 9))
+	await _skip(float(OS.get_environment("AT")))
+	await _begin("War is hell")
+	await _go(360, func(t, _s): _look(Vector3(-7, 2.4, 14.5).lerp(Vector3(-6, 1.8, 13.5), t), Vector3(-2, 0.7, 9)))
+
+
+## The same wound in two people without training and two with it, then what it
+## leaves on the ground.
+func _traces() -> void:
+	_look(Vector3(-4.4, 1.7, 12.2), Vector3(-5.6, 0.9, 8.6))
+	await _skip(float(OS.get_environment("AT")))
+	await _begin("Blood")
+	await _go(330, func(t, _s): _look(Vector3(-4.4, 1.7, 12.2).lerp(Vector3(-5.0, 2.6, 10.6), t), Vector3(-5.6, 0.5, 8.6)))
+
+
+## A kick at a live grenade, and one that is aimed through a window.
+func _nade() -> void:
+	s.turn(0.0 - s._yaw, -0.25 - s._pitch)
+	await _skip(0.4)
+	await _begin("K: kick it     G: hold, aim, let go")
+	s.link.send("grenade 1")
+	await _go(20)
+	for i in 20:
+		s.turn(0.0, 0.012)
+		await s.get_tree().process_frame
+	await _go(25)
+	s.link.send("grenade 0")
+	await _go(75)
+
+
+## Blind fire over a barrier, then aiming; down on the belly, and C up to the knees.
+func _blind() -> void:
+	s.turn(-PI / 2.0 - s._yaw, -0.02 - s._pitch)
+	s.link.send("cover")
+	await _skip(1.6)
+	var eye := _feet() + Vector3(1.2, 1.5, -2.6)
+	_look(eye, _feet() + Vector3(0.3, 0.8, 0.0))
+	await _begin("Fire without aiming: only hands and weapon come out")
+	s.trigger(true)
+	await _go(60)
+	s.trigger(false)
+	await _go(30)
+	s._script = {stance = [0, 0, 1]}
+	await _go(50)
+	s._script = {ahead = -1}
+	await _go(20)
+	s._script = {}
+	s.lie_down(true)
+	await _go(50, func(_t, _s): _look(_feet() + Vector3(1.2, 1.3, -2.8), _feet() + Vector3(0.0, 0.5, 0.0)))
+	s._prone = false
+	s._script = {stance = [0, 1, 0]}
+	await _go(60, func(_t, _s): _look(_feet() + Vector3(1.2, 1.3, -2.8), _feet() + Vector3(0.0, 0.6, 0.0), {stance = [0, 1, 0]}))
+
+
+## A wounded friend walks to cover while the player binds the wound.
+func _help() -> void:
+	s.turn(-PI / 2.0 - s._yaw, -0.02 - s._pitch)
+	await _skip(float(OS.get_environment("AT")))
+	await _begin("Z: stop the bleeding while your friend walks to cover")
+	s.link.send("aid 1")
+	await _go(150, func(_t, _s): _look(_feet() + Vector3(-2.6, 1.7, -2.6), _feet() + Vector3(0.0, 0.9, 0.0)))
+	s.link.send("aid 0")
+
+
+## Nothing to see: what a battle sounds like from the middle of it.
+func _noise() -> void:
+	s.link.send("sense 1")
+	s._script = {ahead = 1}
+	await _skip(1.0)
+	s._script = {}
+	await _begin("")
+	await _go(int(float(OS.get_environment("AT")) * FPS), func(_t, _s):
+		if Engine.get_process_frames() % 40 == 0:
+			s.trigger(true)
+		elif Engine.get_process_frames() % 40 == 12:
+			s.trigger(false)
+		if s.senses.health.state or s.senses.health.blood < 4.0:
+			s.link.send("mend"))

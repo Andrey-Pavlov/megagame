@@ -72,8 +72,8 @@ impl World {
     /// Can this one pull the trigger now?
     pub fn ready(&self, who: usize) -> bool {
         let f = &self.folk.all[who];
-        self.held(who).is_some_and(|a| a.rounds > 0 && !a.jammed && !a.broken) && f.busy.is_none() && f.going.climb.is_none() && f.aids.is_none() && !f.limp && f.vitals.awake
-            && f.vitals.arms[0].max(f.vitals.arms[1]) > 0.3
+        f.armed && f.resolve.broken.is_none() && self.held(who).is_some_and(|a| a.rounds > 0 && !a.jammed && !a.broken) && f.busy.is_none() && f.going.climb.is_none() && f.aids.is_none() && f.toss.is_none() && f.clutch <= 0.0 && !f.limp && f.vitals.awake
+            && (f.holds(0) || f.holds(1))
     }
 
     /// One round out of the magazine. False: it did not fire.
@@ -101,12 +101,14 @@ impl World {
         let Some(&a) = self.held(who) else { return };
         let full = self.guns[a.gun].magazine;
         let f = &mut self.folk.all[who];
-        if f.busy.is_some() || !f.vitals.awake || a.broken || f.vitals.arms[0].max(f.vitals.arms[1]) < 0.3 {
+        if f.busy.is_some() || !f.vitals.awake || a.broken || !f.armed {
             return;
         }
         // One hand takes three times as long, and pain slows everything.
         let hands = 1.0 + 2.0 * (1.0 - f.vitals.arms[0].min(f.vitals.arms[1]));
-        let slow = f.vitals.slowness().min(2.5) * hands;
+        // New magazines go in crooked or fall when the hands shake.
+        let fumbles = who > 0 && Chance::new(self.time ^ (who as u64) << 23).next() < 0.3 * f.clumsy().min(2.0);
+        let slow = f.heavy() * hands * if fumbles { 1.6 } else { 1.0 };
         if a.jammed {
             f.busy = Some((Busy::Clear, CLEAR * slow));
         } else if a.rounds < full && a.spares > 0 {
@@ -123,13 +125,118 @@ impl World {
     /// The other weapon: from hand to holster and back.
     pub fn swap(&mut self, who: usize, to: usize) {
         let f = &mut self.folk.all[who];
-        if to < f.arms.len() && to != f.held && f.vitals.awake {
-            f.busy = Some((Busy::Swap(to), SWAP * f.vitals.slowness().min(2.5)));
+        if to < f.arms.len() && to != f.held && f.vitals.awake && f.armed {
+            f.busy = Some((Busy::Swap(to), SWAP * f.heavy()));
+        }
+    }
+
+    /// A weapon is held by hands, and only while they work. Without both of them it
+    /// falls. When the hand at the grip fails, the other one may still have it.
+    fn mind_hands(&mut self, who: usize) {
+        let f = &mut self.folk.all[who];
+        if !f.vitals.awake || f.cramp > self.time {
+            return;
+        }
+        let holds = [f.holds(0), f.holds(1)];
+        if holds[f.hand] || !f.armed {
+            // A hand that works again, or a new weapon in the better one.
+            if f.armed && f.hand == 0 && holds[1] {
+                f.hand = 1;
+            }
+            f.armed = !f.arms.is_empty() && (holds[0] || holds[1]);
+            return;
+        }
+        let other = 1 - f.hand;
+        let long = !self.guns[f.gun].single;
+        let keeps = holds[other] && long && Chance::new(self.time ^ (who as u64) << 20).next() < 0.45;
+        f.hand = other;
+        if !keeps {
+            self.drop_weapon(who);
+            let f = &mut self.folk.all[who];
+            if f.armed {
+                f.busy = Some((Busy::Swap(f.held), SWAP * f.heavy()));
+            }
+        }
+    }
+
+    /// Something makes all muscles of this body pull at once. Whoever had a finger on
+    /// the trigger may hold it, with this chance.
+    pub(crate) fn clench(&mut self, who: usize, chance: f64) {
+        let now = self.time;
+        let f = &mut self.folk.all[who];
+        let mut luck = Chance::new(now ^ (who as u64) << 36 ^ 0xc1);
+        let ready = if who == 0 { self.player.trigger || now < self.player.ready_at + 1_200_000 } else { f.mind.fires || now < f.mind.shoot_at + 1_200_000 && f.mind.shoot_at > 0 };
+        if chance <= 0.0 || !f.armed || !ready || f.cramp > now || luck.next() > chance {
+            return;
+        }
+        f.busy = None;
+        f.cramp = now + ((0.4 + 2.2 * luck.next()) * 1e6) as u64;
+        f.mind.shoot_at = now + 30 * TICK;
+    }
+
+    /// The weapon fires until the cramp is over or the magazine empty, wherever the
+    /// arm points while the body falls. Its kick throws the arm about.
+    pub(crate) fn fire_cramped(&mut self, who: usize) {
+        let now = self.time;
+        let f = &self.folk.all[who];
+        if f.cramp == 0 {
+            return;
+        }
+        let (gun, load, limp) = (f.gun, f.load, f.limp);
+        let g = &self.guns[gun];
+        let (reach, cycle, grip, sidearm) = (g.reach, g.cycle, g.grips.0, g.single);
+        let arm = 5 + f.hand;
+        let gone = !f.vitals.there[arm] || f.arms.is_empty();
+        if gone || now >= f.cramp || f.arms.get(f.held).is_some_and(|a| a.rounds == 0 || a.jammed || a.broken) {
+            let f = &mut self.folk.all[who];
+            f.cramp = 0;
+            f.mind.shoot_at = now;
+            if !gone && !(f.vitals.awake && (f.holds(0) || f.holds(1))) {
+                self.drop_weapon(who);
+            }
+            return;
+        }
+        if limp {
+            // It points where the forearm does.
+            let p = &self.folk.plan.parts[arm];
+            let (hand, elbow) = (self.on_body(who, arm, p.end), self.on_body(who, arm, p.joint));
+            let way = (hand - elbow).unit();
+            let up = mechanics::space::side(way).cross(way);
+            let up = if up.y < 0.0 { up * -1.0 } else { up };
+            let f = &mut self.folk.all[who];
+            f.barrel = way;
+            f.shoulder = hand - way * (grip.0 + reach) - up * grip.1;
+        }
+        let f = &self.folk.all[who];
+        if now < f.mind.shoot_at {
+            return;
+        }
+        // A single shot needs the finger to let go in between. A cramp does not, but
+        // half of the time the finger twitches, at any moment.
+        let single = sidearm || who == 0 && !self.player.automatic;
+        let mut luck = Chance::new(now ^ (who as u64) << 36 ^ 0x5e);
+        let (barrel, muzzle) = (f.barrel, f.shoulder + f.barrel * reach);
+        self.folk.all[who].mind.shoot_at = if !single { now + cycle } else if luck.next() < 0.5 { u64::MAX / 2 } else { now + cycle + (luck.next() * 800.0) as u64 * TICK };
+        if !self.use_round(who) {
+            return;
+        }
+        let kicks = self.let_fly(Some(who), muzzle, barrel, gun, load);
+        let f = &mut self.folk.all[who];
+        if limp {
+            let push: f64 = kicks.iter().map(|k| k.1).sum();
+            if let Some(b) = self.scene.solids[f.mains[arm].0].body {
+                self.loose.bodies[b].push(muzzle - barrel * (reach * 0.8), barrel * -push);
+            }
+        } else if who > 0 {
+            f.kicks.extend(kicks);
+        } else {
+            self.player.kicks.extend(kicks);
         }
     }
 
     /// Hands, heat, and what is finished.
     pub(crate) fn handle(&mut self, who: usize, dt: f64) {
+        self.mind_hands(who);
         let f = &mut self.folk.all[who];
         for a in &mut f.arms {
             a.warm += (AIR_WARMTH - a.warm) * (dt / COOLS);
@@ -160,7 +267,7 @@ impl World {
     pub(crate) fn show_arm(&mut self, who: usize) {
         let f = &mut self.folk.all[who];
         f.held = f.held.min(f.arms.len().saturating_sub(1));
-        f.armed = !f.arms.is_empty();
+        f.armed = !f.arms.is_empty() && (f.holds(0) || f.holds(1));
         if let Some(a) = f.arms.get(f.held) {
             (f.gun, f.load) = (a.gun, a.load);
         }
