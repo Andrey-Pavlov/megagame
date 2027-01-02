@@ -183,6 +183,9 @@ impl Crowd {
                 Shout::Covering => "covering",
                 Shout::Pinned => "pinned",
                 Shout::Advance => "advance",
+                Shout::FallBack => "fall_back",
+                Shout::Lost => "lost",
+                Shout::Deaf => "deaf",
                 Shout::Helping => "helping",
                 Shout::Hit => "hit",
                 Shout::ManDown => "man_down",
@@ -199,6 +202,9 @@ impl Crowd {
                 Shout::Limb => "limb",
                 Shout::Dying => "dying",
                 Shout::Agony => "agony",
+                Shout::Curse => "curse",
+                Shout::Pray => "pray",
+                Shout::Family => "family",
             };
             // Training reports a wound; without it there is only the scream.
             let f = &w.folk.all[who];

@@ -512,7 +512,9 @@ impl Vitals {
         let head = plan.parts[part].job == Job::Head;
         self.pain += (energy / 1500.0).min(0.3);
         self.agony = (self.agony + energy / 400.0).min(1.5);
-        self.stunned = (self.stunned + energy / if head { 45.0 } else { 400.0 }).min(6.0);
+        // A blow on the chest, through a plate as well, takes the breath away.
+        let trunk = plan.parts[part].job == Job::Trunk;
+        self.stunned = (self.stunned + energy / if head { 45.0 } else if trunk { 120.0 } else { 400.0 }).min(6.0);
         if head {
             self.dizzy = (self.dizzy + energy / 90.0).min(2.5);
         }
@@ -601,6 +603,8 @@ impl Vitals {
             let left = match o.kind { Kind::Bone => (1.0 - 1.4 * t).max(0.0), Kind::Nerve => 1.0 - t, _ => 1.0 };
             match (o.kind, plan.parts[o.part].job) {
                 (Kind::Bone | Kind::Nerve, Job::Arm(s)) => self.arms[s] *= left,
+                // On a broken foot one can still hobble, on the heel.
+                (Kind::Bone, Job::Leg(s)) if o.name.contains("foot") => self.legs[s] *= 0.45 + 0.55 * left,
                 (Kind::Bone | Kind::Nerve, Job::Leg(s)) => self.legs[s] *= left,
                 // The hip carries both.
                 (Kind::Bone, Job::Trunk) if o.name.contains("pelvis") => self.legs = self.legs.map(|l| l * left),

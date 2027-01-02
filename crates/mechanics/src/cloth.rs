@@ -25,6 +25,9 @@ pub struct Cloth {
     /// Tears when a link is stretched to this many times its length.
     pub gives: f64,
     calm: f64,
+    /// The air at every square, looked up again every few steps.
+    wind: Vec<V3>,
+    beat: u8,
     pub asleep: bool,
     /// Squares that went since the last look.
     pub lost: Vec<usize>,
@@ -50,7 +53,7 @@ impl Cloth {
         let down = (0..n * m).map(|i| if i + n < n * m { far(i, i + n) } else { 0.0 }).collect();
         Cloth {
             size, before: at.clone(), held: vec![false; n * m], whole: (0..n * m).map(|i| i % n + 1 < n && i + n < n * m).collect(),
-            at, right, down, weight, gives: 1.35, calm: 0.0, asleep: false, lost: vec![],
+            at, right, down, weight, gives: 1.35, calm: 0.0, wind: vec![], beat: 0, asleep: false, lost: vec![],
         }
     }
 
@@ -138,13 +141,19 @@ impl Cloth {
         }
         let (n, m) = (self.size[0], self.size[1]);
         let mut push = vec![ZERO; self.at.len()];
+        let look = self.wind.is_empty() || self.beat == 0;
+        self.wind.resize(self.at.len(), ZERO);
+        self.beat = (self.beat + 1) % 3;
         // Moving air presses on every square, most when it blows straight at it.
         for i in (0..self.at.len()).filter(|&i| self.whole[i]) {
             let c = [i, i + 1, i + n, i + n + 1];
             let face = (self.at[c[3]] - self.at[c[0]]).cross(self.at[c[2]] - self.at[c[1]]) * 0.5;
             let size = face.length();
             let mine = c.iter().fold(ZERO, |s, &j| s + self.at[j] - self.before[j]) * (0.25 / dt);
-            let v = air((self.at[c[0]] + self.at[c[3]]) * 0.5) - mine;
+            if look {
+                self.wind[i] = air((self.at[c[0]] + self.at[c[3]]) * 0.5);
+            }
+            let v = self.wind[i] - mine;
             if size > 1e-9 {
                 let flat = face * (1.0 / size);
                 let hit = v.dot(flat);
@@ -275,5 +284,23 @@ mod tests {
             c.step(0.01, still, floor);
         }
         assert!(c.at.iter().all(|p| p.y < 0.6), "{:?}", c.bounds());
+    }
+
+    /// The wind is looked up only every third step. Cloth still leans as far as it does
+    /// when it is looked up every time.
+    #[test]
+    fn old_wind_is_good_enough() {
+        let lean = |always: bool| {
+            let mut c = sheet();
+            for _ in 0..300 {
+                if always {
+                    c.beat = 0;
+                }
+                c.step(0.01, |_| v3(0.0, 0.0, 4.0), |p| p);
+            }
+            c.at[115].z
+        };
+        let (often, seldom) = (lean(true), lean(false));
+        assert!(often > 0.1 && (often - seldom).abs() < 0.04, "{often} {seldom}");
     }
 }

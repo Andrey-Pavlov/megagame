@@ -55,6 +55,8 @@ var _walk_sent := ""
 var _stance_sent := ""
 var _me := {}
 var _shown := {}
+const TONGUES := [["en", "ru"], ["ru", "en"], ["ru", "ru"], ["en", "en"]]
+var _tongues := 0
 var _outfit := 1
 var _muscles := {fresh = 1.0, mass = 92.0, climbs = false, failures = 0}
 var _failed := ""
@@ -136,7 +138,7 @@ func _ready() -> void:
 		$Layer.move_child(senses, 0)
 		hud.help = hud.BATTLE_HELP
 		sounds.prepare_battle()
-		crowd.called.connect(func(who: int, what: String, clear: float, calm: bool): sounds.voice("shout" if calm else {hit = "yelp", arm = "yelp", leg = "yelp", belly = "yelp", chest = "gasp", neck = "gurgle", back = "scream", eyes = "scream", limb = "shriek", dying = "whimper", agony = "scream"}.get(what, "shout"), crowd.all[who].feet + Vector3.UP * 1.6, clear, crowd.all[who].pitch, _now.slower))
+		crowd.called.connect(_called)
 		person.queue_free()
 		person = null
 	link.most_time = 2.5
@@ -504,6 +506,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_6: gun(2)
 			KEY_B: load_other()
 			KEY_G: link.send("grenade 1" if battle else "throw")
+			KEY_I when battle: languages()
 			KEY_J when battle: outfit((_outfit + 1) % OUTFITS.size())
 			KEY_K when battle: link.send("kick")
 			KEY_R when battle: link.send("reload")
@@ -594,6 +597,28 @@ func trigger(on: bool) -> void:
 
 
 ## Another set of gear. That starts a new battle.
+## Somebody calls. Without training pain is a cry first, and words after it.
+func _called(who: int, what: String, line: Array, clear: float, calm: bool) -> void:
+	var f: Dictionary = crowd.all[who]
+	var at: Vector3 = f.feet + Vector3.UP * 1.6
+	var cry: String = {hit = "yelp", arm = "yelp", leg = "yelp", belly = "yelp", chest = "gasp", neck = "gurgle", back = "scream", eyes = "scream", limb = "shriek", dying = "whimper", agony = "scream"}.get(what, "")
+	if calm:
+		cry = ""
+	if cry != "" or clear < 0.55:
+		sounds.voice(cry if cry != "" else "shout", at, clear, f.pitch, _now.slower)
+	if clear >= 0.55:
+		sounds.say(line, at, -15.0 if what in ["dying", "pray", "family", "chest", "neck"] else -8.0, lerpf(1.0, f.pitch, 0.7), 0.0 if cry == "" else 0.5)
+
+
+## Which side speaks which language.
+func languages() -> void:
+	_tongues = (_tongues + 1) % TONGUES.size()
+	crowd.speaks = TONGUES[_tongues]
+	var names := {en = "English", ru = "Russian"}
+	_failed = "Your side speaks %s, the others speak %s" % [names[crowd.speaks[0]], names[crowd.speaks[1]]]
+	_failed_for = 3.0
+
+
 func outfit(n: int) -> void:
 	_outfit = n
 	link.send("outfit %d" % n)

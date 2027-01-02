@@ -192,7 +192,9 @@ impl World {
             }
             let closing = -(body.speed - b.speed).dot(out);
             if closing > 0.05 {
-                let push = closing * g.mass * share * if over { 0.25 } else { 1.0 };
+                let push = closing * g.mass * share;
+                // A foot in passing pushes with the force of a leg, and for a moment only.
+                let push = if over { push.min(150.0 * crate::folk::POSE_TICK as f64 * 1e-6) } else { push };
                 body.speed += out * (push / g.mass);
                 let at = v3(b.at.x, (body.feet.y + 0.9).clamp(b.low.y, b.high.y.min(b.at.y + 0.1).max(b.low.y)), b.at.z);
                 b.push(at, out * -push);

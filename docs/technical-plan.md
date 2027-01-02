@@ -168,7 +168,10 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Cover has no mode. Being close to something solid lowers the head; aiming leans out over the nearest free side. Nothing holds the player.
 - Weapons and lying people stay out of walls: the weapon is pulled in, then tilted up, and then it cannot fire.
 - What the ground is made of is content (`[ground ...]` in the house and city files). Soil gets craters, asphalt a flat dish, concrete a chipped scar.
-- Voices are 48 sound files made by `tools/voices.py`, partly from Freedoom recordings (BSD licence, its text must go with the game).
+- Groans, screams and breaths are 48 sound files made by `tools/voices.py`, partly from Freedoom recordings (BSD licence, its text must go with the game).
+- Words are spoken by the open speech program Piper, once, when the game is made: `tools/lines.txt` holds every line in English and Russian, `tools/speak.py` makes one sound file per voice. A speech recogniser picks the clearest of several takes. The players' PCs only play the files. Where the voices come from stands in `client/street/voices/SPOKEN.txt`.
+- A held weapon is a weight on a moving body (`carry`): it rests at a spot of the chest, so it goes where the body goes, and kicks go into the chest.
+- Far cloth is worked out less often (every second or fourth step) until something hits it.
 - Sounds have three groups with room of their own: what the player hears in the head, what comes from a place, and voices. So twenty rifles never cut off a voice. When a group is full, the quietest sound makes room, and what nobody would hear is not played. Running sounds follow the slow motion smoothly.
 - Debris hurts by the energy it brings along itself. Heavy things that lie still, lean on somebody or are walked into do no harm. A helmet or plate takes 45 joules of a blow. Small bits need a certain speed to get through skin, and only nick a large vessel.
 - A leg that is hit lets go at once, and the other one helps only when the weight has moved over to it.
@@ -215,11 +218,15 @@ Open: in multiplayer the shared server sets the pace, so one slow player's PC mu
 
 ## Speed test
 
+Speed is a ratchet: it may only get better. `tools/ratchet.py` counts the processor instructions of six fixed scenes of the battle (crowd, running, cover, bullets, grenade, ten seconds of battle). That count is the same every time, unlike a stopwatch. `tools/speed-best.txt` keeps the best result of every scene; a version that costs more than that (1% room, 10% for the whole battle, which takes another course after every change) is not saved.
+
 A fixed test with 1,000 rooms and 10,000 parts, run after every change to the simulation. Record the results, so a slowdown is noticed at once.
 
 ## Security
 
 Before opening a public server, an experienced developer must review it.
+- A bullet that only lies on a surface is thrown up by the next bump, and one that lies across its way catches on bumps and loses up to a third of its speed. Without that, slow bullets glided over the ground for a hundred metres.
+- The bullet camera gives time by distance: full slow motion in the last 2.5 m before the next thing, faster on a long empty way, and 1.4 real seconds after the first hit it is over.
 - Ricochets follow from the shape of the contact: only the part of a bullet that is inside the surface is braked, hard surfaces spring back, and every material has a thin crust and a roughness in the content file. Checked against measured critical angles (rifle on concrete about 11 to 13 degrees).
 - A hand grenade has 470 fragments of about 0.45 g. To save work, all that fly towards people are followed and one in five of the rest. Its pressure does four things by distance: tears organs (under 1 m), knocks out (under 1.5 m), breaks eardrums (some 3 m) and makes ears ring (30 m).
 - What is in front as cover is looked up in the real shapes 40 times a second, not in the walking map, because the squares of the map miss edges that stand at an angle. The map only makes the first choice when looking for cover further away.

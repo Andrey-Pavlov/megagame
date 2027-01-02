@@ -242,7 +242,7 @@ impl World {
         let side = self.folk.all.first()?.side;
         let danger = self.folk.all.iter().any(|f| f.side != side && f.vitals.awake && (f.body.feet - feet).length() < 70.0);
         if busy || !danger {
-            (self.player.cover, self.player.home, self.player.slow) = (None, None, 0.0);
+            (self.player.cover, self.player.home, self.player.slow, self.player.lair) = (None, None, 0.0, None);
             return None;
         }
         let (sy, cy) = sin_cos(p.yaw);
@@ -278,19 +278,29 @@ impl World {
         let wall = nook.map_or_else(|| self.wall_at(next), |n| n.1);
         let spot = nook.map(|n| n.0).or_else(|| if wall > 0.7 { self.hides(next, threat(next)) } else { None });
         let Some(spot) = spot else {
-            (self.player.cover, self.player.home, self.player.slow) = (None, None, 0.0);
-            return None;
+            (self.player.cover, self.player.home) = (None, None);
+            // Looking around does not make anybody stand up behind a low wall.
+            let p = &mut self.player;
+            // The first step away does.
+            p.lair = p.lair.filter(|l| gap(l.0, here) < if keys { 0.2 } else { 0.45 });
+            let Some((_, low)) = p.lair else {
+                p.slow = 0.0;
+                return None;
+            };
+            p.slow = 0.0;
+            return Some((None, if out { low.min(0.9) } else { low }));
         };
         self.player.slow = slow;
         // Who walks past something does not duck: only who stops, or was hidden.
         if keys && !was || slow < 0.2 && !out {
-            return None;
+            return self.player.lair.filter(|l| gap(l.0, here) < if keys { 0.2 } else { 0.45 }).map(|l| (None, l.1));
         }
         self.player.cover = Some(spot);
         // How low the head must be to hide, and the shoulder to shoot over it.
         let hidden = ((1.0 - (wall - 0.10) / 1.78) / 0.32).clamp(0.0, 1.7);
         let over = ((1.0 - (wall + 0.16) / 1.43) / 0.32).clamp(0.0, 1.7);
         let low = if wall > 1.72 { 0.0 } else { hidden };
+        self.player.lair = Some((here, low));
         if blind {
             if let Some(body) = self.hold_blind(0, feet, self.player.yaw, self.player.low, &spot, wall).filter(|b| !keys || spot.over || b.length() < 0.25) {
                 // Arms too short: the body moves a little, and back again afterwards.

@@ -98,6 +98,8 @@ pub struct Body {
     pub high: V3,
     light: M3,
     feelers: Vec<Feeler>,
+    /// The box around them, as it was built.
+    built: (V3, V3),
     still: f64,
     /// Scenery it could touch as long as it stays in this box.
     near: Vec<u32>,
@@ -285,16 +287,18 @@ impl Body {
         seen.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.length().total_cmp(&a.1.length())));
         seen.dedup_by_key(|s| s.0);
         let most = if reach > 0.6 { MOST_FEELERS_BIG } else if reach < 0.05 { FEW_FEELERS } else { MOST_FEELERS };
-        let feelers = spread(seen.into_iter().map(|s| s.1).collect(), most).into_iter().map(|p| {
+        let feelers: Vec<Feeler> = spread(seen.into_iter().map(|s| s.1).collect(), most).into_iter().map(|p| {
             let p = p - p.unit() * 0.001f64.min(p.length() * 0.2);
             Feeler { at: p, clear: w.middle + p }
         }).collect();
+        let far = crate::space::v3(1e9, 1e9, 1e9);
+        let built = feelers.iter().fold((far, -far), |(l, h), f: &Feeler| (l.min(f.at), h.max(f.at)));
         let r = crate::space::v3(reach, reach, reach);
         Body {
             parts, mass: w.mass, middle: w.middle, at: w.middle, turn: Turn::NONE, table: M3::ONE,
             speed: ZERO, spin: ZERO, asleep: false, alive: true, keep: false, led: false, nudge: ZERO, twist: ZERO, knock: 0.0, group: 0, reach,
             low: w.middle - r, high: w.middle + r,
-            light: w.turning.unwrap_or(M3::ONE).undo(), feelers, still: 0.0,
+            light: w.turning.unwrap_or(M3::ONE).undo(), feelers, built, still: 0.0,
             near: vec![], around: (ZERO, ZERO), seen: false,
         }
     }
@@ -374,7 +378,13 @@ impl Body {
     pub fn lead(&mut self, at: V3, turn: Turn, dt: f64) {
         self.speed = (at - self.at) * (1.0 / dt);
         (self.at, self.turn, self.table) = (at, turn, turn.table());
-        self.box_up();
+        // Nothing here pushes a led body, so a box around its own box is good enough.
+        let (l, h) = self.built;
+        let (m, e) = ((l + h) * 0.5, (h - l) * 0.5);
+        let M3([x, y, z]) = self.table;
+        let wide = |r: V3| r.x.abs() * e.x + r.y.abs() * e.y + r.z.abs() * e.z + 0.004;
+        let (m, e) = (at + self.table.of(m), crate::space::v3(wide(x), wide(y), wide(z)));
+        (self.low, self.high) = (m - e, m + e);
     }
 
     /// Lets go of something that was led.
@@ -484,8 +494,17 @@ impl Loose {
         self.bunches.clear();
         // By squares of two metres, so that the boxes stay small.
         let square = |v: f64| (v * 0.5).floor() as i32;
-        self.order.clear();
-        self.order.extend(self.bodies.iter().enumerate().filter(|(_, b)| b.alive).map(|(i, b)| (square(b.at.x), square(b.at.z), i as u32)));
+        // Most are where they were, so the last order is nearly right already.
+        let bodies = &self.bodies;
+        self.order.retain_mut(|o| {
+            let Some(b) = bodies.get(o.2 as usize).filter(|b| b.alive) else { return false };
+            (o.0, o.1) = (square(b.at.x), square(b.at.z));
+            true
+        });
+        if self.order.len() != bodies.iter().filter(|b| b.alive).count() {
+            self.order.clear();
+            self.order.extend(bodies.iter().enumerate().filter(|(_, b)| b.alive).map(|(i, b)| (square(b.at.x), square(b.at.z), i as u32)));
+        }
         self.order.sort_unstable();
         let bodies = &self.bodies;
         self.bunches.extend(self.order.chunks(BUNCH).map(|c| c.iter().map(|o| &bodies[o.2 as usize]).fold(
@@ -987,5 +1006,41 @@ mod tests {
         assert!((b.speed.x - 0.5).abs() < 1e-6);
         // m a² / 6 = 0.0533; 4 N·s at 0.1 m = 0.4.
         assert!((b.spin.z + 0.4 / 0.053_333).abs() < 1e-3, "{:?}", b.spin);
+    }
+
+    /// However a led body is turned, the quick box around it holds every point of it.
+    #[test]
+    fn a_quick_box_holds_everything() {
+        let y = Yard(vec![block(v3(0.0, 1.0, 0.0), v3(0.5, 1.1, 0.2))], 0);
+        let mut b = Body::new(vec![0], Weight::of(&y.0[0], ZERO, 1000.0), &y);
+        b.led = true;
+        for k in 0..40 {
+            let turn = Turn::about(v3(1.0, k as f64 * 0.1, 0.5), k as f64 * 0.37);
+            b.lead(v3(k as f64, 2.0, 0.0), turn, 0.004);
+            for f in &b.feelers {
+                let p = b.at + b.table.of(f.at);
+                assert!(p.x >= b.low.x && p.y >= b.low.y && p.z >= b.low.z && p.x <= b.high.x && p.y <= b.high.y && p.z <= b.high.z, "{k} {p:?}");
+            }
+            assert!((b.high - b.low).length() < 1.0);
+        }
+    }
+
+    /// Bodies that come and go never leave the list of neighbours wrong: it always holds
+    /// exactly those that exist.
+    #[test]
+    fn the_order_follows_who_is_there() {
+        let y = Yard((0..6).map(|i| block(v3(i as f64 * 2.0, 3.0, 0.0), v3(i as f64 * 2.0 + 0.2, 3.2, 0.2))).collect(), 0);
+        let mut l = Loose::default();
+        for p in 0..6 {
+            l.add(Body::new(vec![p], Weight::of(&y.0[p as usize], ZERO, 800.0), &y));
+            l.step(&y, 9.81, 0.004);
+            if p == 3 {
+                l.bodies[1].alive = false;
+            }
+            l.bunch();
+        }
+        let mut there: Vec<u32> = l.order.iter().map(|o| o.2).collect();
+        there.sort();
+        assert_eq!(there, vec![0, 2, 3, 4, 5]);
     }
 }

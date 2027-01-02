@@ -7,9 +7,9 @@ const RATE := 22050
 ## Everything that can sound at once, in three groups, so that twenty rifles never cut
 ## off a voice: what is heard in the head, what comes from a place, and voices. Each:
 ## {p = player, loud = how loud it is for the ear (dB), pitch = without slow motion}.
-var _groups := {near = [], around = [], voices = []}
+var _groups := {near = [], around = [], voices = [], words = []}
 ## How many a group has. Full: the quietest one makes room, if it is quieter.
-const MOST := {near = 16, around = 26, voices = 7}
+const MOST := {near = 16, around = 26, voices = 7, words = 5}
 ## Quieter than this nobody hears in a battle (dB).
 const FAINT := -34.0
 var _slower := 1.0
@@ -31,6 +31,8 @@ var _fire: AudioStreamPlayer
 var _muffle := AudioEffectLowPassFilter.new()
 var _ring: AudioStreamPlayer
 var _voices := {}
+var _spoken := {}
+var _waiting: Array[Dictionary] = []
 var _last_voice := {}
 ## Every kind of voice, and how loud it is (decibels). The recordings are as loud as they
 ## can be from start to end, and a shot only is for a moment, so they are far below it.
@@ -207,7 +209,16 @@ func follow(slower: float, delta: float) -> void:
 	for group in _groups:
 		for one in _groups[group]:
 			if one.p.playing:
-				one.p.pitch_scale = one.pitch * _low(group == "voices")
+				one.p.pitch_scale = one.pitch * _low(group in ["voices", "words"])
+	# The recordings hold many lines in a row: stop after this one.
+	for one in _groups.words:
+		if one.p.playing and one.p.get_playback_position() >= one.end:
+			one.p.stop()
+	for w in _waiting.duplicate():
+		w.left -= delta / sqrt(_slower)
+		if w.left <= 0.0:
+			_waiting.erase(w)
+			_say(w)
 
 
 func _play(s: AudioStream, volume: float, _slow: float) -> void:
@@ -262,7 +273,7 @@ func landed(weight: float, distance: float, slower: float) -> void:
 
 ## Makes the extra sounds next to the drawing; it takes a moment.
 func prepare_battle() -> void:
-	for group in ["around", "voices"]:
+	for group in ["around", "voices", "words"]:
 		for i in MOST[group]:
 			var p := AudioStreamPlayer3D.new()
 			p.bus = "World"
@@ -271,7 +282,7 @@ func prepare_battle() -> void:
 			p.max_db = 0.0
 			p.attenuation_filter_cutoff_hz = 9000.0
 			add_child(p)
-			_groups[group].append({p = p, loud = 0.0, pitch = 1.0})
+			_groups[group].append({p = p, loud = 0.0, pitch = 1.0, end = 0.0})
 	_click = _noise(0.05, 90.0, 0.8, 2400.0, 0.5)
 	_ring = AudioStreamPlayer.new()
 	var wave := _noise(1.0, 0.0, 0.5, 0.0, 0.0)
@@ -293,24 +304,28 @@ func _load_voices() -> void:
 		while ResourceLoader.exists("res://street/voices/%s_%d.wav" % [kind, all.size()]):
 			all.append(load("res://street/voices/%s_%d.wav" % [kind, all.size()]))
 		_voices[kind] = all
+	# Made by tools/speak.py: all lines of one voice in a row.
+	for name in ["en_0", "en_1", "ru_0", "ru_1"]:
+		_spoken[name] = load("res://street/voices/spoken_%s.ogg" % name)
 
 
-func _play_at(s: AudioStream, at: Vector3, volume: float, pitch: float, group := "around") -> void:
+func _play_at(s: AudioStream, at: Vector3, volume: float, pitch: float, group := "around", from := 0.0) -> Dictionary:
 	var ear := get_viewport().get_camera_3d()
 	var size := 9.0 if group == "around" else 6.0
 	var far := ear.global_position.distance_to(at) if ear else size
 	var loud := volume - 20.0 * log(maxf(far / size, 1.0)) / log(10.0)
 	if loud < FAINT:
-		return
+		return {}
 	var one := _free(group, loud)
 	if one.is_empty():
-		return
+		return {}
 	one.pitch = pitch
 	one.p.stream = s
 	one.p.position = at
 	one.p.volume_db = volume
-	one.p.pitch_scale = pitch * _low(group == "voices")
-	one.p.play()
+	one.p.pitch_scale = pitch * _low(group in ["voices", "words"])
+	one.p.play(from)
+	return one
 
 
 func shot_at(at: Vector3, _slow: float) -> void:
@@ -346,6 +361,22 @@ func voice(kind: String, at: Vector3, clear: float, pitch: float, _slow: float) 
 		n = (n + 1) % _voices[kind].size()
 	_last_voice[kind] = n
 	_play_at(_voices[kind][n], at, LOUD[kind], pitch * randf_range(0.93, 1.07), "voices")
+
+
+## Real words. line: language, voice, where they begin in the recording, how long they take.
+## after: seconds until they come, when there is a cry first.
+func say(line: Array, at: Vector3, loud: float, pitch: float, after: float) -> void:
+	if _waiting.size() < 6:
+		_waiting.append({line = line, at = at, loud = loud, pitch = pitch, left = after})
+
+
+func _say(w: Dictionary) -> void:
+	var name := "%s_%d" % [w.line[0], w.line[1]]
+	if not _spoken.has(name):
+		return
+	var one := _play_at(_spoken[name], w.at, w.loud, w.pitch * randf_range(0.97, 1.03), "words", w.line[2])
+	if not one.is_empty():
+		one.end = w.line[2] + w.line[3] + 0.04
 
 
 ## hearing: 1 is good. ringing: seconds left.

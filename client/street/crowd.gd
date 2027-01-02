@@ -3,7 +3,7 @@ extends Node3D
 ## says where every part of every body is; this only draws it.
 
 const Models := preload("res://models.gd")
-const PARTS := 11
+const PARTS := 13
 const WEAPONS := ["rifle", "vector", "cutter", "pistol"]
 const SIDES := [Color("3f7fd0"), Color("c8452c")]
 const SKINS := ["d8ad8c", "c69a78", "a87a58", "8a5d40", "6b4630"]
@@ -12,48 +12,15 @@ const FLESH := Color(0.36, 0.035, 0.03)
 const SPLATS := 900
 const SPRAYS := 12
 const FLASHES := 8
-const CALLS := {
-	contact = ["Contact!", "There they are!", "Enemy ahead!"],
-	flank = ["Going around!", "I'll take the side!", "Flanking!"],
-	grenade = ["GRENADE!", "Grenade, get out!"],
-	throwing = ["Frag out!", "Throwing!"],
-	reload = ["Reloading!", "Changing mags!", "Cover me, I'm empty!"],
-	covering = ["Covering!", "Keep their heads down!"],
-	pinned = ["I'm pinned!", "Can't move!", "Too much fire!"],
-	advance = ["Moving up!", "Push forward!"],
-	helping = ["Hold on, I've got you!", "I'm coming!"],
-	hit = ["I'm hit!", "Agh!", "They got me!", "Damn it!"],
-	arm = ["My arm!", "Argh, my hand!", "I can't hold it!"],
-	leg = ["My leg!", "Aah, my knee!", "I can't walk!"],
-	belly = ["My guts!", "I'm gut shot!", "Oh God, my stomach!"],
-	eyes = ["My eyes!", "I can't see!", "I'm blind!"],
-	limb = ["AAAAH! MY... IT'S GONE!", "WHERE IS IT?! WHERE IS IT?!", "NO! NO! NOOO!"],
-	dying = ["I'm cold...", "Tell them...", "Mama...", "Don't leave me..."],
-	agony = ["Make it stop!", "AAAAH!", "Please! Somebody!", "Oh God, oh God!"],
-	man_down = ["Man down!", "We lost one!"],
-	medic = ["Medic!", "I'm bleeding!", "Help me!"],
-	chest = ["I can't... breathe!", "My chest!", "No air... no air!"],
-	neck = ["Hhhk...!", "My... throat..."],
-	back = ["I CAN'T FEEL MY LEGS!", "My legs won't move!", "My back! Oh God!"],
-	notice = ["Wait... is that my blood?", "I'm... I'm bleeding?!", "Oh no. No, no, no!"],
-	fine = ["Okay... okay... I'm okay."],
-}
-## The same from somebody who keeps it together.
-const REPORTS := {
-	hit = ["I'm hit! Still in it!", "Took one, I'm good!", "Hit! Keep going!"],
-	arm = ["Hit in the arm!", "Arm's hit, I can shoot!", "Took one in the arm!"],
-	leg = ["Leg's hit! I need cover!", "Hit in the leg! Can't run!"],
-	belly = ["Gut shot! I need a medic!", "Hit low! Cover me!"],
-	chest = ["Hit in the chest... short of breath!", "Lung's hit... need a seal!"],
-	back = ["Can't move my legs! Get me out!", "Spine's hit! I'm stuck here!"],
-	notice = ["I've been hit. When was that?", "Blood... it's mine. Dressing it!"],
-	fine = ["Strapped it! Back in the fight!", "Bleeding's stopped, I'm up!", "I'm good! I'm good!"],
-	medic = ["Medic! I'm losing blood!", "Need a strap over here!"],
-	agony = ["Ngh... stay awake...", "Come on... come on!"],
-	dying = ["Getting cold... take my mags.", "I'm done... hold the line."],
-}
+## What people call, in every language, and where it is in the recordings.
+const Words := preload("res://street/words.gd")
 
-signal called(who: int, what: String, clear: float, calm: bool)
+## line: language, voice, where it begins and how long it takes.
+signal called(who: int, what: String, line: Array, clear: float, calm: bool)
+
+## Which language each side speaks.
+var speaks := ["en", "ru"]
+var _last_line := {}
 
 var all: Array[Dictionary] = []
 var limbs := {}            # body -> [who, part]
@@ -404,7 +371,16 @@ func _call(who: int, what: String, calm: bool) -> void:
 	if far > 55.0 * hears:
 		return
 	# Trained people report a wound, others scream it.
-	var text: String = (REPORTS[what] if calm and REPORTS.has(what) else CALLS[what]).pick_random()
+	var tongue: String = speaks[f.side]
+	var words: Dictionary = Words.WORDS[tongue]
+	var options: Array = words[what + " calm" if calm and words.has(what + " calm") else what]
+	# Not the same line twice in a row.
+	var n := randi() % options.size()
+	if n == _last_line.get(what, -1):
+		n = (n + 1) % options.size()
+	_last_line[what] = n
+	var text: String = options[n][0]
+	var voice := who % 2
 	if f.clear < 0.9:
 		# With a broken jaw or an open throat words fall apart.
 		var broken := ""
@@ -412,8 +388,9 @@ func _call(who: int, what: String, calm: bool) -> void:
 			broken += c if randf() < f.clear or c in " !," else ["h", "g", "…", "u"].pick_random()
 		text = broken
 	f.mark.text = text
-	f.said = 1.7
-	called.emit(who, what, f.clear, calm)
+	# Long words stay longer.
+	f.said = maxf(1.7, options[n][1][voice][1] + 0.4)
+	called.emit(who, what, [tongue, voice] + options[n][1][voice], f.clear, calm)
 
 
 # ---- blood and fire ----

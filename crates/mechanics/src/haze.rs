@@ -5,6 +5,8 @@
 //!
 //! Only the part of space where something happens is worked out.
 
+use std::sync::Arc;
+
 /// What the air carries, in kilograms per cubic metre.
 pub const SOOT: usize = 0;
 pub const DUST: usize = 1;
@@ -54,7 +56,8 @@ pub struct Haze {
     pub cell: f64,
     pub size: [usize; 3],
     /// Share of the side towards the next box (along x, y, z) that is open.
-    open: [Vec<f32>; 3],
+    /// It hardly ever changes, so a copy that is lent out shares it.
+    open: [Arc<Vec<f32>>; 3],
     /// Speed of the air through those sides.
     flow: [Vec<f32>; 3],
     pub carried: [Vec<f32>; KINDS],
@@ -101,7 +104,7 @@ impl Haze {
         let many = |v: f32| vec![v; n];
         Haze {
             low, cell, size,
-            open: [many(1.0), many(1.0), many(1.0)],
+            open: std::array::from_fn(|_| Arc::new(many(1.0))),
             flow: [many(wind[0] as f32), many(0.0), many(wind[1] as f32)],
             carried: std::array::from_fn(|_| many(0.0)),
             press: many(0.0), wind: [wind[0] as f32, wind[1] as f32], busy: None, spare: many(0.0), any: [false; KINDS], without: [false; KINDS], gusts: vec![], log: None, under_way: None,
@@ -137,7 +140,10 @@ impl Haze {
     pub fn set_open(&mut self, c: [usize; 3], axis: usize, share: f64) {
         self.note(Change::Open(c, axis, share));
         let i = self.index(c);
-        self.open[axis][i] = if share < 0.02 { 0.0 } else { share as f32 };
+        let share = if share < 0.02 { 0.0 } else { share as f32 };
+        if self.open[axis][i] != share {
+            Arc::make_mut(&mut self.open[axis])[i] = share;
+        }
     }
 
     pub fn is_open(&self, c: [usize; 3], axis: usize) -> f64 {
@@ -290,8 +296,13 @@ impl Haze {
     /// next to everything else. Give it back with `take_back`. Whatever happens
     /// to this one until then counts right away, and is done again with the result.
     pub fn lend(&mut self, copy: &mut Haze) {
-        for (to, from) in copy.open.iter_mut().zip(&self.open).chain(copy.flow.iter_mut().zip(&self.flow)).chain(copy.carried.iter_mut().zip(&self.carried)) {
+        copy.open.clone_from(&self.open);
+        for (to, from) in copy.flow.iter_mut().zip(&self.flow) {
             to.copy_from_slice(from);
+        }
+        // What is in neither of them needs no copying.
+        for k in (0..KINDS).filter(|&k| self.any[k] || copy.any[k]) {
+            copy.carried[k].copy_from_slice(&self.carried[k]);
         }
         (copy.busy, copy.any, copy.without, copy.under_way) = (self.busy, self.any, self.without, None);
         copy.gusts.clone_from(&self.gusts);
@@ -768,5 +779,15 @@ mod tests {
         assert!(h.carried[SOOT].iter().fold(0.0f32, |a, b| a.max(*b)) > before * 1.3);
         assert!((h.total(SOOT) - all).abs() < all * 0.02, "{} {all}", h.total(SOOT));
         assert_eq!(h.carried[SOOT][h.index([22, 1, 15])], 0.0);
+    }
+
+    /// A copy that is lent out shares the walls. A wall that opens meanwhile opens only
+    /// for the owner.
+    #[test]
+    fn a_lent_copy_keeps_its_walls() {
+        let (mut a, mut copy) = (room(false), room(false));
+        a.lend(&mut copy);
+        a.set_open([5, 1, 5], 0, 0.5);
+        assert_eq!((a.is_open([5, 1, 5], 0), copy.is_open([5, 1, 5], 0)), (0.5, 1.0));
     }
 }

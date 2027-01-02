@@ -372,3 +372,11 @@ func _noise() -> void:
 			s.trigger(false)
 		if s.senses.health.state or s.senses.health.blood < 4.0:
 			s.link.send("mend"))
+
+
+## Somebody runs past, seen from the side: walking, running, sprinting, sideways, back.
+func _strides() -> void:
+	await _skip(0.4)
+	await _begin("Running on real steps")
+	for way in [{ahead = 0.5}, {ahead = 1}, {ahead = 1, stance = [1, 0, 0]}, {side = 1}, {ahead = -1}]:
+		await _go(40, func(_t, _s): _look(_feet() + Vector3(0.5, 0.9, 3.6), _feet() + Vector3(0, 0.85, 0), way))

@@ -4,8 +4,8 @@ shader_type spatial;
 // where a point was when the body was built.
 
 // Per part: place (w: 1 when it exists) and turn, for the last two states.
-uniform vec4 was[22];
-uniform vec4 now[22];
+uniform vec4 was[26];
+uniform vec4 now[26];
 uniform float near;
 uniform vec3 side_colour : source_color;
 uniform vec3 skin : source_color;

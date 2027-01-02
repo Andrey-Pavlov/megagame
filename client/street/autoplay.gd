@@ -85,6 +85,16 @@ func _check_battle() -> void:
 	var heard: Array = s.sounds._groups.voices.filter(func(one): return one.p.playing and one.p.stream in s.sounds._voices.shout)
 	if heard.is_empty() or s.sounds._groups.around.filter(func(one): return one.p.playing).is_empty():
 		return _end("shots cut off a voice", 1)
+	# Both languages have words for everything, and a line stops where it ends.
+	for tongue in ["en", "ru"]:
+		for what in c.Words.WORDS.en:
+			if c.Words.WORDS[tongue].get(what, []).is_empty():
+				return _end("no %s words for %s" % [tongue, what], 1)
+	var line: Array = ["ru", 1] + c.Words.WORDS.ru.grenade[0][1][1]
+	s.sounds.say(line, near, -8.0, 1.0, 0.0)
+	var talks := func(): return s.sounds._groups.words.any(func(one): return one.p.playing and one.p.stream == s.sounds._spoken.ru_1)
+	if not await _until(talks) or not await _until(func(): return not talks.call(), 6.0):
+		return _end("the Russian line does not play to its end", 1)
 	s._script = {stance = [0, 0, 1]}
 	s.trigger(true)
 	if not await _until(func(): return g.call().rounds < 25):

@@ -7,7 +7,7 @@
 //! Limbs turn around their joints and can't come off them, so a joint never has a
 //! gap, and a whole body costs next to nothing.
 
-use crate::{flight::GRAVITY, space::{v3, Turn, V3, ZERO}};
+use crate::{flight::GRAVITY, space::{v3, Turn, M3, V3, ZERO}};
 
 /// One limb, as it was built.
 #[derive(Clone, Copy, Debug)]
@@ -32,6 +32,8 @@ struct Load {
 pub struct Frame {
     pub limbs: Vec<Limb>,
     loads: Vec<Load>,
+    /// For every limb: itself and everything that hangs on it.
+    beyond: Vec<Vec<usize>>,
 }
 
 impl Frame {
@@ -52,7 +54,8 @@ impl Frame {
                 Load { mass: l.mass + b.mass, turning: l.turning + b.mass * (r.dot(r) * 1.25 + 0.002) }
             })
         }).collect();
-        Frame { limbs, loads }
+        let beyond = (0..limbs.len()).map(|on| (on..limbs.len()).filter(|&i| hangs_on(i, on)).collect()).collect();
+        Frame { beyond, limbs, loads }
     }
 }
 
@@ -64,7 +67,7 @@ const JERK: f64 = 80.0;
 
 #[derive(Clone, Debug, Default)]
 pub struct Muscles {
-    pub turn: Vec<Turn>,
+    turn: Vec<Turn>,
     pub spin: Vec<V3>,
     /// Where each joint is.
     pub at: Vec<V3>,
@@ -74,6 +77,8 @@ pub struct Muscles {
     numb: Vec<f64>,
     moved: Vec<V3>,
     want: Vec<Turn>,
+    /// The turns as tables, kept because every point of a limb needs them.
+    tables: Vec<M3>,
 }
 
 /// The turn that leads from one to the other, as an axis times an angle.
@@ -89,20 +94,25 @@ impl Muscles {
     /// Everything stands still in this pose.
     pub fn start(turn: Vec<Turn>, at: Vec<V3>) -> Muscles {
         let n = turn.len();
-        Muscles { want: turn.clone(), turn, at, spin: vec![ZERO; n], work: vec![0.0; n], numb: vec![0.0; n], moved: vec![ZERO; n] }
+        Muscles { want: turn.clone(), tables: turn.iter().map(|t| t.table()).collect(), turn, at, spin: vec![ZERO; n], work: vec![0.0; n], numb: vec![0.0; n], moved: vec![ZERO; n] }
+    }
+
+    /// How a limb is turned now.
+    pub fn turned(&self, i: usize) -> Turn {
+        self.turn[i]
     }
 
     /// The joint of this limb, where its parent carries it now.
     pub fn joint(&self, f: &Frame, i: usize) -> V3 {
         match f.limbs[i].parent {
-            Some(p) => self.at[p] + self.turn[p].table().of(f.limbs[i].joint - f.limbs[p].joint),
+            Some(p) => self.at[p] + self.tables[p].of(f.limbs[i].joint - f.limbs[p].joint),
             None => self.at[i],
         }
     }
 
     /// A point of a limb, given where it was built.
     pub fn point(&self, f: &Frame, i: usize, built: V3) -> V3 {
-        self.at[i] + self.turn[i].table().of(built - f.limbs[i].joint)
+        self.at[i] + self.tables[i].of(built - f.limbs[i].joint)
     }
 
     /// One step of one limb. Call it for all, parents first. `strength` is the most
@@ -116,16 +126,11 @@ impl Muscles {
         let load = &f.loads[i];
         // Everything beyond the joint pulls where it is now.
         let mut middle = ZERO;
-        for (k, l) in f.limbs.iter().enumerate().skip(i) {
-            let mut p = Some(k);
-            while p.is_some_and(|p| p > i) {
-                p = f.limbs[p.unwrap()].parent;
-            }
-            if p == Some(i) {
-                // What hangs further out is found from this limb, as it was last time.
-                let place = if k == i { self.turn[i].table().of(l.middle - f.limbs[i].joint) } else { self.point(f, k, l.middle) - self.at[i] };
-                middle += place * (l.mass / load.mass);
-            }
+        for &k in &f.beyond[i] {
+            // What hangs further out is found from this limb, as it was last time.
+            let l = &f.limbs[k];
+            let place = if k == i { self.tables[i].of(l.middle - l.joint) } else { self.point(f, k, l.middle) - self.at[i] };
+            middle += place * (l.mass / load.mass);
         }
         let weight = middle.cross((v3(0.0, -GRAVITY, 0.0) - jerk) * load.mass);
         let to = apart(self.want[i], want) * (1.0 / dt);
@@ -147,6 +152,32 @@ impl Muscles {
             self.spin[i] = self.spin[i] * (40.0 / quick);
         }
         self.turn[i] = self.turn[i].spun(self.spin[i], dt);
+        self.tables[i] = self.turn[i].table();
+    }
+
+    /// A limb that has sunk into the floor comes to rest on it: weak muscles let it drop,
+    /// and something has to catch it. `end` is its far end where it was built, which stays
+    /// at least this high.
+    pub fn rest_on(&mut self, f: &Frame, i: usize, end: V3, high: f64) {
+        let (from, to) = (self.at[i], self.point(f, i, end));
+        if to.y >= high {
+            return;
+        }
+        let way = to - from;
+        let (long, flat) = (way.length(), v3(way.x, 0.0, way.z));
+        let up = (high - from.y).clamp(-long, long);
+        let flat = if flat.length() > 1e-6 { flat.unit() } else { v3(1.0, 0.0, 0.0) };
+        let goal = flat * (long * long - up * up).max(0.0).sqrt() + v3(0.0, up, 0.0);
+        let axis = way.cross(goal);
+        let size = axis.length();
+        if size < 1e-9 {
+            return;
+        }
+        let axis = axis * (1.0 / size);
+        self.turn[i] = self.turn[i].then(Turn::about(axis, crate::math::angle_of(size / (long * long), way.dot(goal) / (long * long))));
+        self.tables[i] = self.turn[i].table();
+        let falls = (-self.spin[i].dot(axis)).max(0.0);
+        self.spin[i] += axis * falls;
     }
 
     /// Something hits a limb (newton seconds). It turns, and what its joint can't
@@ -217,6 +248,22 @@ mod tests {
         assert!(none.0 < -0.59 && none.1 < 0.3, "{none:?}");
     }
 
+    /// An arm without any strength comes to rest on the floor and does not hang through it.
+    #[test]
+    fn a_limp_arm_rests_on_the_floor() {
+        let (f, mut m) = arm();
+        run(&f, &mut m, Turn::about(v3(1.0, 0.0, 0.0), PI / 2.0), 80.0, 1.0);
+        for _ in 0..500 {
+            for i in 0..2 {
+                m.pull(&f, i, Turn::NONE, 0.0, (i == 0).then_some(ZERO), 0.004);
+                let end = f.limbs.get(i + 1).map_or(f.limbs[1].joint * 2.0 - f.limbs[0].joint, |l| l.joint);
+                m.rest_on(&f, i, end, -0.2);
+                assert!(m.point(&f, i, end).y > -0.2 - 1e-6, "{i} {:?}", m.point(&f, i, end));
+            }
+        }
+        assert!(m.spin.iter().all(|s| s.length() < 1.0), "{:?}", m.spin);
+    }
+
     /// A bullet through the forearm flicks it away; the muscles bring it back in
     /// under half a second. A hanging arm swings when its owner starts to run.
     #[test]
@@ -243,5 +290,25 @@ mod tests {
             back = back.min(hand(&f, &m).x - m.at[0].x);
         }
         assert!(back < -0.1, "{back}");
+    }
+
+    /// The tables that are kept always say the same as the turns they come from.
+    #[test]
+    fn kept_tables_stay_true() {
+        let (f, mut m) = arm();
+        run(&f, &mut m, Turn::about(v3(1.0, 0.3, 0.0), 1.2), 60.0, 0.3);
+        m.hit(&f, 1, hand(&f, &m), v3(2.0, 1.0, 0.0));
+        run(&f, &mut m, Turn::NONE, 20.0, 0.1);
+        for (t, k) in m.turn.iter().zip(&m.tables) {
+            let v = v3(0.3, -0.5, 0.8);
+            assert!((t.table().of(v) - k.of(v)).length() < 1e-12);
+        }
+    }
+
+    /// Every limb carries itself and all that hangs on it, and nothing else.
+    #[test]
+    fn every_limb_knows_what_hangs_on_it() {
+        let (f, _) = arm();
+        assert_eq!(f.beyond, vec![vec![0, 1], vec![1]]);
     }
 }

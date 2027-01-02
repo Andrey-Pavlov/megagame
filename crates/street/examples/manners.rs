@@ -34,4 +34,9 @@ fn main() {
                 w.time as f64 * 1e-6, left(0), left(1), w.folk.tripped, blind.iter().sum::<f64>(), blind.iter().filter(|b| **b > 0.0).count());
         }
     }
+    let mut said = std::collections::BTreeMap::new();
+    for (_, s) in &w.folk.shouts {
+        *said.entry(format!("{s:?}")).or_insert(0) += 1;
+    }
+    println!("called: {said:?}");
 }

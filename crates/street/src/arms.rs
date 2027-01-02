@@ -437,7 +437,11 @@ impl World {
             if (REACH..DEAFENS).contains(&far) {
                 let way = (head - at) * (1.0 / far);
                 let wall = self.scene.look(at + way * 0.02 + v3(0.0, 0.3, 0.0), way, far - 0.3).is_some();
+                let heard = self.folk.all[who].vitals.hearing;
                 self.folk.all[who].vitals.blast(&self.folk.plan, echo * blast::pressure(charge, far) * if wall { 0.3 } else { 1.0 });
+                if self.folk.all[who].vitals.hearing < heard - 0.2 {
+                    self.say(who, crate::folk::Shout::Deaf);
+                }
             }
         }
         let mut loose: Vec<(f64, usize)> = self.loose.bodies.iter().enumerate().filter(|(_, b)| b.alive)

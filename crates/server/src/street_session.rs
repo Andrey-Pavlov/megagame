@@ -32,10 +32,16 @@ const BETWEEN: f64 = 15.0;
 /// After the followed bullet stopped, this many times slower for so many seconds.
 const AFTERMATH: f64 = 20.0;
 const LINGER: f64 = 1.6;
-/// Bullets slower than this (m/s) are followed with less slow motion, and all of
-/// them after so many seconds.
+/// Bullets that hit something and are slower than this (m/s) get less slow motion.
 const FAST: f64 = 450.0;
-const ENOUGH: f64 = 5.0;
+/// The camera stays this many real seconds on a bullet after its first hit, and so many on
+/// one that hits nothing: with something ahead, and on its way into the sky.
+const AFTER_HIT: f64 = 1.4;
+const NO_HIT: [f64; 2] = [12.0, 2.5];
+/// On a long way a followed bullet may cross the screen this fast (m/s), but it slows down
+/// gently so many metres before whatever it is going to hit.
+const CRUISE: f64 = 25.0;
+const ARRIVES: f64 = 2.5;
 /// Time is never slower than this while the player handles a grenade or kicks.
 const HANDS: f64 = 4.0;
 /// So many real seconds of slowed time in a row, and how quickly they come back.
@@ -99,6 +105,12 @@ pub struct StreetSession {
     linger: f64,
     /// Seconds spent with the same bullet.
     watched: f64,
+    /// Real seconds since it hit something for the first time, and how far ahead the next
+    /// thing is, if there is any.
+    since_hit: Option<f64>,
+    ahead: Option<f64>,
+    /// The camera has left this one.
+    left: Option<BulletId>,
     /// The bullet that was told last.
     mine: Option<BulletId>,
     focus: f64,
@@ -142,12 +154,38 @@ impl StreetSession {
         let crowd = Crowd::new(&world);
         Ok(StreetSession {
             texts, world, slower: 1.0, owed: 0.0, started: false, film: false, film_time: 0.0, hits: 0, events: 0, trails: vec![], ended: vec![],
-            first: 0, picture: 0, busy: false, waited: 0, shown: Default::default(), solids: 0, bodies: vec![], leaks: vec![], tanks: vec![], reported: 0, me: String::new(), muscles: String::new(), failures: (0, false), holds: String::new(), hazed: 0, hazy: false, holes: vec![], draped: 0, lit: (0, false), crowd, craters: 0, alarm: 1.0, focus: FOCUS, follow: 1.0, linger: 0.0, watched: 0.0, mine: None,
+            first: 0, picture: 0, busy: false, waited: 0, shown: Default::default(), solids: 0, bodies: vec![], leaks: vec![], tanks: vec![], reported: 0, me: String::new(), muscles: String::new(), failures: (0, false), holds: String::new(), hazed: 0, hazy: false, holes: vec![], draped: 0, lit: (0, false), crowd, craters: 0, alarm: 1.0, focus: FOCUS, follow: 1.0, linger: 0.0, watched: 0.0, since_hit: None, ahead: None, left: None, mine: None,
         })
     }
 
     pub fn pace(&self) -> f64 {
         self.shown_pace().max(self.alarm)
+    }
+
+    /// The bullet that the camera is on.
+    fn followed(&self) -> Option<BulletId> {
+        self.world.own_bullet().filter(|b| self.follow > 1.0 && self.left != Some(*b))
+    }
+
+    /// Once per picture: where the followed bullet goes, and whether that was enough of it.
+    fn watch(&mut self, seconds: f64) {
+        let Some(id) = self.followed() else {
+            (self.watched, self.since_hit, self.ahead) = (0.0, None, None);
+            return;
+        };
+        if self.mine != Some(id) {
+            (self.watched, self.since_hit) = (0.0, None);
+        }
+        let b = &self.world.bullets[id.0];
+        self.watched += seconds;
+        self.since_hit = self.since_hit.map(|s| s + seconds).or(b.has_hit().then_some(0.0));
+        let way = b.t.speed.unit();
+        let ground = if way.y < -1e-3 { b.t.at.y / -way.y } else { f64::MAX };
+        let far = self.world.look_past(b.t.at, way, 300.0, 1).map_or(f64::MAX, |l| l.0).min(ground);
+        self.ahead = (far < 300.0).then_some(far);
+        if self.since_hit.is_some_and(|s| s > AFTER_HIT) || self.since_hit.is_none() && self.watched > NO_HIT[usize::from(self.ahead.is_none())] {
+            self.left = Some(id);
+        }
     }
 
     fn shown_pace(&self) -> f64 {
@@ -158,12 +196,17 @@ impl StreetSession {
         }
         if self.follow > 1.0 && !self.world.waits_to_fire() {
             // The camera is on the player's own bullet, and after it on what it did.
-            if let Some(b) = self.world.own_bullet() {
-                // A spent bullet is slow by itself, and nobody wants to wait for it.
-                let b = (b, &self.world.bullets[b.0]);
-                let share = (b.1.t.speed.length() / FAST).min(1.0) * if self.watched > ENOUGH { 0.25 } else { 1.0 };
-                let slow = if self.world.near_something(b.0) { share } else { share / BETWEEN };
-                return (self.follow * slow).max(AFTERMATH.min(self.follow)).max(self.slower);
+            if let Some(b) = self.followed() {
+                let t = &self.world.bullets[b.0].t;
+                let (speed, went) = (t.speed.length(), (t.at - self.world.bullets[b.0].start).length());
+                let pace = if self.since_hit.is_some() {
+                    // A spent bullet is slow by itself, and nobody wants to wait for it.
+                    (self.follow * (speed / FAST).min(1.0)).max(AFTERMATH.min(self.follow))
+                } else {
+                    let most = (CRUISE * self.follow / speed.max(1.0)).max(1.0);
+                    self.follow / (self.ahead.unwrap_or(f64::MAX).min(went) / ARRIVES).clamp(1.0, most)
+                };
+                return pace.max(self.slower);
             }
             if self.linger > 0.0 {
                 return self.follow.min(AFTERMATH).max(self.slower);
@@ -474,7 +517,11 @@ impl StreetSession {
         let e = &w.engine;
         let _ = writeln!(out, "now {:.6} {} {} {} {:.1} {:.7} {:.7}", w.time as f64 * 1e-6, self.pace(),
             w.shooting() as u8, e.running as u8, e.heat, e.steam, e.smoke);
-        if let Some(b) = w.own_bullet().filter(|b| self.mine != Some(*b)) {
+        if self.left.is_some() && self.left == self.mine {
+            self.mine = None;
+            let _ = writeln!(out, "mine -1");
+        }
+        if let Some(b) = w.own_bullet().filter(|b| self.mine != Some(*b) && self.left != Some(*b)) {
             self.mine = Some(b);
             let _ = writeln!(out, "mine {}", b.0);
         }
@@ -675,8 +722,10 @@ impl Scene for StreetSession {
         // Danger slows time down at once, and lets it go again in a third of a second.
         let easing = (seconds * 6.0).min(1.0);
         let begun = std::time::Instant::now();
-        self.watched = if self.world.own_bullet().is_some() && self.world.own_bullet() == self.mine { self.watched + seconds } else { 0.0 };
-        self.linger = if self.world.own_bullet().is_some() { LINGER } else { (self.linger - seconds).max(0.0) };
+        self.watch(seconds);
+        // What a bullet did is looked at for a moment, but only where the camera still is.
+        let over = self.left.is_some() && self.left == self.world.own_bullet();
+        self.linger = if self.followed().is_some() { LINGER } else if over { 0.0 } else { (self.linger - seconds).max(0.0) };
         self.alarm += (1.0 - self.alarm) * easing;
         self.focus = (self.focus + if self.alarm > TIRED { -seconds } else { seconds * REST }).clamp(0.0, FOCUS);
         loop {
@@ -1046,6 +1095,46 @@ mod tests {
             assert!(out.contains("\nmine "), "not told whose bullet it is");
             assert!(paces.contains(&500.0) && paces.last().unwrap() < &1.5, "{:?} {}", paces.last(), paces.len());
             eprintln!("followed for {:.1} s", paces.len() as f64 / 60.0);
+        }
+    }
+
+    /// The camera on a bullet never rushes: time runs faster only on a long empty way, and
+    /// gently, so the last two metres before the first hit are seen in full slow motion.
+    /// After that hit the camera soon comes back, however far the bullet still flies.
+    #[test]
+    fn the_bullet_camera_neither_rushes_nor_lingers() {
+        for (look, slower) in [("look 0 -0.02", 100.0), ("look 0.3 -0.05", 500.0), ("look -0.2 -0.12", 100.0), ("look 0.5 0.5", 100.0)] {
+            let (mut s, mut out) = (battle(), String::new());
+            s.world.folk.calm = true;
+            for l in ["sense 0", &format!("follow {slower}"), "automatic 0", look, "stance 0 0 1"] {
+                s.receive(l, &mut out);
+            }
+            for _ in 0..60 {
+                s.advance(1.0 / 60.0, &mut out);
+            }
+            s.receive("trigger 1", &mut out);
+            s.receive("trigger 0", &mut out);
+            let (mut before, mut after, mut old, mut quickest, mut last) = (0, 0, slower, 1.0f64, vec![]);
+            while s.mine.is_none() {
+                s.advance(1.0 / 60.0, &mut out);
+            }
+            let id = s.mine.unwrap();
+            while s.mine.is_some() && s.followed() == Some(id) && before + after < 2000 {
+                s.advance(1.0 / 60.0, &mut out);
+                if s.followed() != Some(id) {
+                    break;
+                }
+                let hit = s.since_hit.is_some();
+                if hit { after += 1 } else {
+                    before += 1;
+                    last.push(s.pace());
+                    quickest = quickest.max(old / s.pace());
+                    old = s.pace();
+                }
+            }
+            println!("{look}, {slower} times: {:.1} s to the first hit, {:.1} s after it, fastest {:.0}, just before the hit {:.0}", before as f64 / 60.0, after as f64 / 60.0, last.iter().fold(f64::MAX, |a, b| a.min(*b)), last.last().unwrap_or(&0.0));
+            assert!(quickest < 1.5 && before < 750 && after < 100, "{quickest} {before} {after}");
+            assert!(after == 0 || *last.last().unwrap() > 0.6 * slower, "{:?}", last.last());
         }
     }
 }

@@ -156,7 +156,7 @@ down round id x y z ax ay az speed energy fate kind stage flank base sx sy sz
 # Which weapon, what is loaded, and whether its cutting beam is on.
 down holds number weapon round beam
 down trail bullet x y z speed
-# This one was fired by the player
+# This one was fired by the player. -1: the camera has seen enough of it.
 down mine bullet
 down hit bullet solid ex ey ez lx ly lz nx ny nz before after stuck
 # free: how far a leak sprays before it hits something and runs down.
@@ -196,8 +196,8 @@ down people packed
 down wound fighter number part x y z flow artery dressed
 # How somebody sounds: calm grunt moan strain (through the teeth) scream shriek cough wheeze (half a lung) gasp sob whimper gurgle rattle silent; clear: 1, or less with a broken jaw or throat.
 down voice fighter sound clear
-# contact flank grenade throwing reload covering pinned advance helping hit man_down medic,
-# and where it hurts: arm leg belly chest neck back (no legs any more) eyes limb (one is gone) dying agony; notice (a wound
+# contact flank grenade throwing reload covering pinned advance fall_back lost (can't see them any more) deaf helping hit man_down medic,
+# and where it hurts: arm leg belly chest neck back (no legs any more) eyes limb (one is gone) dying agony; curse; last words: pray family; notice (a wound
 # that was not felt before), fine (bound up and back in the fight). how: calm (a report) or raw (a scream).
 down shout fighter what how
 # What is about to hurt the player, ten numbers each: x y z, 0 bullet 1 somebody aims 2 fuse, seconds left,

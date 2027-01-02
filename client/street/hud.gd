@@ -19,7 +19,8 @@ Cover works by itself near walls: aim to lean out, fire without aiming to shoot 
 Space  jump, climb over what is ahead, or with A, S or D: dodge
 Z  hold: stop bleeding, yours or a friend's, also while the friend walks to cover      P  heal yourself completely
 Q  slow motion      V  follow my bullets      Mouse wheel  how slow      M  danger sense
-N  new battle      J  light, medium or heavy gear      L  picture quality      T  fire      Y  smoke      O  new / old physics      H  hide this      Esc  free the mouse, again: menu"""
+N  new battle      J  light, medium or heavy gear      I  who speaks English or Russian      L  picture quality
+T  fire      Y  smoke      O  new / old physics      H  hide this      Esc  free the mouse, again: menu"""
 
 var help := HELP
 var aim := Vector2.ZERO

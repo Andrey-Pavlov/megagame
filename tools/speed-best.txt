@@ -1,0 +1,7 @@
+# The best cost of every scene so far, in million instructions. Made by tools/ratchet.py --save.
+battle = 29569.9
+bullets = 294.2
+cover = 198.0
+crowd = 272.5
+grenade = 270.4
+running = 197.8

@@ -66,6 +66,11 @@ const WORTH_IT: usize = 120;
 const BORN_INSIDE: f64 = 0.01;
 const OUT_AGAIN: f64 = 0.002;
 
+/// Somebody on their feet who bumps into a body that lies there pushes with this force
+/// at most (newtons per limb): the legs behind it give way. Without a limit every step
+/// would hit like a ton and throw the body into the air.
+const SHOVES: f64 = 120.0;
+
 const SMALL: Group = Group::GROUP_1;
 const LARGE: Group = Group::GROUP_2;
 
@@ -121,6 +126,9 @@ struct Hooks {
     inside: BTreeSet<(u32, u32)>,
     /// Pairs looked at in this step, and those that are too deep in each other.
     looked: Mutex<(BTreeSet<(u32, u32)>, BTreeSet<(u32, u32)>)>,
+    /// Who stands or walks (first) touches who lies there: points, how deep, and the way
+    /// from the first to the second.
+    bumps: Mutex<BTreeMap<(u32, u32), Vec<(V3, f64, V3)>>>,
 }
 
 impl PhysicsHooks for Hooks {
@@ -144,6 +152,16 @@ impl PhysicsHooks for Hooks {
         let (Some(i), Some(j)) = (number(c.collider1), number(c.collider2)) else { return };
         let ModifiableContacts::Rigid(m) = &mut c.contacts else { return };
         let pair = (i.min(j), i.max(j));
+        let (a, b) = (self.who[i as usize], self.who[j as usize]);
+        if a.0 != 0 && b.0 != 0 && a.1 != b.1 {
+            let (key, sign) = if a.1 { ((i, j), 1.0) } else { ((j, i), -1.0) };
+            let way = from(*m.normal) * sign;
+            let mut bumps = self.bumps.lock().unwrap();
+            let all = bumps.entry(key).or_default();
+            all.extend(m.solver_contacts.iter().map(|c| ((from(c.anchor1) + from(c.anchor2)) * 0.5, -c.dist, way)));
+            m.solver_contacts.clear();
+            return;
+        }
         let (inside, fresh) = (self.inside.contains(&pair), self.fresh[i as usize] || self.fresh[j as usize]);
         // Only around what is led or has limbs. Broken walls start out in contact, and have
         // to go on carrying each other.
@@ -672,9 +690,12 @@ impl Rigid {
         self.world.integration_parameters.max_ccd_substeps = usize::from(self.quick);
         let hooks = Hooks { who: l.bodies.iter().map(|b| (b.group, b.led)).collect(), kin, selves: l.selves,
             fresh: self.twins.iter().map(|t| t.as_ref().is_some_and(|t| t.fresh)).collect(),
-            inside: std::mem::take(&mut self.inside), looked: Mutex::default(),
+            inside: std::mem::take(&mut self.inside), looked: Mutex::default(), bumps: Mutex::default(),
         };
         self.world.step_with_events(&hooks, &());
+        for ((i, j), points) in hooks.bumps.into_inner().unwrap() {
+            self.bump(l, i as usize, j as usize, &points, dt);
+        }
         let (seen, deep) = hooks.looked.into_inner().unwrap();
         self.inside = hooks.inside.into_iter().filter(|p| !seen.contains(p)).filter(|&(i, j)| {
             let (a, b) = (&l.bodies[i as usize], &l.bodies[j as usize]);
@@ -690,6 +711,27 @@ impl Rigid {
         // Shapes nobody uses any more.
         if self.steps % 500 == 0 {
             self.hulls.retain(|_, h| Arc::strong_count(&h.0) > 1);
+        }
+    }
+
+    /// The one who is led pushes the other one aside, with the force of a leg.
+    fn bump(&mut self, l: &mut Loose, led: usize, other: usize, points: &[(V3, f64, V3)], dt: f64) {
+        let Some(t) = &self.twins[other] else { return };
+        let touching: Vec<_> = points.iter().filter(|p| p.1 > 0.0).collect();
+        let Some(share) = (!touching.is_empty()).then(|| 1.0 / touching.len() as f64) else { return };
+        let (at, way) = touching.iter().fold((ZERO, ZERO), |s, p| (s.0 + p.0 * share, s.1 + p.2));
+        let (way, deep) = (way.unit(), touching.iter().map(|p| p.1).fold(0.0, f64::max));
+        let r = &mut self.world.bodies[t.handle];
+        let a = &l.bodies[led];
+        let closing = (a.speed + a.spin.cross(at - a.at) - from(r.velocity_at_point(to(at)))).dot(way);
+        let wants = closing + (4.0 * deep).min(0.4);
+        let heft = l.bodies[other].heft(at, way);
+        let push = way * (heft * wants).clamp(0.0, SHOVES * dt);
+        // Only a real shove wakes what lies still.
+        if push != ZERO && (!r.is_sleeping() || closing > 0.3) {
+            r.apply_impulse_at_point(to(push), to(at), true);
+            let mass = l.bodies[other].mass;
+            l.bodies[led].feel(at, push * -1.0, mass, heft, 0.0);
         }
     }
 
@@ -718,8 +760,11 @@ impl Rigid {
             // Whatever happens, nothing ends up under the ground.
             let floor = place.floor(at.x, at.z).min(0.0);
             if at.y < floor - 0.03 {
-                l.bodies[i].at.y = floor + 0.01;
-                l.bodies[i].speed.y = 0.0;
+                // A limb comes up bit by bit: at once it would tear at its joint and
+                // throw the whole body into the air.
+                let b = &mut l.bodies[i];
+                b.at.y = if b.group != 0 { at.y + 0.008 } else { floor + 0.01 };
+                b.speed.y = b.speed.y.max(0.0);
             }
         }
         let who = |h: ColliderHandle| (self.world.colliders[h].user_data as usize).checked_sub(1);
@@ -772,7 +817,7 @@ impl Rigid {
 
 /// Only people have parts that pass through each other.
 fn hooks_of(b: &Body, checked: bool) -> ActiveHooks {
-    let all = if b.group != 0 { ActiveHooks::FILTER_CONTACT_PAIRS } else { ActiveHooks::empty() };
+    let all = if b.group != 0 { ActiveHooks::FILTER_CONTACT_PAIRS | ActiveHooks::MODIFY_SOLVER_CONTACTS } else { ActiveHooks::empty() };
     if checked { all | ActiveHooks::MODIFY_SOLVER_CONTACTS } else { all }
 }
 

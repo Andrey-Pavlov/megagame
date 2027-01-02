@@ -15,6 +15,7 @@ pub mod build;
 pub mod bump;
 pub mod camera;
 pub mod captain;
+pub mod carry;
 pub mod carve;
 pub mod cavity;
 pub mod cells;

@@ -1,7 +1,7 @@
 //! The camera over the shoulder. It keeps clear of walls, comes closer under a
 //! roof, and changes shoulders when there is no room on one side.
 
-use crate::{folk::UP, world::{World, TICK}};
+use crate::{folk::{ease, ease_softly, UP}, world::{World, TICK}};
 use mechanics::{math::sin_cos, space::{v3, V3}};
 
 pub const EYE_TICK: u64 = 8 * TICK;
@@ -21,12 +21,16 @@ pub struct Eye {
     pub side: f64,
     pub left: bool,
     pub inside: bool,
+    /// How quickly each of them changes: a camera has weight.
+    rate: [f64; 4],
+    /// Seconds for which the other shoulder would have been better.
+    other: f64,
 }
 
 impl Default for Eye {
     fn default() -> Eye {
         let [aside, back, lift] = PLACES[0];
-        Eye { aside, back, lift, side: 1.0, left: false, inside: false }
+        Eye { aside, back, lift, side: 1.0, left: false, inside: false, rate: [0.0; 4], other: 0.0 }
     }
 }
 
@@ -77,25 +81,43 @@ impl World {
         let (here, there) = if e.left { (l, r) } else { (r, l) };
         // In cover the camera looks over the open side.
         let open = self.open_side().filter(|&left| if left { l > 0.3 } else { r > 0.3 });
-        if let Some(left) = open {
-            e.left = left;
-        } else if here < 0.28 && there > here + 0.15 || e.left && r > 0.55 {
-            e.left = !e.left;
+        let change = match open {
+            Some(left) => e.left != left,
+            // In cover it stays on its side, also while looking around.
+            None => here < 0.28 && there > here + 0.15 || e.left && r > 0.55 && self.player.lair.is_none(),
+        };
+        // Not for something that only passes by.
+        e.other = if change { e.other + dt } else { 0.0 };
+        if e.other > if here < 0.28 { 0.0 } else { 0.18 } {
+            (e.left, e.other) = (!e.left, 0.0);
         }
-        let gently = |v: &mut f64, to: f64, rate: f64| *v += (to - *v) * (rate * dt).min(1.0);
-        gently(&mut e.side, if e.left { -1.0 } else { 1.0 }, 7.0);
+        ease(&mut e.side, &mut e.rate[0], if e.left { -1.0 } else { 1.0 }, 9.0, dt);
         let room = if e.side > 0.0 { r } else { l };
-        gently(&mut e.aside, aside, 9.0);
-        e.aside = e.aside.min(room / e.side.abs().max(0.05));
-        gently(&mut e.lift, lift, 9.0);
-        e.lift = e.lift.min(self.clear(neck, UP, 0.6));
+        // What is too near comes at once, everything else with a soft start and end.
+        let least = |v: &mut f64, rate: &mut f64, most: f64| {
+            if *v > most {
+                (*v, *rate) = (most, rate.min(0.0));
+            }
+            *v = v.max(0.0);
+        };
+        ease(&mut e.aside, &mut e.rate[1], aside, 12.0, dt);
+        least(&mut e.aside, &mut e.rate[1], room / e.side.abs().max(0.05));
+        ease(&mut e.lift, &mut e.rate[2], lift, 12.0, dt);
+        least(&mut e.lift, &mut e.rate[2], self.clear(neck, UP, 0.6));
         // The picture is as wide as a hand is long, so its edges look as well.
         let beside = neck + right * (e.aside * e.side) + UP * e.lift;
         let up = right.cross(look);
         let free = [(0.0, 0.0), (0.13, 0.08), (-0.13, 0.08), (0.13, -0.08), (-0.13, -0.08)].iter()
             .map(|&(x, y)| self.clear(beside, (-look * back.max(0.8) + right * x + up * y).unit(), back)).fold(back, f64::min);
-        gently(&mut e.back, back, if self.player.aim { 14.0 } else { 5.0 });
-        e.back = e.back.min(free);
+        // Feels what comes from the sides, and is out of the way before it is there.
+        let soon = [0.14f64, -0.14, 0.32, -0.32].iter().map(|&a| {
+            let (s, c) = sin_cos(a);
+            self.clear(beside, (-look * c + right * s).unit(), back) + 2.4 * a.abs()
+        }).fold(back, f64::min);
+        let nearer = soon < e.back;
+        let (quick, most) = if self.player.aim { (17.0, 400.0) } else if nearer { (11.0, 200.0) } else { (7.0, 34.0) };
+        ease_softly(&mut e.back, &mut e.rate[3], soon, quick, most, dt);
+        least(&mut e.back, &mut e.rate[3], free);
         // Nothing may stand between the head and the camera either.
         for _ in 0..8 {
             let to = beside - look * e.back - neck;

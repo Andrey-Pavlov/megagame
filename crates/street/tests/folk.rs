@@ -1,5 +1,5 @@
 use mechanics::{space::{v3, V3, ZERO}, tumble::Tumbler, vitals::Voice};
-use street::{scene::RoundId, World};
+use street::{scene::RoundId, world::Command, World};
 
 /// The player far away, and these people in the open: "kind x z turn, ...".
 fn world(people: &str) -> World {
@@ -379,4 +379,59 @@ fn a_kevlar_helmet_stops_pistol_bullets() {
         println!("{round}: brain {:.2}", f.vitals.torn[brain]);
         assert_eq!(f.vitals.torn[brain] < 0.02, stopped, "{round}");
     }
+}
+
+/// How fast a fallen body goes as a whole.
+fn drift(w: &World, who: usize) -> V3 {
+    let f = &w.folk.all[who];
+    let all: Vec<_> = f.mains.iter().filter_map(|id| w.scene.solids[id.0].body).map(|b| &w.loose.bodies[b]).collect();
+    all.iter().fold(ZERO, |s, b| s + b.speed * b.mass) * (1.0 / all.iter().map(|b| b.mass).sum::<f64>())
+}
+
+/// Somebody who crawls with a leg that does not work drags it over the ground and not
+/// through it, and who faints like that stays where they are instead of being thrown
+/// into the air.
+#[test]
+fn nobody_is_thrown_up_when_they_faint() {
+    let mut w = world("soldier 0 20 180");
+    let plan = w.folk.plan.clone();
+    for part in [8, 10] {
+        w.folk.all[1].vitals.snap(&plan, part);
+    }
+    (w.folk.all[1].prone, w.folk.all[1].down) = (true, 1.0);
+    wait(&mut w, 3.0);
+    for part in [8, 10, 12] {
+        let y = w.on_body(1, part, w.folk.plan.parts[part].end).y;
+        assert!(y > -0.03 && !w.folk.all[1].limp, "{part} {y}");
+    }
+    w.folk.all[1].vitals.bump(&plan, 2, 120.0);
+    let mut most = 0.0f64;
+    for _ in 0..100 {
+        wait(&mut w, 0.008);
+        most = most.max(drift(&w, 1).y);
+    }
+    assert!(w.folk.all[1].limp && most < 1.0, "{most}");
+}
+
+/// Who runs over a fallen body pushes it a little, and does not launch it.
+#[test]
+fn runners_do_not_kick_bodies_away() {
+    let mut w = world("soldier 0 4 180");
+    let plan = w.folk.plan.clone();
+    w.folk.all[1].body.feet = w.player.body.feet + v3(0.0, 0.0, 4.0);
+    wait(&mut w, 0.5);
+    w.folk.all[1].vitals.bump(&plan, 2, 300.0);
+    wait(&mut w, 2.5);
+    assert!(w.folk.all[1].limp);
+    w.folk.all[1].vitals.stunned = 60.0;
+    w.command(Command::Look { yaw: std::f64::consts::PI, pitch: 0.0 });
+    w.command(Command::Stance { sprint: true, crouch: false, aim: false });
+    w.command(Command::Move { ahead: 1.0, side: 0.0 });
+    let (mut most, mut near) = (0.0f64, 9.0f64);
+    for _ in 0..250 {
+        wait(&mut w, 0.008);
+        most = most.max(drift(&w, 1).length());
+        near = near.min((w.on_body(1, 1, v3(0.0, 1.3, 0.0)) - w.player.body.feet).length());
+    }
+    assert!(near < 0.6 && most < 1.6, "{near} {most}");
 }

@@ -9,17 +9,20 @@ const PLATE: f64 = 0.82;
 const RINGS_PER_LENGTH: f64 = 16.0;
 const SIDES: usize = 6;
 
-/// A small piece of the surface. Positions are measured from the centre of mass.
-struct Panel {
-    along: f64,
-    across: f64,
-    face_along: f64,
-    face_across: f64,
-    area: f64,
+/// Small pieces of the surface, four at a time so that the processor handles them together:
+/// this is the work that every bullet in the air does most.
+struct Panels {
+    /// Which way they face.
+    along: [f64; 4],
+    across: [f64; 4],
+    /// How much turning carries them forward; also the lever of a push on them.
+    lever: [f64; 4],
+    area: [f64; 4],
 }
 
 pub struct Body {
-    panels: Vec<Panel>,
+    panels: Vec<Panels>,
+    count: usize,
     pub mass: f64,
     pub length: f64,
     pub radius: f64,
@@ -63,6 +66,7 @@ impl Body {
         let length = outline[outline.len() - 1].0;
         let mut body = Body {
             panels: vec![],
+            count: 0,
             mass,
             length,
             radius: outline.iter().fold(0.0, |m, p| m.max(p.1)),
@@ -100,13 +104,15 @@ impl Body {
         let area = 2.0 * PI * radius * slant / SIDES as f64;
         for i in 0..SIDES {
             let (_, cos) = sin_cos(PI * (i as f64 + 0.5) / SIDES as f64);
-            self.panels.push(Panel {
-                along: (a.0 + b.0) / 2.0,
-                across: radius * cos,
-                face_along: -dr / slant,
-                face_across: dx / slant * cos,
-                area,
-            });
+            let (x, y) = ((a.0 + b.0) / 2.0, radius * cos);
+            let (face_x, face_y) = (-dr / slant, dx / slant * cos);
+            if self.count % 4 == 0 {
+                self.panels.push(Panels { along: [0.0; 4], across: [0.0; 4], lever: [0.0; 4], area: [0.0; 4] });
+            }
+            let p = self.panels.last_mut().unwrap();
+            let k = self.count % 4;
+            (p.along[k], p.across[k], p.lever[k], p.area[k]) = (face_x, face_y, x * face_y - y * face_x, area);
+            self.count += 1;
         }
     }
 
@@ -115,17 +121,19 @@ impl Body {
     pub fn push(&self, density: f64, toughness: f64, along: f64, across: f64, turn: f64) -> Push {
         let speed = (along * along + across * across).sqrt();
         let mut sum = Push::default();
+        let (quad, line) = (PLATE * 0.5 * density, toughness / speed);
+        let (mut x, mut y, mut t) = ([0.0; 4], [0.0; 4], [0.0; 4]);
         for p in &self.panels {
-            let into = p.face_along * (along - turn * p.across)
-                + p.face_across * (across + turn * p.along);
-            if into > 0.0 {
-                let pressure = PLATE * 0.5 * density * into * into + toughness * into / speed;
-                let force = pressure * p.area;
-                sum.along -= force * p.face_along;
-                sum.across -= force * p.face_across;
-                sum.torque -= force * (p.along * p.face_across - p.across * p.face_along);
+            for i in 0..4 {
+                let into = (p.along[i] * along + p.across[i] * across + p.lever[i] * turn).max(0.0);
+                let force = (quad * into + line) * into * p.area[i];
+                x[i] += force * p.along[i];
+                y[i] += force * p.across[i];
+                t[i] += force * p.lever[i];
             }
         }
+        let all = |v: [f64; 4]| -(v[0] + v[1] + v[2] + v[3]);
+        (sum.along, sum.across, sum.torque) = (all(x), all(y), all(t));
         sum
     }
 
@@ -157,5 +165,18 @@ mod tests {
         let nose = -b.push(1000.0, 0.0, 100.0, 0.0, 0.0).along;
         let side = -b.push(1000.0, 0.0, 0.0, 100.0, 0.0).across;
         assert!(nose > 0.0 && side > 5.0 * nose, "{nose} {side}");
+    }
+
+    /// Nothing pushes from behind: backwards it meets as much as its flat end does, and
+    /// twice the speed means four times the push.
+    #[test]
+    fn push_grows_with_the_square() {
+        let b = Body::new(&[(0.0, 0.01), (0.03, 0.01), (0.07, 0.0)], 0.1);
+        let at = |v: f64| b.push(1000.0, 0.0, v, 0.0, 0.0).along;
+        assert!((at(200.0) / at(100.0) - 4.0).abs() < 1e-9);
+        assert!(at(-100.0) > -2.0 * at(100.0));
+        // Flying straight, it is pushed neither sideways nor around.
+        let p = b.push(1000.0, 1e6, 300.0, 0.0, 0.0);
+        assert!(p.across.abs() < 1e-9 * p.along.abs() && p.torque.abs() < 1e-9 * p.along.abs());
     }
 }

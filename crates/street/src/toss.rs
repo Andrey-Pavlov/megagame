@@ -294,7 +294,9 @@ impl World {
             return;
         }
         let shin = 9 + k.leg;
-        let toe = self.on_body(who, shin, self.folk.plan.parts[shin].end);
+        // Kicks go with the toe cap.
+        let foot = if self.folk.plan.parts.len() > 11 + k.leg { 11 + k.leg } else { shin };
+        let toe = self.on_body(who, foot, self.folk.plan.parts[foot].end);
         let quick = k.was.map_or(ZERO, |w| (toe - w) * (1.0 / dt));
         if k.swings && !k.hit && quick.dot(k.way) > 0.5 {
             let was = k.was.unwrap_or(toe);

@@ -114,6 +114,9 @@ impl Tumbler {
     /// how fast it came in, which says how hard it was pressed and so what it rubbed off.
     pub fn bounce_off(&mut self, body: &Body, facing: V3, closing: f64, most: f64) {
         const RUBS: f64 = 0.4;
+        /// Share of its way that it loses when it lies right across it: then it catches on
+        /// every bump instead of sliding over them.
+        const CATCHES: f64 = 0.35;
         let (v, outward, had) = (self.speed.length(), self.speed.dot(facing), self.energy(body));
         if v <= 0.0 {
             return;
@@ -123,7 +126,8 @@ impl Tumbler {
         let out = outward.max(most.min(0.5 * v));
         // Rubbing ends as soon as it rolls: that takes two sevenths at most.
         let slides = (v * v - out * out).max(0.0).sqrt().min(l);
-        let left = slides - (RUBS * (closing.max(0.0) + out)).min(slides * 2.0 / 7.0);
+        let c = self.axis.dot(along * (1.0 / l.max(1e-9)));
+        let left = (slides - (RUBS * (closing.max(0.0) + out)).min(slides * 2.0 / 7.0)) * (1.0 - CATCHES * (1.0 - c * c).max(0.0));
         self.speed = along * (left / l.max(1e-9)) + facing * out;
         self.keep_within(body, had);
     }

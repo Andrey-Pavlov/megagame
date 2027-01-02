@@ -136,6 +136,8 @@ fn bullets_only_lose_energy() {
 #[test]
 fn the_fuel_tank_leaks_down_to_the_hole() {
     let mut w = world();
+    // One hit in twenty lights the fuel, and what burns can't be counted on the ground.
+    w.command(Command::Fire(false));
     let full = w.scene.vessels[0].tank.volume();
     for y in [0.36, 0.38, 0.40] {
         shoot(&mut w, v3(-1.85, y, 0.8));

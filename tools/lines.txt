@@ -1,0 +1,171 @@
+# What the soldiers say. en and ru: the same lines in both languages, divided by |
+# [kind] is how most people say it, [kind calm] is how trained people report it.
+# how: order (loud and short), pain (loud, high, shaking), weak (slow and quiet).
+# After a change: python3 tools/speak.py <folder with the speech voices>
+
+[contact]
+how = order
+en = Contact! | There they are! | Enemy ahead!
+ru = Контакт! | Вон они! | Вижу противника!
+[flank]
+how = order
+en = Going around! | I'll take the side! | Flanking!
+ru = Обхожу! | Захожу сбоку! | Иду с фланга!
+[grenade]
+how = order
+en = GRENADE! | Grenade! Get out!
+ru = ГРАНАТА! | Граната! Уходи!
+[throwing]
+how = order
+en = Frag out! | Throwing!
+ru = Бросаю гранату! | Граната пошла!
+[reload]
+how = order
+en = Reloading! | Changing mags! | Cover me, I'm empty!
+ru = Перезаряжаюсь! | Меняю магазин! | Пустой! Прикрой!
+[covering]
+how = order
+en = Covering! | Keep their heads down!
+ru = Прикрываю! | Не давай им высунуться!
+[pinned]
+how = order
+en = I'm pinned! | Can't move! | Too much fire!
+ru = Меня прижали! | Головы не поднять! | Плотный огонь!
+[advance]
+how = order
+en = Moving up! | Push forward!
+ru = Вперёд! | Пошли, пошли!
+[fall_back]
+how = order
+en = Falling back! | Get back, get back!
+ru = Отходим! | Назад, назад!
+[lost]
+how = order
+en = Lost him! | Where did he go? | I don't see him!
+ru = Потерял его! | Куда он делся? | Не вижу его!
+[helping]
+how = order
+en = Hold on, I've got you! | I'm coming!
+ru = Держись, я рядом! | Иду к тебе!
+[man_down]
+how = order
+en = Man down! | We lost one!
+ru = Наш упал! | Потеряли одного!
+[deaf]
+how = pain
+en = What?! I can't hear you! | My ears!
+ru = Что?! Я не слышу! | Мои уши!
+[hit]
+how = pain
+en = I'm hit! | They got me! | Damn it! | Fuck, I'm hit!
+ru = Я ранен! | Зацепило! | Чёрт! | Блядь, зацепило!
+[arm]
+how = pain
+en = My arm! | My hand! | I can't hold it!
+ru = Рука! | Моя рука! | Не могу держать!
+[leg]
+how = pain
+en = My leg! | My knee! | I can't walk!
+ru = Нога! | Моё колено! | Не могу идти!
+[belly]
+how = pain
+en = My guts! | I'm gut shot! | Oh God, my stomach!
+ru = Живот! | Меня в живот! | Господи, живот!
+[eyes]
+how = pain
+en = My eyes! | I can't see! | I'm blind!
+ru = Глаза! | Я ничего не вижу! | Я ослеп!
+[limb]
+how = pain
+en = IT'S GONE! | WHERE IS IT?! WHERE IS IT?! | NO! NO! NO!
+ru = ЕЁ НЕТ! | ГДЕ ОНА?! ГДЕ ОНА?! | НЕТ! НЕТ! НЕТ!
+[dying]
+how = weak
+en = I'm cold... | Tell them... | Mama... | Don't leave me...
+ru = Холодно... | Передайте маме... | Мама... | Не бросайте меня...
+[agony]
+how = pain
+en = Make it stop! | Please! Somebody! | Oh God, oh God! | Mama! Mama! | Fuck, it hurts!
+ru = Сделайте что-нибудь! | Помогите! Кто-нибудь! | Боже, как больно! | Мама! Мама! | Сука, как больно!
+[medic]
+how = pain
+en = Medic! | I'm bleeding! | Help me!
+ru = Медик! | Я истекаю кровью! | Помогите!
+[chest]
+how = weak
+en = I can't... breathe! | My chest! | No air... no air!
+ru = Не могу... дышать! | Грудь! | Воздуха... нет воздуха!
+[neck]
+how = weak
+en = My... throat...
+ru = Моё... горло...
+[back]
+how = pain
+en = I CAN'T FEEL MY LEGS! | My legs won't move! | My back! Oh God!
+ru = Я НЕ ЧУВСТВУЮ НОГ! | Ноги не слушаются! | Спина! Господи!
+[notice]
+how = weak
+en = Wait... is that my blood? | I'm... I'm bleeding?! | Oh no. No, no, no!
+ru = Стой... это моя кровь? | Я... я ранен?! | Нет. Нет, нет, нет!
+[fine]
+how = weak
+en = Okay... okay... I'm okay.
+ru = Всё... всё нормально.
+
+[curse]
+how = order
+en = Shit! | Fuck! | Fuck, that was close! | Son of a bitch! | Goddamn it! | What the hell! | You bastards!
+ru = Твою мать! | Сука! | Блядь! | Чёрт, совсем рядом! | Вот дерьмо! | Какого чёрта! | Сволочи!
+[pray]
+how = weak
+en = Our Father, who art in heaven... | God, please. Not like this. | Lord, forgive me. | Hail Mary, full of grace... | Please, God, let me see them again.
+ru = Отче наш, сущий на небесах... | Господи, только не так. | Господи, помилуй. | Пресвятая Богородица, спаси. | Боже, дай мне их увидеть.
+[family]
+how = weak
+en = Mom... I want to go home. | Dad, I'm sorry. | Tell my wife I love her. | My little girl... she's only three. | Who will look after my boys? | I promised I would come back. | I can see our house...
+ru = Мама... я хочу домой. | Папа, прости меня. | Скажите жене, что я её люблю. | Дочка... ей всего три года. | Кто позаботится о сыновьях? | Я обещал вернуться. | Я вижу наш дом...
+
+[hit calm]
+how = order
+en = I'm hit! Still in it! | Took one, I'm good! | Hit! Keep going!
+ru = Ранен! Продолжаю! | Зацепило, терпимо! | Попали! Работаем!
+[arm calm]
+how = order
+en = Hit in the arm! | Arm's hit, I can shoot!
+ru = Ранен в руку! | Рука задета, стрелять могу!
+[leg calm]
+how = order
+en = Leg's hit! I need cover! | Hit in the leg! Can't run!
+ru = Нога! Нужно укрытие! | Ранен в ногу! Бежать не могу!
+[belly calm]
+how = order
+en = Gut shot! I need a medic! | Hit low! Cover me!
+ru = Ранен в живот! Нужен медик! | Живот! Прикройте меня!
+[chest calm]
+how = weak
+en = Hit in the chest... short of breath! | Lung's hit... need a seal!
+ru = Ранен в грудь... тяжело дышать! | Лёгкое пробито!
+[back calm]
+how = order
+en = Can't move my legs! Get me out! | Spine's hit! I'm stuck here!
+ru = Ноги не двигаются! Вытащите меня! | Спину перебило! Я застрял!
+[notice calm]
+how = order
+en = I've been hit. When was that? | Blood. It's mine. Dressing it!
+ru = Меня задело. Когда успели? | Кровь. Моя. Перевязываюсь!
+[fine calm]
+how = order
+en = Strapped it! Back in the fight! | Bleeding's stopped, I'm up!
+ru = Перетянул! Снова в строю! | Кровь остановил, встаю!
+[medic calm]
+how = order
+en = Medic! I'm losing blood! | Need a strap over here!
+ru = Медик! Теряю кровь! | Жгут сюда, быстро!
+[agony calm]
+how = weak
+en = Stay awake... stay awake... | Come on... come on!
+ru = Терпи... не спать... | Давай... давай же!
+[dying calm]
+how = weak
+en = Getting cold... take my mags. | I'm done... hold the line.
+ru = Холодно... заберите магазины. | Мне конец... держитесь.

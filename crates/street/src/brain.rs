@@ -125,6 +125,12 @@ pub struct Mind {
     /// Climbing failed; not again before this moment.
     pub grounded: u64,
     pub seen_from: u64,
+    /// How fast the target moves, as well as these eyes can tell.
+    pub drift: V3,
+    /// Not seen for a while, and it was said.
+    pub lost: bool,
+    /// When the last way back was taken.
+    pub back_at: u64,
     pub said: u64,
     /// Wants to pull the trigger as soon as it can.
     pub fires: bool,
@@ -134,7 +140,7 @@ impl Mind {
     pub fn new(who: usize, grenades: u32) -> Mind {
         Mind {
             act: Act::Wait, plan: vec![], path: vec![], spot: None, here: 0, target: None, sees: false, since: 0, think_at: (who as u64 * 37 % 200) * TICK, out: false, blindly: false,
-            turn_at: 0, aim_at: ZERO, error: 0.08, burst: 0, shoot_at: 0, pinned: 0, grenades, flanks: false, stuck: 0.0, grounded: 0, seen_from: 0, said: 0, fires: false,
+            turn_at: 0, aim_at: ZERO, error: 0.08, burst: 0, shoot_at: 0, pinned: 0, grenades, flanks: false, stuck: 0.0, grounded: 0, seen_from: 0, drift: ZERO, lost: true, back_at: 0, said: 0, fires: false,
         }
     }
 }
@@ -406,6 +412,9 @@ impl World {
                 if i > 0 && luck.next() < 0.6 {
                     self.folk.all[i].flinch(1.0 - miss / 2.5);
                 }
+                if i > 0 && luck.next() < 0.18 {
+                    self.say(i, Shout::Curse);
+                }
             }
             if miss < 9.0 && luck.next() < chance {
                 let m = &mut self.folk.all[i].mind;
@@ -471,9 +480,21 @@ impl World {
             }
         }
         let sees = best.is_some();
+        // Boots that run are heard around a corner. Who walks or creeps is not.
+        let (ears, old) = (self.folk.all[who].vitals.hears(), self.folk.all[who].mind.target);
+        for &(far, i) in foes.iter().take_while(|f| f.0 < 15.0 * ears) {
+            let o = &self.folk.all[i];
+            let k = self.folk.known[1 - side][i];
+            if o.body.speed.length() > 3.6 && o.body.grounded && now > k.time + 700_000 {
+                let off = 0.12 * far;
+                let at = o.body.feet + v3(luck.bell() * off, 1.1, luck.bell() * off);
+                self.folk.known[1 - side][i] = Known { at, time: now, since: now };
+            }
+        }
         let target = best.map(|b| b.1).or_else(|| {
             let k = &self.folk.known[1 - side];
-            (0..k.len()).filter(|&i| k[i].time > 0 && now < k[i].time + 25_000_000 && self.folk.all[i].side as usize != side && self.folk.all[i].vitals.awake)
+            // Deaf ears don't hear where the others say they are.
+            (0..k.len()).filter(|&i| k[i].time > 0 && (ears > 0.2 || old == Some(i)) && now < k[i].time + 25_000_000 && self.folk.all[i].side as usize != side && self.folk.all[i].vitals.awake)
                 .min_by(|&a, &b| ((k[a].at - me).length() - k[a].time as f64 * 2e-6).total_cmp(&((k[b].at - me).length() - k[b].time as f64 * 2e-6)))
         });
         let known = target.map(|t| self.folk.known[1 - side][t]);
@@ -483,11 +504,20 @@ impl World {
             m.error = m.error.max(skill.aim * 5.0);
         }
         if sees {
-            m.seen_from = now;
+            (m.seen_from, m.lost) = (now, false);
         }
+        let gone = !sees && !m.lost && now > m.seen_from + 3_500_000;
+        m.lost |= gone;
         (m.sees, m.target) = (sees, target);
         if let Some(k) = known {
             m.aim_at = if sees { best.unwrap().2 } else { k.at };
+        }
+        // Between two looks the aim goes on with the target. Without practice it trails behind.
+        let goes = target.filter(|_| sees).map_or(ZERO, |t| self.folk.all[t].body.speed);
+        let m = &mut self.folk.all[who].mind;
+        m.drift = goes * (0.55 + 0.45 * skill.training);
+        if gone && known.is_some() && luck.next() < 0.4 {
+            self.say(who, Shout::Lost);
         }
 
         // Something that is about to go off nearby comes before anything else.
@@ -581,6 +611,28 @@ impl World {
                     let m = &mut self.folk.all[who].mind;
                     (m.act, m.spot) = (Act::Help(n), None);
                     return;
+                }
+            }
+        }
+        // Hurt, or alone against several: back to a place further away, as long as the legs
+        // carry it. Who is trained does it in time and says so.
+        let f = &self.folk.all[who];
+        if let (Some(t), true) = (threat, hot && (f.mind.back_at == 0 || now > f.mind.back_at + 20_000_000) && !matches!(f.mind.act, Act::Help(_)) && f.vitals.pace() > 0.35) {
+            let near = |s: usize, far: f64| self.folk.all.iter().enumerate().filter(|(i, o)| *i != who && o.side as usize == s && !o.limp && o.vitals.awake && (o.body.feet - me).length() < far).count();
+            let against = (0..self.folk.all.len()).filter(|&i| self.folk.known[1 - side][i].time + 4_000_000 > now && self.folk.known[1 - side][i].time > 0 && (self.folk.known[1 - side][i].at - me).length() < 25.0).count();
+            let hurt = f.vitals.felt() + 2.0 * (1.0 - f.vitals.oxygen) + 1.5 * (1.0 - f.vitals.vigor());
+            let alone = against >= 2 && near(side, 13.0) == 0;
+            let far = gap(t, flat(me));
+            if (hurt > 0.4 || alone) && far < 34.0 && luck.next() < 0.25 + 0.5 * skill.cunning {
+                self.folk.all[who].mind.back_at = now;
+                let from = [me.x + (me.x - t[0]) / far.max(1.0) * 7.0, me.z + (me.z - t[1]) / far.max(1.0) * 7.0];
+                if let Some(s) = self.find_cover(who, from, 9.0, t, far + 9.0, false).filter(|s| gap(s.at, t) > far + 1.5) {
+                    if self.send(who, s.at) {
+                        let m = &mut self.folk.all[who].mind;
+                        (m.spot, m.act, m.out, m.here, m.flanks) = (Some(s), Act::Go, false, now, false);
+                        self.say(who, Shout::FallBack);
+                        return;
+                    }
                 }
             }
         }
@@ -927,18 +979,21 @@ impl World {
         f.yaw += f.yaw_rate * dt;
         f.pitch += (pitch - f.pitch) * quick.min(1.0);
         // The aim settles while the target is in sight, and never quite.
-        let settled = skill.aim * (1.0 + 2.5 * panic) * f.unsettled() * f.vitals.shaking() * (1.0 + 0.8 * (1.0 - f.going.effort.fresh())) * (1.0 + 0.7 * f.body.speed.length()) * if f.down > 0.5 { 0.8 } else { 1.0 - 0.2 * f.low };
+        // Somebody who runs across is hard to follow, most of all without practice.
+        let moves = if m.sees { let d = (m.aim_at - feet).unit(); let v = m.drift; (v - d * v.dot(d)).length() } else { 0.0 };
+        m.aim_at += m.drift * if m.sees { dt } else { 0.0 };
+        let settled = 0.004 * (1.5 - skill.training) * moves + skill.aim * (1.0 + 2.5 * panic) * f.unsettled() * f.vitals.shaking() * (1.0 + 0.8 * (1.0 - f.going.effort.fresh())) * (1.0 + 0.4 * f.body.speed.length()) * if f.down > 0.5 { 0.8 } else { 1.0 - 0.2 * f.low };
         let k = (dt / (0.45 * slow)).min(1.0);
         m.error += (if m.sees { settled } else { settled * 3.0 } - m.error) * k;
         let reacted = now > m.since + (skill.react * slow * f.startled((m.aim_at - feet).length()) * 1e6) as u64;
         let t = now as f64 * 1e-6 + who as f64 * 7.0;
         let wave = |a: f64, b: f64| 0.8 * sin_cos(a * t).0 + 0.6 * sin_cos(b * t + who as f64).0;
-        let (up, aside, back) = f.recoil.tool();
-        let (y, p) = (f.yaw + m.error * wave(1.9, 4.3) - aside - unseen.1, f.pitch + m.error * 0.7 * wave(2.3, 5.1) + up + unseen.0 + f.tuck.1);
+        let ((up, aside, back), (strays, wide)) = (f.recoil.tool(), f.strays((f.yaw, f.pitch)));
+        let (y, p) = (f.yaw + m.error * wave(1.9, 4.3) - aside - wide - unseen.1, f.pitch + m.error * 0.7 * wave(2.3, 5.1) + up + strays + unseen.0 + f.tuck.1);
         let ((sy, cy), (sp, cp)) = (sin_cos(y), sin_cos(p));
         f.barrel = v3(-sy * cp, sp, -cy * cp);
         let (sy, cy) = sin_cos(f.yaw);
-        f.shoulder = shoulder + v3(cy, 0.0, -sy) * 0.17 - UP * (f.tuck.0 * 0.3) + f.blind.at;
+        f.shoulder = f.stock(shoulder + v3(cy, 0.0, -sy) * 0.17 + f.blind.at) - UP * (f.tuck.0 * 0.3);
         // One stance changes into the other like a body with weight does.
         f.low_wish = low;
         f.aids = aids;
@@ -946,7 +1001,7 @@ impl World {
         let on_it = dy.abs() < 0.12 && (m.sees || m.blindly || m.act == Act::Suppress || now < m.seen_from + 700_000);
         let mut shoots = false;
         let grasp = f.grasp(self.guns[f.gun].single);
-        if fires && ready && reacted && on_it && f.tuck.1 < 0.3 && now >= m.shoot_at && aids.is_none() && f.down_rate.abs() < 0.8 {
+        if fires && ready && reacted && on_it && f.tuck.1 < 0.3 && f.across.0 < 0.15 && now >= m.shoot_at && aids.is_none() && f.down_rate.abs() < 0.8 {
             if m.burst == 0 {
                 let far = (m.aim_at - feet).length();
                 // With one hand the second round goes into the sky.
