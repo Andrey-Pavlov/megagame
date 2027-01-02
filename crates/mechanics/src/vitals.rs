@@ -299,22 +299,25 @@ impl Vitals {
         // Flesh is pushed aside around the path, further the more energy it gets.
         // What stretches survives that; liver, brain and nerves do not.
         let stretch = (p.energy / long / (crate::math::PI * 1.0e6)).max(0.0).sqrt().min(0.09);
+        // How wide it tears what it meets. A crumb only nicks a vessel as wide as a finger.
+        let tears = 0.6 * p.radius + 0.3 * stretch;
+        let nick = |wide: f64| (tears / wide).min(1.0).powi(2);
         let mut found = vec![];
         let (pain, agony) = (self.pain, self.agony);
         for (i, o) in plan.organs.iter().enumerate().filter(|(_, o)| o.part == p.part) {
             let far = between(p.from, p.to, o.a, o.b);
             let (cut, near) = (far - o.radius - p.radius, far - o.radius);
             let harm = match o.kind {
-                Kind::Vessel | Kind::Nerve => if cut < 0.0 { 1.0 } else if o.kind == Kind::Nerve && near < stretch * 0.6 { 0.6 } else { 0.0 },
+                Kind::Vessel | Kind::Nerve => if cut < 0.0 { nick(o.radius.max(0.003)) } else if o.kind == Kind::Nerve && near < stretch * 0.6 { 0.6 } else { 0.0 },
                 Kind::Bone => if near < p.radius { (p.energy / o.breaks.max(1.0)).min(1.0) } else { 0.0 },
                 Kind::Brain | Kind::Gut => {
-                    let torn = if cut < 0.0 { 0.25 + p.radius / o.radius } else { 0.0 };
+                    let torn = if cut < 0.0 { 0.25 * nick(0.006) + p.radius / o.radius } else { 0.0 };
                     torn.max(((stretch - near) / o.radius).clamp(0.0, 1.0) * if o.kind == Kind::Brain { 1.0 } else { 0.7 })
                 }
                 Kind::Cord => if cut < 0.0 || near < stretch * 0.4 { 1.0 } else { 0.0 },
                 // A heart full of blood bursts more easily than muscle does.
-                Kind::Heart => if cut < 0.0 { (0.35 + stretch / o.radius * 0.6).min(1.0) } else { ((stretch * 0.6 - near) / o.radius).clamp(0.0, 0.8) },
-                Kind::Lung => if cut < 0.0 { (0.2 + 2.0 * p.radius / o.radius + 0.4 * stretch / o.radius).min(1.0) } else { 0.0 },
+                Kind::Heart => if cut < 0.0 { (0.35 * nick(0.006) + stretch / o.radius * 0.6).min(1.0) } else { ((stretch * 0.6 - near) / o.radius).clamp(0.0, 0.8) },
+                Kind::Lung => if cut < 0.0 { (0.2 * nick(0.006) + 2.0 * p.radius / o.radius + 0.4 * stretch / o.radius).min(1.0) } else { 0.0 },
                 Kind::Windpipe | Kind::Eye => if cut < 0.0 { 1.0 } else { 0.0 },
             };
             if harm <= 0.02 {
@@ -347,7 +350,7 @@ impl Vitals {
         self.adrenaline = (self.adrenaline + 0.5).min(1.0);
         // Muscles around a wound let go at once, and come back after a moment.
         match plan.parts[p.part].job {
-            Job::Leg(k) => self.give[k] = (self.give[k] + 0.25 + p.energy / 900.0).min(1.0),
+            Job::Leg(k) => self.give[k] = (self.give[k] + 0.8 + p.energy / 700.0).min(1.0),
             Job::Head => self.dizzy = (self.dizzy + 0.4 + p.energy / 500.0).min(2.5),
             _ => {}
         }
@@ -908,6 +911,21 @@ mod tests {
         let mut v = Vitals::new(&p);
         v.hit(&p, &Path { part: n.part, from: n.a + v3(0.0, -0.1, -0.1), to: n.a + v3(0.0, -0.1, 0.1), radius: 0.006, energy: 300.0, through: true });
         assert!(matches!(v.voice(&p), Voice::Scream | Voice::Shriek) && v.slowness() > 1.8 && v.arms[0] < 0.1 && v.arms[1] == 1.0, "{:?} {}", v.voice(&p), v.slowness());
+    }
+
+    /// A crumb of lead only nicks the artery that a bullet tears through.
+    #[test]
+    fn crumbs_are_no_bullets() {
+        let p = plan();
+        let artery = p.organs.iter().find(|o| o.name == "belly artery").or_else(|| p.organs.iter().find(|o| o.flow > 5.0 && o.kind == Kind::Vessel)).unwrap();
+        let losing = |radius: f64, energy: f64| {
+            let mut v = Vitals::new(&p);
+            let middle = (artery.a + artery.b) * 0.5;
+            v.hit(&p, &Path { part: artery.part, from: middle + v3(0.0, 0.0, -0.1), to: middle + v3(0.0, 0.0, 0.1), radius, energy, through: false });
+            v.bleeds.iter().filter(|b| b.artery).map(|b| b.flow).sum::<f64>()
+        };
+        let (crumb, bullet) = (losing(0.0016, 3.0), losing(0.005, 900.0));
+        assert!(crumb < 0.1 * bullet && bullet > 1.0, "{crumb} {bullet}");
     }
 
     /// A fall from standing height hurts and breaks nothing. From the second floor

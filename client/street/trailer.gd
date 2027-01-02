@@ -356,3 +356,19 @@ func _help() -> void:
 	s.link.send("aid 1")
 	await _go(150, func(_t, _s): _look(_feet() + Vector3(-2.6, 1.7, -2.6), _feet() + Vector3(0.0, 0.9, 0.0)))
 	s.link.send("aid 0")
+
+
+## Nothing to see: what a battle sounds like from the middle of it.
+func _noise() -> void:
+	s.link.send("sense 1")
+	s._script = {ahead = 1}
+	await _skip(1.0)
+	s._script = {}
+	await _begin("")
+	await _go(int(float(OS.get_environment("AT")) * FPS), func(_t, _s):
+		if Engine.get_process_frames() % 40 == 0:
+			s.trigger(true)
+		elif Engine.get_process_frames() % 40 == 12:
+			s.trigger(false)
+		if s.senses.health.state or s.senses.health.blood < 4.0:
+			s.link.send("mend"))

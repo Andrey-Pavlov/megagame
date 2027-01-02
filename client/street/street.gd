@@ -689,6 +689,7 @@ func _process(delta: float) -> void:
 		link.send("film %.6f" % delta)
 	_keep_up(delta)
 	_send_controls()
+	sounds.follow(_now.slower, delta)
 	var begun := Time.get_ticks_usec()
 	solids.refresh()
 	var near := _nearer(delta)

@@ -4,9 +4,20 @@ extends Node
 
 const RATE := 22050
 
-var _players: Array[AudioStreamPlayer] = []
-var _next := 0
+## Everything that can sound at once, in three groups, so that twenty rifles never cut
+## off a voice: what is heard in the head, what comes from a place, and voices. Each:
+## {p = player, loud = how loud it is for the ear (dB), pitch = without slow motion}.
+var _groups := {near = [], around = [], voices = []}
+## How many a group has. Full: the quietest one makes room, if it is quieter.
+const MOST := {near = 16, around = 26, voices = 7}
+## Quieter than this nobody hears in a battle (dB).
+const FAINT := -34.0
+var _slower := 1.0
+var _hit_at := 0
+var _said_at := {}
 var _shot: AudioStreamWAV
+## The same from far away: the sharp part is gone, the rumble stays.
+var _far_shot: AudioStreamWAV
 var _thud: AudioStreamWAV
 var _clang: AudioStreamWAV
 var _glass: AudioStreamWAV
@@ -19,16 +30,15 @@ var _fire: AudioStreamPlayer
 ## The world goes through a filter of its own, so that ears can go bad.
 var _muffle := AudioEffectLowPassFilter.new()
 var _ring: AudioStreamPlayer
-var _around: Array[AudioStreamPlayer3D] = []
-var _next_around := 0
 var _voices := {}
 var _last_voice := {}
-## Every kind of voice, and how loud it is (decibels).
-const LOUD := {scream = 5.0, shriek = 6.5, yelp = 3.5, shout = 3.0, muffled = -1.0, moan = -4.0, gurgle = -3.0, grunt = -4.0,
-	cough = -2.0, strain = -2.0, wheeze = -5.0, sob = -3.0, gasp = -5.0, whimper = -5.0, rattle = -8.0}
+## Every kind of voice, and how loud it is (decibels). The recordings are as loud as they
+## can be from start to end, and a shot only is for a moment, so they are far below it.
+const LOUD := {scream = -7.0, shriek = -6.0, yelp = -9.0, shout = -11.0, muffled = -15.0, moan = -16.0, gurgle = -15.0, grunt = -14.0,
+	cough = -15.0, strain = -14.0, wheeze = -18.0, sob = -15.0, gasp = -16.0, whimper = -18.0, rattle = -20.0}
 var _click: AudioStreamWAV
 ## Twenty rifles together are much louder than one: this much is turned down (dB).
-const CROWDED := 9.0
+const CROWDED := 3.0
 var _breaths: Array[AudioStreamWAV] = []
 var _breathed := 0
 
@@ -48,12 +58,13 @@ func _ready() -> void:
 		var limit := AudioEffectHardLimiter.new()
 		limit.ceiling_db = -1.0
 		AudioServer.add_bus_effect(0, limit)
-	for i in 10:
+	for i in MOST.near:
 		var p := AudioStreamPlayer.new()
 		p.bus = "World"
 		add_child(p)
-		_players.append(p)
-	_shot = _noise(0.45, 11.0, 0.28, 95.0, 0.9)
+		_groups.near.append({p = p, loud = 0.0, pitch = 1.0})
+	_shot = _rifle(0.35)
+	_far_shot = _rifle(0.06)
 	_thud = _noise(0.14, 35.0, 0.10, 130.0, 0.6)
 	_clang = _noise(0.22, 22.0, 0.55, 1450.0, 0.55)
 	_boom = _noise(1.6, 3.2, 0.10, 48.0, 1.0)
@@ -82,6 +93,41 @@ func _noise(length: float, fade: float, bright: float, tone: float, loud: float)
 		held = lerpf(held, randf_range(-1, 1), bright)
 		var v := (held * 0.8 + sin(TAU * tone * t * (1.0 - 0.6 * t / length)) * 0.45) * exp(-fade * t) * loud
 		data.encode_s16(i * 2, int(clampf(v, -1, 1) * 32000))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = RATE
+	w.data = data
+	return w
+
+
+## A shot: a crack, a thump, and what the houses send back.
+func _rifle(bright: float) -> AudioStreamWAV:
+	var count := int(0.75 * RATE)
+	var out := PackedFloat32Array()
+	out.resize(count)
+	var held := 0.0
+	var dull := 0.0
+	for i in count:
+		var t := float(i) / RATE
+		var n := randf_range(-1, 1)
+		held = lerpf(held, n, bright)
+		dull = lerpf(dull, n, 0.07)
+		var crack := n * exp(-t * 420.0) * bright * 2.0
+		var body := held * exp(-t * 42.0) * 1.5
+		var thump := sin(TAU * (62.0 * t + 1.9 * (1.0 - exp(-t * 32.0)))) * exp(-t * 19.0) * 0.75
+		var tail := dull * exp(-t * 6.5) * 0.9
+		out[i] = crack + body + thump + tail
+	# Back from the walls, twice.
+	for echo in [[0.083, 0.20], [0.171, 0.11]]:
+		var late := int(echo[0] * RATE)
+		for i in range(count - 1, late, -1):
+			out[i] += out[i - late] * echo[1]
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	for i in count:
+		# Loud parts get rounder instead of being cut off, and the end is silent.
+		var v := tanh(out[i] * 1.1) * 0.92 * minf(1.0, float(count - i) / 1500.0)
+		data.encode_s16(i * 2, int(v * 32000))
 	var w := AudioStreamWAV.new()
 	w.format = AudioStreamWAV.FORMAT_16_BITS
 	w.mix_rate = RATE
@@ -129,17 +175,52 @@ func fire(loud: float, slower: float) -> void:
 	_fire.pitch_scale = 0.4 if slower > 1.5 else 1.0
 
 
-func _play(s: AudioStream, volume: float, slower: float) -> void:
-	_next = (_next + 1) % _players.size()
-	var p := _players[_next]
-	p.stream = s
-	p.volume_db = volume
-	p.pitch_scale = (0.35 if slower > 1.5 else 1.0) * randf_range(0.94, 1.06)
-	p.play()
+## One that is free, or the quietest one if that is quieter than the new sound. None:
+## nobody would hear it among all the others.
+func _free(group: String, loud: float) -> Dictionary:
+	var best := {}
+	for one in _groups[group]:
+		if not one.p.playing:
+			best = one
+			break
+		if best.is_empty() or one.loud < best.loud:
+			best = one
+	if best.is_empty() or best.p.playing and best.loud > loud - 2.0:
+		return {}
+	best.loud = loud
+	return best
+
+
+## How much lower everything sounds in slow motion. Voices change less: far too low they
+## are only a drone.
+func _low(voice: bool) -> float:
+	if voice:
+		return clampf(1.0 - 0.16 * log(_slower) / log(2.0), 0.62, 1.0)
+	return clampf(1.0 - 0.30 * log(_slower) / log(2.0), 0.35, 1.0)
+
+
+## Every picture: what already sounds follows the slow motion.
+func follow(slower: float, delta: float) -> void:
+	_slower = lerpf(_slower, clampf(slower, 1.0, 20.0), 1.0 - exp(-9.0 * delta))
+	for group in _groups:
+		for one in _groups[group]:
+			if one.p.playing:
+				one.p.pitch_scale = one.pitch * _low(group == "voices")
+
+
+func _play(s: AudioStream, volume: float, _slow: float) -> void:
+	var one := _free("near", volume)
+	if one.is_empty():
+		return
+	one.pitch = randf_range(0.94, 1.06)
+	one.p.stream = s
+	one.p.volume_db = volume
+	one.p.pitch_scale = one.pitch * _low(false)
+	one.p.play()
 
 
 func shot(slower: float) -> void:
-	_play(_shot, -7.0, slower)
+	_play(_shot, -1.0, slower)
 
 
 func blast(distance: float, slower: float) -> void:
@@ -152,6 +233,11 @@ func beam(on: bool) -> void:
 
 
 func hit(stuff: String, distance: float, slower: float) -> void:
+	# Chips fly from everywhere at once; one sound in a moment is enough.
+	var now := Time.get_ticks_msec()
+	if now - _hit_at < 40 or distance > 45.0:
+		return
+	_hit_at = now
 	var metal := stuff.ends_with("steel") or stuff in ["cast iron", "aluminium"]
 	_play(_clang if metal else _thud, -10.0 - 8.0 * log(maxf(distance, 3.0) / 3.0) / log(10.0) * 2.0, slower)
 
@@ -174,14 +260,16 @@ func landed(weight: float, distance: float, slower: float) -> void:
 
 ## Makes the extra sounds next to the drawing; it takes a moment.
 func prepare_battle() -> void:
-	for i in 18:
-		var p := AudioStreamPlayer3D.new()
-		p.bus = "World"
-		p.unit_size = 6.0
-		p.max_distance = 160.0
-		p.attenuation_filter_cutoff_hz = 9000.0
-		add_child(p)
-		_around.append(p)
+	for group in ["around", "voices"]:
+		for i in MOST[group]:
+			var p := AudioStreamPlayer3D.new()
+			p.bus = "World"
+			p.unit_size = 9.0 if group == "around" else 6.0
+			p.max_distance = 200.0
+			p.max_db = 0.0
+			p.attenuation_filter_cutoff_hz = 9000.0
+			add_child(p)
+			_groups[group].append({p = p, loud = 0.0, pitch = 1.0})
 	_click = _noise(0.05, 90.0, 0.8, 2400.0, 0.5)
 	_ring = AudioStreamPlayer.new()
 	var wave := _noise(1.0, 0.0, 0.5, 0.0, 0.0)
@@ -205,40 +293,57 @@ func _load_voices() -> void:
 		_voices[kind] = all
 
 
-func _play_at(s: AudioStream, at: Vector3, volume: float, pitch: float, slower: float) -> void:
-	_next_around = (_next_around + 1) % _around.size()
-	var p := _around[_next_around]
-	p.stream = s
-	p.position = at
-	p.volume_db = volume
-	p.pitch_scale = pitch * (0.35 if slower > 6.0 else (0.6 if slower > 1.7 else 1.0))
-	p.play()
+func _play_at(s: AudioStream, at: Vector3, volume: float, pitch: float, group := "around") -> void:
+	var ear := get_viewport().get_camera_3d()
+	var size := 9.0 if group == "around" else 6.0
+	var far := ear.global_position.distance_to(at) if ear else size
+	var loud := volume - 20.0 * log(maxf(far / size, 1.0)) / log(10.0)
+	if loud < FAINT:
+		return
+	var one := _free(group, loud)
+	if one.is_empty():
+		return
+	one.pitch = pitch
+	one.p.stream = s
+	one.p.position = at
+	one.p.volume_db = volume
+	one.p.pitch_scale = pitch * _low(group == "voices")
+	one.p.play()
 
 
-func shot_at(at: Vector3, slower: float) -> void:
-	_play_at(_shot, at, 1.0, randf_range(0.92, 1.08), slower)
+func shot_at(at: Vector3, _slow: float) -> void:
+	var ear := get_viewport().get_camera_3d()
+	var far := ear != null and ear.global_position.distance_to(at) > 28.0
+	_play_at(_far_shot if far else _shot, at, 0.0, randf_range(0.92, 1.08))
 
 
-func clang_at(at: Vector3, slower: float) -> void:
-	_play_at(_clang, at, 2.0, randf_range(0.8, 1.2), slower)
+func clang_at(at: Vector3, _slow: float) -> void:
+	_play_at(_clang, at, -6.0, randf_range(0.8, 1.2))
 
 
-func click_at(at: Vector3, slower: float) -> void:
-	_play_at(_click, at, -4.0, randf_range(0.8, 1.2), slower)
+func click_at(at: Vector3, _slow: float) -> void:
+	_play_at(_click, at, -10.0, randf_range(0.8, 1.2))
 
 
 ## kind: one of LOUD.
-func voice(kind: String, at: Vector3, clear: float, pitch: float, slower: float) -> void:
+func voice(kind: String, at: Vector3, clear: float, pitch: float, _slow: float) -> void:
 	if clear < 0.55 and kind in ["scream", "shriek", "shout", "yelp", "moan", "strain", "sob"]:
 		kind = "muffled"
 	if not _voices.has(kind) or _voices[kind].is_empty():
 		return
+	# Twenty people who call at once are noise: the same kind waits a moment, unless it is
+	# right here.
+	var now := Time.get_ticks_msec()
+	var ear := get_viewport().get_camera_3d()
+	if now - _said_at.get(kind, -9999) < 900 and ear and ear.global_position.distance_to(at) > 7.0:
+		return
+	_said_at[kind] = now
 	# Never the same one twice in a row.
 	var n: int = randi_range(0, _voices[kind].size() - 1)
 	if n == _last_voice.get(kind, -1):
 		n = (n + 1) % _voices[kind].size()
 	_last_voice[kind] = n
-	_play_at(_voices[kind][n], at, LOUD[kind], pitch * randf_range(0.93, 1.07), slower)
+	_play_at(_voices[kind][n], at, LOUD[kind], pitch * randf_range(0.93, 1.07), "voices")
 
 
 ## hearing: 1 is good. ringing: seconds left.
@@ -248,4 +353,4 @@ func ears(hearing: float, ringing: float) -> void:
 	var loud := clampf(ringing / 14.0, 0.0, 1.0)
 	if _ring.playing != (loud > 0.01):
 		_ring.playing = loud > 0.01
-	_ring.volume_db = linear_to_db(maxf(loud, 0.001)) - 14.0
+	_ring.volume_db = linear_to_db(maxf(loud, 0.001)) - 24.0

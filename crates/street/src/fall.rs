@@ -474,7 +474,7 @@ impl World {
                 // Several corners of one part touch down at once: that is one blow.
                 let old = blows.iter().find(|w| w.0 == t.body).map_or(0.0, |w| w.1);
                 blows.push((t.body, joules.max(old)));
-                let joules = (joules - old).max(0.0);
+                let joules = (joules - old).max(0.0) - if old == 0.0 { self.padded(o.who, o.part) } else { 0.0 };
                 let f = &mut self.folk.all[o.who];
                 if f.vitals.there[o.part] {
                     f.vitals.bump(&self.folk.plan, o.part, joules);

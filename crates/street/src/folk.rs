@@ -169,6 +169,8 @@ pub struct Fighter {
     pub room: (f64, f64),
     /// How far the knees give way under the weight (m), and how fast.
     pub sag: (f64, f64),
+    /// How much of the weight is on the right foot, 0 to 1.
+    pub leans_on: f64,
     /// Millilitres that ran out and did not land yet, per bleed.
     pub(crate) pending: Vec<f64>,
     pub voice: Voice,
@@ -445,6 +447,16 @@ impl World {
         (mains, solids)
     }
 
+    /// How much of a blow the helmet or the plates on this part take, in joules. A
+    /// helmet is made for about 45: a head that falls on concrete from a good metre.
+    pub(crate) fn padded(&self, who: usize, part: usize) -> f64 {
+        let worn = self.folk.all[who].solids.iter().any(|s| {
+            let s = &self.scene.solids[s.0];
+            !s.gone && s.owner.is_some_and(|o| o.part == part) && s.name.ends_with("armour")
+        });
+        if worn { 45.0 } else { 0.0 }
+    }
+
     /// Organs, blood and nerves of somebody unhurt.
     pub(crate) fn health_of(&self, who: usize, training: f64) -> Vitals {
         let mut vitals = Vitals::new(&self.folk.plan);
@@ -492,7 +504,7 @@ impl World {
         self.folk.all.push(Fighter {
             side: team, kind, body: Walker { feet, speed: ZERO, grounded: true, ..Default::default() }, yaw, pitch: 0.0, low: 0.0, down: 0.0, low_wish: 0.0, low_rate: 0.0, prone: false, down_rate: 0.0, lean: 0.0, yaw_rate: 0.0, tip: ZERO, was: ZERO, stood: [true; 2], gun, load: 0,
             armed: true, arms, held: 0, busy: None, mind, barrel: v3(0.0, 0.0, -1.0), shoulder: feet + UP * 1.4, vitals, mains, solids,
-            joined: vec![true; count], limp: false, rising: None, stride: who as f64, steps: Steps::default(), resolve, toss: None, kick: None, cramp: 0, hand: 1, recoil: Recoil::default(), kicks: vec![], frame, muscles, sag: (0.0, 0.0), tuck: (0.0, 0.0), blind: Default::default(), room: (9.0, 9.0),
+            joined: vec![true; count], limp: false, rising: None, stride: who as f64, steps: Steps::default(), resolve, toss: None, kick: None, cramp: 0, hand: 1, recoil: Recoil::default(), kicks: vec![], frame, muscles, sag: (0.0, 0.0), leans_on: 0.5, tuck: (0.0, 0.0), blind: Default::default(), room: (9.0, 9.0),
             pending: vec![], voice: Voice::Calm, clutch: 0.0, soles: Default::default(), beat: 0.0, breath: who as f64 * 0.37 % 1.0, aids: None, going, fell_at: 0, skill, temper,
         });
         self.pose_person(who, 0.004);
@@ -804,16 +816,16 @@ impl World {
         });
         let f = &self.folk.all[who];
         let (leg, swings) = (f.kick.map(|k| k.leg), f.kick.map_or(ZERO, |k| self.kicking_foot(&k, f.body.feet)));
+        let padded = [1, 2].map(|part| self.padded(who, part));
         let f = &mut self.folk.all[who];
         // Hits push the whole body, and turn the part that they hit.
         let (mut push, mut jolt) = (ZERO, ZERO);
         for (i, id) in f.mains.iter().enumerate() {
             let Some(b) = self.scene.solids[id.0].body.map(|b| &mut self.loose.bodies[b]).filter(|b| b.led) else { continue };
             let (p, twist) = (std::mem::take(&mut b.nudge), std::mem::take(&mut b.twist));
-            let knock = std::mem::take(&mut b.knock).length();
-            if knock > 8.0 && f.vitals.there[i] {
-                // What falls on somebody is stopped by this much of the body.
-                f.vitals.bump(&self.folk.plan, i, knock * knock / (2.0 * if i == 2 { 6.0 } else { 20.0 }));
+            let knock = std::mem::take(&mut b.knock);
+            if knock > 0.0 && f.vitals.there[i] {
+                f.vitals.bump(&self.folk.plan, i, knock - if i == 1 || i == 2 { padded[i - 1] } else { 0.0 });
             }
             if p == ZERO && twist == ZERO {
                 continue;
@@ -851,7 +863,19 @@ impl World {
             f.steps.forget();
         }
         let stands = [f.steps.stands(0), f.steps.stands(1)];
-        let carries: f64 = (0..2).filter(|&k| stands[k]).map(|k| f.vitals.carry()[k]).sum::<f64>() * 1900.0 * able;
+        // On both feet the weight is where it is: when one leg suddenly lets go, the
+        // other one only helps once the body has moved over to it.
+        let legs = f.vitals.carry();
+        let better = if legs[0] + legs[1] > 0.0 { legs[1] / (legs[0] + legs[1]) } else { 0.5 };
+        let goal = if stands[0] && stands[1] { better } else { 0.5 };
+        f.leans_on += (goal - f.leans_on) * (1.0 - mechanics::math::exp(-dt / 0.5));
+        let most = legs.map(|l| 1900.0 * able * l);
+        let carries: f64 = if stands[0] && stands[1] {
+            let weight = 1.3 * 9.81 * f.going.mass;
+            most[0].min(weight * (1.0 - f.leans_on)) + most[1].min(weight * f.leans_on)
+        } else {
+            (0..2).filter(|&k| stands[k]).map(|k| most[k]).sum()
+        };
         let mass = f.going.mass;
         if f.body.grounded && down < 0.5 {
             let hold = (mass * (9.81 - f.sag.0 * 260.0 - f.sag.1 * 30.0)).clamp(0.0, carries.max(0.0));

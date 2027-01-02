@@ -1389,6 +1389,16 @@ impl World {
                 b.trail.push((lead, 0.0));
                 return;
             }
+            // A slow bit does not get through the skin. Measured with small shot and steel
+            // balls: the more surface for its weight, the faster it has to be.
+            if round.muzzle_speed <= 0.0 && s.owner.is_some_and(|o| o.flesh) && b.contacts.is_empty() {
+                let wide = body.radius * (0.5 * PI * body.radius + body.length);
+                if b.t.speed.length() < 22.0 + 1247.0 * wide / body.mass {
+                    b.fate = Fate::Gone;
+                    b.trail.push((lead, 0.0));
+                    return;
+                }
+            }
             let mut known = None;
             if let Some(t) = s.liquid_of {
                 if built(lead).y > self.scene.vessels[t.0].tank.level {
