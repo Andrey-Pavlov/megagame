@@ -970,6 +970,17 @@ mod tests {
             let moving = s.world.loose.bodies.iter().filter(|b| b.alive && !b.asleep).count();
             let named = lines.iter().take(1).filter_map(|l| l.strip_prefix("mesh ")?.split(' ').next()?.parse::<usize>().ok()).map(|id| format!("{} of {} pieces", s.world.scene.solids[id].name, s.world.scene.pieces(SolidId(id)).len())).collect::<String>();
             let big = format!("bullets, damage, falling, people, air {}, {moving} moving; {big} {named}", parts.join(" "));
+            if std::env::var("WHAT").is_ok() && i % 300 == 0 {
+                let mut names = std::collections::BTreeMap::new();
+                for b in s.world.loose.bodies.iter().filter(|b| b.alive && !b.asleep) {
+                    let d = &s.world.scene.solids[b.parts[0] as usize];
+                    let n = names.entry(format!("{}{}", if b.led { "led " } else { "" }, d.name)).or_insert((0, 0.0));
+                    (n.0, n.1) = (n.0 + 1, n.1 + b.mass);
+                }
+                let mut names: Vec<_> = names.into_iter().collect();
+                names.sort_by_key(|n| std::cmp::Reverse(n.1.0));
+                println!("WHAT {:.0} s: {}", s.world.time as f64 * 1e-6, names.iter().take(9).map(|(n, (k, m))| format!("{k} {n} {m:.1} kg")).collect::<Vec<_>>().join(", "));
+            }
             all.push((ms, out.len() / 1024, s.world.time / 1000, (s.world.time - before) as f64 / 16_667.0, big));
         }
         for part in all.chunks(all.len().div_ceil(5)) {
