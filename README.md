@@ -15,6 +15,7 @@ Text window: `cargo run --release --bin range six`, or `range 50 0.2` for one sh
 Car crash in a text window: `cargo run --release --bin crash`, or `crash 130 90 0 0` (km/h, skid degrees, spin, 1 = house slows the car). Speed test: `crash speed`.
 Crash in Godot without the menu: add `-- --crash`. Recording: `--step --view=House --pace=4 --walls`. Self-test: `--selftest --step`.
 Tests: `cargo test --release`. Speed test: `cargo run --release --bin range speed`.
+Logs of every run: see `client/journal.gd`. Their check: `godot --headless --path client -s ../tools/check_logs.gd`.
 Godot: run `./dev.sh`, then open `client/`. Windows zip: `./package.sh`.
 
 Street scene with the AK: open `client/street/street.tscn` in Godot and run that scene (after `./dev.sh`).

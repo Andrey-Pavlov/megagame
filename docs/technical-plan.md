@@ -93,7 +93,9 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Bits lighter than 250 g are flakes, not loose bodies. Their flight is worked out once and sent once. A bigger piece stays a real body, and loses corners in flakes when it lands hard.
 - Bullets in free air cover a whole millisecond in one go. Splinters that can no longer hurt or break anything end in the air.
 - In strong slow motion a step is shown in small parts, so time never stands still. Clicking again while a bullet is watched lets time run until the gun fires.
-- The game writes `speed.txt` next to itself: how smoothly it ran and why pictures came late.
+- Every run of a game writes its own folder of logs on the player's PC: errors and warnings, why the simulation broke and the last 200 commands before it, slow steps, and how smoothly it ran. Nothing is sent anywhere.
+- Windows place: `%APPDATA%\Godot\app_userdata\Engine tests\logs`, one folder per run, named by date and time.
+- Logs clean up after themselves at every start: the last 10 runs stay, nothing older than 14 days, and the error files stop at about 1 MB each.
 - The screen asks for one fresh state per picture. When the screen falls behind, it asks later, so the scene slows down instead of the picture.
 - Everything that can be drawn is drawn once behind a "Getting ready" cover, so nothing has to be prepared during play. The first picture level is measured there too.
 - Air is worked out in boxes of 35 cm, 20 times per second, only where there is something in it. Which sides are open comes from the real solids, so a new hole lets smoke through. Liquid on the ground is worked out in squares of 7 cm, only while it moves.
