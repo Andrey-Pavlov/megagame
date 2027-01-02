@@ -12,6 +12,9 @@ func _ready() -> void:
 	await _frames(20)
 	if "--first" in OS.get_cmdline_user_args() or "--cold" in OS.get_cmdline_user_args():
 		await _first()
+	elif "--hear" in OS.get_cmdline_user_args():
+		var wrong := await _hear()
+		_end(wrong if wrong != "" else "walls muffle, holes let sound through", int(wrong != ""))
 	elif "--bench" in OS.get_cmdline_user_args():
 		await _bench()
 	elif "--costs" in OS.get_cmdline_user_args():
@@ -95,6 +98,16 @@ func _check_battle() -> void:
 	var talks := func(): return s.sounds._groups.words.any(func(one): return one.p.playing and one.p.stream == s.sounds._spoken.ru_1)
 	if not await _until(talks) or not await _until(func(): return not talks.call(), 6.0):
 		return _end("the Russian line does not play to its end", 1)
+	# The whole fight goes on past real walls, and the same line must be heard there.
+	s.acoustic(1)
+	if s.hearing:
+		if not await _until(s.sounds.acoustics.awake):
+			return _end("the sound library does not start", 1)
+		await _frames(5)
+		s.sounds.say(line, near, -8.0, 1.0, 0.0)
+		var through := func(): return s.sounds._groups.words.any(func(one): return one.p.playing and one.what == s.sounds._spoken.ru_1)
+		if not await _until(through) or not await _until(func(): return not through.call(), 15.0):
+			return _end("the Russian line does not play past real walls", 1)
 	s._script = {stance = [0, 0, 1]}
 	s.trigger(true)
 	if not await _until(func(): return g.call().rounds < 25):
@@ -161,6 +174,11 @@ func _check_battle() -> void:
 	await _frames(30)
 	if not await _until(func(): return s.crowd.all.size() == 20 and s.senses.health.state == 0 and s.ground._bowls.is_empty() and s.senses.sides.east == 10):
 		return _end("no new battle", 1)
+	if s.hearing:
+		if not await _until(func(): return s.sounds.acoustics.triangles() > 5000):
+			return _end("the new city does not count for the sound", 1)
+		s.acoustic(0)
+		await _frames(10)
 	_end("fired, reloaded, changed weapons, lay down, dodged, took cover, threw, bled and started again", 0)
 
 
@@ -231,11 +249,63 @@ func _check() -> void:
 	await _frames(20)
 	if absf(s._me.feet.z - 200.0) > 0.1:
 		return _end("teleport failed", 1)
+	s.acoustic(1)
 	s.link.send("reset")
 	# Building everything anew takes longer on a busy PC.
 	if not await _until(func(): return s.solids.damaged == 0 and s.solids.solids.size() >= 10000):
 		return _end("repair failed", 1)
-	_end("shot, cut, blown up, leaked, teleported and repaired", 0)
+	s.teleport(0)
+	await _frames(20)
+	var deaf := await _hear()
+	if deaf != "":
+		return _end(deaf, 1)
+	_end("shot, cut, blown up, leaked, teleported and repaired" + (", and walls muffle what is heard" if s.sounds.Acoustics.there() else ", with simple sound only"), 0)
+
+
+## A television plays in the house. The brick wall makes it dull, the shut window a
+## little, and when somebody shoots the window out it is clear. Gives back what is wrong,
+## or nothing.
+func _hear() -> String:
+	if not s.sounds.Acoustics.there():
+		return ""
+	if not await _until(func(): return s.sounds.television != null and s.sounds.television.playing):
+		return "the television is silent"
+	s.acoustic(1)
+	var tv: AudioStreamPlayer3D = s.sounds.television
+	if not await _until(func(): return s.sounds.acoustics._dirty.is_empty() and tv.playing):
+		return "the walls never became part of the sound"
+	print("SOUND %d triangles in %d pieces, building them took at most %.1f ms of a picture" % [s.sounds.acoustics.triangles(), s.sounds.acoustics._nodes.size(), s.sounds.acoustics.most_spent])
+	s.sounds.acoustics.most_spent = 0.0
+	var wall: Dictionary = await _through(Vector3(-4.26, 2.98, -1.5), tv)
+	var pane := Vector3(0.2, 1.5, -3.46)
+	var eye := tv.position + (pane - tv.position) * 2.3
+	var shut: Dictionary = await _through(eye, tv)
+	s.gun(0)
+	await _frames(30)
+	for i in 12:
+		await _tap(pane + Vector3(0.14 * (i % 3) - 0.14, 0.13 * (i / 3) - 0.2, 0.0))
+	var open: Dictionary = await _through(eye, tv)
+	print("SOUND repairing took at most %.1f ms of a picture" % s.sounds.acoustics.most_spent)
+	if wall.occlusion > 0.05 or wall.transmission[0] > 0.55 or wall.transmission[2] > 0.05:
+		return "the wall does not muffle"
+	if shut.occlusion > 0.05 or shut.transmission[2] < 2.0 * wall.transmission[2]:
+		return "a shut window does not sound better than a wall"
+	if open.occlusion < 0.3:
+		return "without its glass the window is still shut (%.2f)" % open.occlusion
+	s.acoustic(0)
+	await _frames(30)
+	tv = s.sounds.television
+	return "" if tv.playing and not tv.has_method("get_outputs") else "the simple sound did not come back"
+
+
+## What comes through from there, heard at this place.
+func _through(eye: Vector3, from: AudioStreamPlayer3D) -> Dictionary:
+	s._script.eye = eye
+	s._script.at = from.position
+	await get_tree().create_timer(1.5).timeout
+	var h: Dictionary = s.sounds.Acoustics.heard(from)
+	print("SOUND seen %.2f, low %.4f, middle %.4f, high %.4f" % [h.occlusion, h.transmission[0], h.transmission[1], h.transmission[2]])
+	return h
 
 
 func _play_film() -> void:
@@ -738,6 +808,8 @@ func _costs() -> void:
 ## How long the screen's own work takes per picture, before and while shooting.
 func _bench() -> void:
 	Engine.max_fps = 60
+	if "--real" in OS.get_cmdline_user_args():
+		s.acoustic(1)
 	RenderingServer.render_loop_enabled = false
 	if s.battle:
 		s._script = {stance = [0, 0, 1]}

@@ -9,10 +9,14 @@ fn root() -> PathBuf {
 }
 
 /// All files below a folder with one of these endings, and what is in them.
+/// Libraries that are downloaded into `addons` are not ours to check.
 fn texts(folder: &Path, endings: &[&str]) -> Vec<(PathBuf, String)> {
     let mut all = vec![];
     for f in fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()) {
         if f.is_dir() {
+            if f.ends_with("client/addons") {
+                continue;
+            }
             all.extend(texts(&f, endings));
         } else if f.extension().is_some_and(|e| endings.iter().any(|x| e == *x)) {
             let text = fs::read_to_string(&f).unwrap();

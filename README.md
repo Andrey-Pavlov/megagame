@@ -32,3 +32,5 @@ In Godot without the menu: `-- --slice`. Recording: `--step --view=Blade --pace=
 ## Voices
 
 `client/street/voices` holds screams and shouts for the battle. `python3 tools/voices.py <folder with Freedoom sounds>` makes them again. They are partly made from recordings of the Freedoom project; its licence is next to them and goes into the zip.
+
+Sound past real walls needs a library: `./tools/get_audio.sh` downloads it into `client/addons`. Without it the game sounds simpler, but works. `tools/television.py` makes what the television in the house plays.

@@ -184,6 +184,15 @@ Clients slide objects between the last two known positions, so movement looks sm
 - The screen gets one packed line per picture for all people, and the graphics card puts the parts in place.
 - Path finding, planning and the muscles of bodies are our own code, because wounds and cuts have to work with our solids. A body that has fallen is moved by Rapier like everything loose.
 
+## Sound past real walls (experiment)
+- Steam Audio (Valve, Apache 2.0) inside the Godot addon Nexus Resonance (MIT), version 1.2.0. `tools/get_audio.sh` downloads exactly this version and checks it; it is not kept in Git because it is large (about 55 MB for Windows). Without it the game works, with the simple sound.
+- Only the screen uses it. The simulation does not know about it, and soldiers still hear by the simulation's own rule.
+- `client/street/acoustics.gd` hands the library the real shapes, holes included. Whole walls are joined into big sheets and 64 cubes into one shape, because the library looks through every shape for every ray. That cut its work in the battle from more than one processor core to about a third of one.
+- Only what changed is done again, at most 12 times a second and next to the picture.
+- Sound does not bend round corners here. The library can do that only with data worked out beforehand, which a wall that can be shot away makes wrong. Instead, at most two faces of a wall count, so a house never swallows everything.
+- The library's quicker ray tracer (Embree) crashes when many shapes are added, so the slower one is used.
+- Off by default. Whether it stays is decided after playing.
+
 ## Reusable mechanics
 
 - General rules live in their own library, `crates/mechanics`, which knows nothing about a particular game.

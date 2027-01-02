@@ -159,4 +159,5 @@ def main(folder, ears=None):
         f.write("}\n")
 
 
-main(*sys.argv[1:3])
+if __name__ == "__main__":
+    main(*sys.argv[1:3])

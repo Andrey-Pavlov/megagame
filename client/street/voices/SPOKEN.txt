@@ -1,4 +1,5 @@
-The files spoken_en_0, spoken_en_1, spoken_ru_0 and spoken_ru_1 were made by tools/speak.py with the
+The files spoken_en_0, spoken_en_1, spoken_ru_0 and spoken_ru_1 were made by tools/speak.py, and
+television by tools/television.py, with the
 speech program Piper (run through sherpa-onnx, Apache 2.0) from these voices:
 
   English  john, bryce      recordings in the public domain

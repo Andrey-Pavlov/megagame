@@ -9,7 +9,7 @@ B  change bullets: hard / soft hollow point
 Q  slow motion on / off      Mouse wheel  how slow
 F  debug lines      V  follow my bullets in slow motion
 1  nearby (12 m)      2  100 m      3  200 m
-T  fire on / off      Y  smoke and dust on / off      O  new / old physics
+T  fire on / off      Y  smoke and dust on / off      O  new / old physics      0  sound: simple / past real walls / the same for headphones
 R  repair everything      L  picture quality      H  hide this help      Esc  free the mouse, again: menu"""
 
 const BATTLE_HELP := """W A S D  walk      Shift  run      C  crouch, or from lying to your knees      Ctrl  lie down
@@ -22,7 +22,7 @@ Space  jump, climb over what is ahead, or with A, S or D: dodge
 Z  hold: stop bleeding, yours or a friend's, also while the friend walks to cover      P  heal yourself completely
 Q  slow motion      V  follow my bullets      Mouse wheel  how slow      M  danger sense
 N  new battle      J  light, medium or heavy gear      I  who speaks English or Russian      L  picture quality
-T  fire      Y  smoke      O  new / old physics      H  hide this      Esc  free the mouse, again: menu"""
+T  fire      Y  smoke      O  new / old physics      0  sound      H  hide this      Esc  free the mouse, again: menu"""
 
 var help := HELP
 var aim := Vector2.ZERO

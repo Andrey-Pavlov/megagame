@@ -30,6 +30,8 @@ var _paint := {}
 var _lean := {}
 ## Draws the people, if there are any. Their parts are not drawn here.
 var crowd: Node3D
+## Called with the id of everything that changed its shape or its place.
+var watcher := Callable()
 var _bodies := {}         # id -> {node, middle, solids, asleep, to}
 
 
@@ -90,6 +92,23 @@ static func unpack(w: PackedStringArray, i: int) -> Dictionary:
 	return {old = int(w[i]), fresh = int(w[i + 1]),
 		points = Marshalls.base64_to_raw(w[i + 2]).to_vector3_array(),
 		normals = Marshalls.base64_to_raw(w[i + 3]).to_vector3_array()}
+
+
+func form_of(solid: int) -> Dictionary:
+	return _forms[solids[solid].form]
+
+
+func middle_of(solid: int) -> Vector3:
+	var points: PackedVector3Array = form_of(solid).points
+	var box := AABB(points[0], Vector3.ZERO)
+	for p in points:
+		box = box.expand(p)
+	return solids[solid].at + box.get_center()
+
+
+## The loose body that carries it, or nothing.
+func body_of(solid: int) -> Dictionary:
+	return _bodies.get(solids[solid].get("body", -1), {})
 
 
 func stuff_of(solid: int) -> int:
@@ -227,6 +246,12 @@ func _change(id: int, shape: Dictionary) -> void:
 		s.hurt = true
 		damaged += 1
 	_put(id, shape)
+	_tell(id)
+
+
+func _tell(id: int) -> void:
+	if watcher.is_valid():
+		watcher.call(id)
 
 
 ## Fire makes things darker, step by step.
@@ -382,6 +407,11 @@ func moved_limb(old: int, now: int) -> void:
 
 
 func _join(id: int, solid: int) -> void:
+	_carry(id, solid)
+	_tell(solid)
+
+
+func _carry(id: int, solid: int) -> void:
 	var s: Dictionary = solids[solid]
 	if crowd:
 		crowd.lost(solid)
@@ -412,11 +442,11 @@ func _pose(id: int, to: Transform3D, asleep: bool) -> void:
 	if b.asleep != asleep:
 		b.asleep = asleep
 		b.node.transform = to
-		if b.big:
-			return
 		for s in b.solids:
 			if solids[s].get("body") == id:
-				_show(s)
+				if not b.big:
+					_show(s)
+				_tell(s)
 
 
 func _drop(id: int) -> void:
@@ -434,7 +464,10 @@ func _drop(id: int) -> void:
 			solids[s].erase("body")
 			if solids[s].get("home", -1) == id:
 				solids[s].group = null
+	var carried: Array = _bodies[id].solids
 	_bodies.erase(id)
+	for s in carried:
+		_tell(s)
 
 
 ## Loose things glide between the places the simulation reports.

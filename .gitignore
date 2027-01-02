@@ -3,3 +3,6 @@
 .godot/
 *.import
 *.uid
+__pycache__/
+# Downloaded by tools/get_audio.sh
+/client/addons/

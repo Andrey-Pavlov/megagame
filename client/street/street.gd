@@ -21,6 +21,7 @@ const Diary := preload("res://street/diary.gd")
 const PLACES := [12, 100, 200]
 const OUTFITS := ["Light", "Medium", "Heavy"]
 const SLOWNESS := [5, 20, 100, 500, 2000]
+const HEARING := ["Sound simple (0)", "Sound past real walls (0)", "Sound past real walls, for headphones (0)"]
 const MOUSE := 0.0022
 
 @onready var link: Node = $Link
@@ -98,6 +99,8 @@ var _patience := 10.0
 var _went_up := false
 var burns := true
 var foggy := true
+## How sound travels, see acoustics.gd.
+var hearing := 0
 ## Loose things moved by the new physics, or by the old ones?
 var new_physics := true
 var _by_itself := true
@@ -142,10 +145,13 @@ func _ready() -> void:
 		$Layer.add_child(senses)
 		$Layer.move_child(senses, 0)
 		hud.help = hud.BATTLE_HELP
+		sounds.prepare_places()
 		sounds.prepare_battle()
 		crowd.called.connect(_called)
 		person.queue_free()
 		person = null
+	else:
+		sounds.prepare_places()
 	link.most_time = 2.5
 	link.beat = 0.0 if _film else 0.006
 	link.unpack = {mesh = func(w: PackedStringArray) -> Dictionary: return solids.unpack(w, 2), air = smoke.unpack}
@@ -163,7 +169,7 @@ func _ready() -> void:
 
 
 func _automated() -> bool:
-	return _film or "--selftest" in OS.get_cmdline_user_args() or "--stills" in OS.get_cmdline_user_args() or "--costs" in OS.get_cmdline_user_args() or "--bench" in OS.get_cmdline_user_args() or "--first" in OS.get_cmdline_user_args() or "--cold" in OS.get_cmdline_user_args()
+	return _film or "--selftest" in OS.get_cmdline_user_args() or "--stills" in OS.get_cmdline_user_args() or "--costs" in OS.get_cmdline_user_args() or "--bench" in OS.get_cmdline_user_args() or "--first" in OS.get_cmdline_user_args() or "--cold" in OS.get_cmdline_user_args() or "--hear" in OS.get_cmdline_user_args()
 
 
 # ---- the surroundings ----
@@ -263,12 +269,20 @@ func _on_line(w: PackedStringArray) -> void:
 	if battle and (crowd.receive(w) or senses.receive(w)):
 		return
 	if solids.receive(w, link.unpacked):
-		if w[0] == "ready" and not _loaded and not _preparing:
-			_prepare()
+		match w[0]:
+			"ready":
+				_hear_again()
+				if not _loaded and not _preparing:
+					_prepare()
+			"mesh", "gone": sounds.broken(int(w[1]))
 		return
 	var at := func(i: int) -> Vector3: return solids.vec(w, i)
 	match w[0]:
 		"clear":
+			solids.watcher = Callable()
+			sounds.switch_off()
+			if sounds.acoustics:
+				sounds.acoustics.clear()
 			solids.clear()
 			ground.clear()
 			flakes.clear()
@@ -418,21 +432,21 @@ func _on_spot(w: PackedStringArray, at: Vector3, way: Vector3) -> void:
 		"jammed", "handled", "dropped": sounds.click_at(at, _now.slower)
 		"shot":
 			effects.shot(at, way)
-			sounds.shot(_now.slower, size)
+			sounds.shot(_now.slower, size, at)
 		"chips":
 			effects.burst(at, way, size, colour)
-			sounds.hit(solids.stuffs[int(w[2])].name, _camera.global_position.distance_to(at), _now.slower)
+			sounds.hit(solids.stuffs[int(w[2])].name, _camera.global_position.distance_to(at), _now.slower, at)
 		"broke":
 			var glass := colour.a < 1.0
 			effects.burst(at, way, size, Color(0.8, 0.9, 0.92) if glass else colour,
 				Vector3(0.35, 0.2, 0.05) if glass else Vector3(0.1, 0.03, 0.05))
 			if glass:
-				sounds.glass(_camera.global_position.distance_to(at), _now.slower)
+				sounds.glass(_camera.global_position.distance_to(at), _now.slower, at)
 		"burned": effects.burned(at, way)
 		"blast":
 			var far := _camera.global_position.distance_to(at)
 			effects.blast(at, far)
-			sounds.blast(far, _now.slower)
+			sounds.blast(far, _now.slower, at)
 			if not battle and _me.feet.distance_to(at) < 5.0:
 				hud.hurt = 1.0
 				hud.hurt_text = "Too close: %.1f m from the blast" % _me.feet.distance_to(at)
@@ -447,7 +461,7 @@ func _on_spot(w: PackedStringArray, at: Vector3, way: Vector3) -> void:
 		"landed":
 			if size > 1.0:
 				effects.burst(at, way, minf(size, 40.0), colour)
-			sounds.landed(size, _camera.global_position.distance_to(at), _now.slower)
+			sounds.landed(size, _camera.global_position.distance_to(at), _now.slower, at)
 
 
 ## Everything that takes long is done once, before the player can see it.
@@ -534,6 +548,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				# Round and round, and then by itself again.
 				_by_itself = not _by_itself and _quality == LEVELS.size() - 1
 				quality(0 if _by_itself else (_quality + 1) % LEVELS.size())
+			KEY_0: acoustic((hearing + 1) % 3)
 			KEY_T: allow_fire(not burns)
 			KEY_Y: allow_fog(not foggy)
 			KEY_O: physics(not new_physics)
@@ -661,6 +676,24 @@ func load_other() -> void:
 	link.send("load %d" % (0 if _holds.round.ends_with("hollow point") else 1))
 
 
+## The next way for sound to travel: simple, past real walls, or the same for headphones.
+func acoustic(mode: int) -> void:
+	hearing = mode if sounds.Acoustics.there() else 0
+	sounds.travel(hearing, _camera, solids)
+
+
+## Everything stands where it was again.
+func _hear_again() -> void:
+	if not battle:
+		for id in solids.solids:
+			if solids.solids[id].name == "television screen":
+				sounds.switch_on(id, solids.middle_of(id))
+	var mode := hearing
+	if mode:
+		acoustic(0)
+		acoustic(mode)
+
+
 func automatic(on: bool) -> void:
 	_automatic = on
 	link.send("automatic %d" % int(on))
@@ -732,6 +765,7 @@ func _process(delta: float) -> void:
 	_keep_up(delta)
 	_send_controls()
 	sounds.follow(_now.slower, delta)
+	sounds.carry(solids, delta)
 	var begun := Time.get_ticks_usec()
 	solids.refresh()
 	var near := _nearer(delta)
@@ -888,7 +922,7 @@ func _write_battle() -> void:
 	hud.aim = Vector2.ZERO if senses.health.state or crowd.all.is_empty() or crowd.all[0].gun < 0 else hud.aim
 	hud.info = "Your side %d      Enemies %d%s" % [senses.sides.west, senses.sides.east, senses.body_text() + _muscle_text()]
 	if not _film:
-		hud.info += "\n\n%d fps, picture %s%s" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], "" if new_physics else "\nOld physics (O)"]
+		hud.info += "\n\n%s\n%d fps, picture %s%s" % [HEARING[hearing], Engine.get_frames_per_second(), LEVEL_NAMES[_quality], "" if new_physics else "\nOld physics (O)"]
 	hud.shot = senses.gear_text() + ["", "\nIn cover", "\nRunning to cover", "\nNo cover that way"][senses.sides.shelter] + ("\nLying down" if _prone else "") + ("" if _senses_on else "\nDanger sense OFF")
 	if _over == "" and senses.sides.east == 0:
 		_over = "The other side is beaten.  N  fight again"
@@ -913,7 +947,7 @@ func _write() -> void:
 	for t in _tanks:
 		hud.info += "\n%s %d%%" % [{"fuel": "Petrol", "cooling": "Coolant", "oil": "Oil"}.get(t, t), roundi(_tanks[t] * 100)]
 	if not _film:
-		hud.info += "\n%d fps, picture %s%s\nFire %s, smoke and dust %s\nPhysics %s (O)" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], " (chosen by itself)" if _by_itself else "", "on" if burns else "OFF", "on" if foggy else "OFF", "new" if new_physics else "OLD"]
+		hud.info += "\n%d fps, picture %s%s\nFire %s, smoke and dust %s\nPhysics %s (O)\n%s" % [Engine.get_frames_per_second(), LEVEL_NAMES[_quality], " (chosen by itself)" if _by_itself else "", "on" if burns else "OFF", "on" if foggy else "OFF", "new" if new_physics else "OLD", HEARING[hearing]]
 	hud.info += _muscle_text()
 	hud.banner = _failed if _failed_for > 0.0 else ""
 	if _slow:
