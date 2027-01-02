@@ -1377,6 +1377,10 @@ impl World {
         for s in all {
             let shift = self.scene.solids[s.0].at;
             let tool: Tool = hole.iter().map(|(n, l)| (*n, l - n.dot(shift))).collect();
+            // Hanging in rags already: more holes would not show.
+            if self.scene.pieces(s).len() > 160 {
+                continue;
+            }
             let (mut pieces, mut bits) = (self.scene.pieces(s).to_vec(), vec![]);
             if mechanics::pierce::cut_out(&mut pieces, &tool, mechanics::pierce::DUST, &mut bits).is_none() {
                 continue;

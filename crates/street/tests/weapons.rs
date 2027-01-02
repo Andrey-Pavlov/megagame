@@ -148,3 +148,25 @@ fn bullets_can_be_chosen_in_a_battle() {
     let b = w.bullets.iter().find(|b| b.by == Some(0)).expect("no shot");
     assert!(w.rounds[b.round.0].name.ends_with("hollow point"));
 }
+
+/// The endless laser cuts people as it cuts walls: swept across somebody's legs, it takes them off.
+#[test]
+fn the_laser_cuts_people() {
+    let mut w = world(true);
+    w.command(Command::Gun(2));
+    wait(&mut w, 2.5);
+    let legs = |w: &World| w.on_body(1, 9, w.folk.plan.parts[9].joint);
+    // Six metres in front of the enemy, looking at the knees from the right to the left.
+    let at = legs(&w);
+    w.player.body.feet = mechanics::space::v3(at.x - 6.0, 0.0, at.z);
+    wait(&mut w, 0.1);
+    w.command(Command::Trigger(true));
+    for i in 0..40 {
+        w.command(Command::Look { yaw: -std::f64::consts::FRAC_PI_2 + 0.12 - 0.006 * i as f64, pitch: -0.13 });
+        wait(&mut w, 0.03);
+    }
+    w.command(Command::Trigger(false));
+    wait(&mut w, 0.5);
+    let f = &w.folk.all[1];
+    assert!(!f.vitals.can_stand() || (9..=10).any(|p| !f.vitals.there[p]), "{:?} {:?}", f.vitals.there, f.vitals.bleeds.len());
+}

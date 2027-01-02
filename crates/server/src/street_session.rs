@@ -148,6 +148,9 @@ fn looks(b: &street::world::Bullet, kind: &street::world::Round) -> String {
     format!("{} {flank:.2} {base:.2} {:.2} {:.2} {:.2}", b.stage, s.x, s.y, s.z)
 }
 
+/// A part of a body in more pieces than this is drawn as it is.
+const RAGS: usize = 90;
+
 /// How often the flat sides of this are divided to look round.
 fn roundness(s: &street::scene::Solid) -> usize {
     match s.owner {
@@ -359,7 +362,9 @@ impl StreetSession {
                 continue;
             }
             let _ = write!(out, "mesh {}", id.0);
-            triangles(&skin(s.pieces(id)), roundness(&s.solids[id.0]).min(1), s.solids[id.0].at, out);
+            // What is torn to rags has no round sides left.
+            let round = if s.pieces(id).len() > RAGS { 0 } else { roundness(&s.solids[id.0]).min(1) };
+            triangles(&skin(s.pieces(id)), round, s.solids[id.0].at, out);
             out.push('\n');
         }
     }
