@@ -4,7 +4,7 @@ extends "res://healer.gd"
 
 const NAME := "Discipline Priest"
 const ABOUT := "Mark friends with Atonement, then attack. Your damage heals everyone who is marked."
-const STRENGTH := 1.14  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const STRENGTH := 1.20  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const ATONEMENT := 0.55  ## Part of your damage that heals everyone with Atonement.
 const GOOD := "damage you can see coming, to one friend or to everyone"
 const BAD := "groups that hit one friend after another"

@@ -2,6 +2,7 @@ extends SceneTree
 ## Plays with real key presses and mouse clicks and checks what happens:
 ## godot --headless --path healer -s res://check.gd
 
+const Sim := preload("res://sim.gd")
 var main
 var bad := 0
 
@@ -54,6 +55,8 @@ func _run() -> void:
 	root.add_child(main)
 	await _wait(3)
 	await _journal()
+	_hours()
+	_bottles()
 	await _mouse(Vector2(200, 397), false)
 	main._play("Normal")
 	await _wait(2)
@@ -140,6 +143,9 @@ func _run() -> void:
 				main.sim.own.notes = ["warm", "ward", "sharp"]
 			if id == "alchemist":
 				main.sim.own.belt = ["draught", "steam"]
+				main.sim.own.mix = ""
+			if id == "hourkeeper":
+				main.sim.own.sand = 500.0
 			if id == "tinker":
 				main.sim.own.heat = 50.0
 			if id == "threadweaver":
@@ -648,3 +654,53 @@ func _seals() -> void:
 			_ok("Rounds are different, and no epic ones before you beat them", false)
 	_ok("The Wager draws all bosses", seen.size() == 5)
 	main._home()
+
+
+## The Hourkeeper's past self and deaths that are taken back.
+func _hours() -> void:
+	var s := Sim.new(5, "Relaxed", "hourkeeper", 0, {})
+	s.pull = 2
+	s._prepare()
+	s.start()
+	var u = s.party[3]
+	u.took = [[s.fight_time, 500.0]]
+	u.hp = 100.0
+	s.press("hrewind", u)
+	_ok("A Rewind fills the hourglass, a deep one twice", s.own.sand > 800)
+	var deep: float = u.hp
+	u.hp = 100.0
+	s.press("repeat")
+	for i in 30:
+		s.healer.tick(s, 1.0 / 30)
+	_ok("The past self rewinds again", u.hp > 250 and deep > 400)
+	u.past = [700.0]
+	s._die(u, "a test")
+	s.gcd = 0.0
+	s.press("back")
+	_ok("Turn Back takes a death back", u.alive and u.hp >= 690)
+	s._die(u, "a test")
+	u.died = s.fight_time - 6
+	s.cds.back = 0.0
+	s.charges.back = 1
+	s.gcd = 0.0
+	s.press("back")
+	_ok("But not an old one", not u.alive)
+
+
+## The Alchemist never waits between two presses.
+func _bottles() -> void:
+	var s := Sim.new(5, "Relaxed", "alchemist", 0, {})
+	s.pull = 2
+	s._prepare()
+	s.start()
+	var u = s.party[3]
+	u.hp = 100.0
+	for id in ["dew", "dew", "ember", "ember", "throw"]:
+		s.press(id, u)
+	_ok("Five presses at once all count, the fresh bottle is thrown", u.hp > 400 and s.own.belt == ["glass"])
+	for i in 6:
+		s.press("moss")
+	s.press("moss")
+	_ok("Ten ingredients, then the pouch is empty", s.own.pouch < 1 and s.own.belt.size() == 4)
+	s.press("turn")
+	_ok("Next Bottle brings the one behind to the front", s.own.belt[-1] == "sap")

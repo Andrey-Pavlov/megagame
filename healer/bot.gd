@@ -47,7 +47,9 @@ func play(s, dt: float) -> void:
 		return
 	if s.healer.beat() > 0 and style == "good" and s.healer.off(s) > 0.1:
 		return
-	wait = 0.0 if s.healer.beat() > 0 and style == "good" else s.rng.randf_range(0.05, 0.25) if style == "good" else s.rng.randf_range(0.35, 0.9)
+	# Without a pause after spells, the hands are the limit.
+	var hands := 0.12 if s.healer.NAME == "Alchemist" else 0.0
+	wait = hands + (0.0 if s.healer.beat() > 0 and style == "good" else s.rng.randf_range(0.05, 0.25) if style == "good" else s.rng.randf_range(0.35, 0.9))
 	_choose(s)
 
 

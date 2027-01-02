@@ -3,76 +3,91 @@ extends "res://healer.gd"
 ## happened, and what is about to.
 
 const NAME := "Hourkeeper"
-const ABOUT := "You take hits back. Rewind right after a blow, or save a good moment before it and return to it."
-const STRENGTH := 0.92  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
+const ABOUT := "You take hits back, and then you give them to the enemy. Everything you rewind fills your hourglass."
+const STRENGTH := 0.9  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const WINDOW := 4.0
+const LOOP := 6.0      ## Your past self knows what you did in the last seconds.
+const COPY := 0.75     ## How strong its spells are.
+const SAND := 1000.0   ## The hourglass holds this much.
+const DEEP := 0.35     ## A Rewind of this part of their health is a deep one.
 const GOOD := "huge sudden hits on one friend"
 const BAD := "damage to everyone, slow purple magic"
 ## How this class deals with purple magic.
 const CURE := "Hurry (Q) makes all its time pass at once: it hurts, then it is over. Rewind (1) the wound."
 const TIPS := [
-	["1.  Rewind (1) gives back most of the damage a friend took in the last 4 s. Cast it right after a hit, not before.", "2.  Anchor (3) saves a friend's health. 6 s later, or when they would die, they return to it.", "So: Anchor when they are healthy and a hit is coming. Repeat (4) gives your last heal to everyone, a bit weaker."],
-	["New: Stasis (R): nothing can hurt the friend for 3 s. Use it in the last second of a Smash.", "New: Hasten (E): your friends attack faster for 10 s. Use it in quiet moments."],
-	["New: Slow Time (T): enemies act at half speed for 6 s.", "New: Shared Hour (5) rewinds a blow for everyone at once. Use it right after Toll.", "New: Turn Back (F): everyone returns to the health of 5 s ago. Your second answer to Toll."],
+	["1.  Rewind (1) gives back most of the damage a friend took in the last 4 s. Wait for a second hit, if they can take it:", "     35% of their health or more at once is a Deep Rewind. It is free and gives twice the sand.", "2.  Anchor (3) saves a friend's health. 6 s later, or when they would die, they return to it.", "Anchor when they are healthy and a hit is coming. Past Self (4) casts your last 6 s again, while you go on casting."],
+	["New: Stasis (R): nothing can hurt the friend for 3 s. Use it in the last second of a Smash.", "New: Payback (E): what you rewound goes back to the enemy. Your hourglass is next to the spells."],
+	["New: Slow Time (T): enemies act at half speed for 6 s.", "New: Shared Hour (5) rewinds a blow for everyone at once. Use it right after Toll.", "New: Turn Back (F): everyone returns to the health of 5 s ago. Whoever died since then lives again!"],
 ]
 const HINTS := {
 	heavy = "It shows on the party frame before it lands. Anchor (3) the tank, or use Stasis (R) in the last second.",
-	all = "Watch the list on the right. Right after it, Shared Hour (5) or Turn Back (F), or Rewind (1) and then Repeat (4).",
+	all = "Watch the list on the right. Right after it, Shared Hour (5) or Turn Back (F), or heal two friends and let your Past Self (4) do it again.",
 	last = "It gets worse every ring. Use Slow Time (T) and Turn Back (F) for the last 30%.",
 	bolt = "Rewind (1) right after it takes back most of it.",
 	other = "Rewind (1) only helps in the first 4 s after a hit. Later, use Mend (2).",
 }
 const ANSWER := {heavy = ["anchor", "stasis"], all = ["hour", "back", "repeat"]}
 const WHY := {
-	hasten = "Hasten: nobody needs you, so let your friends hit faster",
+	payback = "Payback: your hourglass is full enough, give it back to the enemy",
 	hrewind = "Rewind %s: they were just hit, take it back",
 	mend = "Mend %s: older wounds need a normal heal",
 	anchor = "Anchor %s: save this moment before the hit",
-	repeat = "Repeat: your last heal, for everyone",
+	repeat = "Past Self: your last 6 s were busy, have them cast again",
 	hour = "Shared Hour: everyone was just hit, take it back",
 	slow = "Slow Time: enemies act at half speed",
 	undo = "Hurry on %s: ends the purple effect now, then rewind the wound",
 	stasis = "Stasis on %s: nothing can hurt them for 3 s",
-	back = "Turn Back: everyone returns to the health of 5 s ago",
+	back = "Turn Back: everyone returns to 5 s ago, even the dead",
 }
 const SPELLS := [
 	{id = "hrewind", name = "Rewind", key = KEY_1, on = "friend", cast = 0.0, mana = 17, cd = 0.0,
-		text = "Gives back 85% of the damage the friend took in the last 4 s. The sand on their frame shows how much."},
+		text = "Gives back 85% of the damage the friend took in the last 4 s. The sand on their frame shows how much. 35% of their health or more at once: free, and twice the sand."},
 	{id = "mend", name = "Mend", key = KEY_2, on = "friend", cast = 1.3, mana = 29, cd = 0.0,
 		text = "Heals {185} now, and {185} again 3 s from now. For wounds that are too old to rewind."},
 	{id = "anchor", name = "Anchor", key = KEY_3, on = "friend", cast = 0.0, mana = 22, cd = 13.0,
 		text = "Remembers the friend's health. After 6 s, or when they would die, they return to it."},
-	{id = "repeat", name = "Repeat", key = KEY_4, on = "self", cast = 0.0, mana = 18, cd = 8.0,
-		text = "Your last Rewind or Mend happens again for the whole party, at 42% strength."},
+	{id = "repeat", name = "Past Self", key = KEY_4, on = "self", cast = 0.0, mana = 18, cd = 16.0, off_gcd = true,
+		text = "You from 6 s ago steps out and casts your Rewinds, Mends, Shared Hour and Payback of the last 6 s again, in the same rhythm, at 75%. A spell for someone healthy goes to your weakest friend."},
 	{id = "hour", name = "Shared Hour", key = KEY_5, since = 2, on = "self", cast = 0.0, mana = 34, cd = 20.0,
 		text = "Gives everyone back 35% of the damage they took in the last 4 s."},
 	{id = "undo", name = "Hurry", key = KEY_Q, on = "friend", cast = 0.0, cleans = true, mana = 8, cd = 5.0,
 		text = "All the time of a purple effect passes at once: the friend takes 30% of what was left of it, and it is over. It can not kill. Rewind takes that back."},
-	{id = "hasten", name = "Hasten", key = KEY_E, since = 1, on = "self", cast = 0.0, mana = 20, cd = 32.0,
-		text = "Your friends attack 60% faster for 10 s. For moments when nobody needs you."},
+	{id = "payback", name = "Payback", key = KEY_E, since = 1, on = "foe", cast = 0.0, mana = 0, cd = 0.0,
+		text = "Empties your hourglass over the enemy: everything you took back since last time hits them instead, a quarter harder."},
 	{id = "stasis", name = "Stasis", key = KEY_R, since = 1, on = "friend", cast = 0.0, mana = 0, cd = 40.0, off_gcd = true,
 		text = "Nothing can hurt the friend for 3 s."},
 	{id = "back", name = "Turn Back", key = KEY_F, since = 2, on = "self", cast = 0.0, mana = 20, cd = 70.0,
-		text = "Everyone who had more health 5 s ago gets it back."},
+		text = "Everyone who had more health 5 s ago gets it back. Whoever died in these 5 s lives again. On the party frames, a golden line shows that health."},
 	{id = "slow", name = "Slow Time", key = KEY_T, since = 2, on = "self", cast = 0.0, mana = 22, cd = 28.0,
 		text = "All enemies act at half speed for 6 s."},
 ]
 
 
 static func start(sim) -> void:
-	sim.own = {anchor = null, left = 0.0, health = 0.0, last = 0.0, still = null, still_t = 0.0, ahead = []}
+	sim.own = {anchor = null, left = 0.0, health = 0.0, last = 0.0, still = null, still_t = 0.0, ahead = [], sand = 0.0,
+		log = [], trail = [], walk = 0.0, ghost = {}}
 
 
 static func blocked(sim, id: String, u) -> String:
 	if id == "hrewind" and sim.recent(u, WINDOW) < 20:
 		return "Nothing to take back"
-	if id == "repeat" and sim.own.last < 1:
-		return "Nothing to repeat yet"
+	if id == "repeat" and sim.own.log.is_empty():
+		return "You did nothing to repeat"
+	if id == "payback" and sim.own.sand < 150:
+		return "Not enough sand"
 	return ""
 
 
 static func tick(sim, dt: float) -> void:
 	sim.own.still_t -= dt
+	sim.own.log = sim.own.log.filter(func(l): return l.at > sim.fight_time - LOOP)
+	sim.own.walk -= dt
+	if sim.own.walk <= 0:
+		sim.own.walk = 0.25
+		sim.own.trail.append(sim.me.pos)
+		if sim.own.trail.size() > LOOP * 4:
+			sim.own.trail.pop_front()
+	_ghost(sim, dt)
 	for a in sim.own.ahead:
 		a.left -= dt
 		if a.left <= 0:
@@ -82,6 +97,35 @@ static func tick(sim, dt: float) -> void:
 		sim.own.left -= dt
 		if sim.own.left <= 0 or not sim.own.anchor.alive:
 			_return(sim)
+
+
+## Your past self does again what you did, one thing after the other.
+static func _ghost(sim, dt: float) -> void:
+	var g: Dictionary = sim.own.ghost
+	if g.is_empty():
+		return
+	g.age += dt
+	g.pos = g.trail[mini(int(g.age * 4), g.trail.size() - 1)]
+	while g.todo and g.todo[0].at <= g.age:
+		var l: Dictionary = g.todo.pop_front()
+		if l.id == "payback":
+			if sim.foe and sim.foe.alive:
+				sim.events.append({t = "jump", from = g, unit = sim.foe, id = l.id})
+				sim.my_damage(sim.foe, l.list[0][1] * COPY)
+			continue
+		for h in l.list:
+			var u = h[0]
+			if not u.alive or u.hp > u.max_hp * 0.95:
+				u = sim.lowest()
+			if u:
+				sim.events.append({t = "jump", from = g, unit = u, id = l.id})
+				sim.heal(u, h[1] * COPY, "Past Self")
+	if g.todo.is_empty() and g.age > 1.0 or g.age > LOOP + 0.5:
+		sim.own.ghost = {}
+
+
+static func _note(sim, id: String, list: Array) -> void:
+	sim.own.log.append({at = sim.fight_time, id = id, list = list})
 
 
 static func _return(sim) -> void:
@@ -106,12 +150,20 @@ static func saves(sim, u) -> bool:
 
 static func effect(sim, id: String, u) -> void:
 	match id:
-		"hasten":
-			sim.hurry = 10.0
+		"payback":
+			sim.my_damage(u, sim.own.sand * 1.25)
+			_note(sim, id, [[u, sim.own.sand * 1.25]])
+			sim.own.sand = 0.0
 		"hrewind":
 			sim.own.last = sim.recent(u, WINDOW) * 0.85
 			u.took.clear()
+			var deep: bool = sim.own.last >= u.max_hp * DEEP
+			_fill(sim, minf(sim.own.last, u.max_hp - u.hp) * (2.0 if deep else 1.0))
+			if deep:
+				sim.mana = minf(sim.MANA, sim.mana + sim.spell(id).mana)
+				sim.events.append({t = "praise", unit = u, text = "Deep Rewind"})
 			sim.heal(u, sim.own.last, "Rewind")
+			_note(sim, id, [[u, sim.own.last]])
 			if sim.relic == "broken_glass":
 				var most = null
 				for p in sim.party:
@@ -122,7 +174,7 @@ static func effect(sim, id: String, u) -> void:
 					sim.events.append({t = "jump", from = u, unit = most, id = id})
 					most.took.clear()
 		"mend":
-			sim.own.last = 345.0
+			_note(sim, id, [[u, 370.0]])
 			sim.heal(u, 185.0, "Mend")
 			# The other half is sent a moment ahead.
 			sim.own.ahead.append({unit = u, left = 3.0})
@@ -131,15 +183,22 @@ static func effect(sim, id: String, u) -> void:
 			sim.own.left = 6.0
 			sim.own.health = u.hp
 		"repeat":
-			sim.heal_all(minf(330.0, sim.own.last * 0.42), "Repeat")
+			var first: float = sim.fight_time - LOOP
+			sim.own.ghost = {age = 0.0, pos = sim.own.trail[0] if sim.own.trail else sim.me.pos, trail = sim.own.trail.duplicate() if sim.own.trail else [sim.me.pos], todo = sim.own.log.map(func(l): return {at = l.at - maxf(first, sim.own.log[0].at - 0.3), id = l.id, list = l.list})}
+			sim.own.log = []
 		"slow":
 			sim.slowed = 6.0
 		"hour":
+			var all := []
 			for p in sim.party:
 				var lost: float = sim.recent(p, WINDOW) * 0.35
 				if p.alive and lost > 1:
 					p.took.clear()
+					_fill(sim, lost)
 					sim.heal(p, lost, "Shared Hour")
+					all.append([p, lost])
+			if all:
+				_note(sim, id, all)
 		"undo":
 			var rest: float = 0.0
 			for i in ceili(u.magic.left):
@@ -154,8 +213,19 @@ static func effect(sim, id: String, u) -> void:
 			sim.own.still_t = 3.0
 		"back":
 			for p in sim.party:
-				if p.alive and p.past:
+				if not p.alive and p.past and sim.fight_time - p.died < 5:
+					sim.revive(p, maxf(p.past[0], p.max_hp * 0.3))
+				elif p.alive and p.past:
 					sim.heal_exact(p, p.past[0] - p.hp, "Turn Back")
+
+
+static func _fill(sim, sand: float) -> void:
+	sim.own.sand = minf(SAND, sim.own.sand + sand)
+
+
+static func pips(sim) -> Dictionary:
+	var full := int(sim.own.sand / SAND * 5)
+	return {name = "%d sand" % sim.own.sand, most = 5, colors = range(full).map(func(_i): return Color("e8c890"))}
 
 
 static func marks(sim, u) -> Array:
@@ -185,7 +255,16 @@ static func plan(sim, bot, low, tank) -> void:
 				best = gain
 				most = p
 	var fresh: int = sim.party.filter(func(p): return p.alive and p.hp < p.max_hp * 0.8 and sim.recent(p, WINDOW) > p.max_hp * 0.2).size()
-	if fresh >= 3 and bot.ok(sim, "hour", sim.me):
+	var worth := 0.0
+	for l in sim.own.log:
+		if l.id != "payback":
+			for h in l.list:
+				worth += h[1]
+	if worth > (600 if good else 400) and bot.hurt(sim, 0.85 if good else 0.65) >= 2 and bot.ok(sim, "repeat", sim.me):
+		bot.do(sim, "repeat")
+	if sim.party.any(func(p): return not p.alive and p.died > sim.fight_time - 4.8) and bot.ok(sim, "back", sim.me):
+		bot.do(sim, "back")
+	elif fresh >= 3 and bot.ok(sim, "hour", sim.me):
 		bot.do(sim, "hour")
 	elif back > (1.3 if good else 1.8) and bot.ok(sim, "back", sim.me):
 		bot.do(sim, "back")
@@ -195,13 +274,11 @@ static func plan(sim, bot, low, tank) -> void:
 		bot.do(sim, "hrewind", low)
 	elif health < 0.4 and bot.still(sim):
 		bot.do(sim, "mend", low)
-	elif sim.own.last > 200 and bot.hurt(sim, 0.8 if good else 0.65) >= 3 and bot.ok(sim, "repeat", sim.me):
-		bot.do(sim, "repeat")
 	elif good and sim.foe and sim.foes.size() > 0 and bot.hurt(sim, 0.75) >= 2 and bot.ok(sim, "slow", sim.me):
 		bot.do(sim, "slow")
 	elif most and best > (190 if good else 260) and bot.ok(sim, "hrewind", most):
 		bot.do(sim, "hrewind", most)
 	elif health < (0.78 if good else 0.6) and bot.still(sim):
 		bot.do(sim, "mend", low)
-	elif health > 0.6 and bot.ok(sim, "hasten", sim.me):
-		bot.do(sim, "hasten")
+	elif sim.own.sand > (500 if good else 800) and bot.ok(sim, "payback", sim.foe):
+		bot.do(sim, "payback")

@@ -171,5 +171,5 @@ static func plan(sim, bot, low, tank) -> void:
 		bot.do(sim, "fox")
 	elif health < (0.8 if good else 0.65) and bot.still(sim):
 		bot.do(sim, "stroke", low)
-	elif good and bot.still(sim) and sim.mana > 650 and tank.alive and size(sim, "hare") < 0.7 and tank.hp < tank.max_hp:
+	elif good and bot.still(sim) and sim.mana > 500 and tank.alive and size(sim, "hare") < 0.9:
 		bot.do(sim, "stroke", tank)

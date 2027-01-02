@@ -28,6 +28,7 @@ Colours mean one thing everywhere: purple is harmful magic, which every class ha
 - `healer.gd` what a healer class can do, and one file per class: seven known from WoW and eight of our own
 - `main.gd`, `icons.gd`, `sounds.gd` screen, pictures and sound, all made in code
 - `bot.gd` automatic healers, also used by the coach; `./tune.sh`, or `./tune.sh Normal quick druid` for one class, lets them play every fight on every level to check the difficulty
+- `godot --headless --path healer -s res://playcheck.gd -- alchemist` shows how a class plays: presses a minute, how much of the time no key works, spells nobody uses. `-- --shots=DIR --play` takes pictures of the classes that work in their own way
 - `godot --headless --path healer -s res://career.gd -- disc 12` lets a healer play 12 dungeon runs with loot and shows how fast it climbs; most fights should be won, and a run should open about one step. `./balance.sh relic` measures every class with its relic
 - `./balance.sh` finds for every class how hard the boss may hit before a healer with a plan loses half of the tries. Change `STRENGTH` in the class file to move it; aim for 1.1 or more in every fight and about 1.25 to 1.45 on average. `./balance.sh fight2.3 fight3.3` measures the third fight of dungeons 2 and 3; `DUNGEON=dungeon2 ./tune.sh` plays a whole dungeon
 - `check.gd` plays with real keys and clicks: `godot --headless --path healer -s res://check.gd`

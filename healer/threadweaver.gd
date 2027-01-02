@@ -2,17 +2,18 @@ extends "res://healer.gd"
 ## The Threadweaver: threads run from you to your friends. Where you stand decides how well they heal.
 
 const NAME := "Threadweaver"
-const ABOUT := "Threads run from you to your friends. Walk away to pull them tight: they heal more, until they snap."
+const ABOUT := "Threads run from you to your friends. Pull them tight to heal more, and through the enemy to cut it."
 const STRENGTH := 1.24  ## All healing and absorbing, set by balance.gd. {Numbers} in texts follow it.
 const MOST := 3
 const SLACK := 110.0   ## A thread this short does almost nothing.
 const SNAP := 400.0    ## A thread this long breaks.
+const SAW := 34.0      ## Damage a second of one tight thread that runs through an enemy.
 const GOOD := "steady damage on one to three friends"
 const BAD := "it can't remove magic, fights with much walking"
 ## How this class deals with purple magic.
 const CURE := "You can't remove it. Tie whoever has it (1) and stand far away: a tight thread outheals it."
 const TIPS := [
-	["1.  Knot (1) ties a friend to you. Three can be tied. Every thread heals its friend once a second.", "2.  Walk away from them (W A S D): a tight thread heals five times as much. Past the white ring it snaps!", "3.  Stitch (2) and Tug (3) are also stronger on a tight thread. Needle (E) in quiet moments."],
+	["1.  Knot (1) ties a friend to you. Three can be tied. Every thread heals its friend once a second.", "2.  Walk away from them (W A S D): a tight thread heals five times as much. Past the white ring it snaps!", "3.  A thread that runs through an enemy cuts it, the tighter the deeper. So stand on the other side of it."],
 	["New: Silk (4): for 8 s all threads are tight and can't snap.", "New: Lifeline (R) shares the tank's damage between everyone. Use it when a Smash is coming."],
 	["New: Web (5) ties the whole party for 10 s. Cast it just before or after Toll.", "New: Cut (F) turns every thread into one heal, huge when it is tight."],
 ]
@@ -36,7 +37,7 @@ const WHY := {
 }
 const SPELLS := [
 	{id = "knot", name = "Knot", key = KEY_1, on = "friend", cast = 0.0, mana = 16, cd = 0.0,
-		text = "Heals {110} and ties the friend to you. The thread heals {13} to {65} a second: the tighter, the more. Three threads at most."},
+		text = "Heals {110} and ties the friend to you. The thread heals {13} to {65} a second: the tighter, the more. Cuts every enemy it runs through. Three threads at most."},
 	{id = "stitch", name = "Stitch", key = KEY_2, on = "friend", cast = 1.3, mana = 30, cd = 0.0,
 		text = "Heals {250}, and up to {450} along a tight thread."},
 	{id = "tug", name = "Tug", key = KEY_3, on = "friend", cast = 0.0, mana = 12, cd = 7.0,
@@ -96,11 +97,22 @@ static func tick(sim, dt: float) -> void:
 ## Every thread heals once.
 static func _pull(sim) -> void:
 	var all := tied(sim)
+	for f in sim.foes:
+		var cuts := 0.0
+		for p in all:
+			if f.alive and sim.me.alive and crosses(sim.me.pos, p.pos, f):
+				cuts += tight(sim, p)
+		if cuts > 0.1:
+			sim.my_damage(f, SAW * cuts)
 	for p in all:
 		sim.heal(p, lerpf(13.0, 65.0, tight(sim, p)), "Threads")
 	if all and sim.me.alive:
 		# You feel every thread a little.
 		sim.heal(sim.me, 10.0 * all.size(), "Threads")
+
+
+static func crosses(from: Vector2, to: Vector2, foe) -> bool:
+	return Geometry2D.get_closest_point_to_segment(foe.pos, from, to).distance_to(foe.pos) < foe.radius
 
 
 static func incoming(sim, u, amount: float) -> float:
@@ -174,7 +186,10 @@ static func spot(sim) -> Vector2:
 			var good: float = -p.distance_to(sim.me.pos) / 700.0
 			for u in own.tied:
 				var far: float = p.distance_to(u.pos)
-				good += (far - SLACK) / (SNAP - 40 - SLACK) if far < SNAP - 35 else -1.5
+				var k := (far - SLACK) / (SNAP - 40 - SLACK)
+				good += k if far < SNAP - 35 else -1.5
+				if far < SNAP - 35 and sim.foes.any(func(f): return f.alive and crosses(p, u.pos, f)):
+					good += 0.35 * maxf(0, k)
 			if good > best:
 				best = good
 				own.spot = p

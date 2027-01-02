@@ -24,7 +24,7 @@ const COLORS := {
 	mindblast = Color("c080ff"), barrier = Color("ffe9a0"), well = Color("fff4b0"), apotheosis = Color("ffffff"),
 	dwrath = Color("b8e060"), flourish = Color("a0ff90"), beacon = Color("ffe060"), wrath = Color("ffc040"),
 	bolt = Color("70c8ff"), swift = Color("c0f0ff"), tea = Color("90e8a0"), roll = Color("80e0c0"),
-	embrace = Color("58e0a0"), flight = Color("80ffc0"), hasten = Color("ffe080"), sacrifice = Color("ff5060"),
+	embrace = Color("58e0a0"), flight = Color("80ffc0"), payback = Color("e8c890"), holyfire = Color("ffb040"), sacrifice = Color("ff5060"),
 	fermata = Color("ffc0e8"), dissonance = Color("ff6060"),
 	knot = Color("f0a0d0"), stitch = Color("ffd0e8"), tug = Color("d890e0"), needle = Color("d0d8e8"), web = Color("e8b0ff"),
 	silk = Color("ff90c8"), lifeline = Color("a0c8ff"), cut = Color("ff78a8"),
@@ -48,13 +48,13 @@ const KIND_NAMES := {heal = "Heals", protect = "Protects", attack = "Attacks", m
 const KIND := {
 	protect = ["shield", "suppress", "barrier", "guardian", "ironbark", "blessing", "stone", "cocoon", "dilation", "anchor", "stasis", "slow", "scab", "brother",
 		"ward", "lullaby", "dissonance", "lifeline", "dew", "glass", "tortoise", "shell", "tower", "hanged", "plating", "generator"],
-	attack = ["penance", "smite", "mindblast", "hammer", "dwrath", "bolt", "kick", "palm", "drain", "sharp", "needle", "fox", "swords", "omen", "rivet", "powder"],
+	attack = ["penance", "smite", "mindblast", "hammer", "dwrath", "bolt", "kick", "palm", "drain", "sharp", "needle", "fox", "swords", "omen", "rivet", "powder", "payback", "holyfire"],
 	magic = ["purify", "cure", "cleanse", "spirit", "hpurify", "detox", "natural", "undo", "draw"],
-	boost = ["evangelism", "apotheosis", "flourish", "beacon", "wrath", "swift", "tea", "roll", "echo", "hasten", "drop", "fermata", "encore", "silk",
+	boost = ["evangelism", "apotheosis", "flourish", "beacon", "wrath", "swift", "tea", "roll", "echo", "drop", "fermata", "encore", "silk",
 		"turn", "philo", "overdrive", "coolant", "shuffle", "twice", "wheel"],
 }
 const PARTY := ["hpurify", "spirit", "radiance", "barrier", "sanctify", "prayer", "hymn", "growth", "tranquility", "dawn", "chain", "rain", "tide", "wave", "revival", "breath",
-	"blossom", "flight", "back", "hour", "repeat", "even", "brain", "chorus", "lullaby", "slow", "web", "cut", "uncork", "herd", "bear", "cups", "fortune",
+	"blossom", "flight", "back", "hour", "even", "brain", "chorus", "lullaby", "slow", "web", "cut", "uncork", "herd", "bear", "cups", "fortune",
 	"world", "vent", "generator", "steam", "haze", "stone"]
 
 
@@ -275,13 +275,16 @@ static func _picture(c: CanvasItem, id: String, m: Vector2, s: float, col: Color
 		"hymn":
 			_note(c, m + Vector2(-7, -2) * s, s * 0.9, col)
 			_cross(c, m + Vector2(9, -5) * s, 8 * s, 2.6 * s, Color.WHITE)
-		"hasten", "slow", "swift", "roll":
-			if id == "hasten":
-				c.draw_line(m + Vector2(-4, 13) * s, m + Vector2(14, -14) * s, col, 4 * s)
-				c.draw_line(m + Vector2(-4, 3) * s, m + Vector2(6, 10) * s, col, 3.5 * s)
-				for k in 3:
-					c.draw_line(m + Vector2(-18, -10 + k * 8) * s, m + Vector2(-5 - k * 3, -10 + k * 8) * s, Color.WHITE, 2 * s)
-			elif id == "slow":
+		"payback":
+			# An hourglass that is emptied over someone.
+			c.draw_colored_polygon(_at(m, s, [-14, -16, 6, -16, -4, -3]), col)
+			c.draw_colored_polygon(_at(m, s, [-4, -3, 6, 10, -14, 10]), col)
+			c.draw_line(m + Vector2(-16, -17) * s, m + Vector2(8, -17) * s, Color.WHITE, 3 * s)
+			c.draw_line(m + Vector2(-16, 11) * s, m + Vector2(8, 11) * s, Color.WHITE, 3 * s)
+			c.draw_line(m + Vector2(6, 0) * s, m + Vector2(13, 7) * s, Color("ff5a40"), 4 * s)
+			c.draw_colored_polygon(_at(m, s, [18, 13, 8, 10, 15, 2]), Color("ff5a40"))
+		"slow", "swift", "roll":
+			if id == "slow":
 				c.draw_arc(m + Vector2(3, -3) * s, 9 * s, 0, TAU, 20, col, 4 * s)
 				c.draw_circle(m + Vector2(3, -3) * s, 3 * s, col)
 				c.draw_line(m + Vector2(-16, 8) * s, m + Vector2(16, 8) * s, Color("c8d890"), 4 * s)
@@ -403,7 +406,7 @@ static func _picture(c: CanvasItem, id: String, m: Vector2, s: float, col: Color
 		"cocoon":
 			c.draw_arc(m, 14 * s, 0, TAU, 28, col, 4 * s)
 			c.draw_circle(m, 6 * s, col.darkened(0.2))
-		"flame", "ember":
+		"flame", "ember", "holyfire":
 			c.draw_colored_polygon(_at(m, s, [0, -17, 9, -2, 10, 8, 0, 16, -10, 8, -8, -3, -3, 1]), col)
 		"breath":
 			for k in 3:

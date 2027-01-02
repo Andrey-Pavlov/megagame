@@ -32,7 +32,7 @@ const GEARS := {-1: "worn gear", 0: "fair gear", 1: "great gear"}
 const SPREAD := 3
 const GAP := 0.2         ## Chains hurt when the health is further apart than this.
 const GREED := 0.3       ## This part of a heal on someone with Greed hurts each of the others.
-const QUEUE := 0.35  ## A key pressed this long before you are free still counts.
+const QUEUE := 0.5  ## A key pressed this long before you are free still counts.
 const ARENA := Rect2(70, 90, 1140, 350)
 const MANA := 1000.0
 const Loot := preload("res://loot.gd")
@@ -82,6 +82,7 @@ class Unit:
 	var dodge_at := -1.0
 	var dodge_to := Vector2.ZERO
 	var took := []        ## Damage of the last seconds: [time, amount]
+	var died := -99.0
 	var past := []        ## Health every half second, for 5 s, oldest first.
 	var hits := []        ## The latest hits, for the death report.
 
@@ -122,7 +123,6 @@ var holy := 0             ## Paladin: Holy Power.
 var beacon: Unit
 var own := {}             ## Whatever the healer class remembers.
 var cover := 0.0          ## Everyone takes 45% less damage.
-var hurry := 0.0          ## Friends attack faster.
 var quick_hots := 0.0     ## Heals over time run twice as fast.
 var strength := 1.0
 var slowed := 0.0         ## Enemies act at half speed.
@@ -343,7 +343,6 @@ func _prepare() -> void:
 	own = {}
 	slowed = 0.0
 	cover = 0.0
-	hurry = 0.0
 	quick_hots = 0.0
 	free_blood = false
 	zones = []
@@ -370,6 +369,7 @@ func _prepare() -> void:
 		u.hits = []
 		u.took = []
 		u.past = []
+		u.died = -99.0
 		u.dodge_at = -1.0
 		u.swing = rng.randf_range(0.3, 1.3)
 	foes = []
@@ -508,7 +508,7 @@ func _let_go() -> void:
 func _effect(s: Dictionary, u: Unit) -> void:
 	events.append({t = "spell", id = s.id, unit = u})
 	healer.effect(self, s.id, u)
-	if relic == "grimoire" and not s.has("channel") and not s.get("off_gcd", false):
+	if relic == "grimoire" and not s.has("channel") and (not s.get("off_gcd", false) or s.id == "throw"):
 		cast_count += 1
 		if cast_count >= 8 and u.alive and healer.blocked(self, s.id, u) == "" and holy >= s.get("power", 0):
 			cast_count = 0
@@ -765,8 +765,17 @@ func _saved(u: Unit) -> bool:
 	return false
 
 
+## Takes a death back.
+func revive(u: Unit, health: float) -> void:
+	u.alive = true
+	u.hp = minf(health, u.max_hp)
+	u.took = []
+	events.append({t = "praise", unit = u, text = "Alive again"})
+
+
 func _die(u: Unit, from: String) -> void:
 	u.hp = 0
+	u.died = fight_time
 	u.alive = false
 	u.cast = {}
 	u.shield = 0
@@ -828,7 +837,6 @@ func step(dt: float) -> void:
 				u.took.pop_front()
 	slowed = maxf(0, slowed - dt)
 	cover = maxf(0, cover - dt)
-	hurry = maxf(0, hurry - dt)
 	quick_hots = maxf(0, quick_hots - dt)
 	healer.tick(self, dt)
 	_my_turn(dt)
@@ -982,7 +990,7 @@ func _friend_turn(u: Unit, dt: float) -> void:
 		if zones.is_empty() and not u.magic.has("bomb"):
 			u.dodge_at = -1.0
 	u.pos = u.pos.move_toward(goal, 170 * dt)
-	u.swing -= dt * (1.6 if hurry > 0 else 1.0)
+	u.swing -= dt
 	if u.swing <= 0:
 		u.swing += u.every
 		var f := focus()
