@@ -24,9 +24,10 @@ Tests:
 
 The playable space ship demo, where you are the ship's computer.
 
-- [ ] Wounded people and medics: wounds, first aid, a sick bay that works, sending medics
+- [x] Wounded people and medics: wounds, first aid, a sick bay that works, sending medics
 - [ ] The three laws of Asimov for the computer, and how they clash
 - [ ] Mode "Rogue computer"
+- [ ] Mode "Aliens aboard"
 
 ### Rogue computer
 
@@ -50,6 +51,30 @@ Tests:
 - Somebody who saw nothing and heard nothing suspects nothing.
 
 **Done when:** you get caught, and want to try another lie.
+
+### Aliens aboard
+
+Aliens attack the ship and come inside. You are the ship's computer, on the side of the crew, and help them defend it. You have no body and no gun, only the ship.
+
+- **Coming in.** They do not appear out of nothing. They cut a hole in the hull or use one that is there, so the first sign is a room that loses air, or a sensor that falls silent.
+- **Finding them.** You only know what cameras, motion, open doors and frightened callers tell. Callers exaggerate, and the aliens break cameras.
+- **Your tools.** Shut doors to lock them in or to lead them somewhere, let the air out of their room, start a fire or the sprinklers, switch the light off, warn people, and tell guards and medics where to go.
+- **The crew.** Guards fight, engineers weld doors shut, others hide, run or panic. Who is wounded needs the medics.
+- **The dilemmas.** Crew in the same room as the aliens. A door that saves ten people and locks out two. Air that you let out is gone for the crew too.
+- **The aliens.** A few kinds with their own needs: one that breathes and dies without air, one that does not care about air but hates heat, one that breaks cables. They look for weak doors and learn which way is shut.
+- **The end.** All aliens are dead or outside, the crew leaves in the pods, or the ship is lost.
+
+What it uses: doors, air, fire, cameras, radio, wounds and medics, all of which exist. New are the aliens with a simple mind, guards who fight, and orders to the crew.
+
+First small version: three aliens of one kind come in through one hole, and four guards are aboard. You have doors, hatches and cameras.
+
+Tests:
+- An alien that needs air dies when its room is emptied.
+- A shut door holds an alien up for a while, but not for ever.
+- Aliens that no camera, sensor or person notices are not shown to the player.
+- The same start and the same orders give the same fight.
+
+**Done when:** you trap an alien with a door, and are proud of it.
 
 ## Step 2: Make it a game
 
