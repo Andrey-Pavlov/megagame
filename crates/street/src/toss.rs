@@ -99,6 +99,11 @@ impl World {
             return false;
         }
         let Some((body, _)) = self.live_grenade(f.body.feet, REACH) else { return false };
+        // Whoever reaches for it takes care not to push it away first.
+        let b = &mut self.loose.bodies[body];
+        if b.group == 0 {
+            b.group = who as u32 + 1;
+        }
         let f = &mut self.folk.all[who];
         (f.busy, f.aids) = (None, None);
         f.toss = Some(Toss { body, seconds: 0.0, part: 0.0, held: false, hand, goal: ZERO, safe: false, waits: false, steady: 0.0, cook: false });

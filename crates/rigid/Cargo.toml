@@ -1,0 +1,9 @@
+[package]
+name = "rigid"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+mechanics = { path = "../mechanics" }
+# Ready-made physics for hard objects. The same result on every PC.
+rapier3d-f64 = { version = "=0.36.1", features = ["enhanced-determinism"] }

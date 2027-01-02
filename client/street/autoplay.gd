@@ -189,6 +189,12 @@ func _check() -> void:
 			break
 	if s.effects.shake <= 0.0:
 		return _end("no blast", 1)
+	# While the pieces fly: to the old physics and back. The picture goes on.
+	for new in [false, true]:
+		s.physics(new)
+		await _frames(20)
+		if s.new_physics != new or s._now.is_empty():
+			return _end("no picture after the physics changed", 1)
 	s.teleport(2)
 	await _frames(20)
 	if absf(s._me.feet.z - 200.0) > 0.1:

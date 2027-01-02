@@ -14,5 +14,6 @@ cp target/x86_64-pc-windows-gnu/release/server.exe "$OUT/ship-sim.exe"
 cp content/*.txt "$OUT/content/"
 "$GODOT" --headless --path client --export-release "AK demo" "$OUT/AK demo.exe"
 cp client/street/voices/LICENSE-freedoom.txt "$OUT/"
+cp crates/rigid/LICENSES-libraries.txt "$OUT/"
 cd dist
 python3 -c "import shutil; shutil.make_archive('ak-demo-windows', 'zip', '.', 'AK demo')"

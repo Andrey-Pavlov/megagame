@@ -97,7 +97,9 @@ Clients slide objects between the last two known positions, so movement looks sm
 - The screen asks for one fresh state per picture. When the screen falls behind, it asks later, so the scene slows down instead of the picture.
 - Everything that can be drawn is drawn once behind a "Getting ready" cover, so nothing has to be prepared during play. The first picture level is measured there too.
 - Air is worked out in boxes of 35 cm, 20 times per second, only where there is something in it. Which sides are open comes from the real solids, so a new hole lets smoke through. Liquid on the ground is worked out in squares of 7 cm, only while it moves.
-- Furniture and loose items are ordinary solids from the content file. Known limit: a stack of light things can slide a few centimetres when it is touched.
+- Furniture and loose items are ordinary solids from the content file. Stacks stand still with the new physics below; with our older one a stack of light things can slide a few centimetres when it is touched.
+- Loose things in the street scene and the battle are moved by the library Rapier (decided by Chuxel on 2027-01-01, version 0.36.1, 125 steps per second, repeatable on every PC). Key O changes to our own older physics and back at any moment. Cutting, bullets, blasts, bending and the facts about every loose thing stay ours: `crates/rigid` only tells the library what there is and takes back where it went.
+- To keep that quick, something broken into many pieces counts as a few simple shapes when it bumps into things. Its holes and its weight stay exact for everything else.
 - Metal sheet thinner than the bullet only tears and folds, so it takes far less energy than thick metal. Spent bullets belong to what stopped them.
 - Bricks inside a whole wall are drawn with two sides only, until something next to them changes.
 - Cloth is a net of points held by threads, worked out 50 times per second and only while it moves. Bullets, blasts, the laser, fire and moving air all act on it.
@@ -136,7 +138,7 @@ Clients slide objects between the last two known positions, so movement looks sm
 - A fire starts on 2 percent of the spilled fuel and grows. In the first seconds one or two people can put it out.
 - Crew: job, training per kind of work, experience and courage decide who dares what. Whether foam, a balloon or a plate holds follows from the size of the hole, the pressure, the heat and the care.
 - A whole ship must be still: no spin and nobody falls over (test).
-- Libraries, looked at on 2026-12-30: Rapier is ready-made and repeatable for hard objects, and worth trying for debris that hits things. For metal that tears we keep our own code: the ready-made soft-body libraries found are very young.
+- Libraries, looked at on 2026-12-30: Rapier is ready-made and repeatable for hard objects, and is in use since 2027-01-01 for loose things in the street scene and the battle. For metal that tears we keep our own code: the ready-made soft-body libraries found are very young.
 - The report is not a guess. The whole ship is copied at every decision. After the game each decision is played again with other orders, everything else unchanged. "Best" means the best of what was tried, up to 3 other choices per decision.
 
 ## People in a battle
@@ -167,7 +169,7 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Voices are 48 sound files made by `tools/voices.py`, partly from Freedoom recordings (BSD licence, its text must go with the game).
 - Danger slows time on the screen only. The simulation keeps its steps, so the same battle always ends the same way.
 - The screen gets one packed line per picture for all people, and the graphics card puts the parts in place.
-- Path finding, planning and body joints are our own code: a library would bring its own solids next to ours, and wounds, cuts and exact repeats have to work with ours.
+- Path finding, planning and the muscles of bodies are our own code, because wounds and cuts have to work with our solids. A body that has fallen is moved by Rapier like everything loose.
 
 ## Reusable mechanics
 

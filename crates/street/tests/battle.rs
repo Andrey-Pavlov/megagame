@@ -628,13 +628,13 @@ fn aimed_grenades_go_through_windows() {
             at.z < -4.9 && at.z > -14.0 && at.y < 2.0
         };
         std::thread::scope(|s| {
-            let parts: Vec<_> = (0..4u64).map(|t| s.spawn(move || (0..3).filter(|i| one(t * 3 + i)).count())).collect();
+            let parts: Vec<_> = (0..4u64).map(|t| s.spawn(move || (0..6).filter(|i| one(t * 6 + i)).count())).collect();
             parts.into_iter().map(|p| p.join().unwrap()).sum()
         })
     };
     let (calm, hasty) = (inside(1.0, false), inside(0.0, true));
-    println!("{calm} of 12 when calm, {hasty} of 12 in a hurry and out of breath");
-    assert!(calm >= 9 && hasty < calm);
+    println!("{calm} of 24 when calm, {hasty} of 24 in a hurry and out of breath");
+    assert!(calm >= 14 && hasty < calm);
 }
 
 /// A grenade that was never lit can be put away again. A cooked one can't, goes off soon

@@ -608,6 +608,7 @@ impl Scene for StreetSession {
             }
             ("fire", &[on]) => Command::Fire(on != 0.0),
             ("fog", &[on]) => Command::Fog(on != 0.0),
+            ("rapier", &[on]) => Command::Rapier(on != 0.0),
             ("teleport", &[d]) => Command::Teleport(d),
             ("slow", &[n]) => {
                 self.slower = n.clamp(1.0, 10_000.0);
@@ -637,7 +638,7 @@ impl Scene for StreetSession {
             ("reset", []) => {
                 let (feet, senseless) = (self.world.player.body.feet, self.world.senseless);
                 let (gun, load) = (self.world.gun, self.world.rifle().loaded);
-                let (fire, fog) = (!self.world.fire.off, self.world.foggy());
+                let (fire, fog, rapier) = (!self.world.fire.off, self.world.foggy(), self.world.rapier.is_some());
                 if let Ok(fresh) = StreetSession::new(std::mem::take(&mut self.texts)) {
                     let (slower, film, follow) = (self.slower, self.film, self.follow);
                     *self = fresh;
@@ -650,6 +651,7 @@ impl Scene for StreetSession {
                     self.world.command(Command::Load(load));
                     self.world.command(Command::Fire(fire));
                     self.world.command(Command::Fog(fog));
+                    self.world.command(Command::Rapier(rapier));
                 }
                 self.mine = None;
                 *out += "clear\n";
@@ -847,6 +849,19 @@ mod tests {
         sizes.sort();
         println!("ms: middle {:.2}, 1 in 20 {:.2}, worst {:.2}; KB sent: 1 in 20 {}, most {}", times[210], times[400], times[419], sizes[400], sizes[419]);
         assert!(times[400] < 16.0);
+    }
+
+    /// The physics button reaches the simulation, and starting anew keeps the choice.
+    #[test]
+    fn the_physics_button_works_and_lasts() {
+        let (mut s, mut out) = (battle(), String::new());
+        assert!(s.world.rapier.is_some());
+        s.receive("rapier 0", &mut out);
+        assert!(s.world.rapier.is_none());
+        s.receive("reset", &mut out);
+        assert!(s.world.rapier.is_none());
+        s.receive("rapier 1", &mut out);
+        assert!(s.world.rapier.is_some());
     }
 
     /// A whole battle, a minute of it, as the screen asks for it: 60 times per

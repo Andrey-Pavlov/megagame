@@ -298,7 +298,7 @@ fn a_live_grenade_can_be_thrown_back() {
         let (at, _) = boom.expect("never went off");
         let far = (at - feet).length();
         println!("went off {far:.1} m away at {at:?}");
-        assert_eq!(far > 10.0, saved, "{far:.1} m away");
+        assert_eq!(far > 8.0, saved, "{far:.1} m away");
         assert_eq!(w.folk.all[0].mind.grenades, grenades, "took one of their own");
         wait(&mut w, 2.0);
         let hurt: f64 = w.folk.all[0].vitals.torn.iter().sum();

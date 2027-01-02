@@ -33,6 +33,7 @@ Building blocks that any game can use. Rule: nothing is deleted when a game stop
 | `flood` | Thin liquid that runs downhill, fills hollows, joins and leaves a film | rain, leaking trucks, flooded decks, lava | yes |
 | `skin` | The outside of a solid that has been cut, without gaps or hidden seams | everything that is drawn | yes |
 | `loose` | Loose solid objects that fall, turn, hit things, slide, pile up and come to rest. Joints between them can have muscles that pull towards a pose with limited strength | cargo, furniture, wreckage, thrown items | yes |
+| `rigid` (own folder, `crates/rigid`) | The same loose things as `loose`, but moved by the library Rapier: stacks stand, piles pile up. Takes over at any moment and hands back; `loose` keeps every fact, and does it alone when this is off | every game with crates, cargo, wrecks or rubble | yes, AK demo and battle |
 | `dent` | How a round body loses its shape: blunt tip, flat and bent side, flared base, from the pressure and energy of every hit. A lopsided body then flies crooked | bullets, meteorites, shells, pipes | yes |
 | `tumble` | A round body that flies, slows, turns over and gets stuck in 3D | shells, debris, thrown tools | yes |
 | `leak` | A tank that leaks through real holes, by weight and pressure | fuel lines, air out of a hull breach, water | yes |
