@@ -13,8 +13,8 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BEST = ROOT / "tools/speed-best.txt"
 TOOL = ROOT / "target/release/examples/cost"
-# Compilers and libraries move the count a little without any change in the code.
-SLACK = 1.01
+# The same code in another folder is compiled a little differently: 2 percent was seen.
+SLACK = 1.03
 # A whole battle takes another course after every change, so it gets more room.
 LOOSE = {"battle": 1.05}
 
