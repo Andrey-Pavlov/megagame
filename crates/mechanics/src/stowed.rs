@@ -96,7 +96,7 @@ impl Thing {
 
     /// Goes where its floor goes. Gives the floor's speed.
     fn sit(&mut self, shell: &Shell, floor: [u32; 4]) {
-        let c = floor.map(|c| shell.joints[c as usize]);
+        let c = floor.map(|c| &shell.joints[c as usize]);
         let ahead = (c[1].at + c[2].at - c[0].at - c[3].at).unit();
         let side = (c[2].at + c[3].at - c[0].at - c[1].at).unit();
         let up = side.cross(ahead).unit();

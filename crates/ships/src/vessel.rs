@@ -420,6 +420,7 @@ pub struct Vessel {
     pub beds: Vec<usize>,
     /// Speed of every room a moment ago.
     before: Vec<V3>,
+    looked_for_beds: u32,
     /// The way to the nearest bed, and to where the medics have been sent.
     to_bed: Vec<(f64, u32)>,
     to_tend: Vec<(f64, u32)>,
@@ -674,7 +675,7 @@ impl Vessel {
             middle: 0.0,
             homes: built.shell.joints.iter().map(|j| j.at).collect(),
             built, kinds, rooms, carries, ways: BTreeMap::new(), gaps: vec![], loads: vec![], kicks: vec![], holds: vec![], jets: vec![],
-            low: ZERO, things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], minds: vec![], helping: vec![], followed: vec![None; n], was_like: vec![(1.0, 0); n], patched: BTreeMap::new(), skills: vec![], futile: BTreeSet::new(), kits: vec![[2, 1]; n], agent: vec![EMPTIES; n], deeds: Deeds::default(), sensors: (0..n as u64).map(Sensor::new).collect(), cameras, live: vec![], airing: vec![false; n], holding: vec![false; n], tending: vec![false; n], beds: vec![0; n], before: vec![], to_bed: vec![], to_tend: vec![], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, ducts: None, main: None, fans: true, sprinklers: vec![false; n], radiators: vec![], cooled: true, steering: vec![], spin: ZERO, powered: vec![true; n],
+            low: ZERO, things: vec![], thing_homes: vec![], plates_of_room: vec![], overboard: 0, crew: vec![], minds: vec![], helping: vec![], followed: vec![None; n], was_like: vec![(1.0, 0); n], patched: BTreeMap::new(), skills: vec![], futile: BTreeSet::new(), kits: vec![[2, 1]; n], agent: vec![EMPTIES; n], deeds: Deeds::default(), sensors: (0..n as u64).map(Sensor::new).collect(), cameras, live: vec![], airing: vec![false; n], holding: vec![false; n], tending: vec![false; n], beds: vec![0; n], before: vec![], looked_for_beds: 0, to_bed: vec![], to_tend: vec![], strike: Strike::new(11), severed: Default::default(), seen_holes: 0, seen_bursts: 0, shut: vec![], sections: vec![0; n], walls: vec![], hatches: vec![false; n], power: None, fuel: None, coolant: None, ducts: None, main: None, fans: true, sprinklers: vec![false; n], radiators: vec![], cooled: true, steering: vec![], spin: ZERO, powered: vec![true; n],
             obeys: vec![true; n], computers: vec![], data: None, battery_power: vec![true; n], batteries: usize::MAX, ajar: vec![], hatch_ajar: vec![0.0; n], valve_open: 1.0,
             timing: Timing::default(), alarm: false, pods: vec![], lockers: vec![], suit_kind: 0, flown: 0, recoils: vec![], passages: vec![], doors_shut: false, valves_shut: false,
             engines: true, engine_runs: true, reactor_heat: 600.0, reactor_on: true, engine_push: 0.0, throttle: 1.0, bridge: None,
@@ -883,8 +884,18 @@ impl Vessel {
     /// shut a flap closes the duct too; a shut bulkhead does not do that.
     fn ventilate(&mut self, seconds: f64) {
         let Some(line) = self.ducts.as_ref().filter(|_| self.fans) else { return };
-        let rooms: Vec<u32> = (0..self.kinds.len() as u32)
-            .filter(|r| !self.kinds[*r as usize].is_tank() && line.net.fed[self.built.spaces[*r as usize].hub as usize] && !self.sealed(*r)).collect();
+        // Looking through the doors once is enough for all rooms, see `sealed`.
+        let (mut doors, mut open) = (vec![false; self.kinds.len()], vec![false; self.kinds.len()]);
+        for (n, d) in self.built.doors.iter().enumerate().filter(|(_, d)| self.built.shell.plates[d.plate as usize].alive) {
+            for r in [d.a, d.b] {
+                if let Some(has) = doors.get_mut(r as usize) {
+                    *has = true;
+                    open[r as usize] |= !self.shut[n];
+                }
+            }
+        }
+        let rooms: Vec<u32> = (0..self.kinds.len())
+            .filter(|r| !self.kinds[*r].is_tank() && line.net.fed[self.built.spaces[*r].hub as usize] && (open[*r] || !doors[*r])).map(|r| r as u32).collect();
         share(&mut self.rooms, &rooms, self.timing.duct, seconds);
     }
 

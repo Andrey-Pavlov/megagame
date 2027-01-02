@@ -341,27 +341,31 @@ impl Shell {
             let line = b.at - a.at;
             let length = line.length().max(1e-6);
             let way = line * (1.0 / length);
-            let mut slack = bar.slack * (1.0 + HARDENS * ((bar.rest - bar.made).abs() / bar.made).min(0.3));
             let mut stretch = length - bar.rest;
-            if bar.quickens > 0.0 && stretch.abs() > slack {
-                slack *= 1.0 + fifth_root((b.speed - a.speed).dot(way).abs() / (length * bar.quickens));
-            }
+            let apart = (b.speed - a.speed).dot(way);
             let mut lump = 1.0;
-            if stretch > slack {
-                bent += bar.limit * (stretch - slack);
-                bar.rest = length - slack;
-                stretch = slack;
-                self.suspects.push(i as u32);
-            } else if stretch < -slack {
-                if length > CRUSHED * bar.made {
-                    bent += bar.limit * (-stretch - slack);
-                    bar.rest = length + slack;
-                    stretch = -slack;
-                } else {
-                    lump = 1.5;
+            // Most of the metal only springs, and what has hardened gives way even later.
+            if stretch.abs() > bar.slack {
+                let mut slack = bar.slack * (1.0 + HARDENS * ((bar.rest - bar.made).abs() / bar.made).min(0.3));
+                if bar.quickens > 0.0 && stretch.abs() > slack {
+                    slack *= 1.0 + fifth_root(apart.abs() / (length * bar.quickens));
+                }
+                if stretch > slack {
+                    bent += bar.limit * (stretch - slack);
+                    bar.rest = length - slack;
+                    stretch = slack;
+                    self.suspects.push(i as u32);
+                } else if stretch < -slack {
+                    if length > CRUSHED * bar.made {
+                        bent += bar.limit * (-stretch - slack);
+                        bar.rest = length + slack;
+                        stretch = -slack;
+                    } else {
+                        lump = 1.5;
+                    }
                 }
             }
-            let force = way * (bar.spring * stretch * lump + bar.damp * (b.speed - a.speed).dot(way));
+            let force = way * (bar.spring * stretch * lump + bar.damp * apart);
             joints[bar.a as usize].push += force;
             joints[bar.b as usize].push -= force;
         }

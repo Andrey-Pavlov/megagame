@@ -62,6 +62,8 @@ const DARES: f64 = 6e6;
 const DASH: f64 = 1.4;
 /// Seconds after which everybody moves along with the room again.
 const SETTLES: f64 = 0.3;
+/// The crew looks for the ways to beds and wounded once in so many of its steps.
+const WAYS_LAST: u32 = 16;
 /// Training from which somebody counts as a medic.
 pub const MEDIC: f64 = 0.6;
 
@@ -581,6 +583,11 @@ impl Vessel {
 
     /// The ways of those who help the wounded, through doors that are open or can be pushed open.
     fn find_beds(&mut self) {
+        // Ways do not change much from one look to the next. An order to the medics counts at once.
+        self.looked_for_beds += 1;
+        if !self.looked_for_beds.is_multiple_of(WAYS_LAST) && !(self.to_tend.is_empty() && self.tending.contains(&true)) {
+            return;
+        }
         (self.to_bed, self.to_tend) = (vec![], vec![]);
         if !self.crew.iter().any(|b| !b.lost() && b.wound.serious()) {
             return;
@@ -602,7 +609,8 @@ impl Vessel {
     fn jolt(&mut self, seconds: f64) -> Vec<f64> {
         let joints = &self.built.shell.joints;
         let now: Vec<V3> = self.built.spaces.iter().map(|s| {
-            let corners = || s.boxes.iter().flatten().map(|c| &joints[*c as usize]).filter(|j| j.plates > 0);
+            // Some of its squares stand for a large room.
+            let corners = || s.boxes.iter().step_by(s.boxes.len().div_ceil(6).max(1)).flatten().map(|c| &joints[*c as usize]).filter(|j| j.plates > 0);
             corners().fold(ZERO, |s, j| s + j.speed) * (1.0 / corners().count().max(1) as f64)
         }).collect();
         if self.before.len() != now.len() {
