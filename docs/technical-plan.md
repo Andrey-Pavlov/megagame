@@ -167,6 +167,9 @@ Clients slide objects between the last two known positions, so movement looks sm
 - Weapons and lying people stay out of walls: the weapon is pulled in, then tilted up, and then it cannot fire.
 - What the ground is made of is content (`[ground ...]` in the house and city files). Soil gets craters, asphalt a flat dish, concrete a chipped scar.
 - Voices are 48 sound files made by `tools/voices.py`, partly from Freedoom recordings (BSD licence, its text must go with the game).
+- Sounds have three groups with room of their own: what the player hears in the head, what comes from a place, and voices. So twenty rifles never cut off a voice. When a group is full, the quietest sound makes room, and what nobody would hear is not played. Running sounds follow the slow motion smoothly.
+- Debris hurts by the energy it brings along itself. Heavy things that lie still, lean on somebody or are walked into do no harm. A helmet or plate takes 45 joules of a blow. Small bits need a certain speed to get through skin, and only nick a large vessel.
+- A leg that is hit lets go at once, and the other one helps only when the weight has moved over to it.
 - Danger slows time on the screen only. The simulation keeps its steps, so the same battle always ends the same way.
 - The screen gets one packed line per picture for all people, and the graphics card puts the parts in place.
 - Path finding, planning and the muscles of bodies are our own code, because wounds and cuts have to work with our solids. A body that has fallen is moved by Rapier like everything loose.

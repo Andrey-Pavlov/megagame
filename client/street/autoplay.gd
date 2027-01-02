@@ -77,6 +77,14 @@ func _check_battle() -> void:
 		return _end("the people are not drawn", 1)
 	if not await _until(func(): return s.sounds._voices.size() == s.sounds.LOUD.size() and not s.sounds._voices.shriek.is_empty()):
 		return _end("no voices", 1)
+	# Somebody shouts next to the player, and forty shots fall at once.
+	var near: Vector3 = s._camera.global_position + Vector3(2, 0, 0)
+	s.sounds.voice("shout", near, 1.0, 1.0, 1.0)
+	for i in 40:
+		s.sounds.shot_at(near, 1.0)
+	var heard: Array = s.sounds._groups.voices.filter(func(one): return one.p.playing and one.p.stream in s.sounds._voices.shout)
+	if heard.is_empty() or s.sounds._groups.around.filter(func(one): return one.p.playing).is_empty():
+		return _end("shots cut off a voice", 1)
 	s._script = {stance = [0, 0, 1]}
 	s.trigger(true)
 	if not await _until(func(): return g.call().rounds < 25):

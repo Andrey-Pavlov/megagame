@@ -74,9 +74,11 @@ func _ready() -> void:
 	wave.loop_end = int(0.5 * RATE)
 	_hum.stream = wave
 	_hum.volume_db = -16.0
+	_hum.bus = "World"
 	add_child(_hum)
 	_fire = AudioStreamPlayer.new()
 	_fire.stream = _roar()
+	_fire.bus = "World"
 	add_child(_fire)
 	_glass = _noise(0.5, 8.0, 0.95, 3900.0, 0.35)
 	_breaths = [_sigh(0.42, 0.30), _sigh(0.50, 0.14)]
@@ -168,11 +170,11 @@ func _roar() -> AudioStreamWAV:
 
 
 ## loud: 0 is no fire at all.
-func fire(loud: float, slower: float) -> void:
+func fire(loud: float, _slow: float) -> void:
 	if _fire.playing != (loud > 0.001):
 		_fire.playing = loud > 0.001
-	_fire.volume_db = linear_to_db(clampf(loud, 0.001, 0.7))
-	_fire.pitch_scale = 0.4 if slower > 1.5 else 1.0
+	_fire.volume_db = linear_to_db(clampf(loud, 0.001, 0.7)) - 6.0
+	_fire.pitch_scale = _low(false)
 
 
 ## One that is free, or the quietest one if that is quieter than the new sound. None:

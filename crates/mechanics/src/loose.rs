@@ -351,6 +351,25 @@ impl Body {
         self.wake();
     }
 
+    /// How heavy it is for something that meets it at this point, from this side: a
+    /// corner of a long beam gives way more easily than its middle.
+    pub fn heft(&self, at: V3, way: V3) -> f64 {
+        let arm = (at - self.at).cross(way);
+        1.0 / (1.0 / self.mass + self.yields().of(arm).dot(arm))
+    }
+
+    /// Something else touches this led body. `mass` is all of it, `heft` what counts at
+    /// this point, and `comes` how fast it came by itself (m/s, 0 for what only lies there).
+    pub fn feel(&mut self, at: V3, push: V3, mass: f64, heft: f64, comes: f64) {
+        // It gives way, with what hangs on it: so a piece of a house does not hand over
+        // more than that can take.
+        let own = FOLLOWS * self.mass;
+        self.push(at, push * (own / (own + mass)));
+        if comes > 0.0 {
+            self.knock = self.knock.max(0.5 * heft * own / (heft + own) * comes * comes);
+        }
+    }
+
     /// Puts it exactly here. Its speed is only noted, for when it is let go.
     pub fn lead(&mut self, at: V3, turn: Turn, dt: f64) {
         self.speed = (at - self.at) * (1.0 / dt);
@@ -539,7 +558,10 @@ impl Loose {
             .map(|b| (b.alive && !b.asleep).then(|| b.yields())).collect();
         // What muscles hold can't be pushed aside here, but it feels the push.
         let felt: Vec<(usize, usize, f64)> = contacts.iter().enumerate().filter_map(|(n, c)| {
-            c.b.filter(|&b| self.bodies[b].led).map(|b| (n, b, -self.bodies[c.a].speed_at(c.at).dot(c.normal)))
+            c.b.filter(|&b| self.bodies[b].led).map(|b| {
+                let (a, b_) = (self.bodies[c.a].speed_at(c.at), self.bodies[b].speed_at(c.at));
+                (n, b, (-a.dot(c.normal)).min((b_ - a).dot(c.normal)))
+            })
         }).collect();
         for c in &mut contacts {
             c.b = c.b.filter(|&b| {
@@ -569,15 +591,9 @@ impl Loose {
         self.ties = ties;
         for (n, b, comes) in felt {
             let c = &contacts[n];
-            // It gives way, with what hangs on it: so a house wall does not hand over
-            // more than that can take.
-            let (heavy, own, all) = (1.0 / c.turns[0].2, FOLLOWS * self.bodies[b].mass, self.bodies[c.a].mass);
-            let push = (c.normal * c.push + c.sides[0] * c.rub[0] + c.sides[1] * c.rub[1]) * (-own / (own + all));
-            let b = &mut self.bodies[b];
-            b.push(c.at, push);
-            if comes > 0.0 {
-                b.knock = b.knock.max(0.5 * heavy * own / (heavy + own) * comes * comes);
-            }
+            let push = (c.normal * c.push + c.sides[0] * c.rub[0] + c.sides[1] * c.rub[1]) * -1.0;
+            let (mass, heft) = (self.bodies[c.a].mass, 1.0 / c.turns[0].2);
+            self.bodies[b].feel(c.at, push, mass, heft, comes);
         }
         for c in &contacts {
             if c.wanted > 0.0 {

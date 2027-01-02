@@ -868,7 +868,7 @@ impl World {
         let legs = f.vitals.carry();
         let better = if legs[0] + legs[1] > 0.0 { legs[1] / (legs[0] + legs[1]) } else { 0.5 };
         let goal = if stands[0] && stands[1] { better } else { 0.5 };
-        f.leans_on += (goal - f.leans_on) * (1.0 - mechanics::math::exp(-dt / 0.5));
+        f.leans_on += (goal - f.leans_on) * (1.0 - mechanics::math::exp(-dt / 0.65));
         let most = legs.map(|l| 1900.0 * able * l);
         let carries: f64 = if stands[0] && stands[1] {
             let weight = 1.3 * 9.81 * f.going.mass;

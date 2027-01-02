@@ -757,10 +757,10 @@ impl Rigid {
                             (l.bodies[o].speed - t.before.1).dot(n).abs() * l.bodies[o].mass
                         });
                         let push = n * (lost.unwrap_or(total) * sign);
-                        l.bodies[i].push(middle, push);
-                        if push.length() > l.bodies[i].knock.length() {
-                            l.bodies[i].knock = push;
-                        }
+                        // Only what it brought along itself is a blow.
+                        let comes = touch.iter().map(|&p| quick(other, p).dot(n) * sign).fold(0.0, f64::max).min(closing);
+                        let (mass, heft) = other.map_or((0.0, 0.0), |o| (l.bodies[o].mass, l.bodies[o].heft(middle, n)));
+                        l.bodies[i].feel(middle, push, mass, heft, if comes > BLOW { comes } else { 0.0 });
                     } else if closing > BLOW && active(me) {
                         l.thuds.push(Thud { body: i, at: middle, speed: closing });
                     }
@@ -922,16 +922,38 @@ mod tests {
         assert!((n.y + 7.2 * 9.81 * 0.2).abs() < 2.2 && (l.bodies[0].at.y - 0.55).abs() < 1e-6, "{n:?} {:?}", l.bodies[0].at);
     }
 
-    /// A box that drops on somebody gives a knock as hard as its movement was.
+    /// A box that drops on somebody gives a knock as hard as its fall was.
     #[test]
     fn what_is_led_feels_a_knock() {
         let y = yard(vec![block(v3(-0.3, 0.5, -0.3), v3(0.3, 0.6, 0.3)), block(v3(-0.1, 1.1, -0.1), v3(0.1, 1.2, 0.1))], 0);
         let (mut r, mut l) = (Rigid::default(), all(&y));
         (l.bodies[0].led, l.bodies[0].asleep) = (true, true);
         run(&mut r, &mut l, &y, 0.5);
-        // 7.2 kg after half a metre, and a little bounce.
-        let k = l.bodies[0].knock.length();
-        assert!(k > 7.2 * 3.13 * 0.9 && k < 7.2 * 3.13 * 1.4, "{k}");
+        // 7.2 kg after half a metre, against one and a half times what it lands on.
+        let (k, own) = (l.bodies[0].knock, 1.5 * l.bodies[0].mass);
+        let most = 0.5 * 7.2 * own / (7.2 + own) * 3.13 * 3.13;
+        assert!(k > 0.6 * most && k < 1.1 * most, "{k} {most}");
+    }
+
+    /// A lump of a quarter of a ton that somebody runs into at four metres a second does
+    /// them no harm; the same lump falling on them from three metres does.
+    #[test]
+    fn running_into_something_heavy_is_no_blow() {
+        let y = yard(vec![block(v3(-0.3, 0.5, -0.3), v3(0.3, 1.1, 0.3)), block(v3(-0.25, 0.0, 1.0), v3(0.25, 0.5, 1.5)), block(v3(-0.25, 4.1, -0.25), v3(0.25, 4.6, 0.25))], 0);
+        let blow = |runs: f64, gone: usize| {
+            let (mut r, mut l) = (Rigid::default(), all(&y));
+            (l.bodies[0].led, l.bodies[0].asleep, l.bodies[gone].alive) = (true, true, false);
+            (1..3).for_each(|i| l.bodies[i].mass = 250.0);
+            for _ in 0..125 {
+                let b = &mut l.bodies[0];
+                let (to, turn) = (b.at + v3(0.0, 0.0, runs * STEP), b.turn);
+                b.lead(to, turn, STEP);
+                r.step(&mut l, &y, 9.81, STEP);
+            }
+            l.bodies[0].knock
+        };
+        let (ran, fell) = (blow(4.0, 2), blow(0.0, 1));
+        assert!(ran < 15.0 && fell > 500.0, "{ran} {fell}");
     }
 
     /// What falls hard is reported with the speed of its blow.
@@ -980,8 +1002,7 @@ mod tests {
         let (mut early, mut late, mut quick) = (0.0f64, 0.0f64, 0.0f64);
         for n in 0..100 {
             r.step(&mut l, &y, 9.81, STEP);
-            let felt = l.bodies[0].knock.length();
-            l.bodies[0].knock = ZERO;
+            let felt = std::mem::take(&mut l.bodies[0].knock);
             if n < 30 {
                 early = early.max(felt);
                 quick = quick.max(v3(l.bodies[1].speed.x, 0.0, l.bodies[1].speed.z).length());
