@@ -11,6 +11,8 @@
 - `crates/sketch` a second, plain screen without Godot. `./dev.sh`, then `cargo run --release -p sketch street picture.png` draws one picture
 - `docs/new-renderer.md` how to replace Godot by another renderer
 
+`healer/` is a separate game: heal a dungeon party as in an MMO, see `healer/README.md`.
+
 Text window: `cargo run --release --bin range six`, or `range 50 0.2` for one shot (gel cm, wobble degrees).
 Car crash in a text window: `cargo run --release --bin crash`, or `crash 130 90 0 0` (km/h, skid degrees, spin, 1 = house slows the car). Speed test: `crash speed`.
 Crash in Godot without the menu: add `-- --crash`. Recording: `--step --view=House --pace=4 --walls`. Self-test: `--selftest --step`.
